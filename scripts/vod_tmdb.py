@@ -518,22 +518,36 @@ def _strings(values: object, limit: int = 40) -> list[str]:
 
 
 _PLATFORM_TYPES = frozenset({"streaming_service", "tv_channel", "network"})
-_KNOWN_PLATFORM_NAMES = {
-    "netflix": ("Netflix", "streaming_service"),
-    "prime video": ("Prime Video", "streaming_service"),
-    "amazon prime video": ("Prime Video", "streaming_service"),
-    "starplus": ("Star Plus", "tv_channel"),
-    "star plus": ("Star Plus", "tv_channel"),
-    "disney+": ("Disney+", "streaming_service"),
-    "apple tv+": ("Apple TV+", "streaming_service"),
-    "hulu": ("Hulu", "streaming_service"),
-    "max": ("Max", "streaming_service"),
-    "hbo max": ("HBO Max", "streaming_service"),
-    "paramount+": ("Paramount+", "streaming_service"),
-    "peacock": ("Peacock", "streaming_service"),
-    "sonyliv": ("SonyLIV", "streaming_service"),
-    "zee5": ("ZEE5", "streaming_service"),
-    "star+": ("Star+", "streaming_service"),
+ORIGINAL_PLATFORM_CLASSIFICATION_POLICY = 1
+# Reviewed TMDB network identities, independent of matching policy and cache TTL.
+# Names are display labels, never classification evidence or regional rights.
+_ORIGINAL_PLATFORM_NETWORKS = {
+    "213": ("Netflix", "streaming_service"),
+    "1024": ("Prime Video", "streaming_service"),
+    "2552": ("Apple TV", "streaming_service"),
+    "2739": ("Disney+", "streaming_service"),
+    "453": ("Hulu", "streaming_service"),
+    "1772": ("Hulu", "streaming_service"),
+    "3353": ("Peacock", "streaming_service"),
+    "2646": ("SonyLIV", "streaming_service"),
+    "2590": ("ZEE5", "streaming_service"),
+    "9530": ("ZEE5", "streaming_service"),
+    "9290": ("ZEE5", "streaming_service"),
+    "9293": ("ZEE5", "streaming_service"),
+    "9409": ("ZEE5", "streaming_service"),
+    "4330": ("Paramount+", "streaming_service"),
+    "6100": ("Paramount+", "streaming_service"),
+    "8757": ("Paramount+", "streaming_service"),
+    "5506": ("Paramount+", "streaming_service"),
+    "5511": ("Paramount+", "streaming_service"),
+    "5567": ("Paramount+", "streaming_service"),
+    "6183": ("Paramount+", "streaming_service"),
+    "6318": ("Paramount+", "streaming_service"),
+    "6783": ("Max", "streaming_service"),
+    "3186": ("HBO Max", "streaming_service"),
+    "8304": ("HBO Max", "streaming_service"),
+    "4697": ("Star+", "streaming_service"),
+    "159": ("Star Plus", "tv_channel"),
 }
 
 
@@ -558,10 +572,7 @@ def _platforms(values: object, *, cached: bool = False) -> list[dict[str, str]]:
             identifier = _identifier(network.get("id"))
             if identifier is None:
                 continue
-            key = " ".join(unicodedata.normalize("NFKC", name).casefold().split())
-            name, kind = _KNOWN_PLATFORM_NAMES.get(key, (name, "network"))
-            if key == "amazon" and identifier == "1024":
-                name, kind = "Prime Video", "streaming_service"
+            name, kind = _ORIGINAL_PLATFORM_NETWORKS.get(identifier, (name, "network"))
         signature = identifier, name, kind
         if signature in seen:
             continue
@@ -570,6 +581,30 @@ def _platforms(values: object, *, cached: bool = False) -> list[dict[str, str]]:
         if identifier is not None:
             value["tmdbNetworkId"] = identifier
         result.append(value)
+    return result
+
+
+def _classified_original_platforms(values: object) -> list[dict[str, str]]:
+    """Project verified network evidence under the current classification policy.
+
+    Call only after the series identity and any facts overlay were validated.
+    Keep structural cache replay above unchanged: importers compare sanitized
+    legacy metadata to its original envelope before accepting that proof.
+    Reclassifying a copy here needs no new request, cache key or TTL change.
+    """
+    result = []
+    seen = set()
+    for network in _platforms(values, cached=True):
+        identifier = network.get("tmdbNetworkId")
+        name, kind = _ORIGINAL_PLATFORM_NETWORKS.get(identifier, (network["name"], "network"))
+        signature = identifier, name, kind
+        if signature in seen:
+            continue
+        seen.add(signature)
+        projected = {"name": name, "type": kind}
+        if identifier is not None:
+            projected["tmdbNetworkId"] = identifier
+        result.append(projected)
     return result
 
 
@@ -1291,6 +1326,7 @@ class TmdbClient:
             safe = _cached_metadata(facts["metadata"])
             for field in ("originalPlatforms", "airedEpisodeCount", "seasonCount", "episodeCount", "status", "lastAirDate", "nextEpisode"):
                 result[field] = safe[field]
+        result["originalPlatforms"] = _classified_original_platforms(result.get("originalPlatforms"))
         return result
 
     def refresh_series_facts(self, item: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -1347,6 +1383,7 @@ class TmdbClient:
         safe_facts = _cached_metadata(facts["metadata"])
         for field in ("originalPlatforms", "airedEpisodeCount", "seasonCount", "episodeCount", "status", "lastAirDate", "nextEpisode"):
             metadata[field] = safe_facts[field]
+        metadata["originalPlatforms"] = _classified_original_platforms(metadata.get("originalPlatforms"))
         if not isinstance(proof, dict):
             proof = facts["identity"]
         cache_key = _identity_cache_key(key, item, "series", title, year)

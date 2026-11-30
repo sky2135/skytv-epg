@@ -39,6 +39,61 @@ LEGACY_CACHE_KEYS = {
 }
 INVENTORY_KEYS = {"serverEpisodeCount", "episodeInventoryComplete", "episodeInventoryCheckedAt"}
 CACHE_KEYS = LEGACY_CACHE_KEYS | INVENTORY_KEYS
+DETAIL_ATTEMPT_REASONS = (
+    "complete_nonempty", "complete_empty", "partial_usable", "invalid_inventory",
+    "transport_timeout", "transport_error", "http_status", "auth",
+    "redirect_rejected", "invalid_json", "unknown_error",
+)
+
+
+def _detail_failure_reason(error: BaseException, server_id: str) -> str:
+    """Return a fixed enum, never exception text, URLs, headers or response data.
+
+    The panel reader deliberately suppresses private transport exception display;
+    its typed context can still distinguish a timeout without rendering it. A
+    bounded walk also tolerates missing, cyclic or unfamiliar exception context.
+    Only complete, bounded internal message templates supply untyped fallbacks.
+    """
+    chain, seen = [], set()
+    current = error
+    for _ in range(8):
+        if not isinstance(current, BaseException) or id(current) in seen:
+            break
+        seen.add(id(current))
+        chain.append(current)
+        current = current.__cause__ or current.__context__
+    if any(isinstance(item, requests.Timeout) for item in chain):
+        return "transport_timeout"
+    if any(isinstance(item, (json.JSONDecodeError, UnicodeDecodeError)) for item in chain):
+        return "invalid_json"
+    for item in chain:
+        status = getattr(item, "http_status", None) if isinstance(item, vod.TransientPanelRequestError) else None
+        if isinstance(item, requests.HTTPError) and item.response is not None:
+            status = item.response.status_code
+        if type(status) is int and 100 <= status <= 599:
+            return "auth" if status in {401, 403} else "http_status"
+        if isinstance(item, requests.TooManyRedirects):
+            return "redirect_rejected"
+    for item in chain:
+        if not isinstance(item, vod.CatalogBuildError) or len(item.args) != 1:
+            continue
+        message = item.args[0]
+        if not isinstance(message, str) or len(message) > 160:
+            continue
+        if message == f"{server_id}: provider credentials were rejected.":
+            return "auth"
+        if message == f"{server_id}: unsafe provider redirect refused.":
+            return "redirect_rejected"
+        if message == f"{server_id} provider response is not valid UTF-8 JSON.":
+            return "invalid_json"
+        match = re.fullmatch(re.escape(server_id) + r": get_series_info provider returned HTTP ([1-5][0-9]{2})\.", message)
+        if match:
+            return "auth" if match[1] in {"401", "403"} else "http_status"
+        if message in {f"{server_id}: provider request failed.", f"{server_id}: provider response download failed."}:
+            return "transport_error"
+    if any(isinstance(item, requests.RequestException) for item in chain):
+        return "transport_error"
+    return "unknown_error"
 
 
 def _integer(value: Any, *, minimum: int = 0, maximum: int = 100_000) -> int | None:
@@ -296,6 +351,10 @@ def enrich_series(
     Cached episodes survive transient errors with an explicit ``stale`` status.
     A supplemental pass over the same source can retain its predecessor's
     validated inventories and attempts even when an optional cache was too big.
+    ``requests`` and ``detailAttemptReasonCounts`` count logical detail attempts
+    in this pass, not HTTP requests: the unchanged panel reader can retry and
+    follow permitted redirects internally. Cached/offline/deferred rows do not
+    create attempt outcomes. The caller merges counts across supplemental passes.
     """
     server_id = vod.normalize_server_id(server_id)
     if config is not None and vod.normalize_server_id(config.server_id) != server_id:
@@ -335,6 +394,7 @@ def enrich_series(
     cache_hits = 0
     deadline_reached = False
     attempted_series_ids = []
+    detail_attempt_reasons = dict.fromkeys(DETAIL_ATTEMPT_REASONS, 0)
 
     def retain_inventory(series_id: str) -> None:
         old = inventories[series_id]
@@ -436,12 +496,18 @@ def enrich_series(
             attempted_series_ids.append(series_id)
             episodes: list[dict[str, Any]] = []
             complete = False
+            normalizing = False
             try:
                 detail = vod.request_panel_json(session, config, "get_series_info", item_id=series_id, maximum_bytes=vod.MAX_DETAIL_RESPONSE_BYTES, budget=budget)
+                normalizing = True
                 episodes, complete = _normalize_inventory(detail, config)
-            except (vod.CatalogBuildError, requests.RequestException):
-                pass
+                reason = ("complete_nonempty" if episodes else "complete_empty") if complete else (
+                    "partial_usable" if episodes else "invalid_inventory")
+            except (vod.CatalogBuildError, requests.RequestException) as error:
+                reason = "invalid_inventory" if normalizing else _detail_failure_reason(error, server_id)
+            detail_attempt_reasons[reason] += 1
             store_inventory(series_id, episodes, complete, cached, path, fingerprint)
     return result, {"requests": requests_used, "cacheHits": cache_hits, "statusBySeries": statuses,
                     "budgetDeferred": len(queue) - requests_used, "deadlineReached": deadline_reached,
-                    "attemptedSeriesIds": attempted_series_ids, "inventoryBySeries": inventories}
+                    "attemptedSeriesIds": attempted_series_ids, "inventoryBySeries": inventories,
+                    "detailAttemptReasonCounts": detail_attempt_reasons}

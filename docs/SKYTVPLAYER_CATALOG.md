@@ -176,6 +176,15 @@ is a linear TV channel. Disney+ Hotstar/JioHotstar streaming availability is a
 different fact and must not be inferred from Star Plus or a provider folder.
 Unverified or not-yet-refreshed platform facts remain `[]`.
 
+Original-service classification uses reviewed stable TMDB network IDs, including
+Netflix `213`, Prime Video `1024`, and Apple TV `2552`. A recognized brand name
+on an unreviewed network ID does not certify its type. Unknown networks retain
+their sanitized name and the conservative `network` type. Apple TV is the current
+service name; clients may use a display alias without changing the network ID.
+Validated legacy cached platform facts are reclassified after the work's identity
+checks, without refreshing their age or weakening cache-envelope validation.
+This classification policy is separate from matching and regional watch rights.
+
 Matching removes observed provider wrappers such as `IN -`, `ENG -`, `PB -`,
 language labels and `(CAM)` before extracting a wrapped or trailing release
 year. Search normalization is separate from the series edition rules above. Reviewed
@@ -213,6 +222,18 @@ episode list is not proof that a show has no episodes. When details are pending
 or unavailable, the app may request that selected show's details privately
 from the provider. TMDB's next-airing episode is display information, not
 evidence that the provider can play it.
+
+The server-level `episodeRefresh.detailAttemptReasonCounts` reports fixed safe
+outcome codes for the logical detail lookups already attempted in that build.
+Counts accumulate across the initial and supplemental refresh passes. Cache
+reuse, deferred work and offline input normalization do not create new attempt
+counts. `episodeRefresh.requests` is also a logical-attempt count, not an HTTP
+wire count: existing transport retries or validated redirects may issue more
+than one HTTP request. These diagnostics add no provider probes or request
+allowance. They contain no raw error messages, URLs, response bodies or account
+details, and do not change inventory/status/cache semantics. Older publications
+without the counters have unknown reasons; do not infer a specific past fault
+from `unavailable`, a zero fresh-cache-hit count, or deadline exhaustion.
 
 Full series records have `episodes`, `episodeFiles`, and
 `availableEpisodeCount`. A normal inventory is inline in `episodes`, with
