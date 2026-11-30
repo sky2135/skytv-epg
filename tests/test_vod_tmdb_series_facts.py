@@ -68,15 +68,15 @@ class SeriesFactsTests(unittest.TestCase):
 
     def test_original_networks_are_canonical_typed_and_not_watch_providers(self):
         networks = [{"id": 213, "name": "NETFLIX"}, {"id": 1024, "name": "Amazon"},
-                    {"id": 391, "name": "STARPlus"}, {"id": 77, "name": "Unknown Network"},
+                    {"id": 159, "name": "STARPlus"}, {"id": 77, "name": "Unknown Network"},
                     {"id": 88, "name": "Star+"}, {"id": 2, "name": "https://unsafe.invalid"}]
         result = tmdb._metadata(details(networks=networks), "series", "matched_id")
         self.assertEqual(result["originalPlatforms"], [
             {"name": "Netflix", "type": "streaming_service", "tmdbNetworkId": "213"},
             {"name": "Prime Video", "type": "streaming_service", "tmdbNetworkId": "1024"},
-            {"name": "Star Plus", "type": "tv_channel", "tmdbNetworkId": "391"},
+            {"name": "Star Plus", "type": "tv_channel", "tmdbNetworkId": "159"},
             {"name": "Unknown Network", "type": "network", "tmdbNetworkId": "77"},
-            {"name": "Star+", "type": "streaming_service", "tmdbNetworkId": "88"},
+            {"name": "Star+", "type": "network", "tmdbNetworkId": "88"},
         ])
         self.assertIsNone(result["airedEpisodeCount"])
 

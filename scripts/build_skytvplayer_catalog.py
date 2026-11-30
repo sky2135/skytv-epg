@@ -24,7 +24,7 @@ import build_vod_catalogs as vod
 from vod_tmdb import (TmdbClient, _date as tmdb_date, _enrichment_identity, _provider_query_constraints,
                       poster_identity,
                       unmatched_passthrough_fingerprint)
-from vod_series import enrich_series
+from vod_series import DETAIL_ATTEMPT_REASONS, enrich_series
 from vod_series_language import classify_series_language
 from vod_reviewed_corrections import apply_reviewed_correction, correction_for
 from vod_resolution_queue import ResolutionQueue
@@ -945,6 +945,11 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
             unused -= stats["requests"]
             stats["requests"] += previous["requests"]
             stats["cacheHits"] += previous["cacheHits"]
+            stats["detailAttemptReasonCounts"] = {
+                reason: stats.get("detailAttemptReasonCounts", {}).get(reason, 0)
+                + previous.get("detailAttemptReasonCounts", {}).get(reason, 0)
+                for reason in DETAIL_ATTEMPT_REASONS
+            }
             episode_results[position] = (episodes, stats)
         episode_seconds = time.monotonic() - episode_wall_started
     remaining = max_episode_requests
