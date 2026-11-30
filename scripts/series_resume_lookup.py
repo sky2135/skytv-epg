@@ -218,7 +218,14 @@ def _read_artifact(directory: Path, reference: Mapping[str, Any], *, compressed_
             raw = data
         _require(len(raw) <= expanded_limit and len(raw) == reference["uncompressedBytes"],
                  "Artifact expanded size mismatch.")
-        return _strict_json(raw)
+        payload = _strict_json(raw)
+        if (payload.get("dataset") == "vod-series" and "shards" in payload
+                and payload.get("originalPlatformIndex") is not None):
+            # The optional integer-only domain must be checked before JSON
+            # number coercion can hide tokens such as -0 in its inline index.
+            from series_service_directory import validate_manifest_tokens
+            validate_manifest_tokens(raw)
+        return payload
     except ResumeLookupError:
         raise
     except (OSError, EOFError, ValueError, zlib.error) as exc:
@@ -292,7 +299,7 @@ def _source_rows(source_dir: Path, server_id: str, series_ref: Mapping[str, Any]
     _require(isinstance(server_id, str) and _SERVER.fullmatch(server_id) is not None, "Invalid source server.")
     manifest = _read_artifact(source_dir, series_ref, compressed_limit=_SOURCE_MAX_BYTES, expanded_limit=_SOURCE_MAX_BYTES)
     _keys(manifest, {"schemaVersion", "serverId", "dataset", "generatedAt", "totalRecords", "categories", "shards"},
-          "source manifest", {"seriesMetadataVersion"})
+          "source manifest", {"seriesMetadataVersion", "originalPlatformIndex"})
     _require(type(manifest["schemaVersion"]) is int and manifest["schemaVersion"] == 1
              and manifest["serverId"] == server_id and manifest["dataset"] == "vod-series"
              and _utc(manifest["generatedAt"]) is not None
@@ -383,6 +390,18 @@ def _source_rows(source_dir: Path, server_id: str, series_ref: Mapping[str, Any]
         if "languages" in reference:
             _require(reference["languages"] == sorted({code for row in rows for code in row["languages"]}), "Source language hint mismatch.")
     _require(len(parents) == manifest["totalRecords"], "Source parent coverage mismatch.")
+    if manifest.get("originalPlatformIndex") is not None:
+        from series_service_directory import validate_directory
+
+        def located_items():
+            # Re-read sealed shards lazily after ordinary source validation;
+            # never retain full descriptions/casts for the resume projection.
+            for ordinal, reference in enumerate(manifest["shards"]):
+                shard = _read_artifact(source_dir, reference, compressed_limit=_SOURCE_MAX_COMPRESSED,
+                                       expanded_limit=_SOURCE_MAX_BYTES, optional={"providerCategoryIds", "languages"})
+                yield from ((item, ordinal) for item in shard["items"])
+
+        validate_directory(_io_path(source_dir), manifest, located_items())
     return parents, episodes
 
 

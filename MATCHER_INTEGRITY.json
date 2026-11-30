@@ -65,7 +65,7 @@
   "programmeDetailsSha256": "b815e7bfb69395b384f9726bc144814cea60b04a913f21f1b0d00200c13eab3b",
   "liveEnrichmentAuditSha256": "57679d496c58470729d081b43ad77e8d66a2b8712212c839070ad1d347fae6fe",
   "vodCatalogBuilderSha256": "8f54201e5e99e6f22740a92db47d74169507c77c01879f11ed99dee25a1e01b0",
-  "appCatalogBuilderSha256": "efaa4404cf81b27f772313d0f3e559a4ae6df60da0198e94172bcd8c2fd216cf",
+  "appCatalogBuilderSha256": "6a545a420765ec1b5a056c7b2788c4512cbe58ada1d38eb322e08fd9a585b7dd",
   "vodTmdbSha256": "ee7b80b3b2af909ba89534626ca4708c5004327520ed42b476b8bc736e57e2de",
   "vodReviewedCorrectionsSha256": "ac77c54fff1893a35cc1744ff6b3f44bf6bb786d348f54cb488f707663f57234",
   "vodReviewedFactsSha256": "a7359507a5c0767997b5a00a3945bb3bf24e44d8524f7ddbb3b44f11d4f52def",
@@ -111,5 +111,6 @@
   "verifiedGuideConnectionsSha256": "d66c2935e455c3293fcf8608fa8344111e5177aa9a24ed4031e8b56a0652f3c2",
   "tivimateGuideHealthSha256": "2ef38280d5309afdd2c3e3cb82f996be4482596cbe58320b9df037f17f27aee0",
   "vodSeriesLanguageSha256": "d6a0ecfb9d837972e73502ac54dae89e0d71183062df85aec6fec095379cafd7",
-  "vodSeriesFactsSha256": "51ee4be630d29ba4e4650d28710f5ba41e9a3f4cecd5a7dbce9462cb42caaba5"
+  "vodSeriesFactsSha256": "51ee4be630d29ba4e4650d28710f5ba41e9a3f4cecd5a7dbce9462cb42caaba5",
+  "seriesServiceDirectorySha256": "d5fd4d0ed0e8139c510597c149ed6b6676c2d5a236f7821133047b06209a1828"
 }

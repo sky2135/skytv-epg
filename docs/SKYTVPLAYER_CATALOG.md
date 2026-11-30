@@ -1,5 +1,9 @@
 # SKYtvPlayer movie and TV database
 
+The optional [original service directory v1](SERIES_SERVICE_DIRECTORY_V1.md)
+adds complete service/language routes and sealed metadata-only browse witnesses
+without changing the mandatory manifest, Home inventory rules or provider calls.
+
 The GitHub publisher builds a separate movie and TV database for SKYtvPlayer
 from Server 1, Server 2, and Server 3. The app downloads published JSON instead
 of scanning the provider's complete VOD library to build its browsing screens.
