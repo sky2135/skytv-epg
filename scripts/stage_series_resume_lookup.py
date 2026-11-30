@@ -103,22 +103,30 @@ def stage(index_path: Path, artifact_dirs: Sequence[Path], output_dir: Path, *,
     missing: dict[str, dict[str, Any]] = {}
     input_bytes = len(index_bytes)
 
-    def read(reference: Any) -> dict[str, Any] | None:
+    def read(reference: Any, *, witness_index: bool | None = None) -> dict[str, Any] | None:
         nonlocal input_bytes
         if not isinstance(reference, dict):
             raise StageError("An input artifact reference is invalid.")
         name = reference.get("file")
         if not isinstance(name, str) or not catalog.ARTIFACT_NAME.fullmatch(name):
             raise StageError("An input artifact file name is invalid.")
+        def read_at(root):
+            if witness_index is not None:
+                from series_service_directory import read_witness_artifact
+                try:
+                    return read_witness_artifact(root, reference, index=witness_index)
+                except ValueError as error:
+                    raise StageError("An input original platform artifact failed validation.") from error
+            return catalog.read_artifact(root, reference)
         if name in references:
             if references[name][1].get("sha256") != reference.get("sha256"):
                 raise StageError("One artifact name has conflicting source checksums.")
-            return catalog.read_artifact(references[name][0].parent, reference)
+            return read_at(references[name][0].parent)
         for root in roots:
             path = root / name
             if not path.exists() and not path.is_symlink():
                 continue
-            result = catalog.read_artifact(root, reference)
+            result = read_at(root)
             size = path.stat().st_size
             if input_bytes + size > max_input_bytes:
                 raise StageError("The complete input set exceeds the staging byte ceiling.")
@@ -163,6 +171,23 @@ def stage(index_path: Path, artifact_dirs: Sequence[Path], output_dir: Path, *,
                     raise StageError("An input parent has no valid episode reference list.")
                 for episode_ref in parent["episodeFiles"]:
                     read(episode_ref)
+        directory = manifest.get("originalPlatformIndex")
+        if directory is not None:
+            if not isinstance(directory, dict) or not isinstance(directory.get("entries"), list):
+                raise StageError("An input original platform directory is malformed.")
+            for service in directory["entries"]:
+                if not isinstance(service, dict) or not isinstance(service.get("byLanguage"), dict):
+                    raise StageError("An input original platform language directory is malformed.")
+                for language in service["byLanguage"].values():
+                    if not isinstance(language, dict):
+                        raise StageError("An input original platform route is malformed.")
+                    if "witnessIndex" in language:
+                        witness = read(language["witnessIndex"], witness_index=True)
+                        if witness is not None:
+                            for page in witness["pages"]:
+                                read(page, witness_index=False)
+            # The resume writer later deeply validates the untouched directory
+            # against final source rows in the fully assembled inputs folder.
 
     report: dict[str, Any] = {
         "schema": "SKYTV_SERIES_RESUME_LOCAL_STAGE_V1", "readyForPublication": False,

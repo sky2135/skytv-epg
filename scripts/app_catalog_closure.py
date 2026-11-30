@@ -16,6 +16,7 @@ import build_vod_catalogs as vod
 import publication_snapshots as snapshots
 import series_resume_lookup as lookup
 import series_resume_publication as resume
+import series_service_directory as service_directory
 
 
 class ClosureError(ValueError):
@@ -108,25 +109,36 @@ def collect_app_closure(app_dir: Path, *, expected_servers=None, index=None) -> 
         ordinary_validation = catalog.validate(directory, expected_servers=selected, index=document)
         lookup_validation = resume.validate_optional_graphs(directory, expected_servers=selected, index=document)
 
-        def read(reference):
-            value = _read(directory, reference)
+        def track(reference):
             name = reference["file"]
             metadata = {"bytes": reference["compressedBytes"], "sha256": reference["sha256"]}
             if name in files and files[name] != metadata:
                 raise ClosureError("One app artifact has conflicting reference bytes.")
             files[name] = metadata
+
+        def read(reference):
+            value = _read(directory, reference)
+            track(reference)
             return value
 
         lookup_count = 0
         for server in document["servers"]:
             for kind in ("movies", "series"):
                 manifest = read(server[kind])
-                for reference in manifest["shards"]:
+                located_items = []
+                for ordinal, reference in enumerate(manifest["shards"]):
                     shard = read(reference)
                     if kind == "series":
                         for parent in shard["items"]:
+                            located_items.append((parent, ordinal))
                             for episode_reference in parent["episodeFiles"]:
                                 read(episode_reference)
+                if kind == "series" and manifest.get("originalPlatformIndex") is not None:
+                    # Child-specific bounds and seals are checked before their
+                    # JSON is parsed. Include every child in retention/transfer;
+                    # never leave an accepted manifest pointing at pruned files.
+                    for reference in service_directory.validate_directory(directory, manifest, located_items):
+                        track(reference)
             read(server["home"])
             if "seriesResumeLookup" in server:
                 reference = server["seriesResumeLookup"]

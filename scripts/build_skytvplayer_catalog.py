@@ -30,6 +30,7 @@ from vod_reviewed_corrections import apply_reviewed_correction, correction_for
 from vod_resolution_queue import ResolutionQueue
 from vod_provider_evidence import MovieEvidenceCollector
 from vod_tmdb import MATCH_STRATEGY
+import series_service_directory as service_directory
 
 SCHEMA_VERSION = 1
 SERIES_METADATA_VERSION = 2
@@ -786,6 +787,7 @@ def write_dataset(output: Path, server_id: str, kind: str, items: list[dict], no
     dataset = f"vod-{plural}"
     items = sorted(items, key=lambda item: (item["category"]["id"] or "", vod._sort_item_id(item)))
     shards = []
+    located_items = []
     def write_batch(batch, start):
         payload = {"schemaVersion": 1, "serverId": server_id, "dataset": dataset,
                    "generatedAt": now, "recordCount": len(batch), "items": batch}
@@ -801,6 +803,8 @@ def write_dataset(output: Path, server_id: str, kind: str, items: list[dict], no
             reference = _install_artifact(output, f"{server_id}_{plural}_{start:06d}", raw, data, count=len(batch))
             reference["providerCategoryIds"] = sorted({item["category"]["id"] for item in batch if item["category"]["id"]})
             reference["languages"] = sorted({language for item in batch for language in item["languages"]})
+            if kind == "series":
+                located_items.extend((item, len(shards)) for item in batch)
             shards.append(reference)
     for start in range(0, len(items), MAX_SHARD_RECORDS):
         write_batch(items[start:start + MAX_SHARD_RECORDS], start)
@@ -810,6 +814,16 @@ def write_dataset(output: Path, server_id: str, kind: str, items: list[dict], no
                 "categories": [categories[key] for key in sorted(categories)], "shards": shards}
     if kind == "series" and all(SERIES_METADATA_FIELDS <= item.keys() for item in items):
         manifest["seriesMetadataVersion"] = SERIES_METADATA_VERSION
+        try:
+            manifest["originalPlatformIndex"] = service_directory.build_directory(
+                manifest, located_items,
+                lambda prefix, payload, *, count: write_artifact(
+                    output, prefix, payload, count=count))
+        except service_directory.DirectoryError as error:
+            # The optional complete directory never truncates or invalidates
+            # otherwise usable ordinary browsing. Only fixed safe reasons are
+            # exposed; I/O errors still fail the build instead of being hidden.
+            print(f"[APP] original platform index omitted: {error}", file=sys.stderr)
     return write_artifact(output, f"{server_id}_{plural}_manifest", manifest,
                           compressed=False, count=len(shards))
 
@@ -1098,6 +1112,14 @@ def read_artifact(output: Path, ref: Mapping[str, Any]) -> dict:
     payload = vod._strict_json_from_bytes(raw, "App artifact")
     if not isinstance(payload, dict):
         raise vod.CatalogBuildError("App artifact must be an object.")
+    if (payload.get("dataset") == "vod-series" and "shards" in payload
+            and payload.get("originalPlatformIndex") is not None):
+        try:
+            # Preserve exact inline token rules such as rejecting -0 before
+            # optional values can be used after ordinary JSON number parsing.
+            service_directory.validate_manifest_tokens(raw)
+        except service_directory.DirectoryError as error:
+            raise vod.CatalogBuildError("App original platform directory tokens are invalid.") from error
     return payload
 
 
@@ -1238,6 +1260,7 @@ def validate(output: Path, *, epg_dir=None, expected_servers=vod.DEFAULT_SERVERS
         all_items = {}
         for plural in ("movies", "series"):
             manifest = read_artifact(output, server[plural])
+            located_items = []
             version = manifest.get("seriesMetadataVersion") if plural == "series" else None
             if (version is not None and (type(version) is not int or version != SERIES_METADATA_VERSION)
                     or plural == "series" and index.get("seriesMetadataVersion") == SERIES_METADATA_VERSION and version != SERIES_METADATA_VERSION):
@@ -1245,11 +1268,13 @@ def validate(output: Path, *, epg_dir=None, expected_servers=vod.DEFAULT_SERVERS
             if manifest.get("serverId") != server["serverId"] or manifest.get("dataset") != f"vod-{plural}" or len(manifest["shards"]) != server[plural]["recordCount"]:
                 raise vod.CatalogBuildError("App dataset identity does not match.")
             count = 0
-            for ref in manifest["shards"]:
+            for ordinal, ref in enumerate(manifest["shards"]):
                 shard = read_artifact(output, ref)
                 if ref["compressedBytes"] > MAX_SHARD_BYTES or shard.get("serverId") != server["serverId"] or shard.get("dataset") != f"vod-{plural}":
                     raise vod.CatalogBuildError("App shard identity or size is invalid.")
                 items = shard.get("items", [])
+                if plural == "series":
+                    located_items.extend((item, ordinal) for item in items)
                 if len(items) > MAX_SHARD_RECORDS or len(items) != ref["recordCount"] or len(items) != shard.get("recordCount"):
                     raise vod.CatalogBuildError("App shard count does not match.")
                 if ref.get("providerCategoryIds") != sorted({item["category"]["id"] for item in items if item["category"]["id"]}) or ref.get("languages") != sorted({language for item in items for language in item["languages"]}):
@@ -1280,6 +1305,11 @@ def validate(output: Path, *, epg_dir=None, expected_servers=vod.DEFAULT_SERVERS
             expected_count = server["movieCount" if plural == "movies" else "seriesCount"]
             if count != manifest["totalRecords"] or count != expected_count:
                 raise vod.CatalogBuildError("App dataset total does not match.")
+            if plural == "series" and manifest.get("originalPlatformIndex") is not None:
+                try:
+                    service_directory.validate_directory(output, manifest, located_items)
+                except service_directory.DirectoryError as error:
+                    raise vod.CatalogBuildError("App original platform directory is invalid.") from error
         home = read_artifact(output, server["home"])
         if server["home"]["compressedBytes"] > MAX_SHARD_BYTES or home.get("serverId") != server["serverId"] or len(home["items"]) != server["home"]["recordCount"]:
             raise vod.CatalogBuildError("App Home identity does not match.")

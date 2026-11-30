@@ -184,6 +184,18 @@ def _source_pins(app_dir: Path, document: dict) -> dict[str, tuple[int, str]]:
             for parent in shard["items"]:
                 for episode_ref in parent["episodeFiles"]:
                     pin(episode_ref)
+        directory = manifest.get("originalPlatformIndex")
+        if directory is not None:
+            from series_service_directory import read_witness_artifact
+            for service in directory["entries"]:
+                for route in service["byLanguage"].values():
+                    if "witnessIndex" in route:
+                        reference = route["witnessIndex"]
+                        witness = read_witness_artifact(app_dir, reference, index=True)
+                        pin(reference)
+                        for page in witness["pages"]:
+                            read_witness_artifact(app_dir, page, index=False)
+                            pin(page)
     _verify_pins(app_dir, pins)
     return pins
 
