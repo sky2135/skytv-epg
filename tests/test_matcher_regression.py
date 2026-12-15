@@ -276,6 +276,7 @@ class MatcherIntegrityTests(unittest.TestCase):
             ("registryScheduleAliasesSha256", "scripts/registry_schedule_aliases.py"),
             ("logoEnrichmentSha256", "scripts/logo_enrichment.py"),
             ("programmeDetailsSha256", "scripts/epg_programme_details.py"),
+            ("tvmazeProgrammeFillSha256", "scripts/tvmaze_programme_fill.py"),
             ("liveEnrichmentAuditSha256", "scripts/audit_live_enrichment.py"),
             ("vodCatalogBuilderSha256", "scripts/build_vod_catalogs.py"),
             ("appCatalogBuilderSha256", "scripts/build_skytvplayer_catalog.py"),

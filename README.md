@@ -42,6 +42,17 @@ counts only; their identities are excluded from public reports. These checks use
 the builder's existing schedule statistics rather than downloading or parsing the
 guide again.
 
+Empty programme details can be filled from TVmaze's public schedule for UK,
+US, Canadian and Indian channels. A programme is filled only when its channel
+matches exactly one same-country TVmaze network, its start is within five
+minutes of the TVmaze airing, and its title equals the show name, identifying
+exactly one episode. Only empty episode titles, season/episode numbers,
+descriptions, images, genres and air dates are filled; source data is never
+replaced and channel-derived placeholders are skipped. Filled programmes carry
+a TVmaze attribution under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+A TVmaze outage only skips this step. See
+[live programme JSON v2](docs/LIVE_PROGRAMME_V2.md#tvmaze-programme-details).
+
 **Recover unavailable native EPG** checks affected sources every two hours and
 requests a live refresh after genuine current and upcoming schedules return.
 It skips another refresh when one is already active or recently started.
