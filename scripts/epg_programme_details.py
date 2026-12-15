@@ -16,8 +16,13 @@ MAX_DETAIL_ITEMS = 32
 TEXT_FIELDS = frozenset({"date", "language", "originalLanguage", "icon"})
 LIST_FIELDS = frozenset({"episode", "ratings", "starRatings", "credits", "subtitles"})
 DETAIL_FIELDS = TEXT_FIELDS | LIST_FIELDS | frozenset(
-    {"countries", "broadcastType", "previouslyShown", "video", "audio", "length", "stopInferred"}
+    {"countries", "broadcastType", "previouslyShown", "video", "audio", "length", "stopInferred",
+     "metadataAttribution"}
 )
+# Credit for facts that a supplementary public source filled into otherwise
+# empty fields. XMLTV ingestion never produces it.
+ATTRIBUTION_KEYS = frozenset({"source", "sourceUrl", "license", "licenseUrl", "fields"})
+ATTRIBUTED_FIELDS = frozenset({"subtitle", "episode", "description", "icon", "categories", "date"})
 RECORD_FIELDS = {
     "episode": {"system", "value"}, "ratings": {"system", "value"},
     "starRatings": {"system", "value"}, "credits": {"role", "name", "character", "guest"},
@@ -67,8 +72,22 @@ def details_json(details: dict[str, Any]) -> str:
                 and all(isinstance(v, str) and len(v) <= 300 and "\x00" not in v
                         for v in value.values()))
 
+    def valid_attribution(value: object) -> bool:
+        if not isinstance(value, dict) or set(value) != ATTRIBUTION_KEYS:
+            return False
+        fields = value["fields"]
+        return (all(isinstance(value[key], str) and 0 < len(value[key]) <= 300 and "\x00" not in value[key]
+                    for key in ATTRIBUTION_KEYS - {"fields"})
+                and _public_icon(value["sourceUrl"], "") == value["sourceUrl"]
+                and _public_icon(value["licenseUrl"], "") == value["licenseUrl"]
+                and isinstance(fields, list) and 0 < len(fields) == len(set(fields))
+                and all(isinstance(item, str) and item in ATTRIBUTED_FIELDS for item in fields))
+
     for key, value in details.items():
-        if key in TEXT_FIELDS:
+        if key == "metadataAttribution":
+            if not valid_attribution(value):
+                raise ValueError("Programme details contain an invalid attribution.")
+        elif key in TEXT_FIELDS:
             if (not isinstance(value, str) or len(value) > (2_000 if key == "icon" else 300)
                     or "\x00" in value):
                 raise ValueError("Programme details contain invalid text.")

@@ -859,6 +859,14 @@ jobs:
             --cache .build/logo-cache/verification.json \
             --max-checks 6000 --deadline-seconds 240
 
+      - name: Fetch public TVmaze schedules for empty programme details
+        # Optional enrichment: an outage only means no TVmaze details this run.
+        continue-on-error: true
+        timeout-minutes: 5
+        run: >-
+          python scripts/tvmaze_programme_fill.py fetch
+          --destination "$RUNNER_TEMP/skytv-tvmaze"
+
       - name: Build XMLTV, app JSON, and personalization metadata
         shell: bash
         env:
@@ -920,6 +928,7 @@ jobs:
               --channel-registry-dir "$SKYTV_CHANNEL_REGISTRY_DIR" \
               --logo-verification-cache .build/logo-cache/verification.json \
               --public-base-url "$EPG_PUBLIC_BASE_URL" \
+              --tvmaze-schedule-dir "$RUNNER_TEMP/skytv-tvmaze" \
               --minimum-coverage "$EPG_MINIMUM_COVERAGE"
           )
           if [[ -x /usr/bin/time ]]; then

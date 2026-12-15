@@ -42,7 +42,8 @@ a generated channel/event label; its existence does not establish that a real
 programme is airing. Join channel metadata by stream ID for `guideMode` and
 `guideFallbackReason`.
 
-Other fields appear only when supplied by XMLTV. The publisher does not infer
+Other fields appear only when supplied by XMLTV, or when filled from TVmaze as
+described below. The publisher does not infer
 episode numbers, artwork, cast, ratings, dates, or broadcast flags from names.
 `episode` preserves each source notation and its `system`; `xmltv_ns` numbers
 are zero-based and must be interpreted according to XMLTV rather than displayed
@@ -64,6 +65,7 @@ Additional optional fields are:
 | `subtitles` | Source subtitle records with `type` and optional `language` |
 | `length` | Source duration `value` and `units`; scheduled duration still comes from `start`/`stop` |
 | `stopInferred` | `true` when an invalid/missing source stop uses the existing one-hour fallback |
+| `metadataAttribution` | Credit for facts filled from TVmaze; see below |
 
 Programme artwork accepts only credential-free HTTP(S) URLs without query
 strings or fragments. Native provider programme artwork is excluded under the
@@ -87,3 +89,47 @@ are rejected rather than accepted with missing rich details. Direct XMLTV
 ingestion and the inventory synchronizer's single-pass spool retain the same
 programme facts, include them in the integrity seal, and preserve them through
 duplicate selection. Unknown or absent source facts stay absent.
+
+## TVmaze programme details
+
+`scripts/tvmaze_programme_fill.py fetch` caches TVmaze's public schedule
+(`https://api.tvmaze.com/schedule`) for GB, US, CA and IN, from one day before
+the app window through its end. The cache keeps only the fields used here and
+is checksum-verified when the builder loads it with `--tvmaze-schedule-dir`.
+A missing or invalid cache leaves the guide unchanged and is disclosed as
+`sourceProvenance.tvmazeProgrammeDetails` in each server's TiviMate manifest.
+
+A programme is filled only when all of these hold:
+
+* its schedule is a real EPGShare or native panel guide; synthetic schedules
+  and `Schedule unavailable` rows are never touched;
+* its EPG ID ends in `.uk`, `.us`, `.ca` or `.in`, and its EPG ID stem or source
+  display name matches exactly one TVmaze network name in that country, after
+  ignoring case, punctuation and trailing quality/country words (`HD`, `UK`).
+  A network name shared by two TVmaze networks matches nothing;
+* its start is within five minutes of the TVmaze airstamp;
+* its title equals the TVmaze show name after the same normalization; and
+* this identifies exactly one TVmaze episode, and that episode matches only
+  this programme start on the channel.
+
+Only empty fields are filled: `subtitle` (the episode name, never a generic
+"Episode 12"), `episode` (`xmltv_ns` and `onscreen` records), `description`
+(episode summary, or the show summary when there is none), `icon`,
+`categories` (show genres) and `date` (`YYYYMMDD` air date). Titles, timing and
+programme selection never change. A filled programme has:
+
+```json
+"metadataAttribution": {
+  "source": "TVmaze",
+  "sourceUrl": "https://www.tvmaze.com/episodes/1234/example",
+  "license": "CC BY-SA 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "fields": ["subtitle", "episode", "description", "icon", "categories", "date"]
+}
+```
+
+`fields` lists exactly what TVmaze supplied. When any row is filled, the v2
+envelope also has `programmeAttribution` with the same source and license.
+The XMLTV feed appends "Episode details from TVmaze (tvmaze.com), CC BY-SA
+4.0." to the description of programmes whose subtitle, description or
+categories came from TVmaze.

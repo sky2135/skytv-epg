@@ -50,6 +50,7 @@ if __package__:
     from . import provider_event_guide, provider_event_slots, provider_presentation
     from . import private_panel_cache
     from . import provider_guide_links, verified_guide_connections, tivimate_guide_health
+    from . import tvmaze_programme_fill
 else:
     from channel_metadata_enrichment import ChannelRegistry, RegistryError, enrich_metadata
     from logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
@@ -59,6 +60,7 @@ else:
     import provider_event_slots
     import provider_presentation
     import private_panel_cache
+    import tvmaze_programme_fill
     import provider_guide_links
     import verified_guide_connections
     import tivimate_guide_health
@@ -4521,14 +4523,20 @@ def write_tivimate_xmltv(
                 entry.display_names or {entry.channel_id},
                 key=lambda value: (len(value), value.casefold(), value),
             )
-            for start, stop, title, subtitle, description, categories_json in iter_schedule_rows(
+            for (start, stop, title, subtitle, description, categories_json,
+                 programme_details) in iter_schedule_rows(
                 connection,
                 entry.source_key,
                 entry.channel_key,
                 window_start=window_start,
                 window_end=None,
+                include_details=True,
             ):
                 title = output_programme_title(title, fallback_name)
+                if "metadataAttribution" in programme_details:
+                    description = tvmaze_programme_fill.xmltv_description(
+                        description, parse_details_json(programme_details)
+                    )
                 output.write(
                     f'  <programme start="{xmltv_timestamp(start)}" '
                     f'stop="{xmltv_timestamp(stop)}" '
@@ -4717,6 +4725,11 @@ def write_app_epg(
                 }
             )
         )
+        if rich_field_counts.get("metadataAttribution"):
+            output.write(
+                ',"programmeAttribution":'
+                + json_compact([tvmaze_programme_fill.attribution_summary()])
+            )
         output.write("}")
         finish_deterministic_gzip(
             destination, temporary, raw, compressed, output
@@ -5726,6 +5739,11 @@ def build_server(
         for row in server_rows
     ):
         server_source_provenance["synthetic"] = source_provenance["synthetic"]
+    if "tvmazeProgrammeDetails" in source_provenance:
+        # Build-wide aggregate counts and the CC BY-SA attribution only.
+        server_source_provenance["tvmazeProgrammeDetails"] = (
+            source_provenance["tvmazeProgrammeDetails"]
+        )
     unavailable_panel_key = f"panel:{server_id}"
     if (
         panel_outage_synthetic_streams
@@ -6258,6 +6276,15 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument("--minimum-coverage", type=float, default=0.0)
+    parser.add_argument(
+        "--tvmaze-schedule-dir",
+        type=Path,
+        help=(
+            "Verified public TVmaze schedule cache from tvmaze_programme_fill.py "
+            "fetch. Fills only empty programme details; absent or invalid "
+            "caches are disclosed and skipped."
+        ),
+    )
     parser.add_argument("--now-epoch", type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument(
         "--max-expanded-bytes",
@@ -6730,6 +6757,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             "(source_key, channel_key, start_epoch, stop_epoch)"
         )
         connection.commit()
+        tvmaze_episodes, tvmaze_status = tvmaze_programme_fill.load_schedules(
+            args.tvmaze_schedule_dir
+        )
+        if tvmaze_episodes:
+            tvmaze_status.update(tvmaze_programme_fill.fill_programmes(
+                connection, rows, tvmaze_episodes,
+            ))
+            print(
+                f"TVmaze filled empty details for {tvmaze_status['filledProgrammes']:,} "
+                f"programme(s) on {tvmaze_status['matchedChannels']:,} matched channel(s).",
+                flush=True,
+            )
+        elif tvmaze_status["status"] != "disabled":
+            print(
+                f"WARNING: TVmaze programme details skipped ({tvmaze_status.get('reason', 'no episodes')}).",
+                flush=True,
+            )
+        source_provenance["tvmazeProgrammeDetails"] = tvmaze_status
         schedule_stats = load_schedule_stats(connection, generated_at)
 
         requested_public_base = str(args.public_base_url or "").strip()
