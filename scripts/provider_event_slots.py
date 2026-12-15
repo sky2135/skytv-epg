@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from dataclasses import dataclass
 
 
 _SPACE_RE = re.compile(r"\s+")
@@ -204,6 +205,51 @@ def event_slot_identity(
     return None
 
 
+# Rotating sports slots whose provider name carries the slot, the current
+# event, and a full ISO stamp with seconds, for example
+# ``US (MLS 001) | MLS: Nashville vs. Miami (2025-10-18 17:55:00)`` or
+# ``(MX) (VIX 04) | NFL Blitz (2026-09-20 12:45:00)``.  An empty payload or a
+# far-future sentinel year (the provider uses 2098-12-31) marks an empty slot.
+_DATED_SLOT_RE = re.compile(
+    r"^(?P<wrapper>[^|\r\n]{1,60}?)\s*\|\s*(?P<payload>[^\r\n]{0,400}?)\s*"
+    r"\((?P<stamp>(?P<year>\d{4})-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\)\s*$"
+)
+DATED_SLOT_SENTINEL_YEAR = 2090
+
+
+@dataclass(frozen=True)
+class DatedEventSlot:
+    wrapper: str
+    payload: str
+    stamp: str
+    empty: bool
+
+
+def dated_event_slot(value: object) -> DatedEventSlot | None:
+    """Return the parts of one dated rotating slot name, or ``None``.
+
+    The wrapper before the first pipe must carry a slot number; this keeps a
+    linear channel whose name merely ends in a date from becoming an event.
+    The result is presentation evidence only and never grants stream reuse.
+    """
+
+    text = unicodedata.normalize("NFKC", str(value or "")).strip()
+    if not text or len(text) > 500 or any(
+        unicodedata.category(character) in {"Cc", "Cs"} for character in text
+    ):
+        return None
+    matched = _DATED_SLOT_RE.fullmatch(text)
+    if matched is None or not re.search(r"\d", matched.group("wrapper")):
+        return None
+    payload = _SPACE_RE.sub(" ", matched.group("payload")).strip(" |:-–—")
+    return DatedEventSlot(
+        wrapper=_SPACE_RE.sub(" ", matched.group("wrapper")).strip(),
+        payload=payload,
+        stamp=matched.group("stamp"),
+        empty=not payload or int(matched.group("year")) >= DATED_SLOT_SENTINEL_YEAR,
+    )
+
+
 def descriptive_event_family(value: object, category: object = "") -> str:
     """Classify one unnumbered event label without granting a stable identity."""
 
@@ -253,4 +299,4 @@ def is_same_event_presentation(
     )
 
 
-__all__ = ["descriptive_event_family", "event_slot_identity", "exact_text_key", "is_same_event_presentation", "is_same_event_slot"]
+__all__ = ["DatedEventSlot", "dated_event_slot", "descriptive_event_family", "event_slot_identity", "exact_text_key", "is_same_event_presentation", "is_same_event_slot"]
