@@ -79,6 +79,47 @@ def heading_identity(
     return " ".join(words)
 
 
+_STRONG_DECORATION = "#*=~─━═"
+_STRONG_HEADING_RE = re.compile(
+    rf"\A[{re.escape(_STRONG_DECORATION)}]{{3,}}\s*(?P<label>.*?)\s*"
+    rf"[{re.escape(_STRONG_DECORATION)}]{{3,}}\Z"
+)
+_HEADING_MARKET_PREFIX_RE = re.compile(r"\A\|?\s*[^\W\d_]{2,4}\s*[|:]\s*")
+
+
+def decorated_heading_label(name: object) -> str | None:
+    """Return the label of an unmistakable decorated divider row, or ``None``.
+
+    Only presentation is decided here: unlike :func:`heading_identity` the
+    category need not repeat the label, so the result must never approve a
+    mapping or alter stream identity.  Both sides need at least three strong
+    decoration characters (``#``, ``*``, ``=``, ``~`` or box lines); one
+    leading market prefix such as ``BG:`` is allowed.  Labels with digits
+    (other than 4K, 8K and 24/7), markup, URLs or adult terms are rejected.
+    """
+
+    normalized = _normalized(name, 300)
+    if not normalized or _ADULT_RE.search(normalized):
+        return None
+    for candidate in (normalized, _HEADING_MARKET_PREFIX_RE.sub("", normalized, count=1)):
+        matched = _STRONG_HEADING_RE.fullmatch(candidate)
+        if matched is None:
+            continue
+        label = matched.group("label").strip()
+        if not 2 <= len(label) <= 100 or any(
+            character.isdigit() for character in _NUMERIC_GROUP_RE.sub("", label)
+        ):
+            return None
+        if any(
+            not (character.isalnum() or character.isspace() or character in "&+|/")
+            for character in label
+        ):
+            return None
+        words = _WORDS_RE.findall(label)
+        return " ".join(re.sub(r"\s+", "", word) for word in words) or None
+    return None
+
+
 def is_same_group_heading(
     old_name: object,
     new_name: object,
@@ -145,6 +186,7 @@ def is_machine_group_heading(row: Mapping[str, object]) -> bool:
 
 
 __all__ = [
-    "BRAND_TITLE", "HEADING_CLASSIFICATION_REASON", "HEADING_LEGACY_CLASSIFICATION_REASON", "heading_identity",
+    "BRAND_TITLE", "HEADING_CLASSIFICATION_REASON", "HEADING_LEGACY_CLASSIFICATION_REASON",
+    "decorated_heading_label", "heading_identity",
     "is_same_group_heading", "is_machine_group_heading",
 ]

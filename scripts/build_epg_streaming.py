@@ -862,12 +862,26 @@ def infer_religions(text: str, genre: str) -> list[str]:
     return list(dict.fromkeys(found)) or ["general_spirituality"]
 
 
+_RADIO_ROLE_RE = re.compile(
+    # "AM" alone is not radio evidence: providers use "|AM|" for the Americas
+    # region and "9:00 AM" for event clocks.  Accept an AM band only with a
+    # frequency (for example "1010 AM"), never after a clock separator.
+    r"\bradio\b|(?<![|\w])fm(?![|\w])|(?<![:\d.])\b\d{3,4}\s*am\b"
+)
+
+
 def infer_role(text: str) -> str:
     folded = text.casefold()
-    if re.search(r"\b(?:radio|fm|am)\b", folded):
+    dated_slot = any(
+        provider_event_slots.dated_event_slot(line) is not None
+        for line in text.splitlines()
+    )
+    if not dated_slot and _RADIO_ROLE_RE.search(folded):
         return "radio"
     if re.search(r"\b(?:ppv|pay per view)\b", folded):
         return "ppv"
+    if dated_slot:
+        return "event"
     if re.search(r"\b(?:event|stream|feed|slot)\s*\d+\b|\bvs\.?\b", folded):
         return "event"
     if re.search(r"\b(?:\+1|plus one|timeshift)\b", folded):
@@ -1992,6 +2006,18 @@ _SYNTHETIC_LANGUAGE_NAMES = (
     "english",
 )
 _SYNTHETIC_ACRONYMS = {
+    "abc": "ABC",
+    "atp": "ATP",
+    "cbs": "CBS",
+    "fifa": "FIFA",
+    "ncaa": "NCAA",
+    "nbc": "NBC",
+    "uefa": "UEFA",
+    "ufc": "UFC",
+    "wnba": "WNBA",
+    "wsl": "WSL",
+    "wta": "WTA",
+    "wwe": "WWE",
     "am": "AM",
     "bbc": "BBC",
     "ca": "CA",
@@ -2042,13 +2068,34 @@ _SYNTHETIC_GENRE_LABELS = {
 }
 
 
+def _mixed_case_word(match: re.Match[str]) -> str:
+    word = match.group(0)
+    letters = re.sub(r"[`'’]", "", word)
+    if len(letters) >= 5 and letters.isalpha() and letters.isupper():
+        return word[:1] + word[1:].lower()
+    return word[:1].upper() + word[1:]
+
+
 def _smart_synthetic_title(value: object) -> str:
     """Render provider text readably without adding facts not in that text."""
 
     text = clean_text(value, 180)
     if not text:
         return ""
-    titled = text.title()
+    if any(character.islower() for character in text):
+        # A mixed-case provider name already spells its brands and acronyms
+        # (``CBS Reality``, ``UltraTV``); only raise each word's first letter.
+        # Longer all-capital words are shouting, not acronyms, and may come
+        # from an all-capital provider name that gained a word here
+        # (``HINDI Movies``), so they are title-cased.
+        titled = re.sub(
+            r"[^\W_][\w`'’]*",
+            _mixed_case_word,
+            text,
+        )
+    else:
+        titled = text.title()
+        titled = re.sub(r"(?<=\w[`'’])S\b", "s", titled)
     for word, replacement in _SYNTHETIC_ACRONYMS.items():
         titled = re.sub(
             rf"(?<![\w]){re.escape(word)}(?![\w])",
@@ -2058,7 +2105,7 @@ def _smart_synthetic_title(value: object) -> str:
         )
     for connector in (
         "an", "and", "at", "by", "for", "in", "of", "on", "the", "to",
-        "vs", "with", "x",
+        "v", "vs", "with", "x",
     ):
         titled = re.sub(
             rf"(?<=\s){connector}(?=\s)", connector, titled, flags=re.I
@@ -2079,7 +2126,9 @@ def _smart_synthetic_title(value: object) -> str:
 def _clean_synthetic_channel_label(value: object) -> str:
     """Remove provider slot/quality decoration while retaining real event text."""
 
-    text = unicodedata.normalize("NFKC", clean_text(value, 300))
+    text = unicodedata.normalize(
+        "NFKC", clean_text(value, 300).replace("\u24e7", " ")
+    )
     text = re.sub(r"[#*_]{2,}", " ", text)
     text = re.sub(
         r"\[(?:live[\s_-]*event|event|live|4k|uhd|fhd|hd|sd|hevc|"
@@ -2090,10 +2139,15 @@ def _clean_synthetic_channel_label(value: object) -> str:
     )
     text = re.sub(
         r"\((?:live[\s_-]*event|event|all\s+day\s+one\s+movie|"
-        r"4k|uhd|fhd|hd|sd|hevc)\)",
+        r"4k|uhd|fhd|hd|sd|hevc|local)\)",
         " ",
         text,
         flags=re.I,
+    )
+    # Codec/quality tags written as `` -HD`` or ``''hevc h.265''``.
+    text = re.sub(r"\s-(?:4K|UHD|FHD|HD|SD)\b", " ", text, flags=re.I)
+    text = re.sub(
+        r"(?:''|\")\s*(?:hevc|h\.?26[45])[^'\"]{0,20}(?:''|\")", " ", text, flags=re.I
     )
     text = clean_text(text, 300)
     route = (
@@ -2181,6 +2235,83 @@ def _clean_synthetic_channel_label(value: object) -> str:
     return clean_text(text.strip(" |:-–—"), 180)
 
 
+# Upper-case tokens that look like a market prefix but are channel brands or
+# leagues; ``ESPN: ...`` or ``NFL | ...`` keep the token in the title.
+_MARKET_WRAPPER_BRANDS = frozenset({
+    "ABC", "ACC", "AFL", "AMC", "BBC", "BBL", "BEIN", "BTN", "CBC", "CBS",
+    "CNBC", "CNN", "DAZN", "ESPN", "FIFA", "FOX", "HBO", "HGTV", "ITV", "MLB",
+    "MLS", "MTV", "NBA", "NBC", "NFL", "NHL", "NRL", "PPV", "RAI", "RTE",
+    "SEC", "SKY", "SONY", "STAR", "TBS", "TLC", "TNT", "TSN", "TVP", "UEFA",
+    "UFC", "WWE", "ZEE",
+})
+_MARKET_WRAPPER_RES = (
+    # ``.UK = Nation Radio``
+    re.compile(r"^\.[A-Z]{2,3}\s*=\s*(?=\S)"),
+    # ``[UK] Channel`` / ``|NO| Channel``
+    re.compile(r"^\[\s*[A-Z]{2,4}\s*\]\s*(?:\|{1,2}|:)?\s*(?=\S)"),
+    re.compile(r"^\|\s*[A-Z]{2,4}\s*\|\s*(?=\S)"),
+)
+_MARKET_WRAPPER_TOKEN_RE = re.compile(
+    r"^\s*(?P<token>[A-Z]{2,4}(?:-[A-Z]{1,3})?)\s*(?:\|{1,2}|:)\s*(?=\S)"
+)
+# ``(MX) (IZ) Azteca Uno``, ``CA (FR) ICI Tele``, ``IN (TO) Zee Punjabi``.
+_PAREN_MARKET_WRAPPER_RE = re.compile(
+    r"^(?:[A-Z]{2,3}\s+)?(?:\(\s*[A-Z]{2,4}\s*\)\s*){1,2}(?=[^\s(|:\-])"
+)
+_PLATFORM_SEGMENT_RE = re.compile(
+    r"^(?P<platform>[^\s|]{2,20})\s*\|\s*(?P<rest>[^|]{1,160})$"
+)
+_QUALITY_ONLY_RE = re.compile(
+    r"^\s*(?:(?:4K|UHD|FHD|HD|SD|HEVC|H\.?26[45]|1080P?|2160P?)\s*)+$", re.I
+)
+
+
+def strip_provider_market_wrapper(value: object) -> str:
+    """Remove one provider market prefix and a following platform segment.
+
+    ``IT:  SKY CALCIO 1 HD`` -> ``SKY CALCIO 1 HD``;
+    ``PL | PolsatBoxGo | Polsat HD`` -> ``Polsat HD``;
+    ``NPL | METV  | HD`` -> ``METV``.  The market token must be written in
+    capitals in the provider name and be followed by ``:`` or ``|``; brand
+    and league tokens (``ESPN:``, ``NFL |``) are kept.  The platform segment
+    is dropped only after a market prefix, when exactly one more segment
+    follows it.
+    """
+
+    text = unicodedata.normalize("NFKC", str(value or "")).strip()
+    original = text
+    for pattern in _MARKET_WRAPPER_RES:
+        text = pattern.sub("", text, count=1)
+    if text == original:
+        matched = _MARKET_WRAPPER_TOKEN_RE.match(text)
+        if matched and matched.group("token") not in _MARKET_WRAPPER_BRANDS:
+            text = text[matched.end():]
+    if text == original:
+        matched = _PAREN_MARKET_WRAPPER_RE.match(text)
+        if matched and not any(
+            token in _MARKET_WRAPPER_BRANDS
+            for token in re.findall(r"[A-Z]{2,4}", matched.group(0))
+        ):
+            text = text[matched.end():]
+    if text == original:
+        return original
+    # A trailing market code segment: ``SPORT KLUB 3 | HR``.
+    text = re.sub(r"\s*\|\s*[A-Z]{2,3}\s*$", "", text.strip())
+    segments = _PLATFORM_SEGMENT_RE.fullmatch(text.strip())
+    if segments:
+        rest = segments.group("rest").strip()
+        # A trailing quality or market code (``| HD``, ``| SI``) decorates the
+        # first segment; otherwise the first segment is the platform.
+        text = (
+            segments.group("platform")
+            if _QUALITY_ONLY_RE.fullmatch(rest) or re.fullmatch(r"[A-Z]{2,3}", rest)
+            else rest
+        )
+    # Provider genre tags glued to the name: ``Musical,Vostok TV``.
+    text = re.sub(r"^[A-Z][a-z]{2,14},(?=\S)", "", text.strip())
+    return text.strip() or original
+
+
 _SYNTHETIC_PROGRAMME_CLASSES = (
     "adult",
     "groupHeader",
@@ -2210,6 +2341,7 @@ def _synthetic_event_like(row: MappingRow) -> bool:
         or bool(provider_event_slots.descriptive_event_family(
             row.channel_name, row.category_name
         ))
+        or provider_event_slots.dated_event_slot(row.channel_name) is not None
         or row.metadata.genre == "events"
         or row.metadata.channel_role in {"event", "ppv"}
         or "ppv.events" in epg_id
@@ -2251,7 +2383,10 @@ def synthetic_programme_classification(row: MappingRow) -> str:
 
     if row.metadata.genre == "adult" or row.metadata.content_rating == "adult":
         return "adult"
-    if row.runtime_synthetic_reason == GROUP_HEADER_RUNTIME_REASON:
+    if (
+        row.runtime_synthetic_reason == GROUP_HEADER_RUNTIME_REASON
+        or provider_presentation.decorated_heading_label(row.channel_name)
+    ):
         return "groupHeader"
     if _synthetic_event_like(row):
         return "event"
@@ -2296,10 +2431,86 @@ def decode_synthetic_event_title(
     identity = provider_event_slots.event_slot_identity(
         row.channel_name, row.category_name
     )
+    dated = provider_event_slots.dated_event_slot(row.channel_name)
+    if dated is not None and (dated.empty or identity is None):
+        return _decode_dated_event_slot(
+            dated, row, reference_epoch=reference_epoch
+        )
     decoded = provider_event_guide.parse_provider_event(
         row.channel_name,
         reference_epoch=reference_epoch,
         family=identity[0] if identity else "",
+        category=row.category_name,
+        naive_iso_timezone=PROVIDER_EVENT_NAIVE_ISO_TIMEZONES.get(row.server_id, ""),
+    )
+    return (
+        decoded if decoded.timing_status in {"no_event", "off_air", "tba"}
+        else replace(decoded, name=_smart_synthetic_title(decoded.name))
+    )
+
+
+# Markets whose dated slot clocks are known not to follow the legacy Eastern
+# assumption for parenthesized provider stamps.  Their times fail closed.
+_DATED_SLOT_UNCERTAIN_CLOCK_RE = re.compile(r"^\(?\s*AU\s*\)?(?=\s|\(|$)", re.I)
+# Any provider wall clock is within this many hours of UTC.
+_MAX_UTC_OFFSET_HOURS = 14
+
+
+def _dated_slot_payload_text(payload: str) -> str:
+    """Undo the provider's underscore separators without adding words."""
+
+    text = re.sub(r"(?<=\w)_\s+", ", ", payload)
+    text = re.sub(r"\s+_\s+", " - ", text)
+    return clean_text(text, 400)
+
+
+def _decode_dated_event_slot(
+    dated: "provider_event_slots.DatedEventSlot",
+    row: MappingRow,
+    *,
+    reference_epoch: int,
+) -> SyntheticEventTitle:
+    """Decode ``WRAPPER | payload (YYYY-MM-DD HH:MM:SS)`` slot names.
+
+    The slot wrapper (market, service and slot number) is presentation only.
+    An empty payload or the provider's far-future sentinel date means the slot
+    has no event.  Clocks for markets with known non-Eastern stamps never get
+    an epoch unless the date is in the past in every time zone, in which case
+    the event is certainly over.
+    """
+
+    if dated.empty:
+        return SyntheticEventTitle(
+            "No Event Scheduled",
+            timing_status="no_event",
+            timing_evidence="provider_empty_slot",
+        )
+    payload = _dated_slot_payload_text(dated.payload)
+    if _DATED_SLOT_UNCERTAIN_CLOCK_RE.match(dated.wrapper):
+        name = _smart_synthetic_title(
+            provider_event_guide.parse_provider_event(
+                payload, reference_epoch=reference_epoch
+            ).name
+        )
+        naive = datetime.strptime(dated.stamp, "%Y-%m-%d %H:%M:%S").replace(
+            tzinfo=timezone.utc
+        )
+        latest_end = int(naive.timestamp()) + (
+            _MAX_UTC_OFFSET_HOURS + provider_event_guide.MAX_EXPLICIT_EVENT_SECONDS // 3600
+        ) * 3600
+        if latest_end < reference_epoch:
+            return SyntheticEventTitle(
+                name,
+                start_epoch=int(naive.timestamp()) - _MAX_UTC_OFFSET_HOURS * 3600,
+                time_label=f"{naive.strftime('%b')} {naive.day}, {naive.year} (provider local time)",
+                explicit_end_epoch=latest_end - provider_event_guide.MAX_EXPLICIT_EVENT_SECONDS,
+                timing_status="scheduled",
+                timing_evidence="provider_date_past_in_every_timezone",
+            )
+        return SyntheticEventTitle(name, timing_evidence="unknown_timezone")
+    decoded = provider_event_guide.parse_provider_event(
+        f"{payload} ({dated.stamp})",
+        reference_epoch=reference_epoch,
         category=row.category_name,
         naive_iso_timezone=PROVIDER_EVENT_NAIVE_ISO_TIMEZONES.get(row.server_id, ""),
     )
@@ -2388,6 +2599,8 @@ def synthetic_programme_title(
             channel_label,
             flags=re.I,
         )
+    if programme_class in {"channelName", "continuous24x7", "movie", "musicChoice"}:
+        channel_label = strip_provider_market_wrapper(channel_label)
     title = _clean_synthetic_channel_label(channel_label)
     if programme_class == "artist":
         language_pattern = "|".join(_SYNTHETIC_LANGUAGE_NAMES)
