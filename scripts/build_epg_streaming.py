@@ -4307,6 +4307,153 @@ def schedule_quality(stats: ScheduleStats | None, source_key: str) -> tuple[int,
     )
 
 
+def usable_epgshare_schedule_ids(
+    connection: sqlite3.Connection, wanted: Iterable[str], *, now_epoch: int,
+) -> set[str]:
+    """Return selected EPGShare IDs with a real current-or-upcoming schedule.
+
+    A schedule qualifies only with at least two informative programme slots,
+    two distinct titles, and coverage that starts by and lasts past now + 6 h.
+    Reuses the normal placeholder classifier on already selected rows; this
+    reads no source XML and performs no network I/O.
+    """
+    wanted = sorted(set(wanted))
+    if not wanted:
+        return set()
+    from epg_catalog_stream import informative_programme_title
+    evidence: dict[str, dict[str, Any]] = {}
+    for offset in range(0, len(wanted), 500):
+        chunk = wanted[offset:offset + 500]
+        placeholders = ",".join("?" for _ in chunk)
+        for channel, start, stop, title in connection.execute(
+            "SELECT channel_key,start_epoch,stop_epoch,title FROM programmes "
+            "WHERE source_key='epgshare01' "
+            f"AND channel_key IN ({placeholders}) AND stop_epoch > ? AND start_epoch < ?",
+            (*chunk, now_epoch, now_epoch + 72 * 3600),
+        ):
+            if (not informative_programme_title(title) or not 0 < stop - start <= 86400
+                    or stop > now_epoch + 96 * 3600):
+                continue
+            item = evidence.setdefault(channel, {"slots": set(), "titles": set(), "first": start, "last": stop})
+            if len(item["slots"]) < 8:
+                item["slots"].add((start, stop))
+            if len(item["titles"]) < 2:
+                item["titles"].add(clean_text(title, 2000).casefold())
+            item["first"] = min(item["first"], start)
+            item["last"] = max(item["last"], stop)
+    return {channel for channel, item in evidence.items()
+            if len(item["slots"]) >= 2 and len(item["titles"]) >= 2
+            and item["first"] <= now_epoch + 6 * 3600 and item["last"] >= now_epoch + 6 * 3600}
+
+
+_REUSE_MARKET_RE = re.compile(
+    r"^\s*\(?([a-z]{2,4}(?:-[a-z]{2,5})?)\)?\s*(?::|\|+|\s-\s)\s*(.+)$"
+)
+_REUSE_QUALITY_TOKENS = frozenset({
+    "hd", "fhd", "uhd", "sd", "4k", "8k", "hevc", "h265", "h264", "hdr",
+    "1080p", "720p", "50fps", "60fps",
+})
+_REUSE_DONOR_ACTIONS = frozenset({"AUTO_EPGSHARE", "MANUAL", "APPROVED"})
+_REUSE_ROLES = frozenset({"linear", "unknown"})
+
+
+def same_name_reuse_key(channel_name: str) -> tuple[str, str] | None:
+    """Return a (market, name) identity key, or None when it is not safe.
+
+    Only a leading market code, case, separators and trailing picture-quality
+    words are treated as presentation. '+', digits and every other word stay,
+    so ITV +1, ITV 1 and ITV 2 remain different channels.
+    """
+    text = unicodedata.normalize("NFKC", str(channel_name or "")).casefold()
+    match = _REUSE_MARKET_RE.match(text)
+    if not match:
+        return None
+    market, name = match.group(1).upper(), match.group(2)
+    name = re.sub(r"[_|]+", " ", name)
+    name = re.sub(r"\+", " + ", name)
+    name = re.sub(r"[()\[\].,:;'\"!?*#~-]+", " ", name)
+    tokens = name.split()
+    while tokens and tokens[-1] in _REUSE_QUALITY_TOKENS:
+        tokens.pop()
+    if not tokens or not any(c.isalpha() for c in "".join(tokens)):
+        return None
+    core = " ".join(tokens)
+    if len(core.replace(" ", "")) < 3:
+        return None
+    return market, core
+
+
+def apply_same_name_guide_reuse(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *, now_epoch: int,
+) -> tuple[list[MappingRow], dict[str, int]]:
+    """Give machine-chosen placeholder rows the real schedule of a same-named channel.
+
+    A row qualifies only when all of these hold:
+      * it is an enabled AUTO_DUMMY placeholder (never a reviewer's choice),
+        linear or unknown role, not an event slot, group header, runtime
+        fallback or quarantined row;
+      * its (market, name) key matches enabled real EPGShare mappings that
+        all agree on exactly one schedule;
+      * that schedule passes the same current-and-upcoming programme gate used
+        for reviewed connections.
+    The private Sheet mapping is not changed; this is a build-time projection.
+    """
+    donors: dict[tuple[str, str], set[tuple[str, str, str]]] = {}
+    for row in rows:
+        if (not row.runtime_eligible or row.uses_local_synthetic
+                or row.source_key != "epgshare01"
+                or row.action.upper() not in _REUSE_DONOR_ACTIONS
+                or row.metadata.channel_role not in _REUSE_ROLES
+                or row.reason in RESERVED_EFFECTIVE_QUARANTINE_REASONS):
+            continue
+        key = same_name_reuse_key(row.channel_name)
+        if key is not None:
+            donors.setdefault(key, set()).add((row.epg_feed, row.epg_id, row.runtime_epg_id))
+    unique = {key: next(iter(values)) for key, values in donors.items() if len(values) == 1}
+    stats = {"consideredRows": 0, "connectedRows": 0, "ambiguousRows": 0,
+             "noCurrentScheduleRows": 0}
+    candidates: list[tuple[int, tuple[str, str, str]]] = []
+    for index, row in enumerate(rows):
+        if (not row.enabled or row.action.upper() != "AUTO_DUMMY"
+                or row.requested_source != "dummy" or row.runtime_synthetic_reason
+                or row.reason in RESERVED_EFFECTIVE_QUARANTINE_REASONS
+                or row.metadata.channel_role not in _REUSE_ROLES
+                or _synthetic_event_like(row)
+                or provider_presentation.decorated_heading_label(row.channel_name)):
+            continue
+        key = same_name_reuse_key(row.channel_name)
+        if key is None or key not in donors:
+            continue
+        stats["consideredRows"] += 1
+        if key not in unique:
+            stats["ambiguousRows"] += 1
+            continue
+        candidates.append((index, unique[key]))
+    usable = usable_epgshare_schedule_ids(
+        connection, {runtime or epg_id for _, (_, epg_id, runtime) in candidates},
+        now_epoch=now_epoch,
+    )
+    output = list(rows)
+    for index, (feed, epg_id, runtime) in candidates:
+        if (runtime or epg_id) not in usable:
+            stats["noCurrentScheduleRows"] += 1
+            continue
+        row = output[index]
+        output[index] = replace(
+            row, action="AUTO_EPGSHARE", requested_source="epgshare01",
+            effective_source="epgshare01", epg_feed=feed, epg_id=epg_id,
+            runtime_epg_id=runtime, runtime_synthetic_reason="",
+            metadata_evidence={**row.metadata_evidence, "guideReuse": {
+                "method": "same-market-same-name-unique-real-mapping",
+                "programmeGate": "CURRENT_OR_UPCOMING_WITHIN_6H",
+                "minimumInformativeIntervals": 2, "minimumDistinctTitles": 2,
+                "minimumFutureCoverageHours": 6,
+            }},
+        )
+        stats["connectedRows"] += 1
+    return output, stats
+
+
 def apply_reviewed_guide_connections(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
     now_epoch: int, provider_links: Mapping[tuple[str, str], Mapping[str, Any]],
@@ -4322,30 +4469,7 @@ def apply_reviewed_guide_connections(
     )
     if not wanted:
         return list(rows), []
-    # Reuse the normal placeholder classifier on the small set of already
-    # selected schedules. This reads no source XML and performs no network I/O.
-    from epg_catalog_stream import informative_programme_title
-    placeholders = ",".join("?" for _ in wanted)
-    evidence: dict[str, dict[str, Any]] = {}
-    for channel, start, stop, title in connection.execute(
-        "SELECT channel_key,start_epoch,stop_epoch,title FROM programmes "
-        "WHERE source_key='epgshare01' "
-        f"AND channel_key IN ({placeholders}) AND stop_epoch > ? AND start_epoch < ?",
-        (*sorted(wanted), now_epoch, now_epoch + 72 * 3600),
-    ):
-        if (not informative_programme_title(title) or not 0 < stop - start <= 86400
-                or stop > now_epoch + 96 * 3600):
-            continue
-        item = evidence.setdefault(channel, {"slots": set(), "titles": set(), "first": start, "last": stop})
-        if len(item["slots"]) < 8:
-            item["slots"].add((start, stop))
-        if len(item["titles"]) < 2:
-            item["titles"].add(clean_text(title, 2000).casefold())
-        item["first"] = min(item["first"], start)
-        item["last"] = max(item["last"], stop)
-    usable = {channel for channel, item in evidence.items()
-              if len(item["slots"]) >= 2 and len(item["titles"]) >= 2
-              and item["first"] <= now_epoch + 6 * 3600 and item["last"] >= now_epoch + 6 * 3600}
+    usable = usable_epgshare_schedule_ids(connection, wanted, now_epoch=now_epoch)
     output: list[MappingRow] = []
     audit: list[dict[str, Any]] = []
     for row in rows:
@@ -6880,6 +7004,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             rows, connection, now_epoch=generated_at, provider_links=provider_links,
         )
         rows, shared_link_rows = provider_guide_links.apply_shared_playlist_aliases(rows, provider_links)
+        rows, same_name_reuse = apply_same_name_guide_reuse(rows, connection, now_epoch=generated_at)
+        source_provenance["sameNameGuideReuse"] = same_name_reuse
+        print(
+            "Reused same-name real schedules for "
+            f"{same_name_reuse['connectedRows']:,} placeholder channel(s); "
+            f"{same_name_reuse['ambiguousRows']:,} ambiguous and "
+            f"{same_name_reuse['noCurrentScheduleRows']:,} without a current schedule were left as placeholders.",
+            flush=True,
+        )
         if "providerPlaylistLinks" in source_provenance:
             source_provenance["providerPlaylistLinks"]["sharedIdRowsBoundToSameSchedule"] = shared_link_rows
         source_provenance["reviewedGuideConnections"] = {
