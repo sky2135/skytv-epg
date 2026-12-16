@@ -125,13 +125,27 @@ class NativePanelRetryTests(unittest.TestCase):
             self.assertFalse((Path(cache) / "server_3.cooldown.json").exists())
 
     def test_permanent_http_errors_stop_without_retry_or_synthetic_eligibility(self):
-        for status in (400, 401, 403, 404, 410):
+        for status in (400, 404, 410):
             with self.subTest(status=status):
                 first = self.response(status)
                 session, sleep, error, _ = self.download([first])
                 self.assertIsInstance(error, epg.BuildError)
                 self.assertNotIsInstance(error, epg.PanelSourceUnavailable)
                 self.assertIn(f"HTTP {status}", str(error))
+                session.get.assert_called_once()
+                first.close.assert_called_once()
+                session.close.assert_called_once()
+                sleep.assert_not_called()
+
+    def test_access_refused_is_unavailable_without_retry_or_cooldown(self):
+        for status in (401, 403):
+            with self.subTest(status=status):
+                first = self.response(status)
+                session, sleep, error, _ = self.download([first])
+                self.assertIsInstance(error, epg.PanelSourceUnavailable)
+                self.assertEqual(error.last_result, f"HTTP {status}")
+                self.assertEqual(error.attempts, 1)
+                self.assertIsNone(error.next_attempt_at)
                 session.get.assert_called_once()
                 first.close.assert_called_once()
                 session.close.assert_called_once()

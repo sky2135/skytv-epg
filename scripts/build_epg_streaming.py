@@ -3528,6 +3528,10 @@ def panel_payload_is_non_xmltv(prefix: bytes) -> bool:
 
 PANEL_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 PANEL_TRANSIENT_HTTP_STATUSES = frozenset({408, 425, 429})
+# A panel that refuses access (expired or blocked account) is treated as an
+# outage for this run: no retries or cooldown, but the saved guide or truthful
+# placeholders keep the rest of the build publishing.
+PANEL_ACCESS_REFUSED_HTTP_STATUSES = frozenset({401, 403})
 PANEL_MAX_REDIRECTS = 5
 PANEL_REQUEST_TIMEOUT = (25, 300)
 PANEL_RETRY_DELAYS = (15.0, 45.0)
@@ -3777,6 +3781,10 @@ def download_panel_xmltv(
                         )
                         if retry_after is not None:
                             next_attempt_at = math.ceil(now) + retry_after
+                    if last_http_status in PANEL_ACCESS_REFUSED_HTTP_STATUSES:
+                        raise PanelSourceUnavailable(
+                            server_id, last_issue, attempts=attempt,
+                        )
                     if not (
                         500 <= last_http_status <= 599
                         or last_http_status in PANEL_TRANSIENT_HTTP_STATUSES
