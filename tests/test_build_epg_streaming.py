@@ -1128,7 +1128,7 @@ class MappingContractTests(unittest.TestCase):
             response.close.assert_called_once()
         session.close.assert_called_once()
 
-    def test_panel_auth_failure_cannot_enable_runtime_fallback(self) -> None:
+    def test_panel_auth_failure_is_unavailable_without_retry(self) -> None:
         credentials = {
             "SERVER_2_BASE_URL": "https://panel.example/provider",
             "SERVER_2_USERNAME": "fixture-user",
@@ -1150,11 +1150,9 @@ class MappingContractTests(unittest.TestCase):
             ), mock.patch.object(
                 runner.requests, "Session", return_value=session
             ), mock.patch.object(runner.time, "sleep"):
-                with self.assertRaises(runner.BuildError) as caught:
+                with self.assertRaises(runner.PanelSourceUnavailable) as caught:
                     runner.download_panel_xmltv("server_2", destination)
-            self.assertNotIsInstance(
-                caught.exception, runner.PanelSourceUnavailable
-            )
+            self.assertEqual(caught.exception.last_result, "HTTP 401")
             self.assertIn("last result: HTTP 401", str(caught.exception))
             self.assertFalse(destination.exists())
         self.assertEqual(session.get.call_count, 1)
