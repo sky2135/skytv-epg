@@ -135,3 +135,9 @@ that every optional detail failure has the same cause; recovering provider facts
 requires an authenticated endpoint that satisfies the configured transport contract.
 The diagnostic now reports only fixed redirect decisions/reasons and boolean
 constraints, with no raw redirect URL, path, host or query.
+
+The enrichment run of December 17, 2026 (`50105383947`) refused all 40 Server 1
+lookups the same way. Same-origin path changes are now followed with the
+original credentials and request keys (which a Location can never rewrite), and
+each redirect is counted by a fixed class and target-path label so the next run
+shows whether anything is still refused and why.

@@ -186,6 +186,8 @@ class ServerConfig:
     base_url: str
     username: str
     password: str
+    # Exact extra hosts the operator vetted to receive credentialed redirects.
+    redirect_hosts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -282,6 +284,7 @@ def load_server_config(server_id: str, *, allow_insecure_http: bool) -> ServerCo
         ),
         username=username,
         password=password,
+        redirect_hosts=parse_redirect_hosts(os.environ.get(prefix + "REDIRECT_HOSTS", "")),
     )
 
 
@@ -394,6 +397,7 @@ def _request_panel_json_once(
     item_id: str = "",
     maximum_bytes: int | None = None,
     budget: DownloadBudget | None = None,
+    redirect_observer=None,
 ) -> Any:
     if action not in {*ACTION_FILE_NAMES, "get_vod_info", "get_series_info"}:
         raise CatalogBuildError(f"{config.server_id}: unsupported provider action.")
@@ -428,7 +432,13 @@ def _request_panel_json_once(
         try:
             if redirect_count == 4:
                 raise CatalogBuildError(f"{config.server_id}: too many provider redirects.")
-            endpoint = _safe_panel_redirect(endpoint, response.headers.get("Location", ""), params)
+            endpoint, params = _safe_panel_redirect(
+                endpoint,
+                response.headers.get("Location", ""),
+                params,
+                allowed_hosts=(*config.redirect_hosts, urlsplit(config.base_url).hostname or ""),
+                observer=redirect_observer,
+            )
         except (ValueError, CatalogBuildError):
             raise CatalogBuildError(f"{config.server_id}: unsafe provider redirect refused.") from None
         finally:
@@ -484,33 +494,199 @@ def _request_panel_json_once(
     return payload
 
 
-def _safe_panel_redirect(endpoint: str, location: str, params: Mapping[str, str]) -> str:
-    """Permit only a same-host API redirect with the identical original query.
+# Query keys that select the account or the requested record. A redirect may
+# repeat them unchanged, but can never rewrite them.
+PANEL_PROTECTED_QUERY_KEYS = frozenset({"username", "password", "action", "vod_id", "series_id"})
+# Only fixed key names are ever reported; every other key is just counted.
+PANEL_REPORTABLE_QUERY_KEYS = ("token", "output", "type", "lang", "format", "ts")
+PANEL_REDIRECT_ACCEPTED = frozenset({
+    "same_url", "scheme_upgrade", "same_origin_path", "configured_host",
+})
+PANEL_REDIRECT_CLASSES = PANEL_REDIRECT_ACCEPTED | {
+    "invalid_location", "unsupported_scheme", "scheme_downgrade", "user_info", "fragment",
+    "ambiguous_query", "credential_rewrite", "request_rewrite", "port_change",
+    "insecure_configured_host", "other_host_same_parent", "other_host",
+}
+PANEL_REDIRECT_PATH_CLASSES = frozenset({"same", "api_elsewhere", "php_script", "root", "other", "unknown"})
+_REDIRECT_HOST = re.compile(r"(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*")
 
-    Credentials are supplied afresh as the original structured parameters. The
-    Location header can neither select another action nor rewrite an account.
+
+@dataclass(frozen=True)
+class PanelRedirect:
+    """A redirect decision. ``kind``/``path_class`` are fixed, non-secret labels."""
+
+    kind: str
+    path_class: str = "unknown"
+    url: str = ""
+    params: tuple[tuple[str, str], ...] = ()
+
+    @property
+    def allowed(self) -> bool:
+        return self.kind in PANEL_REDIRECT_ACCEPTED
+
+
+def parse_redirect_hosts(value: object) -> tuple[str, ...]:
+    """Exact extra panel hosts an operator vetted for credentialed redirects."""
+    hosts: list[str] = []
+    for raw in str(value or "").replace(";", ",").split(","):
+        host = raw.strip().rstrip(".").casefold()
+        if not host:
+            continue
+        try:
+            host = host.encode("idna").decode("ascii")
+        except UnicodeError:
+            raise CatalogBuildError("A provider redirect host is invalid.") from None
+        if not _REDIRECT_HOST.fullmatch(host) or host.replace(".", "").isdigit() and host.count(".") != 3:
+            raise CatalogBuildError("A provider redirect host is invalid.")
+        if host not in hosts:
+            hosts.append(host)
+    if len(hosts) > 8:
+        raise CatalogBuildError("Too many provider redirect hosts.")
+    return tuple(hosts)
+
+
+def _effective_port(parts) -> int:
+    port = parts.port
+    return port if port is not None else (443 if parts.scheme == "https" else 80)
+
+
+def _redirect_path_class(original_path: str, target_path: str) -> str:
+    if target_path == original_path:
+        return "same"
+    leaf = target_path.rsplit("/", 1)[-1].casefold()
+    if leaf in {"player_api.php", "panel_api.php"}:
+        return "api_elsewhere"
+    if leaf.endswith(".php"):
+        return "php_script"
+    if target_path in {"", "/"}:
+        return "root"
+    return "other"
+
+
+def _parent_domain(host: str) -> str:
+    labels = host.split(".")
+    return ".".join(labels[-2:]) if len(labels) >= 2 and not host.replace(".", "").isdigit() else host
+
+
+def classify_panel_redirect(
+    endpoint: str,
+    location: object,
+    params: Mapping[str, str],
+    *,
+    allowed_hosts: Sequence[str] = (),
+) -> PanelRedirect:
+    """Classify one credentialed panel redirect without retaining URL text.
+
+    Accepted classes stay on hosts that already receive the credentials: the
+    current origin (any path, or an http->https upgrade from 80 to 443) or an
+    exact operator-vetted host over HTTPS. The account and request keys are always the original
+    structured parameters; a Location may repeat them but never change them.
+    Extra Location query keys (for example a panel token) are kept. A different
+    host, a downgrade, user-info or an ambiguous query is refused.
     """
-    if not isinstance(location, str) or not location or len(location) > 8192 or any(ord(character) <= 32 for character in location):
-        raise CatalogBuildError("Unsafe provider redirect.")
-    original = urlsplit(endpoint)
-    target = urlsplit(urljoin(endpoint, location))
-    original_port = original.port if original.port is not None else (443 if original.scheme == "https" else 80)
-    target_port = target.port if target.port is not None else (443 if target.scheme == "https" else 80)
+    if (not isinstance(location, str) or not location or len(location) > 8192
+            or any(ord(character) <= 32 or ord(character) == 127 for character in location)):
+        return PanelRedirect("invalid_location")
+    try:
+        original = urlsplit(endpoint)
+        target = urlsplit(urljoin(endpoint, location))
+        original_port, target_port = _effective_port(original), _effective_port(target)
+        original_host = (original.hostname or "").casefold()
+        target_host = (target.hostname or "").casefold()
+    except (ValueError, TypeError, AttributeError):
+        return PanelRedirect("invalid_location")
+    path_class = _redirect_path_class(original.path, target.path)
+    if target.scheme not in {"http", "https"} or not target_host:
+        return PanelRedirect("unsupported_scheme", path_class)
+    if original.scheme == "https" and target.scheme == "http":
+        return PanelRedirect("scheme_downgrade", path_class)
+    if target.username is not None or target.password is not None or "@" in target.netloc:
+        return PanelRedirect("user_info", path_class)
+    if target.fragment:
+        return PanelRedirect("fragment", path_class)
+    try:
+        query = parse_qsl(target.query, keep_blank_values=True, strict_parsing=True,
+                          max_num_fields=16) if target.query else []
+    except (ValueError, TypeError):
+        return PanelRedirect("ambiguous_query", path_class)
+    keys = [key for key, _value in query]
+    if len(keys) != len(set(keys)):
+        return PanelRedirect("ambiguous_query", path_class)
+    for key, value in query:
+        if key in {"username", "password"} and params.get(key) != value:
+            return PanelRedirect("credential_rewrite", path_class)
+        if key in PANEL_PROTECTED_QUERY_KEYS and params.get(key) != value:
+            return PanelRedirect("request_rewrite", path_class)
+    vetted = {host.casefold() for host in allowed_hosts}
     upgrade = original.scheme == "http" and target.scheme == "https"
-    same_port = original_port == target_port or (upgrade and original_port == 80 and target_port == 443)
-    if (
-        target.scheme not in {"http", "https"}
-        or (target.scheme != original.scheme and not upgrade)
-        or not target.hostname or target.hostname.casefold() != (original.hostname or "").casefold()
-        or not same_port or target.username or target.password or target.fragment
-        or target.path != original.path
-    ):
+    if target_host == original_host:
+        if target.scheme == original.scheme and target_port == original_port:
+            kind = "same_url" if target.path == original.path else "same_origin_path"
+        elif upgrade and original_port == 80 and target_port == 443:
+            kind = "scheme_upgrade" if target.path == original.path else "same_origin_path"
+        else:
+            # Another port can be another service; report it, never follow.
+            return PanelRedirect("port_change", path_class)
+    elif target_host in vetted:
+        if target.scheme != "https":
+            return PanelRedirect("insecure_configured_host", path_class)
+        kind = "configured_host"
+    elif _parent_domain(target_host) == _parent_domain(original_host):
+        # Reported only. Without a public-suffix list a shared parent (such
+        # as a dynamic-DNS zone) can belong to someone else.
+        return PanelRedirect("other_host_same_parent", path_class)
+    else:
+        return PanelRedirect("other_host", path_class)
+    merged = dict(params)
+    for key, value in query:
+        merged.setdefault(key, value)
+    netloc = target.hostname if target.port is None else f"{target.hostname}:{target.port}"
+    if ":" in (target.hostname or ""):
+        netloc = f"[{target.hostname}]" + ("" if target.port is None else f":{target.port}")
+    return PanelRedirect(kind, path_class, urlunsplit((target.scheme, netloc, target.path or "/", "", "")),
+                         tuple(merged.items()))
+
+
+def panel_redirect_query_shape(location: object, params: Mapping[str, str]) -> dict[str, Any]:
+    """Describe a Location query with booleans, fixed key names and counts only."""
+    shape: dict[str, Any] = {"keepsCredentials": False, "keepsRequest": False,
+                             "extraKeyCount": 0, "knownExtraKeys": []}
+    try:
+        query = parse_qsl(urlsplit(str(location)).query, keep_blank_values=True,
+                          strict_parsing=False, max_num_fields=16)
+    except (ValueError, TypeError):
+        return shape
+    values = dict(query)
+    shape["keepsCredentials"] = all(values.get(key) == params.get(key) for key in ("username", "password"))
+    shape["keepsRequest"] = all(values.get(key) == params.get(key) for key in params
+                                if key in PANEL_PROTECTED_QUERY_KEYS - {"username", "password"})
+    extras = {key for key in values if key not in PANEL_PROTECTED_QUERY_KEYS}
+    shape["extraKeyCount"] = min(len(extras), 16)
+    shape["knownExtraKeys"] = sorted(extras & set(PANEL_REPORTABLE_QUERY_KEYS))
+    return shape
+
+
+def _safe_panel_redirect(
+    endpoint: str,
+    location: str,
+    params: Mapping[str, str],
+    *,
+    allowed_hosts: Sequence[str] = (),
+    observer=None,
+) -> tuple[str, dict[str, str]]:
+    """Return the next endpoint and structured parameters, or refuse.
+
+    ``observer`` receives only the fixed redirect class and path class.
+    """
+    decision = classify_panel_redirect(endpoint, location, params, allowed_hosts=allowed_hosts)
+    if observer is not None:
+        try:
+            observer(decision.kind, decision.path_class)
+        except Exception:
+            pass
+    if not decision.allowed:
         raise CatalogBuildError("Unsafe provider redirect.")
-    if target.query:
-        query = parse_qsl(target.query, keep_blank_values=True, strict_parsing=True, max_num_fields=8)
-        if len(query) != len(params) or dict(query) != dict(params):
-            raise CatalogBuildError("Unsafe provider redirect.")
-    return urlunsplit((target.scheme, target.netloc, target.path, "", ""))
+    return decision.url, dict(decision.params)
 
 
 def categories_by_id(payload: Any, label: str) -> dict[str, str]:
