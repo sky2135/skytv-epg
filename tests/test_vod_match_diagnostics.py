@@ -61,7 +61,7 @@ class VodMatchDiagnosticTests(unittest.TestCase):
             ([search(candidate(), pages=MAX_SEARCH_PAGES + 1)], "incomplete_search"),
             ([search(candidate(101), candidate(102))], "ambiguous_title_year"),
             ([search(candidate(release=None)), FakeResponse({**movie_details(), "release_date": None})], "title_mismatch"),
-            ([search(candidate(release="2025-10-10"))], "year_mismatch"),
+            ([search(candidate(release="2024-10-10"))], "year_mismatch"),
             ([search(candidate(title="A Different Film")), FakeResponse({**movie_details(), "title": "A Different Film", "release_date": "2026-10-10"})], "title_mismatch"),
         ]
         for number, (responses, expected) in enumerate(cases):

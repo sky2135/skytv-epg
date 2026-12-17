@@ -200,14 +200,16 @@ class SafeMatchingRuleTests(unittest.TestCase):
     def test_missing_year_index_never_uses_unknown_year_cross_kind_or_collision(self):
         for kind, year, collision in (("movie", None, False), ("series", "2025", False), ("movie", "2025", True)):
             with self.subTest(kind=kind, year=year, collision=collision), tempfile.TemporaryDirectory() as directory:
-                client = tmdb.TmdbClient(Path(directory), token="fixture", session=FakeSession(), now=1_800_000_000)
+                client = tmdb.TmdbClient(Path(directory), token="fixture", session=FakeSession(FakeResponse({"page": 1, "total_pages": 0, "total_results": 0, "results": []})), now=1_800_000_000)
                 self.seed(client, kind=kind, year=year)
                 if collision:
                     self.seed(client, identifier="102")
                 source = provider_item("Example Film", tmdbId=None)
                 self.assertIsNone(client.poster_candidate(source, "movie"))
                 self.assertEqual(client.enrich(source, "movie")["matchStatus"], "no_match")
-                self.assertEqual(client.session.calls, [])
+                # Only the undated unique-title search runs; it carries no year.
+                self.assertEqual(len(client.session.calls), 1)
+                self.assertNotIn("year", client.session.calls[0][1]["params"])
 
     def test_missing_year_diagnostic_does_not_claim_year_conflict(self):
         client = self.client(FakeResponse(movie_details()))

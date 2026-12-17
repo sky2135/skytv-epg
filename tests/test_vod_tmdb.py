@@ -144,16 +144,90 @@ class TmdbEnrichmentTests(unittest.TestCase):
         ]
         for payload in (
             {"total_pages": 1, "results": ambiguous},
-            {"total_pages": 1, "results": [{**ambiguous[0], "release_date": "2024-04-03"}]},
+            {"total_pages": 1, "results": [{**ambiguous[0], "release_date": "2023-04-03"}]},
+            # Two same-title works a year either side are a remake pair, not one film.
+            {"total_pages": 1, "results": [{**ambiguous[0], "release_date": "2024-04-03"},
+                                           {**ambiguous[1], "release_date": "2026-06-03"}]},
+            # One year away but another same-title work exists two years away.
+            {"total_pages": 1, "results": [{**ambiguous[0], "release_date": "2024-04-03"},
+                                           {**ambiguous[1], "release_date": "2023-06-03"}]},
         ):
             with self.subTest(payload=payload), tempfile.TemporaryDirectory() as directory:
                 session = FakeSession(FakeResponse(payload))
                 client = tmdb.TmdbClient(Path(directory), token="key", session=session)
                 self.assertEqual(client.enrich({"title": "Example Film", "year": 2025}, "movie")["matchStatus"], "no_match")
                 self.assertEqual(len(session.calls), 1)
-        session = FakeSession()
+        # Without a year, two same-title works of any year are never guessed.
+        session = FakeSession(FakeResponse({"total_pages": 1, "results": [
+            {"id": 101, "title": "Film", "release_date": "1999-01-01"},
+            {"id": 102, "title": "Film", "release_date": "2021-01-01"}]}))
         self.assertEqual(self.client(session).enrich({"title": "Film"}, "movie")["matchStatus"], "no_match")
+        self.assertEqual(len(session.calls), 1)
+        session = FakeSession()
+        self.assertEqual(self.client(session).enrich({"title": "Fil"}, "movie")["matchStatus"], "no_match")
         self.assertFalse(session.calls)
+
+    def test_unique_exact_title_one_year_away_matches_and_reuses_its_cache(self):
+        search = {"total_pages": 1, "results": [
+            {"id": 101, "title": "Example Film", "release_date": "2024-12-27"},
+            {"id": 555, "title": "Unrelated", "release_date": "2025-02-01"}]}
+        details = {**movie_details(101), "release_date": "2024-12-27"}
+        session = FakeSession(FakeResponse(search), FakeResponse(details))
+        client = self.client(session)
+        item = {"title": "Example Film", "year": 2025}
+        result = client.enrich(item, "movie")
+        self.assertEqual((result["matchStatus"], result["tmdbId"]), ("matched_search", "101"))
+        self.assertEqual(client.last_match_diagnostic["reason"], "matched_adjacent_year")
+        self.assertEqual(len(session.calls), 2)
+        # A second run trusts the bound proof without any request.
+        again = self.client(FakeSession())
+        self.assertEqual(again.enrich(item, "movie")["tmdbId"], "101")
+        # The same proof never transfers to a different provider year.
+        other = self.client(FakeSession(FakeResponse({"total_pages": 0, "results": []})))
+        self.assertEqual(other.enrich({"title": "Example Film", "year": 2023}, "movie")["matchStatus"], "no_match")
+
+    def test_adjacent_year_details_must_still_be_one_year_away(self):
+        search = {"total_pages": 1, "results": [{"id": 101, "title": "Example Film", "release_date": "2024-12-27"}]}
+        drifted = {**movie_details(101), "release_date": "2022-01-01"}
+        session = FakeSession(FakeResponse(search), FakeResponse(drifted))
+        self.assertEqual(self.client(session).enrich({"title": "Example Film", "year": 2025}, "movie")["matchStatus"], "no_match")
+
+    def test_adjacent_year_never_reaches_a_rejected_identity(self):
+        self.assertTrue(tmdb._adjacent_year_identity_matches(
+            {"names": ["example film"], "year": "2024", "sourceYear": "2025", "adjacentYearPolicy": 1}, "Example Film", "2025"))
+        for proof, year in (
+            ({"names": ["example film"], "year": "2023", "sourceYear": "2025", "adjacentYearPolicy": 1}, "2025"),
+            ({"names": ["example film"], "year": "2024", "sourceYear": "2026", "adjacentYearPolicy": 1}, "2025"),
+            ({"names": ["example film"], "year": "2024", "sourceYear": "2025"}, "2025"),
+            ({"names": ["other film"], "year": "2024", "sourceYear": "2025", "adjacentYearPolicy": 1}, "2025"),
+            ({"names": ["example film"], "year": "2024", "sourceYear": None, "adjacentYearPolicy": 1}, None),
+        ):
+            with self.subTest(proof=proof):
+                self.assertFalse(tmdb._adjacent_year_identity_matches(proof, "Example Film", year))
+
+    def test_undated_title_matches_only_the_single_work_with_that_title(self):
+        search = {"total_pages": 1, "results": [
+            {"id": 101, "title": "Example Film", "release_date": "2025-04-03"},
+            {"id": 102, "title": "Example Film Returns", "release_date": "2027-01-01"}]}
+        session = FakeSession(FakeResponse(search), FakeResponse(movie_details(101)))
+        client = self.client(session)
+        result = client.enrich({"title": "Example Film"}, "movie")
+        self.assertEqual((result["matchStatus"], result["tmdbId"]), ("matched_search", "101"))
+        self.assertEqual(client.last_match_diagnostic["reason"], "matched_unique_title")
+        self.assertNotIn("year", session.calls[0][1]["params"])
+        self.assertEqual(self.client(FakeSession()).enrich({"title": "Example Film"}, "movie")["tmdbId"], "101")
+
+    def test_undated_title_fails_closed_on_common_titles_and_wrong_details(self):
+        with tempfile.TemporaryDirectory() as directory:
+            many_pages = FakeSession(FakeResponse({"total_pages": tmdb.MAX_SEARCH_PAGES + 1, "results": []}))
+            client = tmdb.TmdbClient(Path(directory), token="key", session=many_pages)
+            self.assertEqual(client.enrich({"title": "Example Film"}, "movie")["matchStatus"], "no_match")
+            self.assertEqual(client.last_match_diagnostic["reason"], "ambiguous_title_year")
+        with tempfile.TemporaryDirectory() as directory:
+            search = {"total_pages": 1, "results": [{"id": 101, "title": "Example Film", "release_date": "2025-04-03"}]}
+            wrong = {**movie_details(101), "title": "Another Film", "original_title": "Another Film"}
+            client = tmdb.TmdbClient(Path(directory), token="key", session=FakeSession(FakeResponse(search), FakeResponse(wrong)))
+            self.assertEqual(client.enrich({"title": "Example Film"}, "movie")["matchStatus"], "no_match")
 
     def test_real_acronym_prefixes_survive_but_observed_decoration_is_removed(self):
         for label, expected in (("BTS: THE RETURN (2026)", "BTS: THE RETURN"),
@@ -287,7 +361,8 @@ class TmdbEnrichmentTests(unittest.TestCase):
         self.assertEqual(result["reason"], "unavailable")
         self.assertEqual(result["candidateIds"], ["101"])
         self.assertNotIn("private", json.dumps(result))
-        session = FakeSession(FakeResponse({"results": [{"id": 101, "title": "Wrong Title", "release_date": "2024-04-03"}]}))
+        session = FakeSession(FakeResponse({"results": [{"id": 101, "title": "Wrong Title", "release_date": "2024-04-03"}]}),
+                              FakeResponse({"total_pages": 0, "results": []}))
         client = self.client(session)
         client.enrich({"title": "Example Film (2025)"}, "movie")
         client.enrich({"title": "No Year"}, "movie")

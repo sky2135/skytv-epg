@@ -59,10 +59,10 @@ class UnmatchedPassthroughTests(unittest.TestCase):
 
     def test_missing_year_can_complete_without_http_but_unknown_record_cannot_stop(self):
         target = movie(title="The Trap")
-        client = self.client()
+        client = self.client(empty_search(), empty_search())
         self.assertEqual(client.enrich(target, "movie")["matchStatus"], "no_match")
         self.assertTrue(client.ignored_without_artwork(target, "movie"))
-        self.assertEqual(client.session.calls, [])
+        self.assertEqual(len(client.session.calls), 1)
         for changed in ({"contentId": None}, {"id": "78"}, {"contentId": "bad"},
                         {"_serverId": "server_2"}, {"providerStreamId": "78"}):
             with self.subTest(changed=changed):
