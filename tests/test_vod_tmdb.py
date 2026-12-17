@@ -73,6 +73,13 @@ def movie_details(identifier=101):
     }
 
 
+def release_dates(identifier=101, *dates):
+    """A /movie/{id}/release_dates payload with one country per date."""
+    return FakeResponse({"id": identifier, "results": [
+        {"iso_3166_1": f"C{index}", "release_dates": [{"release_date": f"{value}T00:00:00.000Z", "type": 3}]}
+        for index, value in enumerate(dates)]})
+
+
 def evidence_item(**facts):
     return {"title": "Example Film (2025)", "contentId": "server_1:movie:999", "_identityEvidence": {
         "contentId": "server_1:movie:999", "fingerprint": "f" * 64,
@@ -702,11 +709,14 @@ class TmdbEnrichmentTests(unittest.TestCase):
         self.assertEqual(tmdb._title_and_year({"originalTitle": "Wrong cached title"}), ("", None))
 
     def test_supplied_ids_and_search_details_must_corroborate_display_identity(self):
-        for title, year, details in (("Doctor", 2021, {**movie_details(284052), "title": "Doctor Strange", "release_date": "2016-10-25"}),
-                                     ("Example Film", 2024, movie_details()),
-                                     ("Example", 2025, movie_details())):
-            with self.subTest(title=title), tempfile.TemporaryDirectory() as directory:
-                client = tmdb.TmdbClient(Path(directory), token="key", session=FakeSession(FakeResponse(details)))
+        for title, year, details, extra in (
+                ("Doctor", 2021, {**movie_details(284052), "title": "Doctor Strange", "release_date": "2016-10-25"}, ()),
+                # One year off is checked against TMDB's regional releases.
+                ("Example Film", 2024, movie_details(), (release_dates(101, "2025-04-03", "2026-01-01"),)),
+                ("Example Film", 2023, movie_details(), ()),
+                ("Example", 2025, movie_details(), ())):
+            with self.subTest(title=title, year=year), tempfile.TemporaryDirectory() as directory:
+                client = tmdb.TmdbClient(Path(directory), token="key", session=FakeSession(FakeResponse(details), *extra))
                 result = client.enrich({"tmdbId": details["id"], "title": title, "year": year}, "movie")
                 self.assertEqual(result["matchStatus"], "no_match")
                 self.assertIsNone(result["tmdbId"])

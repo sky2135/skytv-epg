@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import vod_tmdb as tmdb
-from test_vod_tmdb import FakeResponse, FakeSession, movie_details
+from test_vod_tmdb import FakeResponse, FakeSession, movie_details, release_dates
 
 
 class ProviderTitleCleanupTests(unittest.TestCase):
@@ -100,8 +100,11 @@ class ProviderTitleCleanupTests(unittest.TestCase):
               "release_date": "2023-07-19"}),
         ):
             with self.subTest(item=item), tempfile.TemporaryDirectory() as directory:
+                # The one-year-off supplied ID is checked against TMDB's
+                # regional releases, which here contain no 2024 release.
+                extra = (release_dates(346698, "2023-07-19", "2023-07-21"),) if "2024" in item["title"] else ()
                 client = tmdb.TmdbClient(Path(directory), token="offline-test",
-                                         session=FakeSession(FakeResponse(details)))
+                                         session=FakeSession(FakeResponse(details), *extra))
                 result = client.enrich(item, "movie")
                 self.assertEqual(result["matchStatus"], "no_match")
                 self.assertIsNone(result["tmdbId"])
