@@ -746,6 +746,9 @@ jobs:
                   ("country_identity_new_applied_rows", "New channels matched to a same-country guide"),
                   ("country_identity_placeholder_applied_rows", "Placeholder upgrades to a same-country guide proposed"),
                   ("country_identity_rejected_programme_gate_rows", "Same-country candidates without a usable schedule"),
+                  ("match_confidence_scored_rows", "Guide proposals given a confidence score (diagnostic only)"),
+                  ("match_confidence_approved_mean", "Average confidence of approved guide proposals (0-100)"),
+                  ("match_confidence_approved_low_rows", "Approved guide proposals with low confidence (below 50)"),
               )
               for key, label in matching_counts:
                   value = payload.get(key, 0)

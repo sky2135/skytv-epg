@@ -38,6 +38,7 @@ for import_path in (SCRIPT_DIR, SRC_DIR):
 import build_epg_streaming as streaming  # noqa: E402
 import country_identity_lane as country_lane  # noqa: E402
 import epg_catalog_stream as catalog_stream  # noqa: E402
+import match_confidence as confidence  # noqa: E402
 import skytv_epg_country_identity as country_identity  # noqa: E402
 import matcher_decision_cache as decision_cache  # noqa: E402
 import verified_guide_connections  # noqa: E402
@@ -473,9 +474,21 @@ class AutoMatchOutcome:
     country_identity_stats: Mapping[str, int] = field(
         default_factory=country_lane.empty_stats
     )
+    # Diagnostic only (see match_confidence.py): aggregate counts are public,
+    # the per-row scores are private and never written to the Sheet.
+    match_confidence_stats: Mapping[str, int] = field(
+        default_factory=confidence.empty_stats
+    )
+    match_confidence_by_key: Mapping[tuple[str, str], int] = field(
+        default_factory=dict
+    )
 
     def summary_fields(self) -> dict[str, Any]:
         return {
+            **{
+                f"match_confidence_{key}": int(value)
+                for key, value in self.match_confidence_stats.items()
+            },
             **{
                 f"country_identity_{key}": int(value)
                 for key, value in self.country_identity_stats.items()
@@ -3282,6 +3295,88 @@ def _stage_country_identity_proposals(
     return {candidate.key: candidate for candidate in selected}
 
 
+def _match_confidence_diagnostics(
+    *,
+    proposals: Mapping[tuple[str, str], Any],
+    patched_by_key: Mapping[tuple[str, str], Mapping[str, Any]],
+    mapping_rows: Sequence[Mapping[str, Any]],
+    evidence: ScheduleEvidence,
+    matcher_catalog: MatcherCatalogSnapshot,
+    runtime: MatcherRuntime,
+    country_candidates: Mapping[tuple[str, str], country_lane.CountryCandidate],
+) -> tuple[dict[str, int], dict[tuple[str, str], int]]:
+    """Score every real EPGShare proposal of this run (report only).
+
+    Runs after every decision is final and reads only; it cannot change a
+    row.  Any unexpected failure is counted and swallowed so a diagnostic can
+    never stop a run.
+    """
+
+    try:
+        approved_index = confidence.ApprovedMappingIndex.from_rows(mapping_rows)
+        same_market_groups = _same_market_family_groups(runtime)
+        scores: dict[tuple[str, str], confidence.ConfidenceScore] = {}
+        approved: dict[tuple[str, str], bool] = {}
+        for key, proposal in proposals.items():
+            target = str(proposal.target_epg_id or "")
+            if (
+                not target
+                or proposal.target_source != "epgshare01"
+                or proposal.matcher_action != "AUTO_EPGSHARE"
+            ):
+                continue
+            competing = set(same_market_groups.get(target, frozenset()))
+            if proposal.second_epg_id:
+                competing.add(str(proposal.second_epg_id))
+            candidate = country_candidates.get(key)
+            if candidate is not None:
+                competing.update(candidate.candidate_ids)
+            competing.discard(target)
+            scores[key] = confidence.score(
+                confidence.ConfidenceInputs(
+                    method=str(proposal.match_method or ""),
+                    informative_programmes=int(
+                        evidence.informative_future_programmes.get(target, 0)
+                    ),
+                    gate_passed=evidence.verifies(target),
+                    market_agreement=confidence.market_agreement(
+                        (
+                            _matcher_market_code(value)
+                            for value in matcher_catalog.target_regions(target)
+                        ),
+                        explicit_market=_matcher_market_code(
+                            proposal.explicit_market
+                        ),
+                        route_explicit=bool(proposal.route_explicit),
+                        route_plan=(
+                            _matcher_market_code(value)
+                            for value in proposal.route_plan
+                        ),
+                    ),
+                    competitors=len(competing),
+                    prior=approved_index.prior(
+                        channel_name=proposal.channel_name,
+                        epg_id=target,
+                        exclude=key,
+                    ),
+                )
+            )
+            row = patched_by_key.get(key, {})
+            approved[key] = (
+                row.get("enabled") == "TRUE"
+                and row.get("action") == "AUTO_EPGSHARE"
+                and row.get("epg_id") == target
+            )
+        stats = confidence.aggregate(
+            (scores[key], approved[key]) for key in sorted(scores)
+        )
+        return stats, {key: item.score for key, item in scores.items()}
+    except Exception:
+        stats = confidence.empty_stats()
+        stats["errors"] = 1
+        return stats, {}
+
+
 def auto_match_and_spool(
     *,
     mapping_rows: Sequence[Mapping[str, Any]],
@@ -4262,6 +4357,18 @@ def auto_match_and_spool(
                 if candidate.lane == country_lane.LANE_NEW
                 else "placeholder_applied_rows"
             ] += 1
+    confidence_stats, confidence_by_key = _match_confidence_diagnostics(
+        proposals=proposals,
+        patched_by_key=patched_by_key,
+        mapping_rows=mapping_rows,
+        evidence=evidence,
+        matcher_catalog=matcher_catalog_box[0],
+        runtime=runtime,
+        country_candidates=country_candidates,
+    )
+    print("Match confidence (diagnostic only): " + ", ".join(
+        f"{key}={value}" for key, value in confidence_stats.items()
+    ), flush=True)
     match_cache.save()
     print("Matcher decision cache: " + ", ".join(
         f"{key}={value}" for key, value in match_cache.stats.items()
@@ -4430,6 +4537,8 @@ def auto_match_and_spool(
             result.catalog.is_case_ambiguous(item) for item in result.unresolved_requested_ids
         ),
         country_identity_stats=dict(country_stats),
+        match_confidence_stats=confidence_stats,
+        match_confidence_by_key=confidence_by_key,
     )
 
 
