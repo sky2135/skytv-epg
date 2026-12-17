@@ -15,7 +15,7 @@ for directory in (ROOT / "scripts", ROOT / "tests"):
         sys.path.insert(0, str(directory))
 
 import diagnose_vod_matches as diagnostic  # noqa: E402
-from test_vod_tmdb import FakeResponse, FakeSession, movie_details  # noqa: E402
+from test_vod_tmdb import FakeResponse, FakeSession, movie_details, release_dates  # noqa: E402
 from vod_tmdb import MAX_SEARCH_PAGES  # noqa: E402
 
 
@@ -74,8 +74,9 @@ class VodMatchDiagnosticTests(unittest.TestCase):
     def test_supplied_id_details_must_still_match_independent_title_and_year(self):
         for title, release in (("Another Film", "2026-10-10"), ("Example Film", "2025-10-10")):
             with self.subTest(title=title, release=release):
+                extra = (release_dates(101, release),) if release.startswith("2025") else ()
                 client = self.client(FakeResponse({**movie_details(), "title": title,
-                                                  "release_date": release}))
+                                                  "release_date": release}), *extra)
                 # Each variant must execute against a fresh cache.
                 client.cache_dir = self.root / title.replace(" ", "_") / release
                 reason = self.reason(client, entry(supplied_id="101"))

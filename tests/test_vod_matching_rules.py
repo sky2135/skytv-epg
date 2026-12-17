@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import vod_tmdb as tmdb
-from test_vod_tmdb import FakeResponse, FakeSession, movie_details
+from test_vod_tmdb import FakeResponse, FakeSession, movie_details, release_dates
 
 
 def translated_details(identifier=101, *, title="Example Film", translated="Film exemple", year="2025"):
@@ -130,7 +130,12 @@ class SafeMatchingRuleTests(unittest.TestCase):
                 details = translated_details(translated="Unrelated")
                 details.update(changes)
                 source = provider_item("EX - काला (2025)" if "title" in changes else "EX - Example Film (2025)")
-                client = tmdb.TmdbClient(Path(directory), token="fixture", session=FakeSession(FakeResponse(details)),
+                # A supplied ID one year off is checked against regional releases.
+                extra = (release_dates(101, "2024-01-01"),) if "release_date" in changes else ()
+                if "poster_path" in changes:
+                    # The all-language image list is checked once; it lacks the poster too.
+                    extra = (FakeResponse({"id": 101, "posters": [{"file_path": "/other.jpg"}]}),)
+                client = tmdb.TmdbClient(Path(directory), token="fixture", session=FakeSession(FakeResponse(details), *extra),
                                          now=1_800_000_000)
                 self.assertEqual(client.enrich(source, "movie")["matchStatus"], "no_match")
                 self.assertEqual(client.last_match_diagnostic["reason"], reason)

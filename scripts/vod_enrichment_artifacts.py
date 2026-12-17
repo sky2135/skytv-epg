@@ -115,7 +115,8 @@ def _positive(value):
             or set(proof) - {'names', 'year', 'originalTitle', 'tmdbId', 'mediaKind', 'posterPaths',
                              'posterPath', 'posterPolicy', 'undatedPosterPolicy', 'sourceYear',
                              'contentId', 'evidenceFingerprint', 'evidenceDigest',
-                             'providerTitle', 'translationDisplayKey', 'adjacentYearPolicy'}):
+                             'providerTitle', 'translationDisplayKey', 'adjacentYearPolicy',
+                             'idAdjacentYearPolicy', 'idLooseTitlePolicy'}):
         return False
     if not tmdb._identity_binding_valid(proof):
         return False

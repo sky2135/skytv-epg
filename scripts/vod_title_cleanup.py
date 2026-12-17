@@ -17,9 +17,9 @@ LEGACY_PREFIXES = frozenset((
     "MR MS NE NL NO PA PB PL PT RO RU SI SK SO SV SW TA TE TH TL TR UK UR VI ZH"
 ).split())
 ADDITIONAL_PREFIXES = frozenset((
-    "EX NF LAT GR AL BG DK TG TM MA AF STH SOM KD SC TOP PK IR IS"
+    "EX NF LAT GR AL BG DK TG TM MA AF STH SOM KD SC TOP PK IR IS SPT IND"
 ).split())
-QUALITY_PREFIXES = frozenset({"4K", "FHD", "UHD", "HD", "SD"})
+QUALITY_PREFIXES = frozenset({"4K", "FHD", "UHD", "HD", "SD", "CAM"})
 COMPACT_PREFIXES = frozenset({"DE", "PK", "IT", "FR"})
 COUNTRY_LABELS = frozenset((
     "US UK GB AU CA FR DE IT JP KR ES MX BE BR PL SE ZA IN TR CO CH AR CN NO DK "
@@ -38,6 +38,43 @@ LANGUAGE_LABELS = frozenset((
     "indonesian ind id malay msa may ms vietnamese vie vi thai tha th greek gre ell el "
     "albanian alb sq romanian rum ron ro czech cze ces cs slovak slo slk sk "
     "hungarian hun hu ukrainian ukr uk"
+).split())
+# Observed provider tags that follow an explicit wrapped year as bare words,
+# e.g. "Napad (2024) POLSKI" or "My Spy (2020) BG-AUDIO". Only these closed
+# forms are removed, and only after the year; a title never ends this way.
+TRAILING_TAGS = (
+    r"POLSKI|DOKUMENT(?:ALNY)?|DUBBING|NAPISY|LEKTOR|LQ|HQ|KINO|TEATR|ANIMACJA|SUBS|HEVC|BACKUP"
+    r"|CAM|HDCAM|-HDCAM-|TELESYNC|MAKEDONSKI|(?:BG|GR)[-. ]?AUDIO|DUAL[-. ]AUDIO"
+    r"|NETFLIX|HBO\s+MAX|FOX|TVP\s+VOD"
+)
+TAIL_LANGUAGES = (
+    r"HINDI|TAMIL|TELUGU|TELGUE|TELGU|KANNADA|MALAYALAM|MALYALAM|MALAYLAM|BENGALI|BANGLA|BANGALI"
+    r"|MARATHI|GUJARATI|GUJRATI|PUNJABI|URDU|ENGLISH|TURKISH|ARABIC|BHOJPURI|ODIA"
+)
+TRAILING_TAG_TAIL = re.compile(
+    rf"(?P<head>.*?\S)\s*(?P<year>\((?:19|20)\d{{2}}\)|\[(?:19|20)\d{{2}}\])"
+    rf"(?P<tags>(?:\s*[+,/&]?\s*(?:{TRAILING_TAGS}|{TAIL_LANGUAGES})(?![\w.-]))+)"
+    r"\s*[•.,]*\s*\Z", re.I)
+# A stray bullet after a closing wrapper, e.g. "Film (2023) •". A trailing
+# apostrophe is deliberately not treated as decoration.
+WRAPPER_JUNK = re.compile(r"(?P<head>.*[)\]])\s*•+\s*\Z")
+# A provider sometimes repeats the display year: "Film (2009) (2009)" or
+# "Film 2013 2013 (2013)". Only an identical repeated year is collapsed.
+REPEATED_YEAR = re.compile(
+    r"(?P<head>.*?[^\W\d_].*?)\s+(?:\((?P<wrapped>(?:19|20)\d{2})\)"
+    r"|(?P<bare>(?:19|20)\d{2})\s+(?P<bare2>(?:19|20)\d{2}))\s*\((?P<year>(?:19|20)\d{2})\)\s*\Z")
+# Decorated observed provider prefixes: "DE-[4K] - ", "DE-TOP - ", "D+ - ",
+# "A+ - " (Disney+/Apple TV+ folders), "Ex - ".
+DECORATED_PREFIX = re.compile(r"^(?:(?:DE|IT)-\[4K\]|DE-TOP|[AD]\+|Ex)\s+[-|]\s+")
+# A label followed by a one-sided spaced dash: "EN -Title", "EX- Title".
+# A dash glued on both sides ("EX-Husbands") is never treated as a label.
+ASYMMETRIC_PREFIX = re.compile(r"^([A-Z]{2,3})(?:\s+[-|](?=\S)|[-|]\s+)")
+# Language labels whose wrapped tail may be removed from a series title
+# without a year: series rows carry no year, and the undated lane still
+# demands a single exact official title in all of TMDB.
+SERIES_LANGUAGE_LABELS = frozenset((
+    "hindi tamil telugu kannada malayalam malyalam bengali bangla marathi gujarati gujrati "
+    "punjabi urdu english turkish odia bhojpuri"
 ).split())
 TECHNICAL_LABELS = frozenset({
     "multi", "multiaudio", "dualaudio", "multilanguage", "multilanguages",
@@ -148,26 +185,75 @@ def _only_year_and_terminal_descriptors(title: str) -> bool:
     return False
 
 
-def _preprocess(title: str, source_year: str | None, kind: str | None) -> tuple[str, bool]:
+# Arabic catalogue classifiers: "series" for series rows and "film" for movie
+# rows. "Programme" is not one: it often belongs to the official title.
+ARABIC_CLASSIFIERS = {"series": re.compile(r"^مسلسل[ .]+"),
+                      "movie": re.compile(r"^(?:الفيلم|فيلم)[ .]+")}
+PREFIX_LABELS = LEGACY_PREFIXES | ADDITIONAL_PREFIXES | QUALITY_PREFIXES
+
+
+def _repeated_year(title: str) -> str | None:
+    match = REPEATED_YEAR.fullmatch(title)
+    if match is None:
+        return None
+    repeated = match.group("wrapped") or match.group("bare")
+    if repeated != match.group("year") or match.group("bare2") not in (None, repeated):
+        return None
+    return f"{match.group('head').rstrip()} ({repeated})"
+
+
+def _trailing_tags(title: str) -> str | None:
+    match = TRAILING_TAG_TAIL.fullmatch(title)
+    if match is None or not any(character.isalnum() for character in match.group("head")):
+        return None
+    return f"{match.group('head').rstrip()} {match.group('year')}"
+
+
+def _language_only(label: str) -> bool:
+    parts = re.split(r"\s*[+,/&]\s*", label.strip().casefold())
+    return bool(parts) and all(part in SERIES_LANGUAGE_LABELS for part in parts)
+
+
+def _series_language_tail(title: str) -> str | None:
+    """Remove one wrapped dubbed-language label from an undated series title."""
+    match = TAIL_WRAPPER.search(title)
+    if match is None:
+        return None
+    label = next(value for value in match.groups() if value is not None)
+    candidate = title[:match.start()].rstrip()
+    if not _language_only(label) or not any(character.isalpha() for character in candidate):
+        return None
+    return candidate
+
+
+def _preprocess_flags(title: str, source_year: str | None, kind: str | None) -> tuple[str, bool, bool]:
+    """Return (query, any prefix/classifier removed, Arabic classifier removed)."""
     if not isinstance(title, str):
-        return "", False
+        return "", False, False
     if len(title) > MAX_TITLE_CHARACTERS:
-        return title, False
+        return title, False, False
     original = title.strip()
     current = original
-    arabic_series_context = kind == "series" and re.match(r"^AR\s+[-|]\s+", original) is not None
-    new_rule = prefix_changed = False
+    classifier_pattern = ARABIC_CLASSIFIERS.get(kind or "")
+    arabic_context = classifier_pattern is not None and re.match(r"^AR\s+[-|]\s+", original) is not None
+    new_rule = prefix_changed = classifier_removed = False
     for _ in range(MAX_DECORATIONS):
-        if arabic_series_context:
-            classifier = re.match(r"^مسلسل[ .]+", current)
+        if arabic_context:
+            classifier = classifier_pattern.match(current)
             if classifier:
                 candidate = current[classifier.end():].strip()
                 if candidate and any(character.isalnum() for character in candidate):
                     current, new_rule, prefix_changed = candidate, True, True
-                    arabic_series_context = False
+                    classifier_removed = True
+                    arabic_context = False
                     continue
         prefix = SPACED_PREFIX.match(current)
-        if prefix and prefix.group(1) in LEGACY_PREFIXES | ADDITIONAL_PREFIXES | QUALITY_PREFIXES:
+        if not (prefix and prefix.group(1) in PREFIX_LABELS):
+            prefix = DECORATED_PREFIX.match(current)
+        if not prefix:
+            prefix = ASYMMETRIC_PREFIX.match(current)
+            prefix = prefix if prefix and prefix.group(1) in PREFIX_LABELS else None
+        if prefix:
             candidate = current[prefix.end():].strip()
             if (candidate and any(character.isalnum() for character in candidate)
                     and not _only_year_and_terminal_descriptors(candidate)):
@@ -185,7 +271,21 @@ def _preprocess(title: str, source_year: str | None, kind: str | None) -> tuple[
             current = (punctuation.group(1) + punctuation.group(2)).rstrip()
             new_rule = True
             continue
+        junk = WRAPPER_JUNK.fullmatch(current)
+        if junk and _year_context(junk.group("head"), source_year):
+            current, new_rule = junk.group("head").rstrip(), True
+            continue
+        for edit in (_repeated_year, _trailing_tags):
+            candidate = edit(current)
+            if candidate is not None:
+                break
+        if candidate is not None:
+            current, new_rule = candidate, True
+            continue
         tail = _tail_edit(current, source_year)
+        if tail is None and kind == "series" and not _year_context(current, source_year):
+            candidate = _series_language_tail(current)
+            tail = (candidate, True) if candidate is not None else None
         if tail is None:
             break
         current, added = tail
@@ -195,9 +295,14 @@ def _preprocess(title: str, source_year: str | None, kind: str | None) -> tuple[
         # parser's independent bound, accidentally making a deep input usable.
         if (_tail_edit(current, source_year) is not None
                 or SPACED_PREFIX.match(current) or COMPACT_PREFIX.match(current)):
-            return original, False
+            return original, False, False
     # Let the existing parser own existing-only labels and its original bound.
-    return (current, prefix_changed) if new_rule else (original, False)
+    return (current, prefix_changed, classifier_removed) if new_rule else (original, False, False)
+
+
+def _preprocess(title: str, source_year: str | None, kind: str | None) -> tuple[str, bool]:
+    current, prefix_changed, _classifier = _preprocess_flags(title, source_year, kind)
+    return current, prefix_changed
 
 
 def preprocess_provider_decorations(
@@ -212,3 +317,10 @@ def provider_cleanup_requires_corroboration(
 ) -> bool:
     """Every prefix removal in this fallback requires independent proof."""
     return _preprocess(title, source_year, kind)[1]
+
+
+def provider_classifier_removed(
+    title: str, *, source_year: str | None = None, kind: str | None = None
+) -> bool:
+    """Whether an Arabic catalogue classifier word was removed for ``kind``."""
+    return _preprocess_flags(title, source_year, kind)[2]

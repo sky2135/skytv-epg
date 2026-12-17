@@ -23,7 +23,8 @@ import requests
 from vod_reviewed_corrections import correction_for
 from vod_poster_index import POSTER_POLICY, MAX_IMAGES, IMAGE_PATH as POSTER_PATH, official_paths, poster_identity, shared_index, seed_collision_file
 from vod_official_aliases import exact_display_key, translation_aliases
-from vod_title_cleanup import preprocess_provider_decorations, provider_cleanup_requires_corroboration
+from vod_title_cleanup import (preprocess_provider_decorations, provider_classifier_removed,
+                               provider_cleanup_requires_corroboration)
 
 
 API_ROOT = "https://api.themoviedb.org/3"
@@ -42,11 +43,18 @@ IMAGE_PATH = re.compile(r"/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)\Z", re.I)
 YOUTUBE_KEY = re.compile(r"[A-Za-z0-9_-]{11}\Z")
 STATUSES = {"matched_id", "matched_search", "matched_poster", "no_match", "unavailable"}
 IDENTITY_POLICY = 2
-MATCH_STRATEGY = 7
+MATCH_STRATEGY = 8
 UNDATED_POSTER_POLICY = 1
 # Regional release dates often put the same film one year apart. An adjacent
 # year is accepted only for a unique exact-title candidate (see search).
 ADJACENT_YEAR_POLICY = 1
+# A provider-supplied TMDB ID pins the work. These lanes accept that work when
+# its official title agrees exactly and the provider year is off by one but
+# TMDB lists a release in the provider's year (ID_ADJACENT_YEAR_POLICY); when
+# only articles, apostrophes, "&"/"and" or spacing differ and the year is
+# exact (ID_LOOSE_TITLE_POLICY). Each is bound to that same provider ID.
+ID_ADJACENT_YEAR_POLICY = 1
+ID_LOOSE_TITLE_POLICY = 1
 UNMATCHED_PASSTHROUGH_POLICY = 1
 PASSTHROUGH_REASONS = frozenset({"missing_identity", "no_search_results", "title_mismatch",
                                  "year_mismatch", "ambiguous_title_year", "alias_candidate_limit"})
@@ -411,9 +419,22 @@ def _identity_binding_valid(proof: Mapping[str, Any]) -> bool:
     return True
 
 
+def _cleanup_kind(item, kind):
+    """Kind-specific cleanup context.
+
+    Some real Arabic film titles begin with the word "film", so the movie
+    classifier is used only for rows pinned by a provider TMDB ID, where the
+    unchanged display title is still checked first (see enrich).
+    """
+    if kind == "movie" and not _identifier(item.get("tmdbId") or item.get("tmdb_id") or item.get("tmdb")):
+        return None
+    return kind
+
+
 def _effective_title_and_year(item, kind, source_title, source_year):
     # Reviewed source-specific identities retain their explicit existing query.
-    return (source_title, source_year) if _reviewed(item, kind) else _title_and_year(item, cleanup=True, kind=kind)
+    return ((source_title, source_year) if _reviewed(item, kind)
+            else _title_and_year(item, cleanup=True, kind=_cleanup_kind(item, kind)))
 
 
 def _provider_title_binding(source_title, source_year, title, year, *, force=False):
@@ -431,9 +452,10 @@ def _provider_query_context(item, kind, source_title, source_year):
     title, year = _effective_title_and_year(item, kind, source_title, source_year)
     binding = _provider_title_binding(source_title, source_year, title, year)
     raw_display = _text(item.get("title") or item.get("name")) or ""
-    classifier_changed = kind == "series" and preprocess_provider_decorations(
-        raw_display, source_year=source_year, kind=kind
-    ) != preprocess_provider_decorations(raw_display, source_year=source_year)
+    # The legacy parser already removed "AR - " from source_title, so a
+    # catalogue classifier word is detected on the raw display title.
+    classifier_changed = provider_classifier_removed(raw_display, source_year=source_year,
+                                                     kind=_cleanup_kind(item, kind))
     requires_corroboration = bool(binding is not None and not _reviewed(item, kind) and (
         provider_cleanup_requires_corroboration(source_title, source_year=source_year, kind=kind)
         or classifier_changed
@@ -506,8 +528,74 @@ def _adjacent_year_identity_matches(proof, title, year) -> bool:
                 and _identity_matches(proof, title, None))
 
 
-def _query_identity_matches(proof, title, year) -> bool:
-    return _identity_matches(proof, title, year) or _adjacent_year_identity_matches(proof, title, year)
+def _loose_title_key(value: object) -> str:
+    """Compare titles ignoring only articles, apostrophes, "&"/"and" and spaces."""
+    # Stored proof names are already normalized ("&" and apostrophes became
+    # spaces), so "and" is dropped as a word rather than mapped to "&".
+    text = re.sub(r"['\u2019\u02bc`\u00b4]", "", _text(value) or "")
+    words = _normalized_title(text).split()
+    if words and words[0] in {"the", "a", "an"} and len(words) > 1:
+        words = words[1:]
+    return "".join(word for word in words if word != "and")
+
+
+def _loose_title_matches(proof, title, year) -> bool:
+    names = proof.get("names") if isinstance(proof, Mapping) else None
+    key = _loose_title_key(title)
+    return bool(isinstance(names, list) and len(key) >= 4 and isinstance(year, str)
+                and re.fullmatch(r"(?:19|20)[0-9]{2}", year) and proof.get("year") == year
+                and any(isinstance(name, str) and _loose_title_key(name) == key for name in names[:102]))
+
+
+def _pinned(proof, identifier) -> bool:
+    return bool(identifier is not None and isinstance(proof, Mapping) and proof.get("tmdbId") == identifier)
+
+
+def _id_adjacent_year_identity_matches(proof, title, year, identifier) -> bool:
+    """A pinned provider ID one year from TMDB's primary year, bound to that year."""
+    return bool(_pinned(proof, identifier)
+                and type(proof.get("idAdjacentYearPolicy")) is int
+                and proof["idAdjacentYearPolicy"] == ID_ADJACENT_YEAR_POLICY
+                and proof.get("mediaKind") == "movie"
+                and isinstance(year, str) and re.fullmatch(r"(?:19|20)[0-9]{2}", year)
+                and proof.get("sourceYear") == year
+                and isinstance(proof.get("year"), str) and re.fullmatch(r"(?:19|20)[0-9]{2}", proof["year"])
+                and abs(int(proof["year"]) - int(year)) == 1
+                and _identity_matches(proof, title, None))
+
+
+def _id_loose_title_identity_matches(proof, title, year, identifier) -> bool:
+    return bool(_pinned(proof, identifier)
+                and type(proof.get("idLooseTitlePolicy")) is int
+                and proof["idLooseTitlePolicy"] == ID_LOOSE_TITLE_POLICY
+                and _loose_title_matches(proof, title, year))
+
+
+def _query_identity_matches(proof, title, year, identifier=None) -> bool:
+    return (_identity_matches(proof, title, year) or _adjacent_year_identity_matches(proof, title, year)
+            or _id_adjacent_year_identity_matches(proof, title, year, identifier)
+            or _id_loose_title_identity_matches(proof, title, year, identifier))
+
+
+def _released_in_year(payload, identifier, year) -> bool | None:
+    """Whether TMDB lists any regional release of this movie in ``year``.
+
+    Returns None for a malformed response so the caller can defer.
+    """
+    if not isinstance(payload, Mapping) or ("id" in payload and _identifier(payload.get("id")) != identifier):
+        return None
+    results = payload.get("results")
+    if not isinstance(results, list) or len(results) > 400:
+        return None
+    for country in results:
+        dates = country.get("release_dates") if isinstance(country, Mapping) else None
+        if not isinstance(dates, list) or len(dates) > 100:
+            return None
+        for release in dates:
+            value = release.get("release_date") if isinstance(release, Mapping) else None
+            if isinstance(value, str) and value[:4] == year and _date(value[:10]):
+                return True
+    return False
 
 
 def _undated_poster_identity_matches(proof, item, kind, title, year):
@@ -1034,7 +1122,7 @@ class TmdbClient:
                         self._poster_cache_state[memo_key] = (False, fresh, _identifier(attempted))
                     return metadata, fresh, metadata["rejectedIdentity"]
                 query = _current_query_identity(proof, item, kind, title, year) if isinstance(proof, dict) else None
-                identity_agrees = query is not None and _query_identity_matches(proof, *query)
+                identity_agrees = query is not None and _query_identity_matches(proof, *query, identifier)
                 if isinstance(proof, dict) and "undatedPosterPolicy" in proof:
                     identity_agrees = (query is not None and value["metadata"].get("releaseDate") is None
                         and metadata["matchStatus"] == "matched_poster"
@@ -1350,7 +1438,10 @@ class TmdbClient:
                     fresh_metadata = _metadata(details, "series", "matched_id")
                     candidate = {"policyVersion": 1, "asOfDate": self._utc_today(), "identity": identity, "metadata": fresh_metadata, "completionStatus": "available"}
                     if (self._series_facts_agree(candidate, cached, query)
-                            and _query_identity_matches(identity, *query)):
+                            and (_query_identity_matches(identity, *query)
+                                 or isinstance(proof, Mapping) and _id_loose_title_identity_matches(
+                                     proof, *query, proof.get("tmdbId"))
+                                 and _loose_title_matches(identity, *query))):
                         self.last_series_facts_status = "available"
                         fresh_metadata["airedEpisodeCount"] = self._aired_episode_count(identifier, details)
                         candidate["completionStatus"] = self.last_series_facts_status
@@ -1443,6 +1534,7 @@ class TmdbClient:
         api_kind = self._kind(kind)
         self.last_match_diagnostic = _match_diagnostic()
         key, identifier, title, year = _enrichment_identity(item, kind)
+        provider_identifier = identifier
         source_title, source_year = title, year
         cache_key = _identity_cache_key(key, item, kind, title, year)
         evidence = _identity_evidence(item, kind)
@@ -1746,6 +1838,15 @@ class TmdbClient:
                     self.stats["errors"] += 1
                 return unavailable()
         proof, translated = _detail_identity_for_query(details, kind, title)
+        if (provider_binding is not None and provider_identifier and identifier == provider_identifier
+                and not (evidence or poster_assisted or undated_poster or adjacent_year or undated_unique)
+                and not _identity_matches(proof, title, year)):
+            # A pinned work whose official title is the unchanged display
+            # title keeps the pre-cleanup decision (e.g. a film titled "Film X").
+            source_proof, source_translated = _detail_identity_for_query(details, kind, source_title)
+            if _identity_matches(source_proof, source_title, source_year):
+                title, year, provider_binding, requires_corroboration = source_title, source_year, None, False
+                proof, translated = source_proof, source_translated
         if undated_poster:
             paths, _complete = official_paths(details)
             proof.update(undatedPosterPolicy=UNDATED_POSTER_POLICY, sourceYear=year,
@@ -1753,8 +1854,35 @@ class TmdbClient:
                          posterPaths=sorted(paths))
         if adjacent_year:
             proof.update(adjacentYearPolicy=ADJACENT_YEAR_POLICY, sourceYear=year)
+        # Lanes for a work pinned by the provider's own TMDB ID only; never for
+        # a poster-index, evidence or search candidate.
+        pinned = bool(provider_identifier and identifier == provider_identifier and not evidence
+                      and not poster_assisted and year and not _identity_matches(proof, title, year)
+                      and not self._poster_owned_elsewhere(poster, kind, identifier))
+        id_adjacent = id_loose = False
+        if pinned:
+            candidate = {**proof, "mediaKind": kind}
+            if (kind == "movie" and isinstance(proof.get("year"), str)
+                    and abs(int(proof["year"]) - int(year)) == 1 and _identity_matches(proof, title, None)):
+                # TMDB search's year filter would have matched any regional
+                # release; require the same evidence for the pinned work.
+                state, dates = self._request(f"/movie/{identifier}/release_dates")
+                released = _released_in_year(dates, identifier, year) if state == "ok" else None
+                if state == "ok" and released is None:
+                    self.stats["errors"] += 1
+                if released is None and state != "not_found":
+                    return unavailable("incomplete_search")
+                candidate.update(idAdjacentYearPolicy=ID_ADJACENT_YEAR_POLICY, sourceYear=year)
+                id_adjacent = bool(released) and _id_adjacent_year_identity_matches(candidate, title, year, identifier)
+            elif provider_binding is None:
+                # Cleaned queries keep their exact official-title requirement.
+                candidate.update(idLooseTitlePolicy=ID_LOOSE_TITLE_POLICY)
+                id_loose = _id_loose_title_identity_matches(candidate, title, year, identifier)
+            if id_adjacent or id_loose:
+                proof = candidate
         if not (_identity_matches(proof, title, year)
                 or adjacent_year and _adjacent_year_identity_matches(proof, title, year)
+                or id_adjacent or id_loose
                 or _undated_poster_identity_matches(proof, item, kind, title, year)):
             rejected = True
             if "translations" in details and not translated.complete:
@@ -1772,6 +1900,17 @@ class TmdbClient:
         if missing_year_poster:
             if not images_complete:
                 return unavailable("incomplete_search")
+        needs_poster = poster_assisted or (requires_corroboration
+                                           and not (evidence and self.last_match_diagnostic["evidenceMatched"]))
+        if needs_poster and images_complete and poster and poster not in paths:
+            # Appended images follow the request language, so a localized
+            # provider poster is absent there. Check the work's own complete
+            # image list once before calling the poster a mismatch.
+            state, found = self._localized_poster(api_kind, identifier, poster)
+            if state != "ok":
+                return unavailable("incomplete_search")
+            if found:
+                paths.add(poster)
         if requires_corroboration and not (evidence and self.last_match_diagnostic["evidenceMatched"]):
             if not images_complete:
                 return unavailable("incomplete_search")
@@ -1797,10 +1936,32 @@ class TmdbClient:
         result["rejectedIdentity"] = rejected
         self.stats["matches"] += 1
         self.last_match_diagnostic["reason"] = ("matched_poster" if poster_assisted else "matched_alias" if alias_match
-                                                else "matched_adjacent_year" if adjacent_year
+                                                else "matched_adjacent_year" if adjacent_year or id_adjacent
                                                 else "matched_unique_title" if undated_unique else match_status)
         self._write_identity_cache(cache_key, result, DETAIL_TTL, proof)
         return result
+
+    def _localized_poster(self, api_kind, identifier, poster):
+        """Whether ``poster`` is one of the work's posters in any language.
+
+        Returns ("ok", bool) or a non-ok state for a failed/malformed response.
+        """
+        state, images = self._request(f"/{api_kind}/{identifier}/images")
+        if state == "not_found":
+            return "ok", False
+        posters = images.get("posters") if state == "ok" and isinstance(images, dict) else None
+        if (state != "ok" or not isinstance(posters, list)
+                or ("id" in images and _identifier(images.get("id")) != identifier)):
+            if state == "ok":
+                self.stats["errors"] += 1
+            return "unavailable", False
+        return "ok", any(isinstance(image, dict) and image.get("file_path") == poster
+                         for image in posters[:10_000])
+
+    def _poster_owned_elsewhere(self, poster, kind, identifier) -> bool:
+        """A provider poster already verified for a different work vetoes ID lanes."""
+        owners = self.poster_index.identities(poster, kind) if poster else set()
+        return bool(owners - {identifier})
 
     def _unique_undated_title(self, api_kind, kind, title, rejected_ids):
         """Return the only work in TMDB whose title is exactly ``title``.
