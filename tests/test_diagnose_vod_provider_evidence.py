@@ -82,27 +82,47 @@ class ProviderEvidenceDiagnosticTests(unittest.TestCase):
         self.assertEqual(report["stats"]["errors"], 1)
         collector.close.assert_called_once()
 
-    def test_refused_same_host_rewrite_reports_constraints_without_following(self):
+    def test_same_origin_path_redirect_is_accepted_and_classified_without_private_text(self):
         config = diagnostic.vod.ServerConfig("server_1", "https://private.invalid", "private-user", "private-password")
         response = mock.Mock(status_code=302, is_redirect=True, is_permanent_redirect=False,
-                             headers={"Location": "/private-rewrite.php?username=private-user&password=private-password&action=get_vod_info&vod_id=817224"})
+                             headers={"Location": "/private-rewrite.php?username=private-user&password=private-password&action=get_vod_info&vod_id=817224&token=private-token"})
         original = diagnostic.vod._safe_panel_redirect
         with tempfile.TemporaryDirectory() as cache:
             collector = MovieEvidenceCollector(cache, configs={"server_1": config}, max_requests=1)
             with mock.patch("requests.Session.get", return_value=response) as request:
                 result, report, _, _ = self.invoke(collector)
         self.assertEqual(result, 0)
+        # The one-attempt budget still stops the followed hop.
         self.assertEqual(request.call_count, 1)
         self.assertEqual(report["stats"]["requests"], 1)
+        self.assertEqual(report["errorCounts"], {"transport": 1})
+        self.assertEqual(report["redirect"]["decision"], "accepted")
+        self.assertEqual(report["redirect"]["redirectClass"], "same_origin_path")
+        self.assertEqual(report["redirect"]["targetPath"], "php_script")
+        self.assertEqual(report["redirect"]["query"], {"keepsCredentials": True, "keepsRequest": True,
+                                                       "extraKeyCount": 1, "knownExtraKeys": ["token"]})
+        self.assertTrue(report["redirect"]["sameHost"])
+        self.assertFalse(report["redirect"]["samePath"])
+        for private in ("private-rewrite", "private-token", "private.invalid"):
+            self.assertNotIn(private, json.dumps(report))
+        self.assertIs(diagnostic.vod._safe_panel_redirect, original)
+
+    def test_refused_credential_rewrite_reports_class_without_following(self):
+        config = diagnostic.vod.ServerConfig("server_1", "https://private.invalid", "private-user", "private-password")
+        response = mock.Mock(status_code=302, is_redirect=True, is_permanent_redirect=False,
+                             headers={"Location": "/private-rewrite.php?username=other-user&password=other-password"})
+        with tempfile.TemporaryDirectory() as cache:
+            collector = MovieEvidenceCollector(cache, configs={"server_1": config}, max_requests=1)
+            with mock.patch("requests.Session.get", return_value=response) as request:
+                result, report, _, _ = self.invoke(collector)
+        self.assertEqual(result, 0)
+        self.assertEqual(request.call_count, 1)
         self.assertEqual(report["errorCounts"], {"redirect_refused": 1})
         self.assertEqual(report["redirect"]["decision"], "refused")
-        self.assertEqual(report["redirect"]["reason"], "path_changed")
-        self.assertTrue(report["redirect"]["sameHost"])
-        self.assertTrue(report["redirect"]["samePort"])
-        self.assertTrue(report["redirect"]["queryEquivalent"])
-        self.assertFalse(report["redirect"]["samePath"])
-        self.assertNotIn("private-rewrite", json.dumps(report))
-        self.assertIs(diagnostic.vod._safe_panel_redirect, original)
+        self.assertEqual(report["redirect"]["redirectClass"], "credential_rewrite")
+        self.assertFalse(report["redirect"]["query"]["keepsCredentials"])
+        for private in ("other-user", "other-password", "private-rewrite"):
+            self.assertNotIn(private, json.dumps(report))
 
     def test_accepted_redirect_is_observed_but_one_http_attempt_is_still_enforced(self):
         config = diagnostic.vod.ServerConfig("server_1", "https://private.invalid", "private-user", "private-password")

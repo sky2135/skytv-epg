@@ -25,8 +25,15 @@ The publisher uses the same environment convention as channel inventory:
 It calls the standard Xtream actions `get_vod_categories`, `get_vod_streams`,
 `get_series_categories`, and `get_series`. HTTPS is required unless the
 operator explicitly passes `--allow-insecure-http`. Responses have hard size
-and item-count limits. Redirects must preserve the same host, API path and
-original query parameters; other redirects are rejected. Error messages omit provider
+and item-count limits. Redirects are followed only on the
+same origin (any path, or an http-to-https upgrade from port 80 to 443) or to
+an exact HTTPS host listed in the optional `SERVER_N_REDIRECT_HOSTS` secret.
+The account and request keys (`username`, `password`, `action`, `vod_id`,
+`series_id`) are always resent from the original structured parameters; a
+Location may repeat them but never change them, and extra Location keys such as
+a panel token are kept. Other hosts (including sibling subdomains), downgrades,
+port changes, user-info, fragments and ambiguous queries are refused. Refusals
+are counted by fixed class (`redirectClasses`, `redirectPaths`) without URL text. Error messages omit provider
 data, and a provider-reflected configured password stops publication.
 
 Basic publication, using all three configured servers:

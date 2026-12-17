@@ -76,19 +76,43 @@ def _redirect_reason(flags):
     return "unclassified_refusal"
 
 
+def _redirect_details(endpoint, location, params, options):
+    """Fixed class labels, booleans and counts; never URL, host, path or values."""
+    try:
+        decision = vod.classify_panel_redirect(endpoint, location, params,
+                                               allowed_hosts=options.get("allowed_hosts", ()))
+        return {"redirectClass": decision.kind, "targetPath": decision.path_class,
+                "query": vod.panel_redirect_query_shape(location, params)}
+    except Exception:
+        return {"redirectClass": "unclassified", "targetPath": "unknown", "query": None}
+
+
 def _observe_redirect(original, observations):
-    def observe(endpoint, location, params):
+    def observe(endpoint, location, params, **options):
         flags = _redirect_constraints(endpoint, location, params)
+        details = _redirect_details(endpoint, location, params, options)
         try:
-            target = original(endpoint, location, params)
+            target = original(endpoint, location, params, **options)
         except Exception:
             if not observations:
-                observations.append({**flags, "decision": "refused", "reason": _redirect_reason(flags)})
+                observations.append({**flags, **details, "decision": "refused", "reason": _redirect_reason(flags)})
             raise
         if not observations:
-            observations.append({**flags, "decision": "accepted", "reason": "accepted"})
+            observations.append({**flags, **details, "decision": "accepted", "reason": "accepted"})
         return target
     return observe
+
+
+def _query_shape(value):
+    if not isinstance(value, Mapping):
+        return None
+    known = value.get("knownExtraKeys")
+    count = value.get("extraKeyCount")
+    return {"keepsCredentials": value.get("keepsCredentials") is True,
+            "keepsRequest": value.get("keepsRequest") is True,
+            "extraKeyCount": count if type(count) is int and 0 <= count <= 16 else 0,
+            "knownExtraKeys": sorted(key for key in known if key in vod.PANEL_REPORTABLE_QUERY_KEYS)
+            if isinstance(known, list) else []}
 
 
 def _report(stats=None, facts=None, observations=None):
@@ -105,6 +129,10 @@ def _report(stats=None, facts=None, observations=None):
         redirect = {key: observation.get(key) is True for key in REDIRECT_FLAGS}
         redirect.update(decision=decision if isinstance(decision, str) and decision in {"accepted", "refused"} else "refused",
                         reason=reason if isinstance(reason, str) and reason in REDIRECT_REASONS else "unclassified_refusal")
+        kind, path = observation.get("redirectClass"), observation.get("targetPath")
+        redirect.update(redirectClass=kind if kind in vod.PANEL_REDIRECT_CLASSES else "unclassified",
+                        targetPath=path if path in vod.PANEL_REDIRECT_PATH_CLASSES else "unknown",
+                        query=_query_shape(observation.get("query")))
     return {
         "success": bool(facts),
         "hasIMDb": isinstance(facts.get("imdbId"), str)

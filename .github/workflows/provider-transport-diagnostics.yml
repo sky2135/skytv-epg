@@ -42,6 +42,8 @@ jobs:
           SERVER_1_BASE_URL: ${{ secrets.SERVER_1_BASE_URL }}
           SERVER_1_USERNAME: ${{ secrets.SERVER_1_USERNAME }}
           SERVER_1_PASSWORD: ${{ secrets.SERVER_1_PASSWORD }}
+          # Optional exact extra panel hosts vetted for credentialed redirects.
+          SERVER_1_REDIRECT_HOSTS: ${{ secrets.SERVER_1_REDIRECT_HOSTS }}
           SERVER_2_BASE_URL: ${{ secrets.SERVER_2_BASE_URL }}
           SERVER_2_USERNAME: ${{ secrets.SERVER_2_USERNAME }}
           SERVER_2_PASSWORD: ${{ secrets.SERVER_2_PASSWORD }}

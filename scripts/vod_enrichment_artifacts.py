@@ -115,7 +115,8 @@ def _positive(value):
             or set(proof) - {'names', 'year', 'originalTitle', 'tmdbId', 'mediaKind', 'posterPaths',
                              'posterPath', 'posterPolicy', 'undatedPosterPolicy', 'sourceYear',
                              'contentId', 'evidenceFingerprint', 'evidenceDigest',
-                             'providerTitle', 'translationDisplayKey', 'adjacentYearPolicy'}):
+                             'providerTitle', 'translationDisplayKey', 'adjacentYearPolicy',
+                             'idAdjacentYearPolicy', 'idLooseTitlePolicy'}):
         return False
     if not tmdb._identity_binding_valid(proof):
         return False
@@ -570,6 +571,7 @@ def _import_cache(destination, *, isolated=False, github=None):
                     if kind == 'positive' and _positive(existing):
                         keep = (existing['expiresAt'] >= value['expiresAt']
                             or existing['data']['metadata']['tmdbId'] != value['data']['metadata']['tmdbId'])
+                        keep = keep and not _gains_service_evidence(existing, value)
                     elif kind == 'positive' and _fresh_rejection(existing):
                         keep = True
                     elif kind == 'trending' and _trending(existing, target.name):
@@ -590,6 +592,13 @@ def _import_cache(destination, *, isolated=False, github=None):
             imported += 1
         atomic_json(collision_file, {'schemaVersion': 1, 'collidedPosterPaths': collisions})
     return {'found': True, 'artifactId': artifact['id'], 'imported': imported, 'preserved': preserved}
+
+
+def _gains_service_evidence(existing, value):
+    """A publisher-extended copy must not hide newer service evidence for the same work."""
+    old, new = existing['data']['metadata'], value['data']['metadata']
+    return (old['tmdbId'] == new['tmdbId'] and old.get('serviceEvidence') is None
+            and new.get('serviceEvidence') is not None and value['expiresAt'] > time.time())
 
 
 def _fresh_rejection(value):

@@ -123,6 +123,12 @@ class VerifiedPosterIndex:
             )
             return identity[1] if normalized_title in proof["names"] and year_agrees else None
 
+    def identities(self, path, kind):
+        """TMDB IDs of ``kind`` that this exact image path is verified for."""
+        with self._lock:
+            entries = self._paths.get(path, {})
+            return {identity[1] for identity in entries if identity is not None and identity[0] == kind}
+
     def collided(self, path):
         with self._lock:
             return len(self._paths.get(path, {})) > 1

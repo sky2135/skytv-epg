@@ -73,6 +73,13 @@ def movie_details(identifier=101):
     }
 
 
+def release_dates(identifier=101, *dates):
+    """A /movie/{id}/release_dates payload with one country per date."""
+    return FakeResponse({"id": identifier, "results": [
+        {"iso_3166_1": f"C{index}", "release_dates": [{"release_date": f"{value}T00:00:00.000Z", "type": 3}]}
+        for index, value in enumerate(dates)]})
+
+
 def evidence_item(**facts):
     return {"title": "Example Film (2025)", "contentId": "server_1:movie:999", "_identityEvidence": {
         "contentId": "server_1:movie:999", "fingerprint": "f" * 64,
@@ -113,7 +120,7 @@ class TmdbEnrichmentTests(unittest.TestCase):
         self.assertEqual(item["trailerUrl"], "https://www.youtube.com/watch?v=abcdefghijk")
         url, options = session.calls[0]
         self.assertEqual(url, "https://api.themoviedb.org/3/movie/101")
-        self.assertEqual(options["params"], {"append_to_response": "credits,videos,alternative_titles,translations"})
+        self.assertEqual(options["params"], {"append_to_response": "credits,videos,alternative_titles,translations,watch/providers"})
         self.assertEqual(options["headers"]["Authorization"], "Bearer read-token-secret")
         self.assertFalse(options["allow_redirects"])
         self.assertTrue(options["stream"])
@@ -456,7 +463,7 @@ class TmdbEnrichmentTests(unittest.TestCase):
         session = FakeSession(FakeResponse(found), FakeResponse(correct))
         client = self.client(session)
         self.assertEqual(client.enrich(item, "movie")["tmdbId"], "101")
-        self.assertTrue(session.calls[1][1]["params"]["append_to_response"].endswith(",external_ids"))
+        self.assertIn("external_ids", session.calls[1][1]["params"]["append_to_response"].split(","))
         with tempfile.TemporaryDirectory() as directory:
             wrong_year = {**correct, "release_date": "2024-04-03"}
             client = tmdb.TmdbClient(Path(directory), token="key", session=FakeSession(FakeResponse(found), FakeResponse(wrong_year)))
@@ -702,11 +709,14 @@ class TmdbEnrichmentTests(unittest.TestCase):
         self.assertEqual(tmdb._title_and_year({"originalTitle": "Wrong cached title"}), ("", None))
 
     def test_supplied_ids_and_search_details_must_corroborate_display_identity(self):
-        for title, year, details in (("Doctor", 2021, {**movie_details(284052), "title": "Doctor Strange", "release_date": "2016-10-25"}),
-                                     ("Example Film", 2024, movie_details()),
-                                     ("Example", 2025, movie_details())):
-            with self.subTest(title=title), tempfile.TemporaryDirectory() as directory:
-                client = tmdb.TmdbClient(Path(directory), token="key", session=FakeSession(FakeResponse(details)))
+        for title, year, details, extra in (
+                ("Doctor", 2021, {**movie_details(284052), "title": "Doctor Strange", "release_date": "2016-10-25"}, ()),
+                # One year off is checked against TMDB's regional releases.
+                ("Example Film", 2024, movie_details(), (release_dates(101, "2025-04-03", "2026-01-01"),)),
+                ("Example Film", 2023, movie_details(), ()),
+                ("Example", 2025, movie_details(), ())):
+            with self.subTest(title=title, year=year), tempfile.TemporaryDirectory() as directory:
+                client = tmdb.TmdbClient(Path(directory), token="key", session=FakeSession(FakeResponse(details), *extra))
                 result = client.enrich({"tmdbId": details["id"], "title": title, "year": year}, "movie")
                 self.assertEqual(result["matchStatus"], "no_match")
                 self.assertIsNone(result["tmdbId"])

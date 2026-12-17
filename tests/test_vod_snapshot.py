@@ -148,10 +148,20 @@ class RedirectTests(unittest.TestCase):
         vod.request_panel_json(session, config, "get_vod_streams")
         self.assertEqual(session.get.call_args.args[0], "https://provider.invalid/player_api.php")
 
+    def test_same_origin_path_change_resends_original_parameters(self) -> None:
+        for location in ("/another_api.php", "/x/player_api.php?" + urlencode(self.params)):
+            with self.subTest(location=location):
+                session = mock.Mock()
+                session.get.side_effect = [Response(location), Response()]
+                self.assertEqual(vod.request_panel_json(session, self.config, "get_vod_streams"), [{"stream_id": "1"}])
+                second = session.get.call_args_list[1]
+                self.assertEqual(second.args[0], "https://provider.invalid" + location.split("?")[0])
+                self.assertEqual(second.kwargs["params"], self.params)
+
     def test_unsafe_or_rewritten_redirects_are_rejected_before_second_call(self) -> None:
         locations = [
             "https://elsewhere.invalid/player_api.php", "http://provider.invalid/player_api.php",
-            "https://provider.invalid:444/player_api.php", "/another_api.php",
+            "https://provider.invalid:444/player_api.php", "https://sibling.provider.invalid/player_api.php",
             "https://provider.invalid:0/player_api.php",
             "https://user:pass@provider.invalid/player_api.php", "/player_api.php#fragment",
             "?" + urlencode(dict(self.params, action="get_series")),
