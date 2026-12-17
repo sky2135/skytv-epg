@@ -1,0 +1,28 @@
+name: Quality scorecard (on demand)
+run-name: "Quality scorecard (${{ github.event_name }})"
+
+# Scores the currently published site without rebuilding anything.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download published audit reports
+        run: |
+          set -euo pipefail
+          base="https://sky2135.github.io/skytv-epg"
+          mkdir -p public/reports public/skytvplayer
+          curl -fsSL --max-time 120 "$base/reports/live_enrichment.json" -o public/reports/live_enrichment.json || echo "::warning::live report unavailable"
+          curl -fsSL --max-time 120 "$base/skytvplayer/identity_coverage.json" -o public/skytvplayer/identity_coverage.json || echo "::warning::VOD report unavailable"
+      - name: Score
+        run: python3 scripts/quality_scorecard.py --public-dir public --github-summary
