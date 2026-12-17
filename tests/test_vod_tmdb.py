@@ -120,7 +120,7 @@ class TmdbEnrichmentTests(unittest.TestCase):
         self.assertEqual(item["trailerUrl"], "https://www.youtube.com/watch?v=abcdefghijk")
         url, options = session.calls[0]
         self.assertEqual(url, "https://api.themoviedb.org/3/movie/101")
-        self.assertEqual(options["params"], {"append_to_response": "credits,videos,alternative_titles,translations"})
+        self.assertEqual(options["params"], {"append_to_response": "credits,videos,alternative_titles,translations,watch/providers"})
         self.assertEqual(options["headers"]["Authorization"], "Bearer read-token-secret")
         self.assertFalse(options["allow_redirects"])
         self.assertTrue(options["stream"])
@@ -463,7 +463,7 @@ class TmdbEnrichmentTests(unittest.TestCase):
         session = FakeSession(FakeResponse(found), FakeResponse(correct))
         client = self.client(session)
         self.assertEqual(client.enrich(item, "movie")["tmdbId"], "101")
-        self.assertTrue(session.calls[1][1]["params"]["append_to_response"].endswith(",external_ids"))
+        self.assertIn("external_ids", session.calls[1][1]["params"]["append_to_response"].split(","))
         with tempfile.TemporaryDirectory() as directory:
             wrong_year = {**correct, "release_date": "2024-04-03"}
             client = tmdb.TmdbClient(Path(directory), token="key", session=FakeSession(FakeResponse(found), FakeResponse(wrong_year)))

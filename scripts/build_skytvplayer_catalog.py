@@ -30,6 +30,7 @@ from vod_reviewed_corrections import apply_reviewed_correction, correction_for
 from vod_resolution_queue import ResolutionQueue
 from vod_provider_evidence import MovieEvidenceCollector
 from vod_tmdb import MATCH_STRATEGY
+from vod_services import SERVICES, catalog_services, title_service, validate_title_service
 
 SCHEMA_VERSION = 1
 SERIES_METADATA_VERSION = 2
@@ -41,6 +42,8 @@ MAX_SHARD_RECORDS = 500
 MAX_SHARD_BYTES = 512 * 1024
 MAX_JSON_BYTES = 64 * 1024 * 1024
 HOME_ROW_LIMIT = 20
+HOME_SERVICE_ROWS = 10
+HOME_SERVICE_ITEMS = 12
 NEW_SERIES_WINDOW_DAYS = 30
 MAX_INLINE_EPISODE_BYTES = 256 * 1024
 SAFE_EXTENSION = re.compile(r"[A-Za-z0-9]{1,8}\Z")
@@ -423,6 +426,7 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
             if item["adult"] is not True:
                 item["adult"] = None
         metadata = dict(metadata)
+        evidence_tmdb_id = metadata.get("tmdbId")
         if correction:
             metadata.update(correction["metadata"])
             item["metadataEvidence"] = {
@@ -485,6 +489,10 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
             next_state.update(episodeIds=current if item["episodesStatus"] == "available" else known,
                               episodesInitialized=old.get("episodesInitialized", False) or item["episodesStatus"] == "available",
                               episodeDetectedAt=detected)
+        if verified_external and item["tmdbId"] == evidence_tmdb_id:
+            service = title_service(kind, item.get("originalPlatforms"), metadata.get("serviceEvidence"))
+            if service:
+                item["service"] = service
         state["items"][content_id] = next_state
         vod.ensure_no_secret_reflection(item, config)
         result.append(item)
@@ -709,6 +717,17 @@ def make_home(server_id: str, movies: list[dict], series: list[dict],
         return {code: row(f"{prefix}_{code}", code,
                           [item for item in items if code in item["languages"]][:12], language=code)
                 for code in languages}
+    def by_service(items, prefix):
+        """Most-stocked services first; each shelf is ordered by TMDB popularity."""
+        members: dict[str, list] = {}
+        for item in safe(items):
+            for service in (item.get("service") or {}).get("ids", []):
+                members.setdefault(service, []).append(item)
+        ranked = sorted(members, key=lambda service: (-len(members[service]), service))[:HOME_SERVICE_ROWS]
+        return [row(f"{prefix}_{service}", SERVICES[service][0],
+                    sorted(members[service], key=lambda item: (-(item.get("popularity") or 0), item["contentId"]))[:HOME_SERVICE_ITEMS],
+                    service=service, serviceKind=SERVICES[service][1], titleCount=len(members[service]))
+                for service in ranked]
     movie_trending = trending(movies, "movie")
     tv_trending = trending(series, "series")
     featured = sorted([item for item in safe(movies) if item["artwork"].get("backdropUrl")],
@@ -719,6 +738,8 @@ def make_home(server_id: str, movies: list[dict], series: list[dict],
                       byLanguage=by_language(movie_trending, "trending")),
                   row("newlyAdded", "Newly Added", recent(movies, "addedAt")),
                   row("languages", "Languages", rows=list(by_language(safe(movies), "language").values())),
+                  # Inserted after the existing rows so earlier positions are unchanged.
+                  row("services", "Streaming Services", rows=by_service(movies, "service")),
                   row("browseAll", "Browse All", dataset="vod-movies")]
     series_rows = [row("upNext", "Up Next", source="local"),
                    row("newEpisodes", "New Episodes", recent(series, "latestEpisodeAddedAt")),
@@ -729,9 +750,11 @@ def make_home(server_id: str, movies: list[dict], series: list[dict],
                        availabilityEvidence="provider_episode_inventory"),
                    row("trendingTv", "Trending TV", tv_trending),
                    row("languages", "Languages", rows=list(by_language(safe(series), "language").values())),
+                   row("services", "Streaming Services", rows=by_service(series, "service")),
                    row("browseAll", "Browse All", dataset="vod-series")]
     return {"schemaVersion": 1, "serverId": server_id, "generatedAt": now,
             "movieRows": movie_rows, "seriesRows": series_rows, "items": selected,
+            "serviceCatalog": {"movies": catalog_services(movies), "series": catalog_services(series)},
             "personalization": {"continueWatching": "local_watch_progress", "upNext": "local_watch_progress_and_available_episodes",
                                 "languages": "filter_by_local_selected_languages", "hideEmptyRows": True}}
 
@@ -745,6 +768,7 @@ def home_preview(item: Mapping[str, Any]) -> dict:
         keys += ("originalLanguage", "seasonCount", "episodeCount", "isMultilingual", "languageListComplete",
                  "languageSource", "originalPlatforms", "airedEpisodeCount", "serverEpisodeCount",
                  "episodeInventoryComplete", "episodeInventoryCheckedAt")
+    keys += ("service",)
     preview = {**{key: item[key] for key in keys if key in item},
                "overview": (item.get("overview") or "")[:500] or None}
     if "providerSeriesId" in item and has_series_inventory(item):
@@ -1257,6 +1281,8 @@ def validate(output: Path, *, epg_dir=None, expected_servers=vod.DEFAULT_SERVERS
                     base = {key: item[key] for key in ("id", "title", "category", "language", "languages", "genre", "genres", "releaseDate", "adult", "tmdbId", "artwork")}
                     vod._validate_catalog_item(base, label="App title")
                     validate_metadata_identity(server["serverId"], kind, item)
+                    if "service" in item and (not validate_title_service(item["service"]) or not item.get("tmdbId")):
+                        raise vod.CatalogBuildError("App title service facet is invalid.")
                     provider_key = "providerStreamId" if kind == "movie" else "providerSeriesId"
                     if item.get(provider_key) != item["id"]:
                         raise vod.CatalogBuildError("App playback identifier does not match its catalog ID.")
@@ -1281,6 +1307,11 @@ def validate(output: Path, *, epg_dir=None, expected_servers=vod.DEFAULT_SERVERS
         for content_id, preview in home["items"].items():
             if content_id not in all_items or preview != home_preview(all_items[content_id]):
                 raise vod.CatalogBuildError("App Home preview does not match its catalog.")
+        if "serviceCatalog" in home and home["serviceCatalog"] != {
+                plural: catalog_services(item for content_id, item in all_items.items()
+                                         if content_id.split(":")[1] == kind)
+                for plural, kind in (("movies", "movie"), ("series", "series"))}:
+            raise vod.CatalogBuildError("App service catalog does not match its records.")
         def check_rows(rows):
             for row in rows:
                 for content_id in row["itemIds"]:
