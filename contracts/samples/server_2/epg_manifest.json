@@ -1,0 +1,203 @@
+{
+  "combinedSourceDummyGuideStreams": 0,
+  "compressedBytes": 407,
+  "coverageBasis": "CHANNELS_EXCLUDING_GROUP_HEADERS",
+  "coverageEligibleStreams": 1,
+  "coveragePercent": 100.0,
+  "coverageStreamsWithProgrammes": 1,
+  "dataFile": "server_2_epg.json.gz",
+  "dataSha256": "30b846ce595d3cba266881b20011a88e40b3ec4238decb7263e6b1a132d7e0a1",
+  "futureProgrammeCoverage": {
+    "basis": "RETAINED_ROWS_WITH_STOP_AFTER_GENERATION_TIME",
+    "countUnit": "mappingRowsWithUniqueServerStreamIds",
+    "eligibleStreams": 1,
+    "horizonMeaning": "LATEST_STOP_ENDPOINT_NOT_CONTINUOUS_COVERAGE_OR_MATCH_ACCURACY",
+    "measuredAt": 1800000000,
+    "measuredAtUtc": "2027-01-15T08:00:00Z",
+    "minimumFutureSeconds": 21600,
+    "realFutureCoveragePercent": 100.0,
+    "realLatestStop": 1800003600,
+    "realLatestStopUtc": "2027-01-15T09:00:00Z",
+    "realStreamsReachingMinimumHorizon": 0,
+    "realStreamsWithFutureProgrammes": 1,
+    "schemaVersion": 1,
+    "sources": {
+      "epgshare": {
+        "latestStop": null,
+        "latestStopUtc": null,
+        "mappedStreams": 0,
+        "streamsReachingMinimumHorizon": 0,
+        "streamsWithFutureProgrammes": 0
+      },
+      "localSynthetic": {
+        "latestStop": null,
+        "latestStopUtc": null,
+        "mappedStreams": 0,
+        "streamsReachingMinimumHorizon": 0,
+        "streamsWithFutureProgrammes": 0
+      },
+      "nativePanel": {
+        "latestStop": 1800003600,
+        "latestStopUtc": "2027-01-15T09:00:00Z",
+        "mappedStreams": 1,
+        "streamsReachingMinimumHorizon": 0,
+        "streamsWithFutureProgrammes": 1
+      }
+    }
+  },
+  "generatedAt": 1800000000,
+  "generatedAtIso": "2027-01-15T08:00:00Z",
+  "groupHeaderStreams": 0,
+  "guideCoverage": {
+    "countUnit": "mappingRowsWithUniqueServerStreamIds",
+    "counts": {
+      "actionableUncovered": 0,
+      "disabledReview": 0,
+      "ignoredNonChannel": 0,
+      "localSynthetic": 0,
+      "nativePanelReal": 1,
+      "otherUncovered": 0,
+      "quarantinedReview": 0,
+      "realGuide": 1,
+      "uncovered": 0,
+      "usefulGuide": 1,
+      "verifiedEpgShareReal": 0
+    },
+    "coverageBasis": "ACTUAL_RETAINED_PROGRAMME_ROWS",
+    "denominatorDefinitions": {
+      "actionableNonQuarantinedRows": "Rows eligible for runtime publication: enabled, active action, non-empty EPG ID, and not source-policy blocked.",
+      "channelRowsExcludingIgnoredNonChannels": "Loaded rows except rows explicitly marked IGNORE.",
+      "literalLoadedMappingRows": "Every loaded mapping row."
+    },
+    "denominators": {
+      "actionableNonQuarantinedRows": 1,
+      "channelRowsExcludingIgnoredNonChannels": 1,
+      "literalLoadedMappingRows": 1
+    },
+    "localSyntheticClasses": {
+      "adult": {
+        "count": 0,
+        "percentOfLocalSynthetic": 0.0
+      },
+      "artist": {
+        "count": 0,
+        "percentOfLocalSynthetic": 0.0
+      },
+      "channelName": {
+        "count": 0,
+        "percentOfLocalSynthetic": 0.0
+      },
+      "continuous24x7": {
+        "count": 0,
+        "percentOfLocalSynthetic": 0.0
+      },
+      "event": {
+        "count": 0,
+        "percentOfLocalSynthetic": 0.0
+      },
+      "groupHeader": {
+        "count": 0,
+        "percentOfLocalSynthetic": 0.0
+      },
+      "movie": {
+        "count": 0,
+        "percentOfLocalSynthetic": 0.0
+      },
+      "musicChoice": {
+        "count": 0,
+        "percentOfLocalSynthetic": 0.0
+      }
+    },
+    "outcomeDefinitions": {
+      "ignoredNonChannel": "Ignored non-channel rows, including presentation-only group headers.",
+      "localSynthetic": "Eligible local generated guide with at least one retained row; the cleaned channel-name class is disclosed in localSyntheticClasses.",
+      "nativePanelReal": "Eligible native-panel mapping with at least one retained, externally sourced programme row.",
+      "uncovered": "Non-ignored channel row with no retained programme rows.",
+      "verifiedEpgShareReal": "Eligible EPGShare mapping with at least one retained, externally sourced programme row."
+    },
+    "percentages": {
+      "ofActionableNonQuarantinedRows": {
+        "localSynthetic": 0.0,
+        "nativePanelReal": 100.0,
+        "realGuide": 100.0,
+        "uncovered": 0.0,
+        "usefulGuide": 100.0,
+        "verifiedEpgShareReal": 0.0
+      },
+      "ofChannelRowsExcludingIgnoredNonChannels": {
+        "disabledReview": 0.0,
+        "localSynthetic": 0.0,
+        "nativePanelReal": 100.0,
+        "otherUncovered": 0.0,
+        "quarantinedReview": 0.0,
+        "realGuide": 100.0,
+        "uncovered": 0.0,
+        "usefulGuide": 100.0,
+        "verifiedEpgShareReal": 0.0
+      },
+      "ofLiteralLoadedMappingRows": {
+        "disabledReview": 0.0,
+        "ignoredNonChannel": 0.0,
+        "localSynthetic": 0.0,
+        "nativePanelReal": 100.0,
+        "otherUncovered": 0.0,
+        "quarantinedReview": 0.0,
+        "realGuide": 100.0,
+        "uncovered": 0.0,
+        "usefulGuide": 100.0,
+        "verifiedEpgShareReal": 0.0
+      }
+    },
+    "reconciliation": {
+      "allProgrammeStreamsLoaded": true,
+      "exclusiveOutcomesEqualLiteralLoadedRows": true,
+      "realPlusSyntheticEqualsUsefulGuide": true,
+      "realSourcesEqualRealGuide": true,
+      "server1ExternalPanelForbidden": true,
+      "syntheticClassesEqualLocalSynthetic": true,
+      "uncoveredBreakdownEqualsUncovered": true,
+      "usefulPlusActionableUncoveredEqualsActionableRows": true,
+      "usefulPlusUncoveredEqualsChannelRows": true
+    },
+    "schemaVersion": 1,
+    "scope": "server_2"
+  },
+  "liveSportsBytes": 300,
+  "liveSportsEvents": 0,
+  "liveSportsFile": "server_2_live_sports.json",
+  "liveSportsSchemaVersion": 1,
+  "liveSportsSha256": "6c52be46d81475dbde76ff4d2674fa080ffafb0ebe8954174064f93db300ee9b",
+  "logoPolicy": "SHEET_OR_EXACT_SOURCE_REGISTRY_REVIEWED_BRAND_WITH_DISCLOSED_ARTWORK_FALLBACK",
+  "logoStreams": 0,
+  "mappedStreams": 1,
+  "mappingSha256": "faa91768092a8c653e065f7ec4ffaaa01a5e2455ab425d4d329a4d835c5394bd",
+  "metadataFile": "server_2_metadata.json.gz",
+  "metadataSha256": "dbc1cc6f6b25f849fb622b02bfbba318fb46f1c4fa67a47327bb5b4e4e2feb41",
+  "metadataStreams": 1,
+  "nativePanelUnavailableSyntheticStreams": 0,
+  "nativePanelXmltvUsed": true,
+  "panelSourceIconsUsed": false,
+  "personalizationEligibleStreams": 1,
+  "programmeDetailFieldCounts": {
+    "categories": 1
+  },
+  "programmeRows": 1,
+  "providerEventInventorySyntheticStreams": 0,
+  "reviewStreams": 0,
+  "richCompressedBytes": 454,
+  "richDataFile": "server_2_epg_v2.json.gz",
+  "richDataSha256": "2b7092180c09c1192d80a37acc82cdc0d7728426195cdd169d56eb34c8fab008",
+  "richManifestFile": "server_2_epg_v2_manifest.json",
+  "richSchemaVersion": 2,
+  "schemaVersion": 1,
+  "serverId": "server_2",
+  "sourcePolicy": "MAPPING_SELECTED",
+  "streamsWithProgrammes": 1,
+  "syntheticEventWindowHours": null,
+  "syntheticGuideBlockHours": null,
+  "syntheticGuidePolicy": "",
+  "uniqueMappedSchedules": 1,
+  "uniqueSchedulesWithProgrammes": 1,
+  "windowEnd": 1800259200,
+  "windowStart": 1799978400
+}

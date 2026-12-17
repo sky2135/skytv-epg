@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "metadataVersion": 1,
+  "serverId": "server_2",
+  "serverLabel": "Server 2",
+  "generatedAt": 1800000000,
+  "mappingSha256": "faa91768092a8c653e065f7ec4ffaaa01a5e2455ab425d4d329a4d835c5394bd",
+  "filterSemantics": {
+    "dimensions": "AND",
+    "valuesWithinDimension": "OR",
+    "unknownMatchesSpecific": false,
+    "parentalExclusionRunsFirst": true,
+    "minimumRecommendedConfidence": 0.7,
+    "requiredDimensionsMustBeEligible": true
+  },
+  "streamMetadata": {
+    "202": {
+      "channelName": "Willow Punjabi Cricket",
+      "canonicalName": "Willow Punjabi Cricket",
+      "guideMode": "panel",
+      "providerCategory": "Punjabi Sports",
+      "categoryId": "fixture-category",
+      "channelNumber": "",
+      "sortPriority": 1000,
+      "logoUrl": "",
+      "enabled": true,
+      "personalizationEligible": true,
+      "personalizationEligibleDimensions": [
+        "languages",
+        "genre",
+        "subgenres",
+        "sports",
+        "audiences",
+        "channelRole"
+      ],
+      "region": "unknown",
+      "countries": [],
+      "primaryLanguage": "pa",
+      "languages": [
+        "pa"
+      ],
+      "genre": "sports",
+      "subgenres": [
+        "linear_sports"
+      ],
+      "sports": [
+        "cricket"
+      ],
+      "religions": [],
+      "audiences": [
+        "general"
+      ],
+      "contentRating": "general",
+      "channelRole": "linear",
+      "tags": [],
+      "classification": {
+        "status": "auto",
+        "source": "provider_category",
+        "confidence": 0.82,
+        "locked": false
+      },
+      "logoProvenance": {
+        "kind": "missing",
+        "source": "none",
+        "match": "none",
+        "imageStatus": "missing",
+        "brandVerified": false
+      }
+    }
+  }
+}

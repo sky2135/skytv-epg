@@ -4270,6 +4270,20 @@ class StreamingBuildIntegrationTests(unittest.TestCase):
             for build in index["builds"]
         ))
 
+    def test_published_output_meets_data_contract(self) -> None:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+        import check_contracts
+
+        for public in self.public_dirs:
+            with self.subTest(public=public.name):
+                findings, summaries = check_contracts.run("public", public, 300)
+                self.assertEqual(findings.violations, [])
+                self.assertTrue(summaries)
+                for summary in summaries:
+                    self.assertEqual(
+                        summary["xmltv"]["appProgrammesInXmltvPercent"], 100.0
+                    )
+
     def test_server_source_selection_is_enforced_end_to_end(self) -> None:
         public = self.public_dirs[0]
         server_1_manifest = json.loads(

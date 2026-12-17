@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sky2135.github.io/skytv-epg/contracts/epg-guide-v1.schema.json",
+  "title": "Compact app guide (EPG/server_X_epg.json.gz)",
+  "description": "Read by the SKYtv Android app. Each programme is a [start, stop, title, ...] tuple in Unix seconds; readers ignore extra tuple items.",
+  "type": "object",
+  "required": ["schemaVersion", "serverId", "generatedAt", "windowStart", "windowEnd", "streamToEpg", "programmes"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "serverId": {"$ref": "common.schema.json#/$defs/serverId"},
+    "generatedAt": {"$ref": "common.schema.json#/$defs/unixSeconds"},
+    "windowStart": {"$ref": "common.schema.json#/$defs/unixSeconds"},
+    "windowEnd": {"$ref": "common.schema.json#/$defs/unixSeconds"},
+    "streamToEpg": {
+      "description": "Provider stream ID to schedule key.",
+      "type": "object",
+      "propertyNames": {"$ref": "common.schema.json#/$defs/streamId"},
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "programmes": {
+      "description": "Schedule key to programmes, sorted by start.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "array",
+          "minItems": 3,
+          "prefixItems": [
+            {"$ref": "common.schema.json#/$defs/unixSeconds"},
+            {"$ref": "common.schema.json#/$defs/unixSeconds"},
+            {"type": "string", "minLength": 1}
+          ]
+        }
+      }
+    },
+    "streamLogos": {
+      "type": "object",
+      "propertyNames": {"$ref": "common.schema.json#/$defs/streamId"},
+      "additionalProperties": {"$ref": "common.schema.json#/$defs/httpUrl"}
+    },
+    "logoAttribution": {"type": "object"}
+  }
+}

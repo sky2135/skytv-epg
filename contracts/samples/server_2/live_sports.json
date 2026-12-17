@@ -1,0 +1,16 @@
+{
+  "counts": {
+    "ended": 0,
+    "live": 0,
+    "upcoming": 0
+  },
+  "events": [],
+  "generatedAt": 1800000000,
+  "generatedAtIso": "2027-01-15T08:00:00Z",
+  "kind": "skytv-live-sports",
+  "schemaVersion": 1,
+  "serverId": "server_2",
+  "statusMeaning": "AS_OF_GENERATED_AT_RECOMPUTE_FROM_START_STOP",
+  "windowEnd": 1800108000,
+  "windowStart": 1799989200
+}

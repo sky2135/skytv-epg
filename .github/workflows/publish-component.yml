@@ -81,6 +81,12 @@ jobs:
         continue-on-error: true
         run: python scripts/quality_scorecard.py --public-dir public --github-summary
 
+      - name: Check the guide data contract
+        # Report only for now: writes reports/contract_check.json and warns on
+        # violations. Switch to --enforce once real runs are clean.
+        continue-on-error: true
+        run: python scripts/check_contracts.py public --public-dir public --report public/reports/contract_check.json
+
       - name: Verify files contain no passwords, private URLs, or credential fields
         id: public_secret_scan
         if: always()

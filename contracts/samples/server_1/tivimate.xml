@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tv generator-info-name="SKY TV Streaming EPG 1.0">
+  <channel id="Gurbani.Punjabi.test">
+    <icon src="https://logos.example/gurbani.png"/>
+    <display-name>EPGShare Gurbani</display-name>
+    <display-name>PTC Punjabi Gurbani</display-name>
+  </channel>
+  <channel id="PTC Punjabi Gurbani">
+    <icon src="https://logos.example/gurbani.png"/>
+    <display-name>PTC Punjabi Gurbani</display-name>
+  </channel>
+  <channel id="Punjabi Movie Loop">
+    <display-name>Punjabi Movie Loop</display-name>
+  </channel>
+  <programme start="20270115073000 +0000" stop="20270115090000 +0000" channel="Gurbani.Punjabi.test">
+    <title>EPGShare Sikh Programme</title>
+    <category>Religion</category>
+  </programme>
+  <programme start="20270115073000 +0000" stop="20270115090000 +0000" channel="PTC Punjabi Gurbani">
+    <title>EPGShare Sikh Programme</title>
+    <category>Religion</category>
+  </programme>
+  <programme start="20270112000000 +0000" stop="20270113000000 +0000" channel="Punjabi Movie Loop">
+    <title>Punjabi Movies</title>
+    <category>Movies</category>
+  </programme>
+  <programme start="20270113000000 +0000" stop="20270114000000 +0000" channel="Punjabi Movie Loop">
+    <title>Punjabi Movies</title>
+    <category>Movies</category>
+  </programme>
+  <programme start="20270114000000 +0000" stop="20270115000000 +0000" channel="Punjabi Movie Loop">
+    <title>Punjabi Movies</title>
+    <category>Movies</category>
+  </programme>
+  <programme start="20270115000000 +0000" stop="20270116000000 +0000" channel="Punjabi Movie Loop">
+    <title>Punjabi Movies</title>
+    <category>Movies</category>
+  </programme>
+  <programme start="20270116000000 +0000" stop="20270117000000 +0000" channel="Punjabi Movie Loop">
+    <title>Punjabi Movies</title>
+    <category>Movies</category>
+  </programme>
+  <programme start="20270117000000 +0000" stop="20270118000000 +0000" channel="Punjabi Movie Loop">
+    <title>Punjabi Movies</title>
+    <category>Movies</category>
+  </programme>
+  <programme start="20270118000000 +0000" stop="20270119000000 +0000" channel="Punjabi Movie Loop">
+    <title>Punjabi Movies</title>
+    <category>Movies</category>
+  </programme>
+  <programme start="20270119000000 +0000" stop="20270120000000 +0000" channel="Punjabi Movie Loop">
+    <title>Punjabi Movies</title>
+    <category>Movies</category>
+  </programme>
+  <programme start="20270120000000 +0000" stop="20270121000000 +0000" channel="Punjabi Movie Loop">
+    <title>Punjabi Movies</title>
+    <category>Movies</category>
+  </programme>
+  <programme start="20270121000000 +0000" stop="20270122000000 +0000" channel="Punjabi Movie Loop">
+    <title>Punjabi Movies</title>
+    <category>Movies</category>
+  </programme>
+  <programme start="20270122000000 +0000" stop="20270123000000 +0000" channel="Punjabi Movie Loop">
+    <title>Punjabi Movies</title>
+    <category>Movies</category>
+  </programme>
+</tv>

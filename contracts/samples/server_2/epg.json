@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "serverId": "server_2",
+  "generatedAt": 1800000000,
+  "windowStart": 1799978400,
+  "windowEnd": 1800259200,
+  "streamToEpg": {
+    "202": "PANEL::Willow.Punjabi.test"
+  },
+  "programmes": {
+    "PANEL::Willow.Punjabi.test": [
+      [
+        1799998200,
+        1800003600,
+        "Native Panel Cricket Programme"
+      ]
+    ]
+  },
+  "streamLogos": {},
+  "logoAttribution": {
+    "mappingOverridesPreferred": true,
+    "source": "EPGShare, exact iptv-org channel registry, reviewed overrides, or disclosed project artwork",
+    "policy": "SHEET_OR_EXACT_SOURCE_REGISTRY_REVIEWED_BRAND_WITH_DISCLOSED_ARTWORK_FALLBACK",
+    "panelSourceIconsUsed": false
+  }
+}
