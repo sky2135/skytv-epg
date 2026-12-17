@@ -52,6 +52,7 @@ import auto_match_inventory as automatch  # noqa: E402
 import ai_grounded_search as gemini_review  # noqa: E402
 import ai_review_policy as ai_policy  # noqa: E402
 import provider_event_slots  # noqa: E402
+import provider_logo_policy as provider_logos  # noqa: E402
 import provider_presentation  # noqa: E402
 
 try:  # Optional unless the explicit native REVIEW lane is enabled.
@@ -1165,6 +1166,110 @@ def validate_provider_inventory_secret_safe(
                     )
 
 
+ProviderLogoGuard = tuple[frozenset[str], tuple[str, ...], ProviderReflectionPolicy]
+
+
+def provider_logo_guard(
+    config: ServerConfig, service_bases: Sequence[str]
+) -> ProviderLogoGuard:
+    """Everything one configured server must never leak through a logo URL."""
+    return (
+        provider_logos.private_host_set([config.base_url, *service_bases]),
+        (config.username, config.password),
+        provider_reflection_needles(config, service_bases),
+    )
+
+
+def vet_provider_stream_icon(
+    raw: object, guards: Sequence[ProviderLogoGuard]
+) -> tuple[str, str]:
+    """Return a publishable provider icon URL, or ``("", refusal_reason)``."""
+    if not guards:
+        return "", "no_server_policy"
+    url, reason = provider_logos.vet_provider_logo_url(
+        raw,
+        private_hosts=frozenset().union(*(guard[0] for guard in guards)),
+        credentials=tuple(value for guard in guards for value in guard[1]),
+    )
+    if reason:
+        return "", reason
+    for _hosts, _credentials, policy in guards:
+        try:
+            validate_provider_inventory_secret_safe(
+                [], [{"stream_icon": raw, "provider_logo_url": url}], policy
+            )
+        except SyncError:
+            return "", "credential"
+    return url, ""
+
+
+def attach_provider_logos(
+    channels: Sequence[dict[str, Any]],
+    raw_icons: Mapping[str, str],
+    guards: Sequence[ProviderLogoGuard],
+) -> Counter:
+    """Keep each stream's own vetted icon under ``provider_logo_url``.
+
+    The raw provider value is never stored; only the vetted public form is.
+    """
+    counts: Counter = Counter()
+    for channel in channels:
+        channel.pop(provider_logos.INVENTORY_COLUMN, None)
+        raw = raw_icons.get(str(channel.get("stream_id", "")))
+        if not raw:
+            continue
+        url, reason = vet_provider_stream_icon(raw, guards)
+        if url:
+            channel[provider_logos.INVENTORY_COLUMN] = url
+            counts["accepted"] += 1
+        else:
+            counts["refused_" + reason] += 1
+    return counts
+
+
+def restrict_provider_logos_to_all_servers(
+    inventories: Sequence[PanelInventory],
+    configs: Sequence[ServerConfig],
+    selected_servers: Sequence[str],
+    *,
+    allow_insecure_http: bool,
+) -> Counter:
+    """Re-check every kept icon against every configured server's secrets.
+
+    One provider's icon must not reveal another provider's panel host or
+    account. Without every selected server's policy, no icon is kept.
+    """
+    counts: Counter = Counter()
+    guards: list[ProviderLogoGuard] = []
+    complete = set(selected_servers) <= {config.server_id for config in configs}
+    if complete:
+        try:
+            for config in configs:
+                guards.append(provider_logo_guard(
+                    config,
+                    panel_base_candidates(
+                        config.base_url, allow_insecure_http=allow_insecure_http
+                    ),
+                ))
+        except SyncError:
+            complete = False
+    for inventory in inventories:
+        for channel in inventory.channels:
+            url = channel.get(provider_logos.INVENTORY_COLUMN)
+            if not url:
+                continue
+            kept, reason = (
+                vet_provider_stream_icon(url, guards) if complete
+                else ("", "incomplete_server_policy")
+            )
+            if kept and kept == url:
+                counts["kept"] += 1
+            else:
+                channel.pop(provider_logos.INVENTORY_COLUMN, None)
+                counts["refused_" + (reason or "changed")] += 1
+    return counts
+
+
 def m3u_stream_id(
     url: str,
     name: str,
@@ -1560,6 +1665,11 @@ def fetch_panel_inventory(
                     diagnostics.append("The same host advertised another service port.")
 
         if channels:
+            attach_provider_logos(
+                channels,
+                provider_logos.provider_icon_candidates(stream_probe.payload),
+                [provider_logo_guard(config, service_bases)],
+            )
             categories = categories or best_categories or derive_categories_from_channels(channels)
             category_names = {
                 streaming.clean_identifier(row.get("category_id", ""), 120):
@@ -2011,6 +2121,13 @@ def _playlist_shared_identity_hints(
     return candidate, members
 
 
+def _inventory_provider_logo(channel: Mapping[str, Any]) -> str:
+    value = channel.get(provider_logos.INVENTORY_COLUMN)
+    if not isinstance(value, str) or not value:
+        return ""
+    return value if provider_logos.normalize_logo_url(value) == value else ""
+
+
 def inventory_rows(inventories: Sequence[PanelInventory]) -> list[dict[str, str]]:
     result: list[dict[str, str]] = []
     alias_streams: dict[tuple[str, str], set[str]] = {}
@@ -2071,6 +2188,7 @@ def inventory_rows(inventories: Sequence[PanelInventory]) -> list[dict[str, str]
                     "provider_playlist_identity_source": playlist_source,
                     "provider_playlist_shared_epg_id": shared_id if shared_count > 1 else "",
                     "provider_playlist_shared_stream_count": str(shared_count) if shared_count > 1 else "",
+                    "provider_logo_url": _inventory_provider_logo(channel),
                 }
             )
     return sorted(
@@ -3839,6 +3957,7 @@ def write_reports(
         "provider_playlist_identity_source",
         "provider_playlist_shared_epg_id",
         "provider_playlist_shared_stream_count",
+        "provider_logo_url",
     )
     changed_headers = (
         "server_id",
@@ -9379,6 +9498,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
     finally:
         session.close()
+
+    logo_counts = restrict_provider_logos_to_all_servers(
+        inventories,
+        configs,
+        selected_servers,
+        allow_insecure_http=args.allow_insecure_http,
+    )
+    print(
+        "Provider channel logos kept after all-server credential checks: "
+        f"{logo_counts['kept']:,}; refused: "
+        + (", ".join(f"{key[8:]}={value:,}" for key, value in sorted(logo_counts.items())
+                     if key.startswith("refused_")) or "none")
+        + ".",
+        flush=True,
+    )
 
     floors_failed = inventory_floor_failures(
         inventories,

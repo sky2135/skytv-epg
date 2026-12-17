@@ -51,6 +51,7 @@ if __package__:
     from . import private_panel_cache
     from . import provider_guide_links, verified_guide_connections, tivimate_guide_health
     from . import tvmaze_programme_fill
+    from . import provider_logo_policy
 else:
     from channel_metadata_enrichment import ChannelRegistry, RegistryError, enrich_metadata
     from logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
@@ -64,6 +65,7 @@ else:
     import provider_guide_links
     import verified_guide_connections
     import tivimate_guide_health
+    import provider_logo_policy
 
 
 PIPELINE_VERSION = "1.0"
@@ -4077,6 +4079,11 @@ class IconOverrides:
     by_epg_id: dict[tuple[str, str], list[IconOverride]]
     by_channel_name: dict[tuple[str, str], list[IconOverride]]
     verification: dict[str, dict] = field(default_factory=dict)
+    # (server_id, stream_id) -> the provider's own vetted stream_icon.
+    provider_logos: dict[tuple[str, str], str] = field(default_factory=dict)
+    # (server_id, stream_id) -> the one logo that every other server's row
+    # with the identical approved EPGShare mapping already publishes.
+    shared_mapping_logos: dict[tuple[str, str], str] = field(default_factory=dict)
 
 
 SUPPORTED_LOGO_EXTENSIONS = frozenset(
@@ -4932,11 +4939,12 @@ def xmltv_timestamp(epoch: int) -> str:
     )
 
 
-def resolve_row_icon(
+def _identity_row_icon(
     row: MappingRow,
     connection: sqlite3.Connection,
     overrides: IconOverrides,
 ) -> str:
+    """The row's own Sheet, configured or exact EPGShare channel logo."""
     _source_name, source_icon = source_channel_info(
         connection, row.source_key, row.schedule_channel_key
     )
@@ -4954,6 +4962,104 @@ def resolve_row_icon(
             continue
         return url
     return ""
+
+
+def shared_mapping_logo(row: MappingRow, overrides: IconOverrides) -> str:
+    url = getattr(overrides, "shared_mapping_logos", {}).get((row.server_id, row.stream_id), "")
+    status = getattr(overrides, "verification", {}).get(url, {}).get("status")
+    return "" if not url or status in {"http_error", "invalid_image"} else url
+
+
+def provider_stream_logo(row: MappingRow, overrides: IconOverrides) -> str:
+    url = getattr(overrides, "provider_logos", {}).get((row.server_id, row.stream_id), "")
+    if not url or not provider_logo_policy.provider_logo_publishable(
+        url, getattr(overrides, "verification", {})
+    ):
+        return ""
+    return url
+
+
+def resolve_row_icon(
+    row: MappingRow,
+    connection: sqlite3.Connection,
+    overrides: IconOverrides,
+) -> str:
+    """Identity logo first, then cross-server reuse, then the provider icon."""
+    return (
+        _identity_row_icon(row, connection, overrides)
+        or shared_mapping_logo(row, overrides)
+        or provider_stream_logo(row, overrides)
+    )
+
+
+# Logo evidence that may be reused for the identical mapping on another
+# server: exact guide-ID, exact registry, reviewed brand or configured logos.
+# Name-only, category artwork and portraits are never propagated.
+SHARED_LOGO_EVIDENCE = frozenset({
+    ("source_channel_logo", "exact_epg_id"),
+    ("source_channel_logo", "exact_registry_channel"),
+    ("brand_logo", "exact_brand_family"),
+    ("approved_override", "exact_stream"),
+    ("provider_logo", "exact_stream"),
+})
+
+
+def _shared_mapping_key(row: MappingRow) -> tuple[str, str] | None:
+    if (
+        not row.runtime_eligible
+        or row.uses_local_synthetic
+        or row.source_key != "epgshare01"
+        or row.metadata_evidence.get("identityReview")
+        or not row.schedule_channel_key
+    ):
+        return None
+    return (row.source_key, row.schedule_channel_key.casefold())
+
+
+def build_shared_mapping_logos(
+    rows: Sequence[MappingRow],
+    connection: sqlite3.Connection,
+    overrides: IconOverrides,
+) -> dict[tuple[str, str], str]:
+    """Reuse a logo only from the identical approved mapping on another server.
+
+    A row without its own logo receives one only when every other-server row
+    with the same EPGShare channel ID that has identity-grade logo evidence
+    publishes the same single URL. Disagreement means no logo.
+    """
+    verification = getattr(overrides, "verification", {})
+    donors: dict[tuple[str, str], dict[str, set[str]]] = {}
+    missing: list[tuple[MappingRow, tuple[str, str]]] = []
+    for row in rows:
+        key = _shared_mapping_key(row)
+        if key is None:
+            continue
+        url = _identity_row_icon(row, connection, overrides)
+        if not url:
+            missing.append((row, key))
+            continue
+        _source_name, source_icon = source_channel_info(
+            connection, row.source_key, row.schedule_channel_key
+        )
+        configured_url, configured_notes = configured_icon(overrides, row, with_notes=True)
+        provenance = logo_provenance(
+            url, mapping_url=row.logo_url,
+            override_notes=configured_notes if configured_url == url else "",
+            source_icon=source_icon, verification=verification,
+        )
+        if (provenance["kind"], provenance["match"]) in SHARED_LOGO_EVIDENCE:
+            donors.setdefault(key, {}).setdefault(row.server_id, set()).add(url)
+    result: dict[tuple[str, str], str] = {}
+    for row, key in missing:
+        urls = {
+            url
+            for server_id, values in donors.get(key, {}).items()
+            if server_id != row.server_id
+            for url in values
+        }
+        if len(urls) == 1:
+            result[(row.server_id, row.stream_id)] = next(iter(urls))
+    return result
 
 
 def write_app_epg(
@@ -5229,6 +5335,8 @@ def write_metadata_json(
                 override_notes=configured_notes if configured_url == payload["logoUrl"] else "",
                 source_icon=source_icon,
                 verification=getattr(icon_overrides, "verification", {}),
+                shared_mapping_icon=shared_mapping_logo(row, icon_overrides),
+                provider_icon=provider_stream_logo(row, icon_overrides),
             )
             output.write(json_compact(row.stream_id) + ":" + json_compact(payload))
         output.write("}}")
@@ -6813,12 +6921,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     }
     provider_links: dict[tuple[str, str], dict[str, Any]] = {}
     playlist_link_summary: dict[str, int] = {}
+    provider_stream_logos: dict[tuple[str, str], str] = {}
+    provider_logo_counts: dict[str, int] = {"accepted": 0, "refused": 0}
     if args.provider_inventory_file is not None:
         inventory_content = bounded_private_file_bytes(
             args.provider_inventory_file,
             label="Provider inventory title overlay",
             maximum_bytes=MAX_PROVIDER_INVENTORY_BYTES,
         )
+        try:
+            # Defence in depth: the inventory step already refused icons on
+            # every configured panel host; refuse the hosts visible here too.
+            provider_stream_logos, provider_logo_counts = (
+                provider_logo_policy.provider_logos_from_inventory(
+                    inventory_content, selected_servers,
+                    private_hosts=provider_logo_policy.private_host_set(
+                        os.environ.get(f"SERVER_{number}_BASE_URL", "")
+                        for number in (1, 2, 3)
+                    ),
+                )
+            )
+        except (ValueError, UnicodeError) as exc:
+            raise BuildError("Provider logo evidence failed validation.") from exc
         rows, provider_event_title_overlays = apply_provider_event_title_overrides(
             rows,
             inventory_content,
@@ -7150,6 +7274,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                 icon_overrides.verification = load_logo_verification(args.logo_verification_cache)
             except (OSError, ValueError) as exc:
                 raise BuildError("Logo verification cache failed validation.") from exc
+        icon_overrides.provider_logos = provider_stream_logos
+        icon_overrides.shared_mapping_logos = build_shared_mapping_logos(
+            rows, connection, icon_overrides
+        )
+        print(
+            "Channel logo fallbacks: "
+            f"{len(icon_overrides.shared_mapping_logos):,} identical cross-server "
+            f"mapping logo(s); {provider_logo_counts['accepted']:,} provider stream "
+            f"icon(s) accepted, {provider_logo_counts['refused']:,} refused.",
+            flush=True,
+        )
         tivimate_builds: list[dict[str, Any]] = []
         app_builds: list[dict[str, Any]] = []
         for server_id in sorted(selected_servers):

@@ -228,8 +228,14 @@ class RegistryLogoIndex:
 def logo_provenance(
     url: object, *, mapping_url: object = "", override_notes: object = "",
     source_icon: object = "", verification: Mapping[str, Mapping] | None = None,
+    shared_mapping_icon: object = "", provider_icon: object = "",
 ) -> dict:
-    """Describe identity evidence independently from successful image checks."""
+    """Describe identity evidence independently from successful image checks.
+
+    ``shared_mapping_icon`` is a logo reused from the identical approved guide
+    mapping on another server; ``provider_icon`` is the provider's own
+    ``stream_icon`` for this exact stream.
+    """
     clean = normalize_logo_url(url)
     notes = str(override_notes or "")
     kind, source, match, brand_verified = "missing", "none", "none", False
@@ -249,6 +255,10 @@ def logo_provenance(
             kind, source, match = "source_channel_logo", "iptv-org", "exact_registry_channel"
         elif clean == normalize_logo_url(source_icon):
             kind, source, match = "source_channel_logo", "epgshare", "exact_epg_id"
+        elif clean == normalize_logo_url(shared_mapping_icon):
+            kind, source, match = "source_channel_logo", "cross_server_mapping", "identical_approved_mapping"
+        elif clean == normalize_logo_url(provider_icon):
+            kind, source, match = "provider_logo", "provider_stream_icon", "exact_stream"
         else:
             kind, source, match = "approved_override", "configured_override", "exact_stream"
     record = (verification or {}).get(clean, {})
@@ -391,9 +401,13 @@ def verify_logo_urls(
 
 def collect_logo_verification_urls(
     source_icon_catalog: Path, *, icon_config: Path | None = None,
-    mapping_csv: Path | None = None,
+    mapping_csv: Path | None = None, provider_inventory_csv: Path | None = None,
 ) -> list[str]:
-    """Prioritize selected external overrides and omit unused source channels."""
+    """Prioritize selected external overrides and omit unused source channels.
+
+    Provider stream icons come last so they never crowd out the checks that
+    existing logos rely on; positive results are cached for two weeks.
+    """
     import csv
     from collections import defaultdict
     def enabled(row):
@@ -448,6 +462,9 @@ def collect_logo_verification_urls(
     catalog = json.loads(source_icon_catalog.read_text(encoding="utf-8"))
     urls.extend(record.get("icon_url", "") for record in catalog.get("channel_records", [])
                 if selected is None or record.get("epg_id") in source_ids)
+    if provider_inventory_csv is not None and provider_inventory_csv.is_file():
+        with provider_inventory_csv.open(encoding="utf-8-sig", newline="") as handle:
+            urls.extend(row.get("provider_logo_url") or "" for row in csv.DictReader(handle))
     return list(dict.fromkeys(clean for url in urls if (clean := normalize_logo_url(url))))
 
 
@@ -456,12 +473,14 @@ def main() -> int:
     parser.add_argument("--source-icon-catalog", type=Path, required=True)
     parser.add_argument("--icon-config", type=Path)
     parser.add_argument("--mapping-csv", type=Path)
+    parser.add_argument("--provider-inventory-csv", type=Path)
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--max-checks", type=int, default=2_000)
     parser.add_argument("--deadline-seconds", type=float, default=180)
     args = parser.parse_args()
     urls = collect_logo_verification_urls(args.source_icon_catalog,
-        icon_config=args.icon_config, mapping_csv=args.mapping_csv)
+        icon_config=args.icon_config, mapping_csv=args.mapping_csv,
+        provider_inventory_csv=args.provider_inventory_csv)
     records = verify_logo_urls(urls, cache_path=args.cache, max_checks=args.max_checks,
                                deadline_seconds=args.deadline_seconds)
     from collections import Counter
