@@ -323,6 +323,8 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('vodEnrichmentArtifactsSha256', 'scripts/vod_enrichment_artifacts.py'),
             ('vodSourceProvenanceSha256', 'scripts/trace_vod_source_provenance.py'),
             ('componentPublisherWorkflowSha256', '.github/workflows/publish-component.yml'),
+            ('countryIdentitySha256', 'src/skytv_epg_country_identity.py'),
+            ('countryIdentityLaneSha256', 'scripts/country_identity_lane.py'),
         ):
             with self.subTest(protected_file=relative_path):
                 self.assertEqual(

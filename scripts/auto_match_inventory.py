@@ -36,7 +36,9 @@ for import_path in (SCRIPT_DIR, SRC_DIR):
         sys.path.insert(0, str(import_path))
 
 import build_epg_streaming as streaming  # noqa: E402
+import country_identity_lane as country_lane  # noqa: E402
 import epg_catalog_stream as catalog_stream  # noqa: E402
+import skytv_epg_country_identity as country_identity  # noqa: E402
 import matcher_decision_cache as decision_cache  # noqa: E402
 import verified_guide_connections  # noqa: E402
 from matcher_alias_index import install_alias_index  # noqa: E402
@@ -468,9 +470,16 @@ class AutoMatchOutcome:
     matcher_alias_index_stats: Mapping[str, int] = field(default_factory=dict)
     canonicalized_requested_ids: int = 0
     ambiguous_requested_ids: int = 0
+    country_identity_stats: Mapping[str, int] = field(
+        default_factory=country_lane.empty_stats
+    )
 
     def summary_fields(self) -> dict[str, Any]:
         return {
+            **{
+                f"country_identity_{key}": int(value)
+                for key, value in self.country_identity_stats.items()
+            },
             **{f"matcher_cache_{key}": int(value) for key, value in self.matcher_cache_stats.items()},
             **{f"matcher_phase_{key}_ms": int(value) for key, value in self.matcher_phase_milliseconds.items()},
             **{f"matcher_alias_index_{key}": int(value) for key, value in self.matcher_alias_index_stats.items()},
@@ -768,6 +777,17 @@ _MARKET_FAMILY_TOKENS: Mapping[str, frozenset[str]] = {
 def _same_market_family_ambiguity_ids(runtime: MatcherRuntime) -> frozenset[str]:
     """Return targets shadowed by a second coarse family in the same market.
 
+    See ``_same_market_family_groups`` for the grouping rule.
+    """
+
+    return frozenset(_same_market_family_groups(runtime))
+
+
+def _same_market_family_groups(
+    runtime: MatcherRuntime,
+) -> Mapping[str, frozenset[str]]:
+    """Map each ambiguous target to every member of its coarse family.
+
     This is an abstention-only catalog check.  It never creates a candidate and
     it deliberately retains the matcher's protected edition/language/content
     dimensions.  Approved knowledge (human approval or cross-server durable
@@ -782,7 +802,7 @@ def _same_market_family_ambiguity_ids(runtime: MatcherRuntime) -> frozenset[str]
         # Dependency-injected unit runtimes predating this abstention index do
         # not expose contextual state.  The pinned production runtime does, as
         # enforced by prepare_resolver_strict().
-        return frozenset()
+        return {}
 
     grouped: dict[tuple[object, ...], set[str]] = {}
     for context in contexts:
@@ -819,12 +839,12 @@ def _same_market_family_ambiguity_ids(runtime: MatcherRuntime) -> frozenset[str]
         key = (market, " ".join(stable_words), *raw_family[1:])
         grouped.setdefault(key, set()).add(epg_id)
 
-    return frozenset(
-        epg_id
+    return {
+        epg_id: frozenset(members)
         for members in grouped.values()
         if len(members) > 1
         for epg_id in members
-    )
+    }
 
 
 def _proposal_blocked_by_same_market_family(
@@ -861,10 +881,7 @@ def _apply_catalog_ambiguity_veto(
         return replace(
             proposal,
             eligible_for_finalization=False,
-            decision_reason=(
-                "A second same-market EPG identity belongs to the same "
-                "coarse station family"
-            ),
+            decision_reason=country_lane.SAME_MARKET_FAMILY_VETO_REASON,
         )
     return proposal
 
@@ -3193,6 +3210,78 @@ def _request_resolution_diagnostics(
     return tuple(diagnostics)
 
 
+def _stage_country_identity_proposals(
+    *,
+    proposals: dict[tuple[str, str], Any],
+    rows_by_key: Mapping[tuple[str, str], Mapping[str, Any]],
+    new_keys: frozenset[tuple[str, str]],
+    synthetic_upgrade_keys: frozenset[tuple[str, str]],
+    quarantined_keys: frozenset[tuple[str, str]],
+    source_catalog: Any,
+    text_catalog: Any,
+    matcher_catalog: MatcherCatalogSnapshot,
+    limit: int,
+    rotation: int,
+    stats: dict[str, int],
+    same_market_groups: Mapping[str, frozenset[str]],
+) -> dict[tuple[str, str], country_lane.CountryCandidate]:
+    """Replace bounded v8 no-match proposals by gated country proposals.
+
+    Only new identities and authenticated active coverage-fallback rows are
+    considered. Every returned candidate still has to pass the exact XMLTV
+    programme gate in ``finalize_proposal``; nothing is approved here.
+    """
+
+    lanes: dict[tuple[str, str], str] = {}
+    for key in new_keys:
+        lanes[key] = country_lane.LANE_NEW
+    for key in synthetic_upgrade_keys:
+        if verified_coverage_fallback_preimage(rows_by_key[key]) is not None:
+            lanes[key] = country_lane.LANE_PLACEHOLDER
+    if not lanes:
+        return {}
+    xml_routes = [
+        (channel.epg_id, channel.route.region) for channel in source_catalog.channels
+    ]
+    text_routes = []
+    for entry in text_catalog.entries:
+        route = catalog_stream._text_catalog_match_route(entry) or entry.route
+        text_routes.append((entry.epg_id, route.region))
+    country_catalog = country_identity.CountryCatalog(
+        sorted({epg_id for epg_id, _region in (*xml_routes, *text_routes)})
+    )
+    competitors = country_lane.CompetitorIndex.from_routes((*xml_routes, *text_routes))
+    found: list[country_lane.CountryCandidate] = []
+    for key in sorted(lanes, key=lambda item: (item[0], streaming.stream_sort_key(item[1]))):
+        stats["eligible_rows"] += 1
+        if key in quarantined_keys:
+            stats["excluded_special_rows"] += 1
+            continue
+        outcome, candidate = country_lane.evaluate_row(
+            key=key,
+            lane=lanes[key],
+            row=rows_by_key[key],
+            base=proposals[key],
+            country_catalog=country_catalog,
+            competitors=competitors,
+            matcher_catalog=matcher_catalog,
+            same_market_groups=same_market_groups,
+        )
+        stats[outcome] += 1
+        if candidate is not None:
+            found.append(candidate)
+    selected, deferred = country_lane.select_within_limit(
+        found, limit=limit, rotation=rotation
+    )
+    stats["deferred_by_limit_rows"] += len(deferred)
+    stats["probed_rows"] += len(selected)
+    for candidate in selected:
+        proposals[candidate.key] = country_lane.provisional_proposal(
+            proposals[candidate.key], candidate
+        )
+    return {candidate.key: candidate for candidate in selected}
+
+
 def auto_match_and_spool(
     *,
     mapping_rows: Sequence[Mapping[str, Any]],
@@ -3213,6 +3302,7 @@ def auto_match_and_spool(
     minimum_unique_channels: int = MINIMUM_CORROBORATED_CATALOG_IDS,
     runtime_factory: MatcherRuntimeFactory = prepare_matcher_runtime,
     icon_catalog_out: Path | None = None,
+    country_identity_limit: int = 0,
 ) -> AutoMatchOutcome:
     """Return patched candidate rows after one successful sealed source parse.
 
@@ -3239,6 +3329,10 @@ def auto_match_and_spool(
             "Coverage fallback limit must be an integer from 0 to "
             f"{MAX_COVERAGE_FALLBACK_ROWS:,}."
         )
+    try:
+        country_lane.validate_limit(country_identity_limit)
+    except ValueError as exc:
+        raise AutoMatchError(str(exc)) from exc
     if ai_review_rotation is not None and (
         isinstance(ai_review_rotation, bool)
         or not isinstance(ai_review_rotation, int)
@@ -3401,6 +3495,9 @@ def auto_match_and_spool(
         tuple[str, str]
     ] = frozenset()
     match_cache = decision_cache.DecisionCache.from_environment()
+    country_stats = country_lane.empty_stats(country_identity_limit)
+    country_candidates: dict[tuple[str, str], country_lane.CountryCandidate] = {}
+    country_schedules = country_lane.ScheduleObserver(now_epoch=now_epoch)
     phase_milliseconds: dict[str, int] = {}
     alias_index_box: list[Any] = []
 
@@ -3703,6 +3800,33 @@ def auto_match_and_spool(
             same_market_ids=same_market_family_ambiguity,
         )
         finish_phase("ai_shortlists", phase_started)
+        if country_identity_limit:
+            # After v8 and AI staging so neither sees a country proposal; a
+            # country approval simply leaves the row out of the AI queue.
+            phase_started = time.monotonic()
+            country_candidates.update(
+                _stage_country_identity_proposals(
+                    proposals=proposals,
+                    rows_by_key=rows_by_key,
+                    new_keys=new_keys,
+                    synthetic_upgrade_keys=synthetic_upgrade_keys,
+                    quarantined_keys=canonical_quarantined_keys,
+                    source_catalog=source_catalog,
+                    text_catalog=text_catalog,
+                    matcher_catalog=matcher_catalog,
+                    limit=country_identity_limit,
+                    rotation=now_epoch // 86400,
+                    stats=country_stats,
+                    same_market_groups=_same_market_family_groups(runtime),
+                )
+            )
+            country_schedules.want(
+                epg_id
+                for candidate in country_candidates.values()
+                if len(candidate.candidate_ids) > 1
+                for epg_id in candidate.candidate_ids
+            )
+            finish_phase("country_identity", phase_started)
         finish_phase("catalog_callback", callback_started)
         runtime_box.append(runtime)
         matcher_catalog_box.append(matcher_catalog)
@@ -3720,9 +3844,17 @@ def auto_match_and_spool(
                 candidate.epg_id
                 for shortlist in staged_shortlists.shortlists
                 for candidate in shortlist.candidates
+            ).union(
+                epg_id
+                for candidate in country_candidates.values()
+                for epg_id in candidate.candidate_ids
             ),
             key=lambda item: (item.casefold(), item),
         )
+
+    def programme_sink(record: Any) -> None:
+        country_schedules.observe(record)
+        spool.add_programme(record)
 
     try:
         with EpgSelectionSpoolWriter(spool_path) as spool:
@@ -3733,7 +3865,7 @@ def auto_match_and_spool(
                 window_start=window_start,
                 now_epoch=now_epoch,
                 channel_sink=spool.add_channel,
-                programme_sink=spool.add_programme,
+                programme_sink=programme_sink,
                 source_base_url=SOURCE_BASE_URL,
                 minimum_unique_channels=int(minimum_unique_channels),
                 icon_catalog_path=icon_path,
@@ -3774,6 +3906,12 @@ def auto_match_and_spool(
                 checked_at_epoch=now_epoch,
                 source_sha256=result.source_sha256,
             )
+            for key, candidate in sorted(country_candidates.items()):
+                proposals[key], country_outcome = country_lane.resolve_after_gates(
+                    proposals[key], candidate, evidence, country_schedules
+                )
+                if country_outcome:
+                    country_stats[country_outcome] += 1
             patched_rows: list[dict[str, str]] = []
             approved_ids: set[str] = set()
             approved_count = 0
@@ -4110,6 +4248,20 @@ def auto_match_and_spool(
         if key not in coverage_fallback_keys
         if patched_by_key[key].get("action") in {"AUTO_DUMMY", "IGNORE"}
     )
+    for key, candidate in country_candidates.items():
+        row = patched_by_key[key]
+        if (
+            row.get("enabled") == "TRUE"
+            and row.get("action") == "AUTO_EPGSHARE"
+            and proposals[key].match_method == country_lane.METHOD
+            and row.get("epg_id") == proposals[key].target_epg_id
+        ):
+            country_stats["applied_rows"] += 1
+            country_stats[
+                "new_applied_rows"
+                if candidate.lane == country_lane.LANE_NEW
+                else "placeholder_applied_rows"
+            ] += 1
     match_cache.save()
     print("Matcher decision cache: " + ", ".join(
         f"{key}={value}" for key, value in match_cache.stats.items()
@@ -4277,6 +4429,7 @@ def auto_match_and_spool(
         ambiguous_requested_ids=sum(
             result.catalog.is_case_ambiguous(item) for item in result.unresolved_requested_ids
         ),
+        country_identity_stats=dict(country_stats),
     )
 
 

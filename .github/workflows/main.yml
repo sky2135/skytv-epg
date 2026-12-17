@@ -56,6 +56,9 @@ env:
   EPG_MINIMUM_COVERAGE: ${{ vars.EPG_MINIMUM_COVERAGE || '80' }}
   EPG_COVERAGE_FALLBACK_LIMIT: ${{ vars.EPG_COVERAGE_FALLBACK_LIMIT || '30000' }}
   REVIEW_APPLY_LIMIT: ${{ vars.EPG_REVIEW_APPLY_LIMIT || '30000' }}
+  # Per-server cap for exact same-country guides on new/placeholder linear
+  # channels. Set repository variable EPG_COUNTRY_IDENTITY_LIMIT=0 to disable.
+  EPG_COUNTRY_IDENTITY_LIMIT: ${{ vars.EPG_COUNTRY_IDENTITY_LIMIT || '500' }}
   AI_REVIEW_LIMIT: "200"
   USE_GEMINI_AI: >-
     ${{ vars.EPG_USE_GEMINI_AI != 'false' && secrets.GEMINI_API_KEY != '' && 'true' || 'false' }}
@@ -157,6 +160,7 @@ jobs:
                   review_apply_limit=os.environ["REVIEW_APPLY_LIMIT"],
                   coverage_fallback_limit=os.environ["EPG_COVERAGE_FALLBACK_LIMIT"],
                   ai_review_limit=os.environ["AI_REVIEW_LIMIT"],
+                  country_identity_limit=os.environ["EPG_COUNTRY_IDENTITY_LIMIT"],
               )
           except ValueError as exc:
               raise SystemExit(str(exc)) from None
@@ -317,6 +321,7 @@ jobs:
               --review-recheck-mode apply
               --review-apply-limit "$REVIEW_APPLY_LIMIT"
               --coverage-fallback-limit "$EPG_COVERAGE_FALLBACK_LIMIT"
+              --country-identity-limit "$EPG_COUNTRY_IDENTITY_LIMIT"
               --validate-native-review
               --write-to-sheet
             )
@@ -333,6 +338,7 @@ jobs:
               --review-recheck-mode off
               --review-apply-limit 0
               --coverage-fallback-limit 0
+              --country-identity-limit 0
             )
             echo "Inventory mode: existing-mappings (no Google Sheet writes)."
             echo '- Inventory mode: **existing mappings only**; no Google Sheet writes. Fresh provider identity, quarantine and guide checks remain enabled; new-channel proposals stay private.' >> "$GITHUB_STEP_SUMMARY"
@@ -736,6 +742,10 @@ jobs:
                   ("ai_review_deferred_rows", "AI rows deferred by the run cap"),
                   ("ai_review_error_rows", "AI rows requiring a later retry"),
                   ("coverage_fallback_applied_rows", "Disclosed local guides proposed"),
+                  ("country_identity_probed_rows", "Same-country guide candidates checked"),
+                  ("country_identity_new_applied_rows", "New channels matched to a same-country guide"),
+                  ("country_identity_placeholder_applied_rows", "Placeholder upgrades to a same-country guide proposed"),
+                  ("country_identity_rejected_programme_gate_rows", "Same-country candidates without a usable schedule"),
               )
               for key, label in matching_counts:
                   value = payload.get(key, 0)

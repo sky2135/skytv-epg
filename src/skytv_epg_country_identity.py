@@ -172,13 +172,18 @@ def channel_key(channel_name: object) -> str:
     return _finish(text)
 
 
+def catalog_name_key(guide_name: object) -> str:
+    """Identity key for a catalog ID whose market suffix was already removed."""
+    name = _GUIDE_CODE.sub("", _ascii(guide_name).strip()).replace(".", " ").replace("_", " ")
+    return _finish(name)
+
+
 def guide_key(guide_id: object) -> tuple[str, str] | None:
     """(identity key, market) for an EPGShare ID such as ``TRT.1.HD.tr``."""
     match = _GUIDE_ID.match(_ascii(guide_id).strip())
     if not match:
         return None
-    name = _GUIDE_CODE.sub("", match.group(1)).replace(".", " ").replace("_", " ")
-    key = _finish(name)
+    key = catalog_name_key(match.group(1))
     return (key, match.group(2)) if key else None
 
 
