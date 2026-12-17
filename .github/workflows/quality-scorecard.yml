@@ -24,5 +24,18 @@ jobs:
           mkdir -p public/reports public/skytvplayer
           curl -fsSL --max-time 120 "$base/reports/live_enrichment.json" -o public/reports/live_enrichment.json || echo "::warning::live report unavailable"
           curl -fsSL --max-time 120 "$base/skytvplayer/identity_coverage.json" -o public/skytvplayer/identity_coverage.json || echo "::warning::VOD report unavailable"
+          mkdir -p public/EPG
+          for s in server_1 server_2 server_3; do
+            mkdir -p "public/reports/$s"
+            curl -fsSL --max-time 300 "$base/reports/$s/${s}_guide_link_health.csv" -o "public/reports/$s/${s}_guide_link_health.csv" || echo "::warning::$s link health unavailable"
+            curl -fsSL --max-time 300 "$base/EPG/${s}_metadata.json.gz" -o "public/EPG/${s}_metadata.json.gz" || echo "::warning::$s metadata unavailable"
+          done
+          curl -fsSL --max-time 300 "https://epgshare01.online/epgshare01/epg_ripper_ALL_SOURCES1.txt" -o all_sources.txt || echo "::warning::catalog unavailable"
       - name: Score
         run: python3 scripts/quality_scorecard.py --public-dir public --github-summary
+      - name: Country-aware matching estimate (report only)
+        if: always()
+        run: |
+          if [ -s all_sources.txt ]; then
+            python3 scripts/country_identity_report.py --public-dir public --catalog all_sources.txt --samples 40 --github-summary
+          fi
