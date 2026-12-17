@@ -80,6 +80,16 @@ on:
           - "0"
           - "100"
           - "2500"
+      cross_server_limit:
+        description: "Per server, new/REVIEW channels given the guide unanimously approved on another server (0 = off)"
+        required: true
+        default: "500"
+        type: choice
+        options:
+          - "500"
+          - "0"
+          - "100"
+          - "2500"
 
 # This workflow never commits or pushes. Its only optional writes are
 # verified additions or bounded REVIEW-row updates in the Mappings tab, plus
@@ -112,6 +122,7 @@ env:
   REVIEW_APPLY_LIMIT: ${{ inputs.review_apply_limit }}
   COVERAGE_FALLBACK_LIMIT: ${{ inputs.coverage_fallback_limit }}
   COUNTRY_IDENTITY_LIMIT: ${{ inputs.country_identity_limit }}
+  CROSS_SERVER_LIMIT: ${{ inputs.cross_server_limit }}
   EPG_ALL_SOURCE_URL: >-
     https://epgshare01.online/epgshare01/epg_ripper_ALL_SOURCES1.xml.gz
   EPG_ALL_CATALOG_URL: >-
@@ -229,6 +240,7 @@ jobs:
                   coverage_fallback_limit=fallback_limit,
                   ai_review_limit=ai_limit,
                   country_identity_limit=required("COUNTRY_IDENTITY_LIMIT"),
+                  cross_server_limit=required("CROSS_SERVER_LIMIT"),
               )
           except ValueError as exc:
               raise SystemExit(str(exc)) from None
@@ -422,6 +434,7 @@ jobs:
               --review-apply-limit "$REVIEW_APPLY_LIMIT"
               --coverage-fallback-limit "$COVERAGE_FALLBACK_LIMIT"
               --country-identity-limit "$COUNTRY_IDENTITY_LIMIT"
+              --cross-server-limit "$CROSS_SERVER_LIMIT"
               --minimum-server-channels
                 server_1=4000
                 server_2=10500

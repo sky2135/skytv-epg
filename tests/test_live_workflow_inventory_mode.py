@@ -120,6 +120,7 @@ class LiveWorkflowInventoryModeTests(unittest.TestCase):
                 "AI_REVIEW_LIMIT": "3",
                 "EPG_COVERAGE_FALLBACK_LIMIT": "29",
                 "EPG_COUNTRY_IDENTITY_LIMIT": "100",
+                "EPG_CROSS_SERVER_LIMIT": "2500",
                 "USE_GEMINI_AI": gemini,
                 "ALLOW_INSECURE_PANEL_HTTP": "false",
                 "ARGV_CAPTURE": "captured args.bin",
@@ -187,6 +188,7 @@ class LiveWorkflowInventoryModeTests(unittest.TestCase):
         self.assertEqual(self.option(argv, "--review-apply-limit"), "17")
         self.assertEqual(self.option(argv, "--coverage-fallback-limit"), "29")
         self.assertEqual(self.option(argv, "--country-identity-limit"), "100")
+        self.assertEqual(self.option(argv, "--cross-server-limit"), "2500")
         for flag in ("--write-to-sheet", "--validate-native-review", "--use-gemini-ai"):
             self.assertIn(flag, argv)
 
@@ -207,6 +209,7 @@ class LiveWorkflowInventoryModeTests(unittest.TestCase):
         self.assertEqual(self.option(argv, "--review-apply-limit"), "0")
         self.assertEqual(self.option(argv, "--coverage-fallback-limit"), "0")
         self.assertEqual(self.option(argv, "--country-identity-limit"), "0")
+        self.assertEqual(self.option(argv, "--cross-server-limit"), "0")
         for forbidden in ("apply", "--write-to-sheet", "--validate-native-review", "--use-gemini-ai"):
             self.assertNotIn(forbidden, argv)
         self.assertIn("existing mappings only", invocation["summary"])

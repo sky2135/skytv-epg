@@ -37,6 +37,7 @@ for import_path in (SCRIPT_DIR, SRC_DIR):
 
 import build_epg_streaming as streaming  # noqa: E402
 import country_identity_lane as country_lane  # noqa: E402
+import cross_server_lane as cross_lane  # noqa: E402
 import epg_catalog_stream as catalog_stream  # noqa: E402
 import match_confidence as confidence  # noqa: E402
 import skytv_epg_country_identity as country_identity  # noqa: E402
@@ -474,6 +475,9 @@ class AutoMatchOutcome:
     country_identity_stats: Mapping[str, int] = field(
         default_factory=country_lane.empty_stats
     )
+    cross_server_stats: Mapping[str, int] = field(
+        default_factory=cross_lane.empty_stats
+    )
     # Diagnostic only (see match_confidence.py): aggregate counts are public,
     # the per-row scores are private and never written to the Sheet.
     match_confidence_stats: Mapping[str, int] = field(
@@ -492,6 +496,10 @@ class AutoMatchOutcome:
             **{
                 f"country_identity_{key}": int(value)
                 for key, value in self.country_identity_stats.items()
+            },
+            **{
+                f"cross_server_{key}": int(value)
+                for key, value in self.cross_server_stats.items()
             },
             **{f"matcher_cache_{key}": int(value) for key, value in self.matcher_cache_stats.items()},
             **{f"matcher_phase_{key}_ms": int(value) for key, value in self.matcher_phase_milliseconds.items()},
@@ -3295,6 +3303,81 @@ def _stage_country_identity_proposals(
     return {candidate.key: candidate for candidate in selected}
 
 
+def _stage_cross_server_proposals(
+    *,
+    proposals: dict[tuple[str, str], Any],
+    rows_by_key: Mapping[tuple[str, str], Mapping[str, Any]],
+    new_keys: frozenset[tuple[str, str]],
+    review_keys: frozenset[tuple[str, str]],
+    quarantined_keys: frozenset[tuple[str, str]],
+    current_unchanged_keys: frozenset[tuple[str, str]],
+    mapping_rows: Sequence[Mapping[str, Any]],
+    source_catalog: Any,
+    text_catalog: Any,
+    matcher_catalog: MatcherCatalogSnapshot,
+    limit: int,
+    rotation: int,
+    stats: dict[str, int],
+) -> dict[tuple[str, str], cross_lane.CrossServerCandidate]:
+    """Replace bounded v8 no-match proposals by gated cross-server proposals.
+
+    Only new identities and the sync layer's disabled REVIEW allowlist are
+    considered. Every returned candidate still has to pass the exact XMLTV
+    programme gate in ``finalize_proposal``; nothing is approved here.
+    """
+
+    lanes: dict[tuple[str, str], str] = {
+        **{key: cross_lane.LANE_NEW for key in new_keys},
+        **{key: cross_lane.LANE_REVIEW for key in review_keys},
+    }
+    if not lanes:
+        return {}
+    support = cross_lane.ApprovedSupportIndex.from_rows(
+        mapping_rows,
+        current_keys=current_unchanged_keys,
+        quarantined_keys=quarantined_keys,
+        extra_bound=lambda row, market: (
+            _automatic_memory_provenance(row, expected_market=market) is not None
+        ),
+    )
+    routes = [
+        (channel.epg_id, channel.route.region) for channel in source_catalog.channels
+    ]
+    for entry in text_catalog.entries:
+        route = catalog_stream._text_catalog_match_route(entry) or entry.route
+        routes.append((entry.epg_id, route.region))
+    competitors = country_lane.CompetitorIndex.from_routes(routes)
+    found: list[cross_lane.CrossServerCandidate] = []
+    for key in sorted(lanes, key=lambda item: (item[0], streaming.stream_sort_key(item[1]))):
+        stats["eligible_rows"] += 1
+        if key in quarantined_keys:
+            stats["excluded_special_rows"] += 1
+            continue
+        outcome, candidate = cross_lane.evaluate_row(
+            key=key,
+            lane=lanes[key],
+            row=rows_by_key[key],
+            base=proposals[key],
+            support=support,
+            competitors=competitors,
+            matcher_catalog=matcher_catalog,
+        )
+        stats[outcome] += 1
+        if candidate is not None:
+            found.append(candidate)
+            stats[f"{candidate.tier}_support_rows"] += 1
+    selected, deferred = cross_lane.select_within_limit(
+        found, limit=limit, rotation=rotation
+    )
+    stats["deferred_by_limit_rows"] += len(deferred)
+    stats["probed_rows"] += len(selected)
+    for candidate in selected:
+        proposals[candidate.key] = cross_lane.provisional_proposal(
+            proposals[candidate.key], candidate
+        )
+    return {candidate.key: candidate for candidate in selected}
+
+
 def _match_confidence_diagnostics(
     *,
     proposals: Mapping[tuple[str, str], Any],
@@ -3398,6 +3481,7 @@ def auto_match_and_spool(
     runtime_factory: MatcherRuntimeFactory = prepare_matcher_runtime,
     icon_catalog_out: Path | None = None,
     country_identity_limit: int = 0,
+    cross_server_limit: int = 0,
 ) -> AutoMatchOutcome:
     """Return patched candidate rows after one successful sealed source parse.
 
@@ -3426,6 +3510,7 @@ def auto_match_and_spool(
         )
     try:
         country_lane.validate_limit(country_identity_limit)
+        cross_lane.validate_limit(cross_server_limit)
     except ValueError as exc:
         raise AutoMatchError(str(exc)) from exc
     if ai_review_rotation is not None and (
@@ -3593,6 +3678,8 @@ def auto_match_and_spool(
     country_stats = country_lane.empty_stats(country_identity_limit)
     country_candidates: dict[tuple[str, str], country_lane.CountryCandidate] = {}
     country_schedules = country_lane.ScheduleObserver(now_epoch=now_epoch)
+    cross_stats = cross_lane.empty_stats(cross_server_limit)
+    cross_candidates: dict[tuple[str, str], cross_lane.CrossServerCandidate] = {}
     phase_milliseconds: dict[str, int] = {}
     alias_index_box: list[Any] = []
 
@@ -3922,6 +4009,28 @@ def auto_match_and_spool(
                 for epg_id in candidate.candidate_ids
             )
             finish_phase("country_identity", phase_started)
+        if cross_server_limit:
+            # After the country lane: a row it already proposed is final for
+            # this run and is counted as matcher-decided here.
+            phase_started = time.monotonic()
+            cross_candidates.update(
+                _stage_cross_server_proposals(
+                    proposals=proposals,
+                    rows_by_key=rows_by_key,
+                    new_keys=new_keys,
+                    review_keys=review_keys,
+                    quarantined_keys=canonical_quarantined_keys,
+                    current_unchanged_keys=current_unchanged_keys,
+                    mapping_rows=mapping_rows,
+                    source_catalog=source_catalog,
+                    text_catalog=text_catalog,
+                    matcher_catalog=matcher_catalog,
+                    limit=cross_server_limit,
+                    rotation=now_epoch // 86400,
+                    stats=cross_stats,
+                )
+            )
+            finish_phase("cross_server", phase_started)
         finish_phase("catalog_callback", callback_started)
         runtime_box.append(runtime)
         matcher_catalog_box.append(matcher_catalog)
@@ -3943,6 +4052,8 @@ def auto_match_and_spool(
                 epg_id
                 for candidate in country_candidates.values()
                 for epg_id in candidate.candidate_ids
+            ).union(
+                candidate.epg_id for candidate in cross_candidates.values()
             ),
             key=lambda item: (item.casefold(), item),
         )
@@ -4007,6 +4118,10 @@ def auto_match_and_spool(
                 )
                 if country_outcome:
                     country_stats[country_outcome] += 1
+            for key in sorted(cross_candidates):
+                cross_outcome = cross_lane.gate_outcome(proposals[key], evidence)
+                if cross_outcome:
+                    cross_stats[cross_outcome] += 1
             patched_rows: list[dict[str, str]] = []
             approved_ids: set[str] = set()
             approved_count = 0
@@ -4023,6 +4138,19 @@ def auto_match_and_spool(
                 patch = final.sheet_patch(existing_notes=original.get("notes", ""))
                 row = dict(original)
                 row.update(patch)
+                if (
+                    final.approved
+                    and key in cross_candidates
+                    and proposals[key].match_method == cross_lane.METHOD
+                ):
+                    annotated = cross_lane.annotate_notes(
+                        row.get("notes", ""), cross_candidates[key]
+                    )
+                    if annotated is None:
+                        raise AutoMatchError(
+                            "A cross-server approval lacks its bound provenance."
+                        )
+                    row["notes"] = annotated
                 if key in synthetic_upgrade_keys and not (
                     final.approved
                     and streaming.clean_text(row.get("action", ""), 40).upper()
@@ -4357,6 +4485,22 @@ def auto_match_and_spool(
                 if candidate.lane == country_lane.LANE_NEW
                 else "placeholder_applied_rows"
             ] += 1
+    cross_applied_keys: list[tuple[str, str]] = []
+    for key, candidate in cross_candidates.items():
+        row = patched_by_key[key]
+        if (
+            row.get("enabled") == "TRUE"
+            and row.get("action") == "AUTO_EPGSHARE"
+            and proposals[key].match_method == cross_lane.METHOD
+            and row.get("epg_id") == candidate.epg_id
+        ):
+            cross_applied_keys.append(key)
+            cross_stats["applied_rows"] += 1
+            cross_stats[
+                "new_applied_rows"
+                if candidate.lane == cross_lane.LANE_NEW
+                else "review_applied_rows"
+            ] += 1
     confidence_stats, confidence_by_key = _match_confidence_diagnostics(
         proposals=proposals,
         patched_by_key=patched_by_key,
@@ -4365,6 +4509,13 @@ def auto_match_and_spool(
         matcher_catalog=matcher_catalog_box[0],
         runtime=runtime,
         country_candidates=country_candidates,
+    )
+    cross_stats.update(
+        cross_lane.confidence_stats(
+            confidence_by_key[key]
+            for key in sorted(cross_applied_keys)
+            if key in confidence_by_key
+        )
     )
     print("Match confidence (diagnostic only): " + ", ".join(
         f"{key}={value}" for key, value in confidence_stats.items()
@@ -4537,6 +4688,7 @@ def auto_match_and_spool(
             result.catalog.is_case_ambiguous(item) for item in result.unresolved_requested_ids
         ),
         country_identity_stats=dict(country_stats),
+        cross_server_stats=dict(cross_stats),
         match_confidence_stats=confidence_stats,
         match_confidence_by_key=confidence_by_key,
     )

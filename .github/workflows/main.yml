@@ -59,6 +59,10 @@ env:
   # Per-server cap for exact same-country guides on new/placeholder linear
   # channels. Set repository variable EPG_COUNTRY_IDENTITY_LIMIT=0 to disable.
   EPG_COUNTRY_IDENTITY_LIMIT: ${{ vars.EPG_COUNTRY_IDENTITY_LIMIT || '500' }}
+  # Per-server cap for new/REVIEW channels that take the guide unanimously
+  # approved for the same channel on another server (programme gate still
+  # applies). Set repository variable EPG_CROSS_SERVER_LIMIT=0 to disable.
+  EPG_CROSS_SERVER_LIMIT: ${{ vars.EPG_CROSS_SERVER_LIMIT || '500' }}
   AI_REVIEW_LIMIT: "200"
   USE_GEMINI_AI: >-
     ${{ vars.EPG_USE_GEMINI_AI != 'false' && secrets.GEMINI_API_KEY != '' && 'true' || 'false' }}
@@ -161,6 +165,7 @@ jobs:
                   coverage_fallback_limit=os.environ["EPG_COVERAGE_FALLBACK_LIMIT"],
                   ai_review_limit=os.environ["AI_REVIEW_LIMIT"],
                   country_identity_limit=os.environ["EPG_COUNTRY_IDENTITY_LIMIT"],
+                  cross_server_limit=os.environ["EPG_CROSS_SERVER_LIMIT"],
               )
           except ValueError as exc:
               raise SystemExit(str(exc)) from None
@@ -322,6 +327,7 @@ jobs:
               --review-apply-limit "$REVIEW_APPLY_LIMIT"
               --coverage-fallback-limit "$EPG_COVERAGE_FALLBACK_LIMIT"
               --country-identity-limit "$EPG_COUNTRY_IDENTITY_LIMIT"
+              --cross-server-limit "$EPG_CROSS_SERVER_LIMIT"
               --validate-native-review
               --write-to-sheet
             )
@@ -339,6 +345,7 @@ jobs:
               --review-apply-limit 0
               --coverage-fallback-limit 0
               --country-identity-limit 0
+              --cross-server-limit 0
             )
             echo "Inventory mode: existing-mappings (no Google Sheet writes)."
             echo '- Inventory mode: **existing mappings only**; no Google Sheet writes. Fresh provider identity, quarantine and guide checks remain enabled; new-channel proposals stay private.' >> "$GITHUB_STEP_SUMMARY"
@@ -746,6 +753,12 @@ jobs:
                   ("country_identity_new_applied_rows", "New channels matched to a same-country guide"),
                   ("country_identity_placeholder_applied_rows", "Placeholder upgrades to a same-country guide proposed"),
                   ("country_identity_rejected_programme_gate_rows", "Same-country candidates without a usable schedule"),
+                  ("cross_server_probed_rows", "Cross-server approved guide candidates checked"),
+                  ("cross_server_new_applied_rows", "New channels given a guide approved on another server"),
+                  ("cross_server_review_applied_rows", "REVIEW channels given a guide approved on another server"),
+                  ("cross_server_conflict_rows", "Cross-server candidates left alone (approvals disagree)"),
+                  ("cross_server_rejected_programme_gate_rows", "Cross-server candidates without a usable schedule"),
+                  ("cross_server_confidence_mean", "Average confidence of cross-server approvals (0-100, diagnostic)"),
                   ("match_confidence_scored_rows", "Guide proposals given a confidence score (diagnostic only)"),
                   ("match_confidence_approved_mean", "Average confidence of approved guide proposals (0-100)"),
                   ("match_confidence_approved_low_rows", "Approved guide proposals with low confidence (below 50)"),

@@ -12,6 +12,9 @@ AI_REVIEW_LIMITS = (10, 25, 50, 100, 200)
 # Per-server cap on country-identity checks; keep equal to
 # country_identity_lane.COUNTRY_IDENTITY_LIMITS.
 COUNTRY_IDENTITY_LIMITS = (0, 100, 500, 2500)
+# Per-server cap on cross-server approved mappings; keep equal to
+# cross_server_lane.CROSS_SERVER_LIMITS.
+CROSS_SERVER_LIMITS = (0, 100, 500, 2500)
 
 
 def _validate_limit(name: str, value: object, choices: tuple[int, ...]) -> int:
@@ -31,6 +34,7 @@ def validate_run_limits(
     coverage_fallback_limit: object = None,
     ai_review_limit: object = None,
     country_identity_limit: object = None,
+    cross_server_limit: object = None,
 ) -> dict[str, int]:
     """Validate supplied limits and return their normalized integer values.
 
@@ -44,6 +48,7 @@ def validate_run_limits(
         ("coverage_fallback_limit", coverage_fallback_limit, COVERAGE_FALLBACK_LIMITS),
         ("ai_review_limit", ai_review_limit, AI_REVIEW_LIMITS),
         ("country_identity_limit", country_identity_limit, COUNTRY_IDENTITY_LIMITS),
+        ("cross_server_limit", cross_server_limit, CROSS_SERVER_LIMITS),
     ):
         if value is not None:
             validated[name] = _validate_limit(name, value, choices)
@@ -56,6 +61,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--coverage-fallback-limit")
     parser.add_argument("--ai-review-limit")
     parser.add_argument("--country-identity-limit")
+    parser.add_argument("--cross-server-limit")
     args = parser.parse_args(argv)
     if all(value is None for value in vars(args).values()):
         parser.error("provide at least one run limit")

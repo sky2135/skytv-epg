@@ -7030,6 +7030,13 @@ def _country_identity_summary_defaults(limit: int) -> dict[str, int]:
     }
 
 
+def _cross_server_summary_defaults(limit: int) -> dict[str, int]:
+    return {
+        f"cross_server_{key}": value
+        for key, value in automatch.cross_lane.empty_stats(limit).items()
+    }
+
+
 def _match_confidence_summary_defaults() -> dict[str, int]:
     return {
         f"match_confidence_{key}": value
@@ -7068,6 +7075,7 @@ def _run_sync_review_mode(
     native_hint_summary: Mapping[str, int] | None,
     allow_insecure_http: bool,
     country_identity_limit: int = 0,
+    cross_server_limit: int = 0,
 ) -> dict[str, Any]:
     """Run the opt-in REVIEW backlog path without changing the legacy default."""
 
@@ -7226,6 +7234,7 @@ def _run_sync_review_mode(
         "coverage_fallback_protected_native_rows": 0,
         "coverage_fallback_replaced_by_native_rows": 0,
         **_country_identity_summary_defaults(country_identity_limit),
+        **_cross_server_summary_defaults(cross_server_limit),
         **_match_confidence_summary_defaults(),
     }
     outcome: automatch.AutoMatchOutcome | None = None
@@ -7249,6 +7258,7 @@ def _run_sync_review_mode(
                 include_new_coverage_fallback=bool(write_to_sheet),
                 defer_review_coverage_fallback=True,
                 country_identity_limit=country_identity_limit,
+                cross_server_limit=cross_server_limit,
             )
         except automatch.AutoMatchError as exc:
             raise SyncError(str(exc)) from exc
@@ -8447,9 +8457,11 @@ def run_sync(
     native_hint_summary: Mapping[str, int] | None = None,
     allow_insecure_http: bool = False,
     country_identity_limit: int = 0,
+    cross_server_limit: int = 0,
 ) -> dict[str, Any]:
     try:
         automatch.country_lane.validate_limit(country_identity_limit)
+        automatch.cross_lane.validate_limit(cross_server_limit)
     except ValueError as exc:
         raise SyncError(str(exc)) from exc
     normalized_recheck_mode = streaming.clean_text(
@@ -8515,6 +8527,7 @@ def run_sync(
             native_hint_summary=native_hint_summary,
             allow_insecure_http=allow_insecure_http,
             country_identity_limit=country_identity_limit,
+            cross_server_limit=cross_server_limit,
         )
     effective_snapshot_path = Path(snapshot_out)
     authoritative_snapshot_path = (
@@ -8602,6 +8615,7 @@ def run_sync(
         "coverage_fallback_protected_native_rows": 0,
         "coverage_fallback_replaced_by_native_rows": 0,
         **_country_identity_summary_defaults(country_identity_limit),
+        **_cross_server_summary_defaults(cross_server_limit),
         **_match_confidence_summary_defaults(),
     }
     learned_alias_support_rows: tuple[dict[str, str], ...] = ()
@@ -8638,6 +8652,7 @@ def run_sync(
                     generated_at=generated_at,
                     coverage_fallback_limit=coverage_fallback_limit,
                     country_identity_limit=country_identity_limit,
+                    cross_server_limit=cross_server_limit,
                 )
             except automatch.AutoMatchError as exc:
                 raise SyncError(str(exc)) from exc
@@ -9129,6 +9144,18 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--cross-server-limit",
+        type=int,
+        default=0,
+        choices=automatch.cross_lane.CROSS_SERVER_LIMITS,
+        metavar="COUNT",
+        help=(
+            "Per server, at most COUNT new or REVIEW channels may take the EPG "
+            "ID unanimously approved for the same channel on another server; "
+            "each still needs the strong programme gate (0 disables the lane)."
+        ),
+    )
+    parser.add_argument(
         "--use-gemini-ai",
         action="store_true",
         help=(
@@ -9398,6 +9425,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             review_apply_limit=args.review_apply_limit,
             coverage_fallback_limit=args.coverage_fallback_limit,
             country_identity_limit=args.country_identity_limit,
+            cross_server_limit=args.cross_server_limit,
             use_gemini_ai=args.use_gemini_ai and not inventory_error,
             gemini_api_key=os.environ.get("GEMINI_API_KEY", ""),
             ai_review_limit=args.ai_review_limit,

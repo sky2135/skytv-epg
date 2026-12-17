@@ -18,6 +18,8 @@ Weights (they add up to 100)
   indirection through an alias)
 * 28  normalised structural identity: ``edition_aware``, ``descriptor_relaxed``,
   ``spacing_compact``, ``token_multiset``, ``category_language_default``
+* 32  ``cross_server_approved`` (cross-server lane: the same channel identity
+  is unanimously approved on another server with human or row-bound provenance)
 * 26  ``country_exact_identity`` (country lane: exact key, one family)
 * 0   anything else (fuzzy/containment/legacy methods are never automatic)
 
@@ -80,10 +82,13 @@ NORMALISED_METHODS = frozenset(
     }
 )
 COUNTRY_METHOD = ci.METHOD
+# Method name of the cross-server approved lane (cross_server_lane.METHOD).
+CROSS_SERVER_METHOD = "cross_server_approved"
 
 METHOD_POINTS = (
     (EXACT_ID_METHODS, 40),
     (ALIAS_METHODS, 36),
+    (frozenset({CROSS_SERVER_METHOD}), 32),
     (NORMALISED_METHODS, 28),
     (frozenset({COUNTRY_METHOD}), 26),
 )
@@ -228,7 +233,11 @@ def guide_market(epg_id: object) -> str:
 
 
 def is_approved_real_row(row: Mapping[str, Any]) -> bool:
-    """An enabled AUTO EPGShare mapping that is not a synthetic placeholder."""
+    """An enabled AUTO EPGShare mapping that is not a synthetic placeholder.
+
+    Rows produced by the cross-server lane are excluded: an approval copied
+    from another server is not independent evidence for a further copy.
+    """
 
     action = _text(row.get("action")).upper()
     source = _text(row.get("source")).casefold()
@@ -242,6 +251,8 @@ def is_approved_real_row(row: Mapping[str, Any]) -> bool:
         and epg_id
         and not _SYNTHETIC_ID_RE.search(epg_id)
         and "coverage-fallback-v1" not in notes
+        and f"method={CROSS_SERVER_METHOD}" not in notes
+        and "cross-server-v1" not in notes
     )
 
 
@@ -390,6 +401,7 @@ __all__ = [
     "CONFIDENCE_VERSION",
     "ConfidenceInputs",
     "ConfidenceScore",
+    "CROSS_SERVER_METHOD",
     "EXACT_ID_METHODS",
     "NORMALISED_METHODS",
     "STAT_FIELDS",
