@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sky2135.github.io/skytv-epg/contracts/common.schema.json",
+  "title": "Shared definitions",
+  "$defs": {
+    "serverId": {"enum": ["server_1", "server_2", "server_3"]},
+    "streamId": {"type": "string", "pattern": "^[0-9A-Za-z._:-]{1,64}$"},
+    "unixSeconds": {"type": "integer", "minimum": 946684800, "maximum": 4102444800},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "fileName": {"type": "string", "pattern": "^[A-Za-z0-9._-]{1,128}$"},
+    "httpUrl": {"type": "string", "pattern": "^https?://[^\\s/]+"},
+    "stringSet": {"type": "array", "items": {"type": "string"}}
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 2,
+  "serverId": "server_1",
+  "generatedAt": 1800000000,
+  "windowStart": 1799978400,
+  "windowEnd": 1800259200,
+  "programmeRowFormat": "object",
+  "streamToEpg": {
+    "101": "ALL_SOURCES1::Gurbani.Punjabi.test",
+    "103": "DUMMY_CHANNELS::d48931ea9df829552dc3ea888bf41923ee2d51ee8fdd74a55d65cd3f66efc561"
+  },
+  "programmes": {
+    "ALL_SOURCES1::Gurbani.Punjabi.test": [
+      {
+        "start": 1799998200,
+        "stop": 1800003600,
+        "title": "EPGShare Sikh Programme",
+        "sourceType": "epgshare",
+        "categories": [
+          "Religion"
+        ]
+      }
+    ],
+    "DUMMY_CHANNELS::d48931ea9df829552dc3ea888bf41923ee2d51ee8fdd74a55d65cd3f66efc561": [
+      {
+        "start": 1799971200,
+        "stop": 1800057600,
+        "title": "Punjabi Movies",
+        "sourceType": "synthetic",
+        "categories": [
+          "Movies"
+        ]
+      },
+      {
+        "start": 1800057600,
+        "stop": 1800144000,
+        "title": "Punjabi Movies",
+        "sourceType": "synthetic",
+        "categories": [
+          "Movies"
+        ]
+      },
+      {
+        "start": 1800144000,
+        "stop": 1800230400,
+        "title": "Punjabi Movies",
+        "sourceType": "synthetic",
+        "categories": [
+          "Movies"
+        ]
+      },
+      {
+        "start": 1800230400,
+        "stop": 1800316800,
+        "title": "Punjabi Movies",
+        "sourceType": "synthetic",
+        "categories": [
+          "Movies"
+        ]
+      }
+    ]
+  },
+  "streamLogos": {
+    "101": "https://logos.example/gurbani.png"
+  },
+  "logoAttribution": {
+    "mappingOverridesPreferred": true,
+    "source": "EPGShare, exact iptv-org channel registry, reviewed overrides, or disclosed project artwork",
+    "policy": "SHEET_OR_EXACT_SOURCE_REGISTRY_REVIEWED_BRAND_WITH_DISCLOSED_ARTWORK_FALLBACK",
+    "panelSourceIconsUsed": false
+  }
+}

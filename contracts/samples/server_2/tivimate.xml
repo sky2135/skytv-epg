@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<tv generator-info-name="SKY TV Streaming EPG 1.0">
+  <channel id="Willow Punjabi Cricket">
+    <display-name>Willow Punjabi Cricket</display-name>
+  </channel>
+  <channel id="Willow.Punjabi.test">
+    <display-name>Native Willow</display-name>
+    <display-name>Willow Punjabi Cricket</display-name>
+  </channel>
+  <programme start="20270115073000 +0000" stop="20270115090000 +0000" channel="Willow Punjabi Cricket">
+    <title>Native Panel Cricket Programme</title>
+    <category>Cricket</category>
+  </programme>
+  <programme start="20270115073000 +0000" stop="20270115090000 +0000" channel="Willow.Punjabi.test">
+    <title>Native Panel Cricket Programme</title>
+    <category>Cricket</category>
+  </programme>
+</tv>

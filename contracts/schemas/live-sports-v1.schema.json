@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sky2135.github.io/skytv-epg/contracts/live-sports-v1.schema.json",
+  "title": "Live sports feed (EPG/server_X_live_sports.json)",
+  "description": "Small list of sports events for the app's Home Live now row. See docs/LIVE_SPORTS_FEED.md.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "kind",
+    "serverId",
+    "generatedAt",
+    "windowStart",
+    "windowEnd",
+    "events"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "kind": {
+      "const": "skytv-live-sports"
+    },
+    "serverId": {
+      "$ref": "common.schema.json#/$defs/serverId"
+    },
+    "generatedAt": {
+      "$ref": "common.schema.json#/$defs/unixSeconds"
+    },
+    "windowStart": {
+      "$ref": "common.schema.json#/$defs/unixSeconds"
+    },
+    "windowEnd": {
+      "$ref": "common.schema.json#/$defs/unixSeconds"
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/event"
+      }
+    },
+    "counts": {
+      "type": "object",
+      "properties": {
+        "live": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "upcoming": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ended": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "$defs": {
+    "event": {
+      "type": "object",
+      "required": [
+        "id",
+        "sport",
+        "title",
+        "start",
+        "stop",
+        "status",
+        "channels"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sport": {
+          "type": "string"
+        },
+        "league": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "start": {
+          "$ref": "common.schema.json#/$defs/unixSeconds"
+        },
+        "stop": {
+          "$ref": "common.schema.json#/$defs/unixSeconds"
+        },
+        "status": {
+          "enum": [
+            "live",
+            "upcoming",
+            "ended"
+          ]
+        },
+        "channels": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "streamId"
+            ],
+            "properties": {
+              "streamId": {
+                "$ref": "common.schema.json#/$defs/streamId"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

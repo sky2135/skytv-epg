@@ -1,0 +1,75 @@
+{
+  "counts": {
+    "ended": 0,
+    "live": 1,
+    "upcoming": 1
+  },
+  "events": [
+    {
+      "away": "ENG",
+      "channels": [
+        {
+          "guideConfirmed": true,
+          "live": true,
+          "name": "UK: SKY SPORTS MAIN EVENT FHD",
+          "quality": "FHD",
+          "start": 1797520554,
+          "stop": 1797549354,
+          "streamId": "101"
+        },
+        {
+          "guideConfirmed": true,
+          "live": true,
+          "name": "TNT SPORT 1 HD",
+          "quality": "HD",
+          "start": 1797521454,
+          "stop": 1797550254,
+          "streamId": "202"
+        }
+      ],
+      "guideConfirmed": true,
+      "guideLive": true,
+      "home": "SA",
+      "id": "ev_ae75cd850ad8efa4c40a",
+      "league": "1st Test Day 1",
+      "liveEvidence": "guide_live_title",
+      "sport": "cricket",
+      "start": 1797520554,
+      "status": "live",
+      "stop": 1797550254,
+      "title": "SA vs ENG"
+    },
+    {
+      "away": "Chelsea",
+      "channels": [
+        {
+          "guideConfirmed": true,
+          "live": true,
+          "name": "US| ESPN 4K",
+          "quality": "4K",
+          "start": 1797531354,
+          "stop": 1797538554,
+          "streamId": "303"
+        }
+      ],
+      "guideConfirmed": true,
+      "guideLive": true,
+      "home": "Arsenal",
+      "id": "ev_453e62b089221e8a4f73",
+      "liveEvidence": "guide_live_title",
+      "sport": "other",
+      "start": 1797531354,
+      "status": "upcoming",
+      "stop": 1797538554,
+      "title": "Arsenal vs Chelsea"
+    }
+  ],
+  "generatedAt": 1797524154,
+  "generatedAtIso": "2026-12-17T16:15:54Z",
+  "kind": "skytv-live-sports",
+  "schemaVersion": 1,
+  "serverId": "server_1",
+  "statusMeaning": "AS_OF_GENERATED_AT_RECOMPUTE_FROM_START_STOP",
+  "windowEnd": 1797632154,
+  "windowStart": 1797513354
+}

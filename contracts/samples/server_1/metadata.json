@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "metadataVersion": 1,
+  "serverId": "server_1",
+  "serverLabel": "Server 1",
+  "generatedAt": 1800000000,
+  "mappingSha256": "dcbc94c14ea8453cbe398a85e52110814b2b848607739471e210af9473f4d7fa",
+  "filterSemantics": {
+    "dimensions": "AND",
+    "valuesWithinDimension": "OR",
+    "unknownMatchesSpecific": false,
+    "parentalExclusionRunsFirst": true,
+    "minimumRecommendedConfidence": 0.7,
+    "requiredDimensionsMustBeEligible": true
+  },
+  "streamMetadata": {
+    "101": {
+      "channelName": "PTC Punjabi Gurbani",
+      "canonicalName": "PTC Punjabi Gurbani",
+      "guideMode": "epgshare",
+      "providerCategory": "Punjabi Religious",
+      "categoryId": "fixture-category",
+      "channelNumber": "",
+      "sortPriority": 1000,
+      "logoUrl": "https://logos.example/gurbani.png",
+      "enabled": true,
+      "personalizationEligible": true,
+      "personalizationEligibleDimensions": [
+        "languages",
+        "genre",
+        "subgenres",
+        "religions",
+        "audiences",
+        "channelRole"
+      ],
+      "region": "unknown",
+      "countries": [],
+      "primaryLanguage": "pa",
+      "languages": [
+        "pa"
+      ],
+      "genre": "religion",
+      "subgenres": [
+        "worship"
+      ],
+      "sports": [],
+      "religions": [
+        "sikhism"
+      ],
+      "audiences": [
+        "general"
+      ],
+      "contentRating": "general",
+      "channelRole": "linear",
+      "tags": [],
+      "classification": {
+        "status": "auto",
+        "source": "provider_category",
+        "confidence": 0.82,
+        "locked": false
+      },
+      "logoProvenance": {
+        "kind": "source_channel_logo",
+        "source": "epgshare",
+        "match": "exact_epg_id",
+        "imageStatus": "unchecked",
+        "brandVerified": false
+      }
+    },
+    "103": {
+      "channelName": "Punjabi Movie Loop",
+      "canonicalName": "Punjabi Movie Loop",
+      "guideMode": "synthetic",
+      "providerCategory": "Punjabi 24/7 Movies",
+      "categoryId": "fixture-category",
+      "channelNumber": "",
+      "sortPriority": 1000,
+      "logoUrl": "",
+      "enabled": true,
+      "personalizationEligible": true,
+      "personalizationEligibleDimensions": [
+        "languages",
+        "genre",
+        "audiences",
+        "channelRole"
+      ],
+      "region": "unknown",
+      "countries": [],
+      "primaryLanguage": "pa",
+      "languages": [
+        "pa"
+      ],
+      "genre": "movies",
+      "subgenres": [],
+      "sports": [],
+      "religions": [],
+      "audiences": [
+        "general"
+      ],
+      "contentRating": "general",
+      "channelRole": "virtual",
+      "tags": [],
+      "classification": {
+        "status": "auto",
+        "source": "provider_category",
+        "confidence": 0.82,
+        "locked": false
+      },
+      "logoProvenance": {
+        "kind": "missing",
+        "source": "none",
+        "match": "none",
+        "imageStatus": "missing",
+        "brandVerified": false
+      }
+    }
+  }
+}

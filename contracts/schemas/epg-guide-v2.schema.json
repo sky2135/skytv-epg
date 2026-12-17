@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sky2135.github.io/skytv-epg/contracts/epg-guide-v2.schema.json",
+  "title": "Rich app guide (EPG/server_X_epg_v2.json.gz)",
+  "description": "Same channels and schedule keys as the compact guide, with programme objects. See docs/LIVE_PROGRAMME_V2.md for the optional detail fields.",
+  "type": "object",
+  "required": ["schemaVersion", "serverId", "generatedAt", "windowStart", "windowEnd", "programmeRowFormat", "streamToEpg", "programmes"],
+  "properties": {
+    "schemaVersion": {"const": 2},
+    "serverId": {"$ref": "common.schema.json#/$defs/serverId"},
+    "generatedAt": {"$ref": "common.schema.json#/$defs/unixSeconds"},
+    "windowStart": {"$ref": "common.schema.json#/$defs/unixSeconds"},
+    "windowEnd": {"$ref": "common.schema.json#/$defs/unixSeconds"},
+    "programmeRowFormat": {"const": "object"},
+    "streamToEpg": {
+      "type": "object",
+      "propertyNames": {"$ref": "common.schema.json#/$defs/streamId"},
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "programmes": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["start", "stop", "title"],
+          "properties": {
+            "start": {"$ref": "common.schema.json#/$defs/unixSeconds"},
+            "stop": {"$ref": "common.schema.json#/$defs/unixSeconds"},
+            "title": {"type": "string", "minLength": 1},
+            "sourceType": {"type": "string"},
+            "categories": {"type": "array", "items": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "streamLogos": {
+      "type": "object",
+      "additionalProperties": {"$ref": "common.schema.json#/$defs/httpUrl"}
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "serverId": "server_1",
+  "generatedAt": 1800000000,
+  "windowStart": 1799978400,
+  "windowEnd": 1800259200,
+  "streamToEpg": {
+    "101": "ALL_SOURCES1::Gurbani.Punjabi.test",
+    "103": "DUMMY_CHANNELS::d48931ea9df829552dc3ea888bf41923ee2d51ee8fdd74a55d65cd3f66efc561"
+  },
+  "programmes": {
+    "ALL_SOURCES1::Gurbani.Punjabi.test": [
+      [
+        1799998200,
+        1800003600,
+        "EPGShare Sikh Programme"
+      ]
+    ],
+    "DUMMY_CHANNELS::d48931ea9df829552dc3ea888bf41923ee2d51ee8fdd74a55d65cd3f66efc561": [
+      [
+        1799971200,
+        1800057600,
+        "Punjabi Movies"
+      ],
+      [
+        1800057600,
+        1800144000,
+        "Punjabi Movies"
+      ],
+      [
+        1800144000,
+        1800230400,
+        "Punjabi Movies"
+      ],
+      [
+        1800230400,
+        1800316800,
+        "Punjabi Movies"
+      ]
+    ]
+  },
+  "streamLogos": {
+    "101": "https://logos.example/gurbani.png"
+  },
+  "logoAttribution": {
+    "mappingOverridesPreferred": true,
+    "source": "EPGShare, exact iptv-org channel registry, reviewed overrides, or disclosed project artwork",
+    "policy": "SHEET_OR_EXACT_SOURCE_REGISTRY_REVIEWED_BRAND_WITH_DISCLOSED_ARTWORK_FALLBACK",
+    "panelSourceIconsUsed": false
+  }
+}

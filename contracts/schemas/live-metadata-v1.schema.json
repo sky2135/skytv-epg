@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sky2135.github.io/skytv-epg/contracts/live-metadata-v1.schema.json",
+  "title": "Channel metadata (EPG/server_X_metadata.json.gz)",
+  "description": "Per-stream channel facts used by the app for categories, personalisation and parental rules.",
+  "type": "object",
+  "required": ["schemaVersion", "metadataVersion", "serverId", "generatedAt", "streamMetadata"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "metadataVersion": {"const": 1},
+    "serverId": {"$ref": "common.schema.json#/$defs/serverId"},
+    "generatedAt": {"$ref": "common.schema.json#/$defs/unixSeconds"},
+    "mappingSha256": {"$ref": "common.schema.json#/$defs/sha256"},
+    "filterSemantics": {
+      "type": "object",
+      "properties": {
+        "dimensions": {"type": "string"},
+        "valuesWithinDimension": {"type": "string"},
+        "unknownMatchesSpecific": {"type": "boolean"},
+        "parentalExclusionRunsFirst": {"type": "boolean"},
+        "minimumRecommendedConfidence": {"type": "number"},
+        "requiredDimensionsMustBeEligible": {"type": "boolean"}
+      }
+    },
+    "streamMetadata": {
+      "type": "object",
+      "propertyNames": {"$ref": "common.schema.json#/$defs/streamId"},
+      "additionalProperties": {"$ref": "#/$defs/stream"}
+    }
+  },
+  "$defs": {
+    "stream": {
+      "type": "object",
+      "required": ["channelName", "categoryId", "enabled", "languages", "genre", "audiences", "contentRating", "channelRole", "classification"],
+      "properties": {
+        "channelName": {"type": "string"},
+        "canonicalName": {"type": "string"},
+        "guideMode": {"type": "string"},
+        "providerCategory": {"type": "string"},
+        "categoryId": {"type": "string"},
+        "channelNumber": {"description": "Integer, or a string that may be empty. Readers parse it leniently.", "type": ["integer", "string", "null"]},
+        "sortPriority": {"type": ["integer", "null"]},
+        "logoUrl": {"type": ["string", "null"]},
+        "enabled": {"type": "boolean"},
+        "personalizationEligible": {"type": "boolean"},
+        "personalizationEligibleDimensions": {"$ref": "common.schema.json#/$defs/stringSet"},
+        "region": {"type": ["string", "null"]},
+        "countries": {"$ref": "common.schema.json#/$defs/stringSet"},
+        "primaryLanguage": {"type": ["string", "null"]},
+        "languages": {"$ref": "common.schema.json#/$defs/stringSet"},
+        "genre": {"type": ["string", "null"]},
+        "subgenres": {"$ref": "common.schema.json#/$defs/stringSet"},
+        "sports": {"$ref": "common.schema.json#/$defs/stringSet"},
+        "religions": {"$ref": "common.schema.json#/$defs/stringSet"},
+        "audiences": {"$ref": "common.schema.json#/$defs/stringSet"},
+        "contentRating": {"type": ["string", "null"]},
+        "channelRole": {"type": ["string", "null"]},
+        "tags": {"$ref": "common.schema.json#/$defs/stringSet"},
+        "classification": {
+          "type": "object",
+          "required": ["status", "confidence"],
+          "properties": {
+            "status": {"type": "string"},
+            "source": {"type": "string"},
+            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+            "locked": {"type": "boolean"}
+          }
+        }
+      }
+    }
+  }
+}

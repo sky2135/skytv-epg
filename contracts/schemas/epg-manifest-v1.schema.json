@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sky2135.github.io/skytv-epg/contracts/epg-manifest-v1.schema.json",
+  "title": "Guide manifest (EPG/server_X_epg_manifest.json)",
+  "description": "The app reads this first, then downloads and checksums the guide and metadata files it names. Only the fields the app uses are required; the manifest also carries coverage and provenance reports.",
+  "type": "object",
+  "required": ["schemaVersion", "serverId", "generatedAt", "windowStart", "windowEnd", "dataFile", "dataSha256", "compressedBytes", "mappedStreams", "streamsWithProgrammes", "programmeRows", "mappingSha256", "metadataFile", "metadataSha256", "metadataStreams"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "serverId": {"$ref": "common.schema.json#/$defs/serverId"},
+    "generatedAt": {"$ref": "common.schema.json#/$defs/unixSeconds"},
+    "windowStart": {"$ref": "common.schema.json#/$defs/unixSeconds"},
+    "windowEnd": {"$ref": "common.schema.json#/$defs/unixSeconds"},
+    "dataFile": {"$ref": "common.schema.json#/$defs/fileName"},
+    "dataSha256": {"$ref": "common.schema.json#/$defs/sha256"},
+    "compressedBytes": {"type": "integer", "minimum": 1},
+    "mappedStreams": {"type": "integer", "minimum": 0},
+    "streamsWithProgrammes": {"type": "integer", "minimum": 0},
+    "coveragePercent": {"type": "number", "minimum": 0, "maximum": 100},
+    "programmeRows": {"type": "integer", "minimum": 0},
+    "mappingSha256": {"$ref": "common.schema.json#/$defs/sha256"},
+    "metadataFile": {"$ref": "common.schema.json#/$defs/fileName"},
+    "metadataSha256": {"$ref": "common.schema.json#/$defs/sha256"},
+    "metadataStreams": {"type": "integer", "minimum": 0},
+    "richDataFile": {"$ref": "common.schema.json#/$defs/fileName"},
+    "richDataSha256": {"$ref": "common.schema.json#/$defs/sha256"},
+    "liveSportsFile": {"$ref": "common.schema.json#/$defs/fileName"},
+    "liveSportsSha256": {"$ref": "common.schema.json#/$defs/sha256"}
+  }
+}
