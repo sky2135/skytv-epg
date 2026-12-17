@@ -13,18 +13,22 @@ from tests.test_build_epg_streaming import _mapping_bytes, _mapping_row
 NOW = 1_800_000_000
 
 
-def real(name, sid, epg_id, server="server_1", action="APPROVED"):
+def real(name, sid, epg_id, server="server_1", action="APPROVED", category=None):
     raw = _mapping_row(server_id=server, stream_id=sid, channel_name=name,
                        category_name="UK | Sports", epg_id=epg_id)
     raw["action"] = action
+    if category is not None:
+        raw["category_id"] = category
     return raw
 
 
-def dummy(name, sid, server="server_2", action="AUTO_DUMMY"):
+def dummy(name, sid, server="server_2", action="AUTO_DUMMY", category=None):
     raw = _mapping_row(server_id=server, stream_id=sid, channel_name=name,
                        category_name="UK | Sports", epg_id="Generic.Dummy.us",
                        source="dummy", epg_feed="DUMMY_CHANNELS")
     raw["action"] = action
+    if category is not None:
+        raw["category_id"] = category
     return raw
 
 
@@ -134,6 +138,57 @@ class SameNameGuideReuseTests(unittest.TestCase):
         self.assertEqual(output, rows)
         self.assertEqual(stats["consideredRows"], 0)
 
+
+    def test_unprefixed_name_reuses_only_within_same_server_and_category(self):
+        self.schedule("SkySportsGolf.uk")
+        rows = self.rows(
+            real("Sky Sports Golf", "1", "SkySportsGolf.uk", server="server_2", category="7"),
+            dummy("SKY SPORTS GOLF HD", "2", server="server_2", category="7"),
+            dummy("Sky Sports Golf", "3", server="server_2", category="8"),
+            dummy("Sky Sports Golf", "4", server="server_3", category="7"),
+        )
+        output, stats = self.reuse(rows)
+        self.assertEqual(stats["connectedRows"], 1)
+        self.assertEqual((output[1].source_key, output[1].epg_id),
+                         ("epgshare01", "SkySportsGolf.uk"))
+        self.assertEqual(output[1].metadata_evidence["guideReuse"]["method"],
+                         "same-server-same-category-same-name-unique-real-mapping")
+        self.assertEqual(output[2:], rows[2:])
+
+    def test_unprefixed_name_never_pairs_with_market_prefixed_name(self):
+        self.schedule("SkySportsGolf.uk")
+        rows = self.rows(
+            real("UK: Sky Sports Golf", "1", "SkySportsGolf.uk", server="server_2", category="7"),
+            dummy("Sky Sports Golf", "2", server="server_2", category="7"),
+        )
+        output, stats = self.reuse(rows)
+        self.assertEqual(output, rows)
+        self.assertEqual(stats["consideredRows"], 0)
+
+    def test_unprefixed_short_or_conflicting_names_stay_placeholders(self):
+        self.schedule("Movies.one")
+        self.schedule("Movies.two")
+        self.schedule("Golf.tv")
+        rows = self.rows(
+            real("Movies", "1", "Movies.one", server="server_2", category="7"),
+            real("Movies HD", "2", "Movies.two", server="server_2", category="7"),
+            dummy("Movies", "3", server="server_2", category="7"),
+            real("Golf", "4", "Golf.tv", server="server_2", category="7"),
+            dummy("Golf HD", "5", server="server_2", category="7"),
+        )
+        output, stats = self.reuse(rows)
+        self.assertEqual(output, rows)
+        self.assertEqual(stats["ambiguousRows"], 1)
+        self.assertEqual(stats["connectedRows"], 0)
+
+    def test_lookup_key_shapes(self):
+        rows = self.rows(real("UK: Sky Sports Golf", "1", "X.uk", category="7"),
+                         real("Sky Sports Golf HD", "2", "X.uk", category="7"),
+                         real("Sky Sports Golf", "3", "X.uk", category=""))
+        key = builder.same_name_reuse_lookup_key
+        self.assertEqual(key(rows[0]), ("market", "UK", "sky sports golf"))
+        self.assertEqual(key(rows[1]), ("category", "server_1", "7", "sky sports golf"))
+        self.assertIsNone(key(rows[2]))
 
 if __name__ == "__main__":
     unittest.main()
