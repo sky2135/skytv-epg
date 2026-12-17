@@ -7030,6 +7030,13 @@ def _country_identity_summary_defaults(limit: int) -> dict[str, int]:
     }
 
 
+def _match_confidence_summary_defaults() -> dict[str, int]:
+    return {
+        f"match_confidence_{key}": value
+        for key, value in automatch.confidence.empty_stats().items()
+    }
+
+
 def _run_sync_review_mode(
     *,
     table: MappingTable,
@@ -7219,6 +7226,7 @@ def _run_sync_review_mode(
         "coverage_fallback_protected_native_rows": 0,
         "coverage_fallback_replaced_by_native_rows": 0,
         **_country_identity_summary_defaults(country_identity_limit),
+        **_match_confidence_summary_defaults(),
     }
     outcome: automatch.AutoMatchOutcome | None = None
     learned_alias_support_rows: tuple[dict[str, str], ...] = ()
@@ -8594,6 +8602,7 @@ def run_sync(
         "coverage_fallback_protected_native_rows": 0,
         "coverage_fallback_replaced_by_native_rows": 0,
         **_country_identity_summary_defaults(country_identity_limit),
+        **_match_confidence_summary_defaults(),
     }
     learned_alias_support_rows: tuple[dict[str, str], ...] = ()
     auto_match_inputs = (
