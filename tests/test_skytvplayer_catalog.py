@@ -156,10 +156,10 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
     def test_home_has_requested_row_order_and_local_personalization_placeholders(self):
         home = self.home(self.build())
         self.assertEqual([row["id"] for row in home["movieRows"]], [
-            "featured", "continueWatching", "trendingInYourLanguages", "newlyAdded", "languages", "browseAll",
+            "featured", "continueWatching", "trendingInYourLanguages", "newlyAdded", "languages", "services", "browseAll",
         ])
         self.assertEqual([row["id"] for row in home["seriesRows"]], [
-            "upNext", "newEpisodes", "newSeries", "trendingTv", "languages", "browseAll",
+            "upNext", "newEpisodes", "newSeries", "trendingTv", "languages", "services", "browseAll",
         ])
         self.assertEqual(home["movieRows"][1]["source"], "local")
         self.assertEqual(home["movieRows"][1]["itemIds"], [])
@@ -347,7 +347,7 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
                      if row["source"] == "catalog" and row["id"] != "browseAll"]
         self.assertEqual({identifier for row in automatic for identifier in row["itemIds"]}, eligible)
         for row in automatic:
-            if row["id"] != "languages":
+            if row["id"] not in {"languages", "services"}:
                 self.assertEqual(set(row["itemIds"]), eligible)
         self.assertEqual(set(home["items"]), eligible)
         self.assertEqual(home["seriesRows"][-1]["dataset"], "vod-series")

@@ -269,6 +269,47 @@ These observation and upload timestamps describe catalog changes. They do not
 establish when a show premiered. A provider library addition may be an older
 work, and `lastAirDate` may refer to an episode the provider does not offer.
 
+## Streaming services
+
+Verified movie and series records can carry one optional, additive `service`
+object for browse-by-service screens (Netflix, Prime Video, JioHotstar, Star
+Plus and so on). It is absent when the work is not TMDB-verified or nothing is
+known yet; absence never means "not on any service". `schemaVersion`,
+`seriesMetadataVersion` and every existing field are unchanged.
+
+```json
+"service": {"primary": "netflix", "source": "original_network",
+            "ids": ["netflix", "prime_video"]}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `primary` | Canonical service ID to group the title under; always `ids[0]`. `null` only when just `unmappedNetwork` is known |
+| `source` | Why `primary` was chosen: `original_network` (series' original TMDB network), `production_company` (a streamer produced the movie and also streams it), `watch_provider` (subscription availability only), or `null` |
+| `ids` | Up to 6 canonical service IDs, primary first, then subscription availability ordered by how many of US, GB, IN, CA and AU carry it |
+| `unmappedNetwork` | Optional raw TMDB name of a series' original network that has no canonical ID (for example `tvN`); present only when no original network mapped |
+
+Canonical IDs, display names and kinds (`streaming` or `channel`) come from
+`scripts/vod_services.py`. Mapping is by TMDB network, watch-provider and
+company ID, never by provider folder names; watch-provider and company IDs are
+kept only when TMDB's own name agrees. Successor brands carry their
+predecessors' originals: Voot and JioCinema map to `jiohotstar`, Star+ to
+`disney_plus`, CBS All Access to `paramount_plus`, Freevee to `prime_video`.
+Availability is a regional subscription fact from TMDB/JustWatch and can be
+stale by up to the metadata refresh interval; it never claims playback on the
+provider server.
+
+The home artifact adds `serviceCatalog` with `movies` and `series` entries, each
+`{"policyVersion": 1, "services": [{"id", "name", "kind", "titleCount",
+"primaryCount"}], "unmappedNetworks": [{"name", "titleCount"}]}` counted over
+the whole dataset (services sorted by `titleCount`, at most 40 raw networks).
+Use it to label and order service tabs without loading every shard.
+`movieRows` and `seriesRows` gain a `services` container just before Browse
+All; its nested rows (`id: service_<serviceId>`, `service`, `serviceKind`,
+`titleCount`) hold up to 12 popular safe titles for each of the 10 largest
+services. Previews copy `service`. Full browse lists still filter shards by
+`service.ids` or `service.primary`.
+
 ## Movies and TV shelves
 
 The `home` artifact contains `movieRows`, `seriesRows`, and preview records in
@@ -309,6 +350,7 @@ the viewer has no viewing history.
 | Trending in Your Languages | Playable trending candidates filtered by the viewer's selected provider languages |
 | Newly Added | Provider added dates or post-baseline first observations |
 | Language rows | Known language versions, filtered by viewer preferences |
+| Service rows | Popular safe titles per streaming service (see Streaming services) |
 | Browse All | Complete server movie library, subject to parental and visibility controls |
 
 | TV Shows order | Meaning |
@@ -318,6 +360,7 @@ the viewer has no viewing history.
 | New Series | Known premieres within the preceding 30 calendar days, with observed provider episodes |
 | Trending TV | Safe trending series available on the selected server |
 | Language rows | Known provider language versions, filtered by viewer preferences |
+| Service rows | Popular safe series per streaming service or original channel |
 | Browse All | Complete server TV library, subject to parental and visibility controls |
 
 Automatic discovery shelves require `adult: false`. Unclassified titles remain
@@ -513,9 +556,9 @@ never prove actual audio tracks or playback. originalPlatforms describes
 original distribution, not current regional streaming rights.
 
 Movies order: Featured, Continue Watching, Trending in Your Languages,
-Newly Added, language rows, Browse All.
+Newly Added, language rows, service rows, Browse All.
 TV Shows order: Up Next, New Episodes, New Series, Trending TV,
-language rows, Browse All.
+language rows, service rows, Browse All.
 
 Continue Watching and Up Next must use local per-server/account/profile state.
 Add a bounded completed-episode cursor for Up Next; never treat a future TMDB

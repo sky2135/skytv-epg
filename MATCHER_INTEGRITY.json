@@ -66,8 +66,8 @@
   "tvmazeProgrammeFillSha256": "138347fde69d7aff5a19b974384987df0725051b09567af8f781796b273a2fc1",
   "liveEnrichmentAuditSha256": "57679d496c58470729d081b43ad77e8d66a2b8712212c839070ad1d347fae6fe",
   "vodCatalogBuilderSha256": "8f54201e5e99e6f22740a92db47d74169507c77c01879f11ed99dee25a1e01b0",
-  "appCatalogBuilderSha256": "5f87b8c4091904337a6ca534813656fad5990a44988548cb6f57076238fe8ce0",
-  "vodTmdbSha256": "59b2e9749c7325813de13d9675e7970578438afebaff591ade99e12ea7b85f28",
+  "appCatalogBuilderSha256": "af58732179e8035fa759e33f55cb4b01b10cbc22c95367f3aa4daad15f31e82b",
+  "vodTmdbSha256": "4372848a3ac57ca8fba645aa44ddc5f5e4c9d76b11e694ea1405969109e1e3a0",
   "vodReviewedCorrectionsSha256": "ac77c54fff1893a35cc1744ff6b3f44bf6bb786d348f54cb488f707663f57234",
   "vodReviewedFactsSha256": "a7359507a5c0767997b5a00a3945bb3bf24e44d8524f7ddbb3b44f11d4f52def",
   "channelMetadataFactsSha256": "09762eb11b2973dd33c3d5367dbcf25a632b9f7c0e87ff664f108da3586b576e",
@@ -96,7 +96,7 @@
   "vodEnrichmentWorkflowSha256": "91e44970b366e2478491a248e67618404ef35ad426c36e8304d63ccfa3c963f6",
   "vodEnrichmentWorkerSha256": "2511a3053fa2822e609a34f468afc7c788aa91607bd1c79f1a848d5420b2e89e",
   "vodEnrichmentQueueSha256": "1d53475e9fb46f23659e0cf61463a84a6a151372fb705aafcb13aa42e67b825b",
-  "vodEnrichmentArtifactsSha256": "b7820c460a9b07a23e6a82f129b301ef9c953119da56b0a2c141ad6cd0a23fba",
+  "vodEnrichmentArtifactsSha256": "b527028331bc786ce73f75ec453515b07a95f6b71be14bdaba6445537e0975d1",
   "vodSourceProvenanceSha256": "913e08e32c8ce3f5a16e7ffd1cf54575be76e282a2d5dbc3eaa0b26cac1d658c",
   "privatePanelCacheSha256": "47fcefc0e393be413532513a502cd639a92c0c64191a594fb6597c6b188105f1",
   "nativeEpgRecoverySha256": "445fc0e9c5cf581b7e524c951366b64c1e45dfbc8b33a24d0fbcc452d615ce62",
@@ -118,5 +118,6 @@
   "crossServerLaneSha256": "ab3a5c9e6481fda5e13be4119e663510f0f63eaa8e39c1758a45e55abfaf257c",
   "matchConfidenceSha256": "531038843e30b62beafcb86fe9ea42310b1be273619530a840bf17dfbdb002e9",
   "providerLogoPolicySha256": "c8bdc9bc92ef8b369eeaf3dff083aa3783506f5540dcee1a5e035c2dc67214aa",
-  "liveGenreEvidenceSha256": "a08c30b13d788a132974f8a8c5991f5ce6dad3665d5e0af902bd287ffd453c97"
+  "liveGenreEvidenceSha256": "a08c30b13d788a132974f8a8c5991f5ce6dad3665d5e0af902bd287ffd453c97",
+  "vodServicesSha256": "3ee4a676c44d7f20f3cffba777ede10048401850951bb4df97fcc78255c17f5a"
 }

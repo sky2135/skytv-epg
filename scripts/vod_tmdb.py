@@ -23,6 +23,7 @@ import requests
 from vod_reviewed_corrections import correction_for
 from vod_poster_index import POSTER_POLICY, MAX_IMAGES, IMAGE_PATH as POSTER_PATH, official_paths, poster_identity, shared_index, seed_collision_file
 from vod_official_aliases import exact_display_key, translation_aliases
+from vod_services import cached_service_evidence, detail_params, service_evidence
 from vod_title_cleanup import (preprocess_provider_decorations, provider_classifier_removed,
                                provider_cleanup_requires_corroboration)
 
@@ -688,7 +689,7 @@ def _empty(identifier: str | None, status: str = "unavailable") -> dict[str, Any
         "voteCount": None, "popularity": None, "runtimeMinutes": None,
         "cast": [], "directors": [], "trailerUrl": None, "seasonCount": None,
         "episodeCount": None, "status": None, "lastAirDate": None, "nextEpisode": None,
-        "originalPlatforms": [], "airedEpisodeCount": None,
+        "originalPlatforms": [], "airedEpisodeCount": None, "serviceEvidence": None,
         "adult": None, "rejectedIdentity": False,
     }
 
@@ -707,6 +708,7 @@ def _metadata(details: Mapping[str, Any], kind: str, match_status: str) -> dict[
         "status": _text(details.get("status"), 100),
         "adult": details.get("adult") if isinstance(details.get("adult"), bool) else None,
     })
+    result["serviceEvidence"] = service_evidence(details, kind)
     language = details.get("original_language")
     if isinstance(language, str) and re.fullmatch(r"[a-z]{2,3}", language):
         result["originalLanguage"] = language
@@ -754,7 +756,7 @@ def _metadata(details: Mapping[str, Any], kind: str, match_status: str) -> dict[
 def _cached_metadata(data: object) -> dict[str, Any] | None:
     """Revalidate restored cache files before they enter a public catalog."""
     fields = set(_empty(None))
-    optional = {"rejectedIdentity", "originalPlatforms", "airedEpisodeCount"}
+    optional = {"rejectedIdentity", "originalPlatforms", "airedEpisodeCount", "serviceEvidence"}
     if not isinstance(data, dict) or not fields - optional <= set(data) <= fields or data.get("matchStatus") not in STATUSES:
         return None
     identifier = _identifier(data.get("tmdbId"))
@@ -787,6 +789,7 @@ def _cached_metadata(data: object) -> dict[str, Any] | None:
     result["seasonCount"] = _integer(data.get("seasonCount"), 0, 100_000)
     result["episodeCount"] = _integer(data.get("episodeCount"), 0, 1_000_000)
     result["originalPlatforms"] = _platforms(data.get("originalPlatforms"), cached=True)
+    result["serviceEvidence"] = cached_service_evidence(data.get("serviceEvidence"))
     result["airedEpisodeCount"] = _integer(data.get("airedEpisodeCount"), 0, 1_000_000)
     result["adult"] = data.get("adult") if isinstance(data.get("adult"), bool) else None
     cast = data.get("cast")
@@ -931,7 +934,7 @@ class TmdbClient:
     def _request(self, route: str, params: Mapping[str, Any] | None = None) -> tuple[str, dict[str, Any] | None]:
         if not (self.token or self.api_key):
             return "disabled", None
-        query = dict(params or {})
+        query = detail_params(route, params)
         headers = {"Accept": "application/json"}
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
