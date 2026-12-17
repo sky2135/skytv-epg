@@ -1,0 +1,105 @@
+# Live sports feed (per server)
+
+Every live build publishes `EPG/server_N_live_sports.json` beside the app
+guide. It lists the sports events found in that server's guide from 3 hours
+before the build to 30 hours after it, already grouped across channels, so
+the app's Home "Live now" row does not have to classify the whole guide.
+
+The file is optional for readers. Each server's `EPG/server_N_epg_manifest.json`
+(and `EPG/index.json`) links it with `liveSportsSchemaVersion`,
+`liveSportsFile`, `liveSportsSha256` (SHA-256 of the exact bytes),
+`liveSportsBytes` and `liveSportsEvents`. Older snapshots have none of these
+fields; readers must then fall back to their own guide scan.
+
+## Envelope
+
+```json
+{
+  "schemaVersion": 1,
+  "kind": "skytv-live-sports",
+  "serverId": "server_1",
+  "generatedAt": 1797524154,
+  "generatedAtIso": "2026-12-17T16:15:54Z",
+  "windowStart": 1797513354,
+  "windowEnd": 1797632154,
+  "statusMeaning": "AS_OF_GENERATED_AT_RECOMPUTE_FROM_START_STOP",
+  "counts": {"live": 26, "upcoming": 239, "ended": 23},
+  "events": []
+}
+```
+
+## Event
+
+```json
+{
+  "id": "ev_0f2c9a4b7d1e3f5a6b8c",
+  "sport": "soccer",
+  "league": "EFL Cup",
+  "title": "Fleetwood Town vs Everton",
+  "home": "Fleetwood Town",
+  "away": "Everton",
+  "start": 1797535800,
+  "stop": 1797548400,
+  "status": "upcoming",
+  "liveEvidence": "guide_live_title",
+  "guideLive": true,
+  "guideConfirmed": true,
+  "channels": [
+    {"streamId": "123", "name": "UK: SKY SPORTS MAIN EVENT FHD", "quality": "FHD",
+     "guideConfirmed": true, "live": true, "start": 1797535800, "stop": 1797548400}
+  ]
+}
+```
+
+* `id` is `ev_` plus 20 hex digits derived from the sport, the sorted team
+  names (or the title) and the UTC start date. It is stable across builds
+  and, when the guides name the teams the same way, across servers.
+* `sport` is one of `cricket`, `soccer`, `american_football`,
+  `australian_football`, `basketball`, `baseball`, `ice_hockey`,
+  `field_hockey`, `rugby`, `tennis`, `golf`, `motorsport`, `mma`, `boxing`,
+  `wrestling`, `volleyball`, `handball`, `darts`, `snooker`, `cycling`,
+  `winter_sports`, `athletics`, `horse_racing` or `other`.
+* `league`, `home` and `away` are present only when known.
+* `status` is `live`, `upcoming` or `ended` at `generatedAt`. Readers should
+  recompute it from `start`/`stop` and the current time.
+* `liveEvidence` is the strongest evidence among the channels:
+  `guide_live_flag` (XMLTV `<live/>`), `guide_live_title` (a live marker such
+  as `Live:` or `Ao Vivo` in the guide title), `guide_schedule` (a matchup in
+  an ordinary sports listing, so live is inferred) or `provider_schedule` (a
+  provider event channel's announced date and time, not a guide listing).
+  `guideLive` is true for the first two.
+* `channels` lists every stream on this server that carries the event,
+  guide-confirmed and live-marked streams first, then by quality. Each entry
+  has that stream's own `start`/`stop`. `quality` is `4K`, `FHD`, `HD` or
+  `SD` when the channel name says so.
+
+Events are ordered live first, then upcoming by start, then recently ended.
+At most 1,000 events and 32 channels per event are published.
+
+## What becomes an event
+
+Precision comes first. A real guide programme qualifies when it is not a
+synthetic placeholder, is not flagged `previously-shown`, is not dated to an
+earlier season, and either:
+
+* carries a live marker and names two sides, or a competition or sport, and
+  lasts at least 20 minutes (45 minutes without named sides); or
+* names two sides on a sports channel, lasts at least 90 minutes and is not a
+  repeat of an earlier airing of the same matchup on that schedule.
+
+Titles and subtitles mentioning highlights, replays, classics, retro,
+magazines, previews, studio, news, talk, pre/post-game, documentaries or
+similar are rejected, as are news channels and categories such as talk,
+news or magazine. "NFL Live"-style studio shows are rejected.
+
+Provider event channels contribute only announcements whose date and time
+were decoded by the existing provider event parser. When the provider gives
+no end time, a sport-specific default duration is used.
+
+Airings of the same game on different channels are merged when the sport is
+compatible, the times overlap and both sides match (allowing short forms such
+as `West Brom`/`West Bromwich Albion` and cricket codes such as `SA`/`ENG`).
+
+The feed contains only stream IDs, team/competition text and the channel names
+already published in the server metadata; it never contains URLs or
+credentials, and the builder refuses to write one that does.

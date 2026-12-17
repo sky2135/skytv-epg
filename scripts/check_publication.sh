@@ -15,6 +15,11 @@ if [[ "$component" != vod ]]; then
       test -s "public/EPG/${server}_${kind}_manifest.json"
       gzip -cd -- "public/EPG/${server}_${kind}.json.gz" | jq --stream empty
     done
+    # Optional feed: snapshots published before it existed remain valid.
+    sports="public/EPG/${server}_live_sports.json"
+    if [[ -e "$sports" ]]; then
+      jq -e '.schemaVersion == 1 and (.events | type == "array")' "$sports" > /dev/null
+    fi
   done
 fi
 if [[ "$component" != live ]]; then

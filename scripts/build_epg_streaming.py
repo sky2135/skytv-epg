@@ -53,6 +53,7 @@ if __package__:
     from . import tvmaze_programme_fill
     from . import provider_logo_policy
     from . import live_genre_evidence
+    from . import live_sports_feed
 else:
     from channel_metadata_enrichment import ChannelRegistry, RegistryError, enrich_metadata
     from logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
@@ -68,6 +69,7 @@ else:
     import tivimate_guide_health
     import provider_logo_policy
     import live_genre_evidence
+    import live_sports_feed
 
 
 PIPELINE_VERSION = "1.0"
@@ -6139,6 +6141,13 @@ def build_server(
         icon_overrides=icon_overrides,
     )
     validate_gzip(metadata_path)
+    live_sports_result = write_live_sports_feed(
+        destination=staging_public / "EPG" / f"{server_id}_live_sports.json",
+        server_id=server_id,
+        rows=server_rows,
+        connection=connection,
+        generated_at=generated_at,
+    )
 
     if app_result["coveragePercent"] < float(minimum_coverage):
         raise BuildError(
@@ -6404,6 +6413,7 @@ def build_server(
         "metadataFile": metadata_path.name,
         "metadataSha256": sha256_file(metadata_path),
         **metadata_result,
+        **live_sports_result,
         "sourcePolicy": source_policy,
         "nativePanelXmltvUsed": native_panel_used,
         "logoPolicy": LOGO_POLICY,
@@ -6462,6 +6472,103 @@ def build_server(
         },
     )
     return manifest, app_manifest
+
+
+def collect_live_sports_candidates(
+    *,
+    rows: Sequence[MappingRow],
+    connection: sqlite3.Connection,
+    generated_at: int,
+) -> list["live_sports_feed.Candidate"]:
+    """Classify this server's guide rows for the live sports feed.
+
+    Real guide schedules are read once per schedule over the feed window plus
+    a lookback used only to spot repeats.  Provider event channels contribute
+    their decoded, dated announcements; undated slots never become events.
+    """
+
+    window_start = int(generated_at) - live_sports_feed.PAST_WINDOW_SECONDS
+    window_end = int(generated_at) + live_sports_feed.FUTURE_WINDOW_SECONDS
+    candidates: list[live_sports_feed.Candidate] = []
+    schedule_cache: dict[tuple[str, str], tuple[list[dict[str, Any]], set[int]]] = {}
+    for row in rows:
+        if (
+            not row.runtime_eligible
+            or row.runtime_synthetic_reason == GROUP_HEADER_RUNTIME_REASON
+            or row.metadata.genre == "adult"
+            or row.metadata.content_rating == "adult"
+        ):
+            continue
+        channel = live_sports_feed.FeedChannel(
+            stream_id=row.stream_id,
+            name=row.channel_name,
+            category=row.category_name,
+            genre=row.metadata.genre,
+            sports=tuple(row.metadata.sports),
+            role=row.metadata.channel_role,
+        )
+        if row.uses_local_synthetic:
+            event = decode_synthetic_event_title(row, reference_epoch=int(generated_at))
+            if event is None or event.timing_status != "scheduled":
+                continue
+            candidate = live_sports_feed.classify_provider_event(
+                channel,
+                name=event.name,
+                start=event.start_epoch,
+                explicit_stop=event.explicit_end_epoch,
+            )
+            if candidate is not None:
+                candidates.append(candidate)
+            continue
+        key = (row.source_key, row.schedule_channel_key)
+        cached = schedule_cache.get(key)
+        if cached is None:
+            programmes: list[dict[str, Any]] = []
+            for item in iter_schedule_rows(
+                connection, row.source_key, row.schedule_channel_key,
+                window_start=window_start - live_sports_feed.REPEAT_LOOKBACK_SECONDS,
+                window_end=window_end, include_details=True,
+            ):
+                title = output_programme_title(item[2], row.channel_name)
+                if not live_sports_feed.may_be_sports_programme(title, str(item[3])):
+                    continue
+                programmes.append(
+                    rich_programme_payload(item, title=title, source_key=row.source_key)
+                )
+            cached = (programmes, live_sports_feed.repeated_airings(programmes))
+            schedule_cache[key] = cached
+        programmes, repeated = cached
+        for index, programme in enumerate(programmes):
+            if programme["stop"] <= window_start or programme["start"] >= window_end:
+                continue
+            candidate = live_sports_feed.classify_guide_programme(
+                programme, channel, reference_epoch=int(generated_at),
+                repeated=index in repeated,
+            )
+            if candidate is not None:
+                candidates.append(candidate)
+    return candidates
+
+
+def write_live_sports_feed(
+    *,
+    destination: Path,
+    server_id: str,
+    rows: Sequence[MappingRow],
+    connection: sqlite3.Connection,
+    generated_at: int,
+) -> dict[str, Any]:
+    feed = live_sports_feed.build_feed(
+        server_id=server_id,
+        generated_at=int(generated_at),
+        candidates=collect_live_sports_candidates(
+            rows=rows, connection=connection, generated_at=generated_at,
+        ),
+    )
+    try:
+        return live_sports_feed.write_feed(destination, feed)
+    except ValueError as exc:
+        raise BuildError(f"{server_id} live sports feed failed validation.") from exc
 
 
 def taxonomy_payload() -> dict[str, Any]:
@@ -7398,6 +7505,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "richDataSha256": app_manifest["richDataSha256"],
                     "richCompressedBytes": app_manifest["richCompressedBytes"],
                     "metadataFile": f"EPG/{app_manifest['metadataFile']}",
+                    "liveSportsSchemaVersion": app_manifest["liveSportsSchemaVersion"],
+                    "liveSportsFile": f"EPG/{app_manifest['liveSportsFile']}",
+                    "liveSportsSha256": app_manifest["liveSportsSha256"],
+                    "liveSportsEvents": app_manifest["liveSportsEvents"],
                     "generatedAtIso": app_manifest["generatedAtIso"],
                     "mappedStreams": app_manifest["mappedStreams"],
                     "streamsWithProgrammes": app_manifest[

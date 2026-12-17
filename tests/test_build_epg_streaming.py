@@ -4240,6 +4240,36 @@ class StreamingBuildIntegrationTests(unittest.TestCase):
     def tearDownClass(cls) -> None:
         cls._temporary.cleanup()
 
+    def test_live_sports_feed_is_published_and_linked(self) -> None:
+        public = self.public_dirs[0]
+        for server_id in ("server_1", "server_2"):
+            with self.subTest(server_id=server_id):
+                path = public / f"EPG/{server_id}_live_sports.json"
+                payload = path.read_bytes()
+                feed = json.loads(payload)
+                self.assertEqual(feed["schemaVersion"], 1)
+                self.assertEqual(feed["kind"], "skytv-live-sports")
+                self.assertEqual(feed["serverId"], server_id)
+                self.assertEqual(feed["generatedAt"], FIXED_NOW)
+                self.assertIsInstance(feed["events"], list)
+                manifest = json.loads(
+                    (public / f"EPG/{server_id}_epg_manifest.json").read_text(
+                        encoding="utf-8"
+                    )
+                )
+                self.assertEqual(manifest["liveSportsFile"], path.name)
+                self.assertEqual(manifest["liveSportsSchemaVersion"], 1)
+                self.assertEqual(
+                    manifest["liveSportsSha256"], hashlib.sha256(payload).hexdigest()
+                )
+                self.assertEqual(manifest["liveSportsEvents"], len(feed["events"]))
+                self.assertNotIn("://", payload.decode("utf-8"))
+        index = json.loads((public / "EPG/index.json").read_text(encoding="utf-8"))
+        self.assertTrue(all(
+            build["liveSportsFile"] == f"EPG/{build['serverId']}_live_sports.json"
+            for build in index["builds"]
+        ))
+
     def test_server_source_selection_is_enforced_end_to_end(self) -> None:
         public = self.public_dirs[0]
         server_1_manifest = json.loads(
