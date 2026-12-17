@@ -42,15 +42,18 @@ IMAGE_PATH = re.compile(r"/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)\Z", re.I)
 YOUTUBE_KEY = re.compile(r"[A-Za-z0-9_-]{11}\Z")
 STATUSES = {"matched_id", "matched_search", "matched_poster", "no_match", "unavailable"}
 IDENTITY_POLICY = 2
-MATCH_STRATEGY = 6
+MATCH_STRATEGY = 7
 UNDATED_POSTER_POLICY = 1
+# Regional release dates often put the same film one year apart. An adjacent
+# year is accepted only for a unique exact-title candidate (see search).
+ADJACENT_YEAR_POLICY = 1
 UNMATCHED_PASSTHROUGH_POLICY = 1
 PASSTHROUGH_REASONS = frozenset({"missing_identity", "no_search_results", "title_mismatch",
                                  "year_mismatch", "ambiguous_title_year", "alias_candidate_limit"})
 MAX_SEARCH_PAGES = 8
 MAX_ALIAS_CANDIDATES = 3
 DIAGNOSTIC_REASONS = frozenset({
-    "matched_id", "matched_search", "matched_alias", "matched_poster", "ambiguous_title_year",
+    "matched_id", "matched_search", "matched_alias", "matched_poster", "matched_adjacent_year", "matched_unique_title", "ambiguous_title_year",
     "no_search_results", "title_mismatch", "year_mismatch", "incomplete_search",
     "alias_candidate_limit", "unavailable", "missing_identity",
 })
@@ -489,6 +492,22 @@ def _identity_matches(proof: Mapping[str, Any], title: str, year: str | None) ->
         return False
     return bool(_normalized_title(title) and _normalized_title(title) in names
                 and (year is None or proof.get("year") == year))
+
+
+def _adjacent_year_identity_matches(proof, title, year) -> bool:
+    """A provider year one away from TMDB's, bound to the provider's own year."""
+    return bool(isinstance(proof, Mapping)
+                and type(proof.get("adjacentYearPolicy")) is int
+                and proof["adjacentYearPolicy"] == ADJACENT_YEAR_POLICY
+                and isinstance(year, str) and re.fullmatch(r"(?:19|20)[0-9]{2}", year)
+                and proof.get("sourceYear") == year
+                and isinstance(proof.get("year"), str) and re.fullmatch(r"(?:19|20)[0-9]{2}", proof["year"])
+                and abs(int(proof["year"]) - int(year)) == 1
+                and _identity_matches(proof, title, None))
+
+
+def _query_identity_matches(proof, title, year) -> bool:
+    return _identity_matches(proof, title, year) or _adjacent_year_identity_matches(proof, title, year)
 
 
 def _undated_poster_identity_matches(proof, item, kind, title, year):
@@ -1015,7 +1034,7 @@ class TmdbClient:
                         self._poster_cache_state[memo_key] = (False, fresh, _identifier(attempted))
                     return metadata, fresh, metadata["rejectedIdentity"]
                 query = _current_query_identity(proof, item, kind, title, year) if isinstance(proof, dict) else None
-                identity_agrees = query is not None and _identity_matches(proof, *query)
+                identity_agrees = query is not None and _query_identity_matches(proof, *query)
                 if isinstance(proof, dict) and "undatedPosterPolicy" in proof:
                     identity_agrees = (query is not None and value["metadata"].get("releaseDate") is None
                         and metadata["matchStatus"] == "matched_poster"
@@ -1268,7 +1287,7 @@ class TmdbClient:
         original = _normalized_title(metadata["originalTitle"])
         if original:
             return original == _normalized_title(fresh["originalTitle"]) == proof.get("originalTitle")
-        return _identity_matches(proof, *query)
+        return _query_identity_matches(proof, *query)
 
     def _series_metadata_with_current_facts(self, metadata, query):
         """Do not publish yesterday's aired count as a verified count today."""
@@ -1331,7 +1350,7 @@ class TmdbClient:
                     fresh_metadata = _metadata(details, "series", "matched_id")
                     candidate = {"policyVersion": 1, "asOfDate": self._utc_today(), "identity": identity, "metadata": fresh_metadata, "completionStatus": "available"}
                     if (self._series_facts_agree(candidate, cached, query)
-                            and _identity_matches(identity, *query)):
+                            and _query_identity_matches(identity, *query)):
                         self.last_series_facts_status = "available"
                         fresh_metadata["airedEpisodeCount"] = self._aired_episode_count(identifier, details)
                         candidate["completionStatus"] = self.last_series_facts_status
@@ -1506,6 +1525,8 @@ class TmdbClient:
         poster_assisted = False
         missing_year_poster = False
         undated_poster = False
+        adjacent_year = False
+        undated_unique = False
         if requires_corroboration and not poster_available and not evidence:
             return no_match("missing_identity" if year is None else "title_mismatch")
         if evidence and evidence["imdbId"]:
@@ -1553,13 +1574,27 @@ class TmdbClient:
                 missing_year_poster = year is None
                 poster_attempt = candidate
         if not identifier:
-            # A year is necessary to distinguish remakes, reboots and common titles.
-            if not title or not year or "://" in title or not _normalized_title(title):
+            # A year is necessary to distinguish remakes, reboots and common titles,
+            # unless the whole catalogue holds exactly one work with that title.
+            if not title or "://" in title or not _normalized_title(title):
                 return no_match("missing_identity")
+            if not year:
+                if evidence or requires_corroboration:
+                    return no_match("missing_identity")
+                state, unique_id = self._unique_undated_title(api_kind, kind, title, rejected_ids)
+                if state == "unavailable":
+                    return unavailable("incomplete_search")
+                if state != "ok":
+                    return no_match("ambiguous_title_year" if state == "ambiguous" else "missing_identity")
+                identifier = unique_id
+                undated_unique = True
+        if not identifier:
             matches: set[str] = set()
             candidates: dict[str, tuple[tuple[str, ...], str | None]] = {}
             eligible: set[str] = set()
             same_title_other_year = False
+            same_title_other_ids: set[str] = set()
+            adjacent_ids: set[str] = set()
             total_pages, total_results, observed_results = None, None, 0
             for page in range(1, MAX_SEARCH_PAGES + 1):
                 params = {"query": title, "page": page, "include_adult": "true", "year" if kind == "movie" else "first_air_date_year": year}
@@ -1600,6 +1635,9 @@ class TmdbClient:
                         eligible.add(candidate_id)
                     if same_title and release and release[:4] != year:
                         same_title_other_year = True
+                        same_title_other_ids.add(candidate_id)
+                        if abs(int(release[:4]) - int(year)) == 1:
+                            adjacent_ids.add(candidate_id)
                     if same_title and release and release[:4] == year:
                         matches.add(candidate_id)
                 self.last_match_diagnostic.update(candidateCount=len(candidates), exactMatchCount=len(matches),
@@ -1630,7 +1668,15 @@ class TmdbClient:
                     poster_assisted = undated_poster = True
                 else:
                     return no_match(reason)
-            if undated_poster:
+            # The search's year filter already matched a release in the
+            # provider's year (often a regional one). A single exact-title work
+            # whose primary date is one year away is that film; any second
+            # same-title work in another year makes it a guess, so it is not.
+            if (not undated_poster and not matches and not evidence and not requires_corroboration
+                    and len(adjacent_ids) == 1 and same_title_other_ids == adjacent_ids):
+                identifier = next(iter(adjacent_ids))
+                adjacent_year = True
+            if undated_poster or adjacent_year:
                 pass
             elif not candidates:
                 return no_match("no_search_results")
@@ -1705,7 +1751,10 @@ class TmdbClient:
             proof.update(undatedPosterPolicy=UNDATED_POSTER_POLICY, sourceYear=year,
                          mediaKind=kind, posterPath=poster, posterPolicy=POSTER_POLICY,
                          posterPaths=sorted(paths))
+        if adjacent_year:
+            proof.update(adjacentYearPolicy=ADJACENT_YEAR_POLICY, sourceYear=year)
         if not (_identity_matches(proof, title, year)
+                or adjacent_year and _adjacent_year_identity_matches(proof, title, year)
                 or _undated_poster_identity_matches(proof, item, kind, title, year)):
             rejected = True
             if "translations" in details and not translated.complete:
@@ -1747,9 +1796,52 @@ class TmdbClient:
         self._remember_poster(kind, result, proof)
         result["rejectedIdentity"] = rejected
         self.stats["matches"] += 1
-        self.last_match_diagnostic["reason"] = "matched_poster" if poster_assisted else "matched_alias" if alias_match else match_status
+        self.last_match_diagnostic["reason"] = ("matched_poster" if poster_assisted else "matched_alias" if alias_match
+                                                else "matched_adjacent_year" if adjacent_year
+                                                else "matched_unique_title" if undated_unique else match_status)
         self._write_identity_cache(cache_key, result, DETAIL_TTL, proof)
         return result
+
+    def _unique_undated_title(self, api_kind, kind, title, rejected_ids):
+        """Return the only work in TMDB whose title is exactly ``title``.
+
+        Without a year, a title identifies a work only when no other work of
+        any year shares it. Every result page is inspected; a title that is too
+        common to inspect fully, or shared by two works, is never guessed.
+        """
+        key = _normalized_title(title)
+        if len(key.replace(" ", "")) < 4:
+            return "none", None
+        found: set[str] = set()
+        total_pages = None
+        for page in range(1, MAX_SEARCH_PAGES + 1):
+            state, search = self._request(f"/search/{api_kind}", {"query": title, "page": page, "include_adult": "true"})
+            if state != "ok" or search is None:
+                return "unavailable", None
+            results = search.get("results")
+            page_count = _integer(search.get("total_pages", 1), 0, 100_000)
+            if (not isinstance(results, list) or len(results) > 100 or page_count is None
+                    or (page > 1 and page_count != total_pages)):
+                self.stats["errors"] += 1
+                return "unavailable", None
+            total_pages = page_count
+            if total_pages > MAX_SEARCH_PAGES:
+                return "ambiguous", None
+            for candidate in results:
+                if not isinstance(candidate, dict) or not _identifier(candidate.get("id")):
+                    self.stats["errors"] += 1
+                    return "unavailable", None
+                names = ((candidate.get("title"), candidate.get("original_title")) if kind == "movie"
+                         else (candidate.get("name"), candidate.get("original_name")))
+                if key in {_normalized_title(name) for name in names}:
+                    found.add(_identifier(candidate["id"]))
+            if len(found) > 1:
+                return "ambiguous", None
+            if page >= max(1, total_pages):
+                break
+        if len(found) != 1 or next(iter(found)) in rejected_ids:
+            return "none", None
+        return "ok", next(iter(found))
 
     def trending(self, kind: str) -> dict[str, int]:
         api_kind = self._kind(kind)
