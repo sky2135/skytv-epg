@@ -328,6 +328,7 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('crossServerLaneSha256', 'scripts/cross_server_lane.py'),
             ('matchConfidenceSha256', 'scripts/match_confidence.py'),
             ('providerLogoPolicySha256', 'scripts/provider_logo_policy.py'),
+            ('liveGenreEvidenceSha256', 'scripts/live_genre_evidence.py'),
         ):
             with self.subTest(protected_file=relative_path):
                 self.assertEqual(

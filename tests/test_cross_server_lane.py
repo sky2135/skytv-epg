@@ -561,8 +561,12 @@ class CrossServerUnitTests(unittest.TestCase):
         for name in ("RO: HBO 2 +1", "HBO+1", "Channel 4+1", "HBO 2 + 1", "HBO Plus One", "HBO Timeshift"):
             with self.subTest(name=name):
                 self.assertTrue(lane.row_exclusion_reason(row("1", name, channel_role=""), lane=lane.LANE_NEW))
-        self.assertEqual(lane.row_exclusion_reason(row("1", "RO: HBO 2 +1", channel_role=""), lane=lane.LANE_NEW),
+        # A Sheet role of "linear" cannot hide the lane's own timeshift check.
+        self.assertEqual(lane.row_exclusion_reason(row("1", "RO: HBO 2 +1", channel_role="linear"), lane=lane.LANE_NEW),
                          "timeshift channel")
+        # With no Sheet role, the builder now infers the spaced "+1" itself.
+        self.assertEqual(lane.row_exclusion_reason(row("1", "RO: HBO 2 +1", channel_role=""), lane=lane.LANE_NEW),
+                         "channel role is not linear")
         for name in ("Canal+ Sport", "HBO 2"):
             with self.subTest(name=name):
                 self.assertEqual(lane.row_exclusion_reason(row("1", name, channel_role=""), lane=lane.LANE_NEW), "")

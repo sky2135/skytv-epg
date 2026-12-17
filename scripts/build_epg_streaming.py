@@ -52,6 +52,7 @@ if __package__:
     from . import provider_guide_links, verified_guide_connections, tivimate_guide_health
     from . import tvmaze_programme_fill
     from . import provider_logo_policy
+    from . import live_genre_evidence
 else:
     from channel_metadata_enrichment import ChannelRegistry, RegistryError, enrich_metadata
     from logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
@@ -66,6 +67,7 @@ else:
     import verified_guide_connections
     import tivimate_guide_health
     import provider_logo_policy
+    import live_genre_evidence
 
 
 PIPELINE_VERSION = "1.0"
@@ -872,6 +874,15 @@ _RADIO_ROLE_RE = re.compile(
 )
 
 
+# "+1" marks a one-hour timeshift whether or not it is spaced ("HBO +1",
+# "HBO+1", "Channel 4+1", "(+1)").  "+10" or "++1" are not that marker, and
+# the Ukrainian brand "1+1" is a channel name, not a shifted feed.
+_TIMESHIFT_ROLE_RE = re.compile(
+    r"(?<!\+)\+\s?1(?![\d+])|\b(?:plus one|timeshift)\b"
+)
+_ONE_PLUS_ONE_BRAND_RE = re.compile(r"(?<![\w+])1\+1(?![\d+])")
+
+
 def infer_role(text: str) -> str:
     folded = text.casefold()
     dated_slot = any(
@@ -886,11 +897,41 @@ def infer_role(text: str) -> str:
         return "event"
     if re.search(r"\b(?:event|stream|feed|slot)\s*\d+\b|\bvs\.?\b", folded):
         return "event"
-    if re.search(r"\b(?:\+1|plus one|timeshift)\b", folded):
+    if _TIMESHIFT_ROLE_RE.search(_ONE_PLUS_ONE_BRAND_RE.sub(" ", folded)):
         return "timeshift"
     if re.search(r"\b24\s*[/x.-]\s*7\b", folded):
         return "virtual"
     return "linear"
+
+
+def _row_identity_text(row: MappingRow) -> str:
+    return "\n".join(
+        value for value in (row.channel_name, row.canonical_name, row.epg_id) if value
+    )
+
+
+def apply_live_genre_evidence(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *, now_epoch: int,
+) -> tuple[list[MappingRow], dict[str, int]]:
+    """Fill unknown genres only where group label, exact schedule and other servers agree."""
+
+    def row_sports(row: MappingRow, genre: str) -> list[str]:
+        sports = infer_sports(_row_identity_text(row), genre)
+        if sports == ["multi_sport"]:
+            sports = infer_sports(row.category_name + "\n" + _row_identity_text(row), genre)
+        return sports
+
+    def row_religions(row: MappingRow, genre: str) -> list[str]:
+        religions = infer_religions(_row_identity_text(row), genre)
+        if religions == ["general_spirituality"]:
+            religions = infer_religions(row.category_name + "\n" + _row_identity_text(row), genre)
+        return religions
+
+    return live_genre_evidence.apply_genre_evidence(
+        rows, connection, now_epoch=now_epoch,
+        identity_genre=lambda row: infer_genre(_row_identity_text(row))[0],
+        infer_sports=row_sports, infer_religions=row_religions,
+    )
 
 
 def build_metadata(raw: Mapping[str, str], row_number: int) -> ChannelMetadata:
@@ -942,9 +983,13 @@ def build_metadata(raw: Mapping[str, str], row_number: int) -> ChannelMetadata:
     region = clean_text(raw.get("region_code", ""), 40).casefold() or (
         "unknown" if locked else inferred_region
     )
-    genre = clean_text(raw.get("genre", ""), 40).casefold() or (
-        "unknown" if locked else inferred_genre
-    )
+    sheet_genre = clean_text(raw.get("genre", ""), 40).casefold()
+    if sheet_genre == "unknown" and not locked:
+        # Discovery seeds the Sheet with its inferred values, including
+        # "unknown".  On an unlocked row that is not a reviewer decision, so it
+        # must not stop current rules from classifying the channel.
+        sheet_genre = ""
+    genre = sheet_genre or ("unknown" if locked else inferred_genre)
     if inferred_genre == "adult":
         # Strong adult evidence is a parental-safety boundary and cannot be
         # weakened by a contradictory Sheet genre cell.
@@ -7145,6 +7190,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"{same_name_reuse['noCurrentScheduleRows']:,} without a current schedule were left as placeholders.",
             flush=True,
         )
+        rows, genre_evidence = apply_live_genre_evidence(rows, connection, now_epoch=generated_at)
+        source_provenance["genreEvidence"] = genre_evidence
+        print("Filled unknown channel genres from agreeing evidence: " + json_compact(genre_evidence), flush=True)
         if "providerPlaylistLinks" in source_provenance:
             source_provenance["providerPlaylistLinks"]["sharedIdRowsBoundToSameSchedule"] = shared_link_rows
         source_provenance["reviewedGuideConnections"] = {

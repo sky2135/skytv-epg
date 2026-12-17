@@ -12,7 +12,7 @@
   "iconLayerSha256": "c42f1e651603d4cf57fbb5520995bb01f55d2139bc174d311abfbb52052bc285",
   "productionRunnerSha256": "56dbadde8360bd177adfebcbcbe4fecd80044b8c9d6dded3bb06ef9da4a49ea3",
   "legacyProductionRunnerSha256": "56dbadde8360bd177adfebcbcbe4fecd80044b8c9d6dded3bb06ef9da4a49ea3",
-  "streamingRunnerSha256": "de101e2feb34fb2c4d655261de02e4ee3f7cbb74d073f755ef83f4f9788adba3",
+  "streamingRunnerSha256": "e4afa36717672083b3823bfc38b92f0051c821e99f20f57dc4ed8607a40f8001",
   "providerEventSlotsSha256": "bfe8716f5a103ed77d08d0f4b0597c0b22217e6c62d66760abf8400bd421f5c8",
   "iconOverrideGeneratorSha256": "b5265cdf2e289ff4561ae10a49437702ad9469e1096a565d7f95810eed9e27cf",
   "brandLogoCatalogSha256": "6db26647eb234a13795a6432c6ec36605f60441c8c203b2de6d53a920c1ea833",
@@ -117,5 +117,6 @@
   "countryIdentityLaneSha256": "e56e05668052d2c5838adb756c2142d0830931f42696b3fe5bc8c29618dff82e",
   "crossServerLaneSha256": "ab3a5c9e6481fda5e13be4119e663510f0f63eaa8e39c1758a45e55abfaf257c",
   "matchConfidenceSha256": "531038843e30b62beafcb86fe9ea42310b1be273619530a840bf17dfbdb002e9",
-  "providerLogoPolicySha256": "c8bdc9bc92ef8b369eeaf3dff083aa3783506f5540dcee1a5e035c2dc67214aa"
+  "providerLogoPolicySha256": "c8bdc9bc92ef8b369eeaf3dff083aa3783506f5540dcee1a5e035c2dc67214aa",
+  "liveGenreEvidenceSha256": "a08c30b13d788a132974f8a8c5991f5ce6dad3665d5e0af902bd287ffd453c97"
 }
