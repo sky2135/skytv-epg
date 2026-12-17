@@ -16,10 +16,12 @@ candidate to learn from:
 * ``conflict``  - approved rows disagree; no suggestion is made.
 
 ``support_servers`` says how many distinct servers carry the approval.  The
-pipeline's own cross-server memory (``auto_match_inventory``) only learns
-automatically from a human approval or the same strongly proven target on at
-least two servers, after revalidating it against the live catalog; this
-report does neither and is only a review aid.
+pipeline applies the unanimous cases automatically through the bounded
+``cross_server_approved`` lane (``cross_server_lane``), which adds stricter
+checks than this report: human or row-bound provenance on a current row of
+another server, exclusion of special rows, an exact catalog ID and the
+programme gate.  This report changes nothing and remains a review aid.
+Rows written by that lane are not counted as approvals here.
 
 The detailed report names channels and stream IDs, which are private: write it
 with ``--output`` to a private location.  Standard output and

@@ -325,6 +325,8 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('componentPublisherWorkflowSha256', '.github/workflows/publish-component.yml'),
             ('countryIdentitySha256', 'src/skytv_epg_country_identity.py'),
             ('countryIdentityLaneSha256', 'scripts/country_identity_lane.py'),
+            ('crossServerLaneSha256', 'scripts/cross_server_lane.py'),
+            ('matchConfidenceSha256', 'scripts/match_confidence.py'),
         ):
             with self.subTest(protected_file=relative_path):
                 self.assertEqual(
