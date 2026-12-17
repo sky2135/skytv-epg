@@ -163,12 +163,19 @@ class MovieEvidenceCollector:
                              if re.fullmatch(r"[0-9a-f]{64}\.json", path.name)}
         self.secrets = [x for x in secret_values if x]
         self.stats = {"requests": 0, "lookups": 0, "cacheHits": 0, "errors": 0, "budgetDeferred": 0,
-                      "errorCounts": {}, "errorStages": {}}
+                      "errorCounts": {}, "errorStages": {}, "redirectClasses": {}, "redirectPaths": {}}
         self.budget = vod.DownloadBudget(limit=16 * 1024 * 1024)
 
     def close(self):
         if self.session is not None:
             self.session.close()
+
+    def _observe_redirect(self, kind, path_class):
+        """Count fixed redirect labels only; never a host, path or query."""
+        for key, label, allowed in (("redirectClasses", kind, vod.PANEL_REDIRECT_CLASSES),
+                                    ("redirectPaths", path_class, vod.PANEL_REDIRECT_PATH_CLASSES)):
+            label = label if label in allowed else "unclassified"
+            self.stats[key][label] = self.stats[key].get(label, 0) + 1
 
     def _path(self, item):
         identity = item.get("contentId", "")
@@ -249,7 +256,8 @@ class MovieEvidenceCollector:
             # Optional disambiguation makes one attempt. The next due queue run
             # handles retries; list ingestion retains its normal retry policy.
             detail = vod._request_panel_json_once(self.session, config, "get_vod_info",
-                item_id=item["id"], maximum_bytes=512 * 1024, budget=self.budget)
+                item_id=item["id"], maximum_bytes=512 * 1024, budget=self.budget,
+                redirect_observer=self._observe_redirect)
             error_stage = "normalize"
             facts = normalize_facts(detail)
             error_stage = "validate"
