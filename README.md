@@ -35,6 +35,13 @@ exclusions, manual mappings and identity quarantines remain protected. The priva
 Sheet snapshot stays unchanged; applied runtime connections are disclosed in build
 provenance. Server 1 never reads provider programme schedules.
 
+Each server also publishes `EPG/server_X_live_sports.json`, a small list of the
+sports events in its guide from three hours before the build to 30 hours after
+it. Games are merged across channels and list every stream that carries them,
+so the app can fill its Home "Live now" row without scanning the whole guide.
+Replays, highlights and studio shows are excluded. See
+[the live sports feed](docs/LIVE_SPORTS_FEED.md).
+
 Each server publishes a `server_X_guide_link_health.json` summary and a companion
 CSV in `reports/server_X/`. Reports distinguish real schedules, placeholders,
 expired data and exact-ID conflicts. Omitted private rows contribute aggregate
