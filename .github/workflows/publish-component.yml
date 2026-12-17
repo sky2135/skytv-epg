@@ -76,6 +76,11 @@ jobs:
       - name: Compose components and refresh app live-guide references
         run: python scripts/publication_snapshots.py compose --live-dir .build/live-snapshot --vod-dir .build/vod-snapshot --output-dir public
 
+      - name: Summarize data quality scorecard
+        # Reporting only: reads the published audits and never blocks deployment.
+        continue-on-error: true
+        run: python scripts/quality_scorecard.py --public-dir public --github-summary
+
       - name: Verify files contain no passwords, private URLs, or credential fields
         id: public_secret_scan
         if: always()
