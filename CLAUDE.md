@@ -12,3 +12,9 @@ agents, sessions or scheduled tasks, use:
 The owner approved merging Claude's own pull requests once CI passes and the
 PR is mergeable. Never merge with failing checks, and never push to `main`
 directly.
+
+## Owner decisions
+- The WhatsApp number in `scripts/build_epg_streaming.py` and its test is
+  intentional public promotion. Keep it; do not flag or remove it.
+- The owner allows a full overhaul of this repo (it was built by AI tools).
+  Do it incrementally behind the test suite, never as one big rewrite.
