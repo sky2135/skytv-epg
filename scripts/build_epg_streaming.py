@@ -4419,18 +4419,8 @@ _REUSE_DONOR_ACTIONS = frozenset({"AUTO_EPGSHARE", "MANUAL", "APPROVED"})
 _REUSE_ROLES = frozenset({"linear", "unknown"})
 
 
-def same_name_reuse_key(channel_name: str) -> tuple[str, str] | None:
-    """Return a (market, name) identity key, or None when it is not safe.
-
-    Only a leading market code, case, separators and trailing picture-quality
-    words are treated as presentation. '+', digits and every other word stay,
-    so ITV +1, ITV 1 and ITV 2 remain different channels.
-    """
-    text = unicodedata.normalize("NFKC", str(channel_name or "")).casefold()
-    match = _REUSE_MARKET_RE.match(text)
-    if not match:
-        return None
-    market, name = match.group(1).upper(), match.group(2)
+def _same_name_reuse_core(name: str) -> str | None:
+    """Normalize a channel name without its market code, or None if unsafe."""
     name = re.sub(r"[_|]+", " ", name)
     name = re.sub(r"\+", " + ", name)
     name = re.sub(r"[()\[\].,:;'\"!?*#~-]+", " ", name)
@@ -4442,7 +4432,43 @@ def same_name_reuse_key(channel_name: str) -> tuple[str, str] | None:
     core = " ".join(tokens)
     if len(core.replace(" ", "")) < 3:
         return None
-    return market, core
+    return core
+
+
+def same_name_reuse_key(channel_name: str) -> tuple[str, str] | None:
+    """Return a (market, name) identity key, or None when it is not safe.
+
+    Only a leading market code, case, separators and trailing picture-quality
+    words are treated as presentation. '+', digits and every other word stay,
+    so ITV +1, ITV 1 and ITV 2 remain different channels.
+    """
+    text = unicodedata.normalize("NFKC", str(channel_name or "")).casefold()
+    match = _REUSE_MARKET_RE.match(text)
+    if not match:
+        return None
+    core = _same_name_reuse_core(match.group(2))
+    return None if core is None else (match.group(1).upper(), core)
+
+
+def same_name_reuse_lookup_key(row: MappingRow) -> tuple[str, ...] | None:
+    """Identity key used to pair a placeholder with a real same-named mapping.
+
+    A name with a market code pairs across servers by (market, name). A name
+    without one carries no country, so it pairs only inside the same server
+    and the same provider category, where an identical name is the same
+    channel listed twice (for example an HD and an SD copy).
+    """
+    key = same_name_reuse_key(row.channel_name)
+    if key is not None:
+        return ("market", *key)
+    text = unicodedata.normalize("NFKC", str(row.channel_name or "")).casefold()
+    category = str(row.category_id or "").strip()
+    if not category or _REUSE_MARKET_RE.match(text):
+        return None
+    core = _same_name_reuse_core(text)
+    if core is None or len(core.replace(" ", "")) < 5:
+        return None
+    return ("category", row.server_id, category, core)
 
 
 def apply_same_name_guide_reuse(
@@ -4460,7 +4486,7 @@ def apply_same_name_guide_reuse(
         for reviewed connections.
     The private Sheet mapping is not changed; this is a build-time projection.
     """
-    donors: dict[tuple[str, str], set[tuple[str, str, str]]] = {}
+    donors: dict[tuple[str, ...], set[tuple[str, str, str]]] = {}
     for row in rows:
         if (not row.runtime_eligible or row.uses_local_synthetic
                 or row.source_key != "epgshare01"
@@ -4468,13 +4494,13 @@ def apply_same_name_guide_reuse(
                 or row.metadata.channel_role not in _REUSE_ROLES
                 or row.reason in RESERVED_EFFECTIVE_QUARANTINE_REASONS):
             continue
-        key = same_name_reuse_key(row.channel_name)
+        key = same_name_reuse_lookup_key(row)
         if key is not None:
             donors.setdefault(key, set()).add((row.epg_feed, row.epg_id, row.runtime_epg_id))
     unique = {key: next(iter(values)) for key, values in donors.items() if len(values) == 1}
     stats = {"consideredRows": 0, "connectedRows": 0, "ambiguousRows": 0,
              "noCurrentScheduleRows": 0}
-    candidates: list[tuple[int, tuple[str, str, str]]] = []
+    candidates: list[tuple[int, tuple[str, str, str], str]] = []
     for index, row in enumerate(rows):
         if (not row.enabled or row.action.upper() != "AUTO_DUMMY"
                 or row.requested_source != "dummy" or row.runtime_synthetic_reason
@@ -4483,20 +4509,22 @@ def apply_same_name_guide_reuse(
                 or _synthetic_event_like(row)
                 or provider_presentation.decorated_heading_label(row.channel_name)):
             continue
-        key = same_name_reuse_key(row.channel_name)
+        key = same_name_reuse_lookup_key(row)
         if key is None or key not in donors:
             continue
         stats["consideredRows"] += 1
         if key not in unique:
             stats["ambiguousRows"] += 1
             continue
-        candidates.append((index, unique[key]))
+        method = ("same-market-same-name-unique-real-mapping" if key[0] == "market"
+                  else "same-server-same-category-same-name-unique-real-mapping")
+        candidates.append((index, unique[key], method))
     usable = usable_epgshare_schedule_ids(
-        connection, {runtime or epg_id for _, (_, epg_id, runtime) in candidates},
+        connection, {runtime or epg_id for _, (_, epg_id, runtime), _ in candidates},
         now_epoch=now_epoch,
     )
     output = list(rows)
-    for index, (feed, epg_id, runtime) in candidates:
+    for index, (feed, epg_id, runtime), method in candidates:
         if (runtime or epg_id) not in usable:
             stats["noCurrentScheduleRows"] += 1
             continue
@@ -4506,7 +4534,7 @@ def apply_same_name_guide_reuse(
             effective_source="epgshare01", epg_feed=feed, epg_id=epg_id,
             runtime_epg_id=runtime, runtime_synthetic_reason="",
             metadata_evidence={**row.metadata_evidence, "guideReuse": {
-                "method": "same-market-same-name-unique-real-mapping",
+                "method": method,
                 "programmeGate": "CURRENT_OR_UPCOMING_WITHIN_6H",
                 "minimumInformativeIntervals": 2, "minimumDistinctTitles": 2,
                 "minimumFutureCoverageHours": 6,
