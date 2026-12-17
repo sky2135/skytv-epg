@@ -207,6 +207,14 @@ def main(argv: list[str] | None = None) -> int:
         with open(summary, "a", encoding="utf-8") as handle:
             handle.write(text)
     print(text)
+    if args.github_summary:
+        # Short headline notes stay readable through the checks API.
+        for name, label in HEADLINES:
+            metric = scorecard["totals"].get(name)
+            if isinstance(metric, dict) and metric.get("percent") is not None:
+                per_server = ", ".join(f"{server_id} {_cell(values.get(name))}"
+                                       for server_id, values in scorecard["servers"].items())
+                print(f"::notice title=Quality: {label}::{_cell(metric)} | {per_server}")
     return 0
 
 
