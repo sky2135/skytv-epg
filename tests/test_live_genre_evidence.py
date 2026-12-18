@@ -175,6 +175,19 @@ class ApplyGenreEvidenceTests(unittest.TestCase):
         self.assertEqual(rows[("server_1", "1")].metadata.genre, "sports")
         self.assertEqual(rows[("server_2", "1")].metadata.genre, "unknown")
 
+    def test_a_donor_genre_outside_the_evidence_genres_is_not_donated(self):
+        # A locked Sheet genre such as "general" stopped the whole live build.
+        for donor_genre in ("general", "events"):
+            with self.subTest(donor_genre=donor_genre):
+                rows, stats = self.apply([
+                    _row("server_1", "1", "Shared One", "SharedOne.uk", category="UK | Regional",
+                         genre=donor_genre, metadata_locked="TRUE"),
+                    _row("server_2", "1", "UK Shared One", "SharedOne.uk", category="UK | Regional"),
+                ])
+                self.assertEqual(rows[("server_1", "1")].metadata.genre, donor_genre)
+                self.assertEqual(rows[("server_2", "1")].metadata.genre, "unknown")
+                self.assertEqual(stats.get("cross_server_identical_mappingRows", 0), 0)
+
     def test_disagreeing_donors_leave_unknown(self):
         rows, stats = self.apply([
             _row("server_1", "1", "Shared News", "Shared.uk"),

@@ -30,7 +30,7 @@ from collections import Counter, defaultdict
 from dataclasses import replace
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
-RULES_VERSION = "2026-12-17.1"
+RULES_VERSION = "2026-12-18.1"
 
 DEFAULT_SUBGENRES = {
     "sports": ["linear_sports"],
@@ -332,7 +332,9 @@ def _donor_genre(row: Any, identity_genre: Callable[[Any], str]) -> str:
     """A donor's genre only when it rests on identity-grade evidence."""
 
     metadata = row.metadata
-    if not _exact_schedule(row) or metadata.genre in {"unknown", "adult"}:
+    # Only genres this module may write can be donated; catalogue-wide values
+    # such as "general" or "events" are not evidence for a specific genre.
+    if not _exact_schedule(row) or metadata.genre not in EVIDENCE_GENRES:
         return ""
     facet = row.metadata_evidence.get("facets", {}).get("genre")
     if facet in IDENTITY_GENRE_FACETS:
