@@ -212,6 +212,59 @@ _WILLOW_PLAIN = re.compile(
     r"\Awillow(?:\s+(?P<family>cricket\s+extra|cricket\s+xtra|cricket\s+2|extra|xtra|2|cricket|sports))?"
     r"(?P<suffix>.*)\Z", re.I,
 )
+# Provider rows such as "NHL | Dallas Stars" (US | NHL Teams) name one team
+# and no game or time.  EPGShare's US_SPORTS1 feed publishes a guide per team
+# (e.g. NHL-DallasStars.us) that lists that team's games, which is better than
+# a generic event placeholder.  The candidate ID is derived from the team
+# words and is only used if that exact ID passes the programme gate, so an
+# unknown team simply keeps its placeholder.  A row naming a game ("vs", "@",
+# a clock or date) is an event slot and never matches.
+_LEAGUE_TEAM_ROW = re.compile(
+    rf"\A(?:(?:us|usa)(?:\s+{_QUALITY})?\s*(?:\|+|:|-)\s*)?"
+    r"(?P<league>nhl|nba|wnba|mlb|nfl)\s*\|\s*"
+    r"(?P<team>[a-z][a-z .'&-]{2,40}?)"
+    rf"(?P<quality>(?:\s+(?:{_QUALITY}|hevc)|\s*\({_QUALITY}\))*)\Z", re.I,
+)
+_LEAGUE_TEAM_EVENT_WORDS = re.compile(
+    r"(?:\A|\s)(?:vs\.?|v|at|x|game|games|event|events|ppv|network|tv|zone|redzone|"
+    r"pass|league|teams?|mix|channel|live)(?:\Z|\s)", re.I,
+)
+
+
+def _reviewed_league_team_connection(
+    text: str, category: object, country_set: set[str],
+) -> ReviewedGuideConnection | None:
+    if country_set - {"US"}:
+        return None
+    category_text = _text(category, 200)
+    if _NON_US_CATEGORY.search(category_text):
+        return None
+    matched = _LEAGUE_TEAM_ROW.fullmatch(text.strip())
+    if matched is None:
+        return None
+    team = re.sub(r"\s+", " ", matched.group("team")).strip(" .-")
+    if not team or _LEAGUE_TEAM_EVENT_WORDS.search(f" {team} ") or "@" in text:
+        return None
+    league = matched.group("league").upper()
+    words = re.findall(r"[A-Za-z]+", team)
+    if not 1 <= len(words) <= 4:
+        return None
+    joined = "".join(word[:1].upper() + word[1:].lower() for word in words)
+    raw = "".join(words)
+    candidates = tuple(dict.fromkeys((f"{league}-{joined}.us", f"{league}-{raw}.us")))
+    identity = f"us_league_team_{league.lower()}_{joined.lower()}"
+    return ReviewedGuideConnection(
+        identity, f"{league} {' '.join(words)}", candidates,
+        epg_feed="US_SPORTS1", evidence="reviewed_league_team_guide_identity",
+        country="US", languages=("en",),
+    )
+
+
+def is_league_team_connection(connection: ReviewedGuideConnection) -> bool:
+    """Team guides are reviewed for every server, not only server 1."""
+    return connection.identity.startswith("us_league_team_")
+
+
 _EXPLICIT_REJECTIONS = frozenset({"SKIP", "IGNORE", "REJECTED"})
 _REVIEW_ACTIONS = frozenset({"REVIEW", "UNMATCHED", "NO_EPG", "UNRESOLVED"})
 _ACTIVE_ACTIONS = frozenset({"KEEP_PANEL", "AUTO_EPGSHARE", "AUTO_DUMMY", "APPROVED"})
@@ -434,7 +487,8 @@ def reviewed_connection(
     if hub is not None:
         return hub
     for market_rule in (_reviewed_fox_au_connection, _reviewed_willow_connection,
-                        _reviewed_cricket_group_sky_connection):
+                        _reviewed_cricket_group_sky_connection,
+                        _reviewed_league_team_connection):
         connection = market_rule(text, category, country_set)
         if connection is not None:
             return connection

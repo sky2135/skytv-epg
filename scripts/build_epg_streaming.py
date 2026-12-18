@@ -4526,8 +4526,16 @@ def apply_reviewed_guide_connections(
     must independently confirm the same provider stream/channel identity. No
     review quarantine or explicit exclusion is bypassed.
     """
+    def _in_scope(row: MappingRow) -> bool:
+        # Reviewed identities started on server 1; per-team league guides
+        # (owner feedback on server 2, Dec 2026) apply to every server.
+        if row.server_id == "server_1":
+            return True
+        rule = verified_guide_connections.connection_for_row(row, allow_review=True)
+        return rule is not None and verified_guide_connections.is_league_team_connection(rule)
+
     wanted = verified_guide_connections.wanted_connection_ids(
-        (row for row in rows if row.server_id == "server_1"), allow_review=True,
+        (row for row in rows if _in_scope(row)), allow_review=True,
     )
     if not wanted:
         return list(rows), []
@@ -4538,7 +4546,7 @@ def apply_reviewed_guide_connections(
         key = row.server_id, row.stream_id
         link = provider_links.get(key, {})
         rule = verified_guide_connections.connection_for_row(row, allow_review=True)
-        if (row.server_id != "server_1" or rule is None
+        if (rule is None or not _in_scope(row)
                 or row.reason in RESERVED_EFFECTIVE_QUARANTINE_REASONS
                 or link.get("identity_verified") is not True):
             output.append(row)
@@ -7146,6 +7154,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         wanted_epgshare.update(verified_guide_connections.selection_connection_ids(
             (row for row in rows if row.server_id == "server_1"), allow_review=True,
         ))
+        # Per-team league guides are reviewed for every server.
+        wanted_epgshare.update(
+            epg_id
+            for row in rows
+            if row.server_id != "server_1"
+            and (rule := verified_guide_connections.connection_for_row(row, allow_review=True)) is not None
+            and verified_guide_connections.is_league_team_connection(rule)
+            for epg_id in rule.candidate_ids
+        )
         if args.all_source_file:
             all_source_path = Path(args.all_source_file).resolve()
             if not all_source_path.is_file():
