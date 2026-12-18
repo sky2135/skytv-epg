@@ -115,6 +115,20 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
         self.assertEqual(preview, {"providerSeriesId": "1", "title": "Legacy show",
                                   "episodesStatus": "pending", "overview": None})
 
+    def test_home_previews_published_before_later_fields_still_validate(self):
+        item = {"providerSeriesId": "1", "title": "Show", "episodesStatus": "pending",
+                "popularity": 12.5, "providerLastModified": "2026-12-01T00:00:00Z"}
+        expected = app.home_preview(item)
+        self.assertTrue(app.home_preview_matches(expected, item))
+        older = {key: value for key, value in expected.items()
+                 if key not in {"popularity", "providerLastModified"}}
+        self.assertTrue(app.home_preview_matches(older, item))
+        # Anything else that differs still fails.
+        self.assertFalse(app.home_preview_matches({**older, "title": "Other"}, item))
+        self.assertFalse(app.home_preview_matches({**expected, "popularity": 1.0}, item))
+        self.assertFalse(app.home_preview_matches({k: v for k, v in older.items() if k != "title"}, item))
+        self.assertFalse(app.home_preview_matches({**expected, "extra": 1}, item))
+
     def test_three_servers_keep_identity_and_references_separate_with_epg(self):
         epg_dir = self.root / "EPG"
         epg_dir.mkdir()
