@@ -310,3 +310,37 @@ class CricketGroupConnectionsTest(unittest.TestCase):
         for changes in [{"action": "IGNORE"}, {"action": "MANUAL"},
                         {"notes": "Manual mapping: keep this guide"}]:
             self.assertIsNone(connection_for_row({**raw, **changes}), changes)
+
+
+class LeagueTeamGuideConnectionsTest(unittest.TestCase):
+    """Owner feedback (Dec 2026): "NHL | Dallas Stars" rows use the team guide."""
+
+    def test_team_rows_use_their_per_team_guide(self):
+        from verified_guide_connections import is_league_team_connection
+        for name, category, expected in (
+            ("NHL | Dallas Stars", "US | NHL Teams", "NHL-DallasStars.us"),
+            ("NHL | Edmonton Oilers", "US | NHL Teams", "NHL-EdmontonOilers.us"),
+            ("NBA | Charlotte Hornets FHD", "US | NBA", "NBA-CharlotteHornets.us"),
+            ("US | NBA | Boston Celtics", "US | NBA", "NBA-BostonCeltics.us"),
+        ):
+            with self.subTest(name=name):
+                connection = reviewed_connection(name, category)
+                self.assertIsNotNone(connection)
+                self.assertEqual(expected, connection.candidate_ids[0])
+                self.assertTrue(is_league_team_connection(connection))
+                self.assertEqual("US_SPORTS1", connection.epg_feed)
+
+    def test_game_slots_networks_and_other_markets_do_not_match(self):
+        for name, category in (
+            ("NBA | Charlotte Hornets vs Oklahoma City Thunder @ Dec 18 7:00 PM", "US | NBA"),
+            ("NBA 01: Hornets vs Thunder", "US | NBA"),
+            ("NFL | RedZone", "US | NFL"),
+            ("NBA | League Pass", "US | NBA"),
+            ("NHL | Dallas Stars", "CA | Sports"),
+        ):
+            with self.subTest(name=name):
+                self.assertIsNone(reviewed_connection(name, category))
+
+    def test_unknown_team_only_selects_a_schedule_that_exists(self):
+        connection = reviewed_connection("NHL | Utah Hockey Club", "US | NHL Teams")
+        self.assertIsNone(select_usable_connection(connection, {"NHL-DallasStars.us"}))
