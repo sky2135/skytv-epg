@@ -123,6 +123,39 @@ _HUB_SPORTS_4 = ReviewedGuideConnection(
 )
 
 _QUALITY = r"(?:sd|hd|fhd|uhd|4k|2160p|1080p|720p)"
+
+# Foxtel's numbered sports lineup.  The numbers are the Foxtel channel slots
+# and each slot is one named network: 501 Fox Cricket, 502 Fox League, 504 Fox
+# Footy and 507 Fox Sports More.  Another provider's own panel guide maps its
+# "Fox Sports 50x" streams to exactly these schedules.  Australia only.
+_FOX_AU_IDS = {
+    "501": ("fox_cricket_au", "Fox Cricket", "FoxCricket.au"),
+    "502": ("fox_league_au", "Fox League", "FoxLeague.au"),
+    "503": ("fox_sports_503_au", "Fox Sports 503", "FoxSports503.au"),
+    "504": ("fox_footy_au", "Fox Footy", "FoxFooty.au"),
+    "505": ("fox_sports_505_au", "Fox Sports 505", "FoxSports505.au"),
+    "506": ("fox_sports_506_au", "Fox Sports 506", "FoxSports506.au"),
+    "507": ("fox_sports_more_au", "Fox Sports More", "FoxSportsMore.au"),
+}
+_FOX_AU_CONNECTIONS = {
+    number: ReviewedGuideConnection(
+        identity, name, (epg_id,), epg_feed="ALL_SOURCES1",
+        evidence="reviewed_numbered_network_identity", country="AU", languages=("en",),
+    )
+    for number, (identity, name, epg_id) in _FOX_AU_IDS.items()
+}
+_FOX_AU_NAMED = {"fox cricket": "501", "fox cric": "501", "fox league": "502",
+                 "fox footy": "504", "fox sports more": "507"}
+# Willow is the US cricket network; Willow Xtra is its second linear channel,
+# which providers also label "Willow 2" or "Willow Extra".
+_WILLOW = ReviewedGuideConnection(
+    "willow_cricket_us", "Willow Cricket", ("Willow.Cricket.HD.us2",),
+    epg_feed="US2", country="US", languages=("en",),
+)
+_WILLOW_XTRA = ReviewedGuideConnection(
+    "willow_xtra_us", "Willow Xtra", ("Willow.2.Xtra.us2",),
+    epg_feed="US2", country="US", languages=("en",),
+)
 _SONY_PREFIX = re.compile(r"\A(?:in|india|cric|cri)\s*(?:\|+|:|-)\s*", re.I)
 _SONY_PLAIN = re.compile(r"\Asony\s*(?:sports(?:\s*ten)?|ten)\s*(?P<number>[1-5])(?P<suffix>.*)\Z", re.I)
 _SONY_LANGUAGE_TOKENS = {
@@ -159,8 +192,25 @@ _FOREIGN_CATEGORY = re.compile(
 )
 _PLAIN = re.compile(
     rf"\Asky\s+sports\s*(?P<family>news|main\s+event|premier\s+league|"
-    rf"football|cricket|action|plus|\+|racing|f1)"
+    rf"football|cricket|cric|action|plus|\+|racing|f1)"
     rf"(?P<quality>(?:\s+(?:{_QUALITY}|hevc)|\s*\({_QUALITY}\))*)\Z", re.I,
+)
+_CRICKET_PREFIX = re.compile(rf"\A(?:cric|cri)(?:\s+{_QUALITY})?\s*(?:\|+|:|-)\s*", re.I)
+_AU_PREFIX = re.compile(rf"\A(?:\|\s*au\s*\||au(?:\s+{_QUALITY})?\s*(?:\|+|:|-))\s*", re.I)
+_AU_CATEGORY = re.compile(r"(?:\A|[^a-z])(?:au|australia|australian|fox australia|foxtel|kayo(?: sports)?)(?:\Z|[^a-z])", re.I)
+_FOX_AU_PLAIN = re.compile(
+    r"\A(?:fox\s*sports\s*(?P<number>50[1-7])|(?P<named>fox\s+(?:cricket|cric|league|footy|sports\s+more)))"
+    r"(?P<suffix>.*)\Z", re.I,
+)
+_US_PREFIX = re.compile(rf"\A(?:us|usa)(?:\s+{_QUALITY})?\s*(?:\|+|:|-)\s*", re.I)
+_NON_US_CATEGORY = re.compile(
+    r"(?:\A|[^a-z])(?:uk|gb|british|united kingdom|de|germany|it|italy|ie|ireland|ca|canada|"
+    r"au|australia|nz|new zealand|in|india|pk|pakistan|bd|bangladesh|lk|sri lanka|"
+    r"sg|singapore|my|malaysia|za|south africa|fr|france|es|spain|pt|portugal)(?:\Z|[^a-z])", re.I,
+)
+_WILLOW_PLAIN = re.compile(
+    r"\Awillow(?:\s+(?P<family>cricket\s+extra|cricket\s+xtra|cricket\s+2|extra|xtra|2|cricket|sports))?"
+    r"(?P<suffix>.*)\Z", re.I,
 )
 _EXPLICIT_REJECTIONS = frozenset({"SKIP", "IGNORE", "REJECTED"})
 _REVIEW_ACTIONS = frozenset({"REVIEW", "UNMATCHED", "NO_EPG", "UNRESOLVED"})
@@ -284,6 +334,80 @@ def _reviewed_hub_connection(
     return _HUB_SPORTS_4
 
 
+def _quality_only(suffix: str) -> bool:
+    suffix = re.sub(r"\(([^()]*)\)|\[([^\[\]]*)\]", lambda m: " " + (m[1] or m[2] or "") + " ", suffix.casefold())
+    return all(token in _SONY_QUALIFIER_TOKENS for token in suffix.split())
+
+
+def _reviewed_fox_au_connection(
+    text: str, category: object, country_set: set[str],
+) -> ReviewedGuideConnection | None:
+    category_text = _text(category, 200)
+    if isinstance(category, str) and category and not category_text:
+        return None
+    if (country_set - {"UNKNOWN", "ZZ", "XX"}) - {"AU"}:
+        return None
+    prefix = _AU_PREFIX.match(text)
+    if prefix is not None:
+        text = text[prefix.end():]
+    # "Fox Sports 50x" is Foxtel's numbering, but "Fox Sports" itself is also a
+    # US brand, so positive Australian evidence is required.
+    if not (prefix is not None or "AU" in country_set or _AU_CATEGORY.search(category_text)):
+        return None
+    matched = _FOX_AU_PLAIN.fullmatch(text)
+    if matched is None or not _quality_only(matched.group("suffix")):
+        return None
+    number = matched.group("number") or _FOX_AU_NAMED[
+        re.sub(r"\s+", " ", matched.group("named").casefold())
+    ]
+    return _FOX_AU_CONNECTIONS[number]
+
+
+def _reviewed_willow_connection(
+    text: str, category: object, country_set: set[str],
+) -> ReviewedGuideConnection | None:
+    category_text = _text(category, 200)
+    if isinstance(category, str) and category and not category_text:
+        return None
+    if _NON_US_CATEGORY.search(category_text):
+        return None
+    # Willow is a single US network, so an unknown market is allowed, but
+    # positive evidence of another market (for example an India feed) vetoes.
+    if (country_set - {"UNKNOWN", "ZZ", "XX"}) - {"US"}:
+        return None
+    for _ in range(2):
+        prefix = _CRICKET_PREFIX.match(text) or _US_PREFIX.match(text)
+        if prefix is None:
+            break
+        text = text[prefix.end():]
+    matched = _WILLOW_PLAIN.fullmatch(text)
+    if matched is None or not _quality_only(matched.group("suffix")):
+        return None
+    family = re.sub(r"\s+", " ", (matched.group("family") or "").casefold())
+    if family in {"", "cricket", "sports"}:
+        return _WILLOW
+    return _WILLOW_XTRA
+
+
+def _reviewed_cricket_group_sky_connection(
+    text: str, category: object, country_set: set[str],
+) -> ReviewedGuideConnection | None:
+    """Sky Sports Cricket filed under a provider's cricket ("CRIC ||") group.
+
+    The plural "Sky Sports" brand with the cricket family is the UK channel;
+    Sky Sport NZ and Sky Sport DE use the singular brand and do not match.
+    """
+    if _FOREIGN_CATEGORY.search(_text(category, 200)) or country_set - {"GB", "UK"}:
+        return None
+    prefix = _CRICKET_PREFIX.match(text)
+    if prefix is None:
+        return None
+    matched = _PLAIN.fullmatch(text[prefix.end():])
+    if matched is None or matched.group("family").casefold() not in {"cricket", "cric"}:
+        return None
+    return _CONNECTIONS["cricket"]
+
+
 def reviewed_connection(
     name: object,
     category: object = "",
@@ -309,6 +433,11 @@ def reviewed_connection(
     hub = _reviewed_hub_connection(text, category, country_set)
     if hub is not None:
         return hub
+    for market_rule in (_reviewed_fox_au_connection, _reviewed_willow_connection,
+                        _reviewed_cricket_group_sky_connection):
+        connection = market_rule(text, category, country_set)
+        if connection is not None:
+            return connection
     if _FOREIGN_CATEGORY.search(_text(category, 200)):
         return None
     if country_set - {"GB", "UK"}:
@@ -327,7 +456,8 @@ def reviewed_connection(
     if not matched:
         return None
     family = re.sub(r"\s+", " ", matched.group("family")).casefold()
-    return _CONNECTIONS.get("plus" if family == "+" else family)
+    family = {"+": "plus", "cric": "cricket"}.get(family, family)
+    return _CONNECTIONS.get(family)
 
 
 def connection_for_row(

@@ -78,6 +78,18 @@ class GuideConnectionIntegrationTests(unittest.TestCase):
         self.assertIn("101", streams)
         self.assertEqual(audit[0]["outcome"], "connected")
 
+    def test_fox_sports_501_placeholder_gets_the_fox_cricket_schedule(self):
+        self.programme("FoxCricket.au", title="Big Bash League")
+        row = mapping("AU: Fox Sports 501", category_name="SPORTS | FOX AUSTRALIA",
+                      enabled="TRUE", action="AUTO_DUMMY", source="dummy",
+                      epg_feed="DUMMY_CHANNELS", epg_id="Synthetic.Event.local")
+        rows, proof, _ = self.overlay([row])
+        rows, audit = builder.apply_reviewed_guide_connections(rows, self.db, now_epoch=NOW, provider_links=proof)
+        self.assertEqual(audit[0]["outcome"], "connected")
+        self.assertEqual((rows[0].action, rows[0].epg_id), ("AUTO_EPGSHARE", "FoxCricket.au"))
+        self.assertTrue(rows[0].runtime_eligible)
+        self.assertEqual(rows[0].metadata.countries, ["AU"])
+
     def test_expired_or_far_future_schedule_cannot_activate_review(self):
         self.programme("SkySp+HD.uk", NOW - 3600, NOW)
         self.programme("SkySp+.uk", NOW + 86400, NOW + 90000)

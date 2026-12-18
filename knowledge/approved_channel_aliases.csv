@@ -234,3 +234,7 @@ vevo hip hop,UK,US,Vevo.Hip-Hop.us2,verified_exact_storage_identity,Audited v9 e
 vevo latino,UK,US,Vevo.Latino.us2,verified_exact_storage_identity,Audited v9 exact storage identity with one current programme-backed target.
 vevo r and b,UK,US,Vevo.R.andB.us2,verified_exact_storage_identity,Audited v9 exact storage identity with one current programme-backed target.
 zee aflam,MENA,AE,Zee.Aflam.ae,verified_exact_storage_identity,Audited v9 exact storage identity with one current programme-backed target.
+fox sports 501,AU,,FoxCricket.au,verified_numbered_network_identity,Foxtel channel 501 is Fox Cricket; another provider's own guide maps Fox Sports 501 to Fox Cricket.
+fox sports 502,AU,,FoxLeague.au,verified_numbered_network_identity,Foxtel channel 502 is Fox League; another provider's own guide maps Fox Sports 502 to Fox League.
+fox sports 504,AU,,FoxFooty.au,verified_numbered_network_identity,Foxtel channel 504 is Fox Footy; another provider's own guide maps Fox Sports 504 to Fox Footy.
+fox sports 507,AU,,FoxSportsMore.au,verified_numbered_network_identity,Foxtel channel 507 is Fox Sports More; another provider's own guide maps Fox Sports 507 to Fox Sports More.
