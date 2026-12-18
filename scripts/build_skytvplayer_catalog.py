@@ -787,6 +787,22 @@ def make_home(server_id: str, movies: list[dict], series: list[dict],
                                 "languages": "filter_by_local_selected_languages", "hideEmptyRows": True}}
 
 
+# Preview fields added after catalogs were already published.  A previously
+# validated catalog built before they existed (for example the VOD snapshot a
+# live-only publication reuses) still validates when they are absent.
+LATER_HOME_PREVIEW_FIELDS = frozenset({"popularity", "providerLastModified"})
+
+
+def home_preview_matches(preview: Any, item: Mapping[str, Any]) -> bool:
+    expected = home_preview(item)
+    if preview == expected:
+        return True
+    if not isinstance(preview, dict) or not preview.keys() <= expected.keys():
+        return False
+    missing = expected.keys() - preview.keys()
+    return missing <= LATER_HOME_PREVIEW_FIELDS and all(preview[key] == expected[key] for key in preview)
+
+
 def home_preview(item: Mapping[str, Any]) -> dict:
     keys = ("id", "contentId", "providerStreamId", "providerSeriesId", "title", "category",
             "language", "languages", "genres", "adult", "tmdbId", "artwork", "releaseDate",
@@ -1333,7 +1349,7 @@ def validate(output: Path, *, epg_dir=None, expected_servers=vod.DEFAULT_SERVERS
         if server["home"]["compressedBytes"] > MAX_SHARD_BYTES or home.get("serverId") != server["serverId"] or len(home["items"]) != server["home"]["recordCount"]:
             raise vod.CatalogBuildError("App Home identity does not match.")
         for content_id, preview in home["items"].items():
-            if content_id not in all_items or preview != home_preview(all_items[content_id]):
+            if content_id not in all_items or not home_preview_matches(preview, all_items[content_id]):
                 raise vod.CatalogBuildError("App Home preview does not match its catalog.")
         if "serviceCatalog" in home and home["serviceCatalog"] != {
                 plural: catalog_services(item for content_id, item in all_items.items()
