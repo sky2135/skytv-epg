@@ -102,7 +102,7 @@ SCHEDULE_EQUIVALENCES_PATH = (
     REPOSITORY_ROOT / "knowledge" / "schedule_equivalence_groups.json"
 )
 APPROVED_ALIASES_SHA256 = (
-    "22fac64d4dd47fa804a804816d10a1148bced719d10c06a394b1bebddead6055"
+    "d8e5cbcc73a1a749debb84825a3cb8fbd26a6d9c33cb785abc7ddb1db58d0818"
 )
 SCHEDULE_EQUIVALENCES_SHA256 = (
     "a0de16a12d00d6aca96c7f7a54ed444a47467115266f467521880cc8a56b6edc"

@@ -245,3 +245,68 @@ class VerifiedGuideConnectionsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CricketGroupConnectionsTest(unittest.TestCase):
+    """Fox Cricket/Foxtel numbers, Willow and Sky Sports Cricket in cricket groups."""
+
+    def test_foxtel_numbers_map_to_their_named_networks_with_australian_evidence(self):
+        expected = {"501": "FoxCricket.au", "502": "FoxLeague.au", "503": "FoxSports503.au",
+                    "504": "FoxFooty.au", "505": "FoxSports505.au", "506": "FoxSports506.au",
+                    "507": "FoxSportsMore.au"}
+        for number, epg_id in expected.items():
+            for name, category in [(f"AU: Fox Sports {number}", "SPORTS | FOX AUSTRALIA"),
+                                   (f"|AU| FOX Sports {number} HD", "ASIA | AUSTRALIA"),
+                                   (f"AU - FOX SPORTS {number}", "|AU| AUSTRALIA"),
+                                   (f"Fox Sports {number}", "SPORTS | FOX AUSTRALIA"),
+                                   (f"AU | Fox Sports {number} FHD", "SPORTS | Kayo Sports")]:
+                connection = reviewed_connection(name, category)
+                self.assertIsNotNone(connection, name)
+                self.assertEqual(connection.candidate_ids, (epg_id,), name)
+                self.assertEqual(connection.country, "AU")
+        self.assertEqual(reviewed_connection("AU: Fox Cricket HD").candidate_ids, ("FoxCricket.au",))
+
+    def test_fox_sports_needs_australia_and_rejects_other_numbers_and_timeshifts(self):
+        for name, category, countries in [
+            ("Fox Sports 501", "", ()), ("Fox Sports 501", "USA SPORTS", ()),
+            ("AU: Fox Sports 501", "", ["US"]), ("US: Fox Sports 1", "", ()),
+            ("AU: Fox Sports 508", "", ()), ("AU: Fox Sports 500", "", ()),
+            ("AU: Fox Sports 501 +2", "", ()), ("AU: Fox Sports 501 Backup", "", ()),
+        ]:
+            self.assertIsNone(reviewed_connection(name, category, countries), name)
+
+    def test_willow_and_willow_xtra_are_separate_us_identities(self):
+        main = reviewed_connection("CRIC || WILLOW SPORTS ᴴᴰ", "SPORTS | CRICKET")
+        xtra = reviewed_connection("CRIC || WILLOW 2 ᴴᴰ", "SPORTS | CRICKET")
+        self.assertEqual(main.candidate_ids, ("Willow.Cricket.HD.us2",))
+        self.assertEqual(xtra.candidate_ids, ("Willow.2.Xtra.us2",))
+        self.assertEqual((main.country, main.epg_feed), ("US", "US2"))
+        for name in ["Willow", "US: Willow Cricket HD", "CRI: Willow Sports"]:
+            self.assertEqual(reviewed_connection(name), main, name)
+        for name in ["Willow Xtra", "US: Willow Cricket Extra", "CRIC || WILLOW XTRA FHD"]:
+            self.assertEqual(reviewed_connection(name), xtra, name)
+
+    def test_willow_rejects_other_markets_numbered_feeds_and_events(self):
+        for name, category, countries in [
+            ("IN | WILLOW CRICKET HD", "IN/PK | Sports", ()), ("UK - WILLOW 01 UHD", "", ()),
+            ("Willow Cricket", "", ["IN"]), ("Willow 3", "", ()), ("Willow Sports +1", "", ()),
+            ("Willow Cricket: England vs India", "", ()),
+        ]:
+            self.assertIsNone(reviewed_connection(name, category, countries), name)
+
+    def test_sky_sports_cric_in_a_cricket_group_is_the_uk_channel_only(self):
+        uk = reviewed_connection("UK || SKY SPORTS CRICKET")
+        self.assertEqual(reviewed_connection("CRIC || SKY SPORTS CRIC ⁴ᵏ", "SPORTS | CRICKET"), uk)
+        self.assertEqual(reviewed_connection("CRIC || SKY SPORTS CRICKET HD", "SPORTS | CRICKET"), uk)
+        for name in ["CRIC || SKY SPORT 3 ᶠᴴᴰ", "CRIC || SKY SPORTS NEWS", "CRIC || SKY SPORTS CRICKET 2"]:
+            self.assertIsNone(reviewed_connection(name, "SPORTS | CRICKET"), name)
+        self.assertIsNone(reviewed_connection("CRIC || SKY SPORTS CRIC", "SPORTS | CRICKET", ["NZ"]))
+
+    def test_cricket_group_rules_keep_decision_gates(self):
+        raw = dict(action="AUTO_DUMMY", enabled="TRUE", channel_name="AU: Fox Sports 501",
+                   category_name="SPORTS | FOX AUSTRALIA")
+        self.assertEqual(connection_for_row(raw).candidate_ids, ("FoxCricket.au",))
+        self.assertEqual(wanted_connection_ids([raw]), {"FoxCricket.au"})
+        for changes in [{"action": "IGNORE"}, {"action": "MANUAL"},
+                        {"notes": "Manual mapping: keep this guide"}]:
+            self.assertIsNone(connection_for_row({**raw, **changes}), changes)

@@ -4570,7 +4570,8 @@ def apply_reviewed_guide_connections(
             reviewed_metadata = replace(
                 reviewed_metadata,
                 countries=reviewed_metadata.countries or [rule.country],
-                region=({"GB": "europe", "IN": "south_asia", "SG": "southeast_asia"}.get(
+                region=({"GB": "europe", "IN": "south_asia", "SG": "southeast_asia",
+                         "AU": "oceania", "US": "north_america"}.get(
                     rule.country, reviewed_metadata.region
                 ) if reviewed_metadata.region in {"", "unknown"} else reviewed_metadata.region),
                 primary_language=rule.languages[0] if rule.languages else reviewed_metadata.primary_language,
