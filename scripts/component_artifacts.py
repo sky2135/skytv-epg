@@ -254,7 +254,8 @@ class GitHubArtifacts:
             if run.get("head_branch") != "main" or run.get("conclusion") != "success":
                 continue
             artifacts = self.get(f'/actions/runs/{int(run["id"])}/artifacts?per_page=100')["artifacts"]
-            matches = [a for a in artifacts if a["name"] == "github-pages" and not a["expired"]]
+            matches = [a for a in artifacts if not a["expired"]
+                       and (a["name"] == "github-pages" or a["name"].startswith("github-pages-"))]
             if len(matches) != 1:
                 continue
             with tempfile.TemporaryDirectory() as tmp:
