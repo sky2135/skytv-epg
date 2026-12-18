@@ -679,6 +679,24 @@ def has_series_inventory(item: Mapping[str, Any]) -> bool:
             and type(count) is int and count > 0)
 
 
+def is_pending_matched_series(item: Mapping[str, Any]) -> bool:
+    """A TMDB-matched show whose episode list has not been fetched yet.
+
+    The episode crawl covers only a few hundred shows per run, so waiting for
+    proof would leave whole servers without any TV shows on Home. The app
+    loads episodes when the show is opened, so a matched, not-yet-checked
+    show may appear in browse rows. Shows the provider reported as empty
+    ("unavailable") never do.
+    """
+    tmdb_id = item.get("tmdbId")
+    return (item.get("episodesStatus") == "pending"
+            and type(tmdb_id) is int and tmdb_id > 0)
+
+
+def is_home_series(item: Mapping[str, Any]) -> bool:
+    return has_series_inventory(item) or is_pending_matched_series(item)
+
+
 def recent_series_release(item: Mapping[str, Any], now: str) -> bool:
     """A catalog upload/observation never establishes a show's premiere date."""
     value = item.get("releaseDate")
@@ -695,12 +713,20 @@ def recent_series_release(item: Mapping[str, Any], now: str) -> bool:
 def make_home(server_id: str, movies: list[dict], series: list[dict],
               trends: Mapping[str, Mapping[str, int]], now: str) -> dict[str, Any]:
     recent_cutoff = (datetime.fromisoformat(now.replace("Z", "+00:00")) - timedelta(days=30)).isoformat().replace("+00:00", "Z")
-    def safe(items):
+    def proven(items):
         return [item for item in items if item["adult"] is False
                 and ("providerSeriesId" not in item or has_series_inventory(item))]
+    def safe(items):
+        return [item for item in items if item["adult"] is False
+                and ("providerSeriesId" not in item or is_home_series(item))]
     def recent(items, key):
-        return sorted([item for item in safe(items) if item.get(key) and recent_cutoff <= item[key] <= now],
+        return sorted([item for item in proven(items) if item.get(key) and recent_cutoff <= item[key] <= now],
                       key=lambda item: (item[key], item["contentId"]), reverse=True)
+    def updated(items):
+        """Shows whose provider entry changed lately: new episodes were added."""
+        return sorted([item for item in safe(items) if item.get("providerLastModified")
+                       and recent_cutoff <= item["providerLastModified"] <= now],
+                      key=lambda item: (item["providerLastModified"], item["contentId"]), reverse=True)
     def trending(items, kind):
         ranks = trends.get(kind, {})
         return sorted([item for item in safe(items) if item.get("tmdbId") in ranks],
@@ -744,13 +770,15 @@ def make_home(server_id: str, movies: list[dict], series: list[dict],
     series_rows = [row("upNext", "Up Next", source="local"),
                    row("newEpisodes", "New Episodes", recent(series, "latestEpisodeAddedAt")),
                    row("newSeries", "New Series",
-                       sorted([item for item in safe(series) if recent_series_release(item, now)],
+                       sorted([item for item in proven(series) if recent_series_release(item, now)],
                               key=lambda item: (item["releaseDate"], item["contentId"]), reverse=True),
                        dateField="releaseDate", windowDays=NEW_SERIES_WINDOW_DAYS,
                        availabilityEvidence="provider_episode_inventory"),
                    row("trendingTv", "Trending TV", tv_trending),
                    row("languages", "Languages", rows=list(by_language(safe(series), "language").values())),
                    row("services", "Streaming Services", rows=by_service(series, "service")),
+                   # Inserted after the existing rows so earlier positions are unchanged.
+                   row("recentlyUpdated", "Recently Added", updated(series), dateField="providerLastModified"),
                    row("browseAll", "Browse All", dataset="vod-series")]
     return {"schemaVersion": 1, "serverId": server_id, "generatedAt": now,
             "movieRows": movie_rows, "seriesRows": series_rows, "items": selected,
@@ -763,7 +791,7 @@ def home_preview(item: Mapping[str, Any]) -> dict:
     keys = ("id", "contentId", "providerStreamId", "providerSeriesId", "title", "category",
             "language", "languages", "genres", "adult", "tmdbId", "artwork", "releaseDate",
             "rating", "containerExtension", "addedAt", "firstSeenAt", "lastAirDate", "status",
-            "latestEpisodeAddedAt", "episodesStatus")
+            "latestEpisodeAddedAt", "episodesStatus", "popularity", "providerLastModified")
     if "providerSeriesId" in item and SERIES_METADATA_FIELDS <= item.keys():
         keys += ("originalLanguage", "seasonCount", "episodeCount", "isMultilingual", "languageListComplete",
                  "languageSource", "originalPlatforms", "airedEpisodeCount", "serverEpisodeCount",
@@ -1318,7 +1346,9 @@ def validate(output: Path, *, epg_dir=None, expected_servers=vod.DEFAULT_SERVERS
                     if content_id not in home["items"] or home["items"][content_id]["adult"] is not False:
                         raise vod.CatalogBuildError("App Home contains an invalid discovery title.")
                     item = all_items[content_id]
-                    if "providerSeriesId" in item and not has_series_inventory(item):
+                    if "providerSeriesId" in item and not (
+                            has_series_inventory(item) if row["id"] in {"newEpisodes", "newSeries"}
+                            else is_home_series(item)):
                         raise vod.CatalogBuildError("App Home series lacks provider episode inventory.")
                     if row["id"] == "newSeries" and not recent_series_release(item, home["generatedAt"]):
                         raise vod.CatalogBuildError("App New Series lacks a recent premiere date.")

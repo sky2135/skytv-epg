@@ -159,7 +159,7 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
             "featured", "continueWatching", "trendingInYourLanguages", "newlyAdded", "languages", "services", "browseAll",
         ])
         self.assertEqual([row["id"] for row in home["seriesRows"]], [
-            "upNext", "newEpisodes", "newSeries", "trendingTv", "languages", "services", "browseAll",
+            "upNext", "newEpisodes", "newSeries", "trendingTv", "languages", "services", "recentlyUpdated", "browseAll",
         ])
         self.assertEqual(home["movieRows"][1]["source"], "local")
         self.assertEqual(home["movieRows"][1]["itemIds"], [])
@@ -347,10 +347,39 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
                      if row["source"] == "catalog" and row["id"] != "browseAll"]
         self.assertEqual({identifier for row in automatic for identifier in row["itemIds"]}, eligible)
         for row in automatic:
-            if row["id"] not in {"languages", "services"}:
+            if row["id"] not in {"languages", "services", "recentlyUpdated"}:
                 self.assertEqual(set(row["itemIds"]), eligible)
         self.assertEqual(set(home["items"]), eligible)
         self.assertEqual(home["seriesRows"][-1]["dataset"], "vod-series")
+
+    def test_matched_pending_series_reach_browse_rows_but_never_new_episode_rows(self):
+        index = self.build()
+        records, _ = self.catalog(index["servers"][0], "series")
+        template = next(item for item in records if item["id"] == "202")
+        candidates = []
+        for identifier, status, tmdb_id, modified in (
+            ("401", "pending", 77, "2026-10-10T00:00:00Z"),
+            ("402", "pending", None, "2026-10-10T00:00:00Z"),
+            ("403", "unavailable", 78, "2026-10-10T00:00:00Z"),
+            ("404", "pending", 79, "2026-01-01T00:00:00Z"),
+        ):
+            item = copy.deepcopy(template)
+            item.update(id=identifier, contentId=f"server_1:series:{identifier}",
+                        providerSeriesId=identifier, episodesStatus=status, tmdbId=tmdb_id,
+                        availableEpisodeCount=0, releaseDate=NOW[:10], addedAt=NOW,
+                        latestEpisodeAddedAt=NOW, providerLastModified=modified, popularity=5.0)
+            candidates.append(item)
+        home = app.make_home("server_1", [], candidates, {"series": {77: 1, 78: 2, 79: 3}}, NOW)
+        rows = {row["id"]: row for row in home["seriesRows"]}
+        self.assertEqual(rows["trendingTv"]["itemIds"], ["server_1:series:401", "server_1:series:404"])
+        self.assertEqual(rows["newEpisodes"]["itemIds"], [])
+        self.assertEqual(rows["newSeries"]["itemIds"], [])
+        self.assertEqual(rows["recentlyUpdated"]["itemIds"], ["server_1:series:401"])
+        self.assertNotIn("server_1:series:403", home["items"])
+        self.assertNotIn("server_1:series:402", home["items"])
+        preview = home["items"]["server_1:series:401"]
+        self.assertEqual(preview["popularity"], 5.0)
+        self.assertEqual(preview["providerLastModified"], "2026-10-10T00:00:00Z")
 
     def test_sharded_inventory_remains_discoverable_without_adding_inventory_to_home(self):
         source = app_source()
