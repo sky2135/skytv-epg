@@ -44,7 +44,7 @@ IMAGE_PATH = re.compile(r"/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)\Z", re.I)
 YOUTUBE_KEY = re.compile(r"[A-Za-z0-9_-]{11}\Z")
 STATUSES = {"matched_id", "matched_search", "matched_poster", "no_match", "unavailable"}
 IDENTITY_POLICY = 2
-MATCH_STRATEGY = 8
+MATCH_STRATEGY = 9
 UNDATED_POSTER_POLICY = 1
 # Regional release dates often put the same film one year apart. An adjacent
 # year is accepted only for a unique exact-title candidate (see search).
@@ -56,6 +56,30 @@ ADJACENT_YEAR_POLICY = 1
 # exact (ID_LOOSE_TITLE_POLICY). Each is bound to that same provider ID.
 ID_ADJACENT_YEAR_POLICY = 1
 ID_LOOSE_TITLE_POLICY = 1
+# Search rescue: the year-filtered search found no same-title work, but a
+# search without a year finds exactly one work whose title differs only by
+# articles, apostrophes, "&"/"and", punctuation or spacing ("B A Pass" /
+# "B.A. Pass", "Mosley Its Complicated" / "Mosley: It's Complicated"), dated
+# the provider's year or one either side. Any second such work blocks it.
+SEARCH_RESCUE_POLICY = 1
+# Several works share a movie's exact title and year (common for one-word
+# titles). One is the film when it has at least DOMINANT_MATCH_MIN_VOTES TMDB
+# votes and DOMINANT_MATCH_RATIO times the votes of every other such work,
+# unless the provider labels the copy with a language that another of those
+# works is originally in.
+DOMINANT_MATCH_MIN_VOTES = 20
+DOMINANT_MATCH_RATIO = 10
+# When the provider's title labels the copy with a language, e.g. "(Telugu)",
+# and the chosen work was made in another one, the copy is a dub. Dubs exist
+# for widely seen works, so the refinement lanes accept a different original
+# language only from DUBBED_WORK_MIN_VOTES TMDB votes up. Below that, the
+# provider's film is usually a local work TMDB lacks (e.g. a Telugu "Mary").
+# Indian films are routinely dubbed between Indian languages, so those count
+# as one family. Only title labels count: they are part of the identity cache
+# key, while category languages are not, and a category-based refusal would
+# then decide other copies of the same title.
+DUBBED_WORK_MIN_VOTES = 500
+DUBBING_FAMILY = frozenset({"hi", "ur", "pa", "bn", "mr", "gu", "ta", "te", "kn", "ml", "or", "as"})
 UNMATCHED_PASSTHROUGH_POLICY = 1
 PASSTHROUGH_REASONS = frozenset({"missing_identity", "no_search_results", "title_mismatch",
                                  "year_mismatch", "ambiguous_title_year", "alias_candidate_limit"})
@@ -612,8 +636,61 @@ def _id_loose_title_identity_matches(proof, title, year, identifier) -> bool:
                 and _loose_title_matches(proof, title, year))
 
 
+def _expected_languages(item: Mapping[str, Any]) -> set[str]:
+    """Languages the provider's title labels give for its copy (see DUBBED_WORK_MIN_VOTES)."""
+    return _labelled_languages(_text(item.get("title") or item.get("name")))
+
+
+def _plausible_language(expected: set[str], original_language: str | None, votes: int) -> bool:
+    """Whether a work can be the provider's copy given its language (see DUBBED_WORK_MIN_VOTES)."""
+    return (not expected or original_language in expected or votes >= DUBBED_WORK_MIN_VOTES
+            or (original_language in DUBBING_FAMILY and bool(expected & DUBBING_FAMILY)))
+
+
+def _dominant_match(popularity: Mapping[str, tuple[int, str | None]], source_title: str | None,
+                    expected: set[str] | None = None) -> str | None:
+    """The clear favourite among same-title, same-year works (see DOMINANT_MATCH_*)."""
+    if len(popularity) < 2:
+        return None
+    ranked = sorted(popularity.items(), key=lambda entry: (-entry[1][0], int(entry[0])))
+    (top_id, (top_votes, top_language)), (_second_id, (second_votes, _)) = ranked[0], ranked[1]
+    if top_votes < DOMINANT_MATCH_MIN_VOTES or top_votes < DOMINANT_MATCH_RATIO * max(second_votes, 1):
+        return None
+    labelled = _labelled_languages(source_title)
+    if any(language in labelled and language != top_language for _id, (_votes, language) in ranked[1:]):
+        return None
+    if not _plausible_language(expected or set(), top_language, top_votes):
+        return None
+    return top_id
+
+
+def _labelled_languages(source_title: str | None) -> set[str]:
+    """Languages named by the provider's trailing title labels, e.g. "(Tamil)"."""
+    try:
+        from vod_series_language import classify_series_language
+    except ImportError:  # pragma: no cover - package import
+        from .vod_series_language import classify_series_language
+    result = classify_series_language(source_title or "", None)
+    return set(result["languages"]) - {"und", "mul"} if result["languageSource"] == "title_suffix" else set()
+
+
+def _search_rescue_identity_matches(proof, title, year) -> bool:
+    names = proof.get("names") if isinstance(proof, Mapping) else None
+    key = _loose_title_key(title)
+    return bool(isinstance(proof, Mapping)
+                and type(proof.get("searchRescuePolicy")) is int
+                and proof["searchRescuePolicy"] == SEARCH_RESCUE_POLICY
+                and isinstance(year, str) and re.fullmatch(r"(?:19|20)[0-9]{2}", year)
+                and proof.get("sourceYear") == year
+                and isinstance(proof.get("year"), str) and re.fullmatch(r"(?:19|20)[0-9]{2}", proof["year"])
+                and abs(int(proof["year"]) - int(year)) <= 1
+                and len(key) >= 4 and isinstance(names, list)
+                and any(isinstance(name, str) and _loose_title_key(name) == key for name in names[:102]))
+
+
 def _query_identity_matches(proof, title, year, identifier=None) -> bool:
     return (_identity_matches(proof, title, year) or _adjacent_year_identity_matches(proof, title, year)
+            or _search_rescue_identity_matches(proof, title, year)
             or _id_adjacent_year_identity_matches(proof, title, year, identifier)
             or _id_loose_title_identity_matches(proof, title, year, identifier))
 
@@ -850,6 +927,11 @@ def _cached_metadata(data: object) -> dict[str, Any] | None:
 
 
 class TmdbClient:
+    # Production clients turn on the movie refinement lanes: search rescue
+    # (SEARCH_RESCUE_POLICY) and the clear-favourite choice among same-title,
+    # same-year works (DOMINANT_MATCH_*). They can cost extra searches, so
+    # offline fixtures that script every request leave them off unless tested.
+    refinement_lanes = False
     """Optional TMDB client with a request budget and persistent safe caches.
 
     Search requires an exact title and a known release year. Ambiguous results
@@ -1661,6 +1743,7 @@ class TmdbClient:
         missing_year_poster = False
         undated_poster = False
         adjacent_year = False
+        search_rescue = False
         undated_unique = False
         if requires_corroboration and not poster_available and not evidence:
             return no_match("missing_identity" if year is None else "title_mismatch")
@@ -1730,6 +1813,7 @@ class TmdbClient:
             same_title_other_year = False
             same_title_other_ids: set[str] = set()
             adjacent_ids: set[str] = set()
+            popularity: dict[str, tuple[int, str | None]] = {}
             total_pages, total_results, observed_results = None, None, 0
             for page in range(1, MAX_SEARCH_PAGES + 1):
                 params = {"query": title, "page": page, "include_adult": "true", "year" if kind == "movie" else "first_air_date_year": year}
@@ -1775,13 +1859,16 @@ class TmdbClient:
                             adjacent_ids.add(candidate_id)
                     if same_title and release and release[:4] == year:
                         matches.add(candidate_id)
+                        popularity[candidate_id] = (_integer(candidate.get("vote_count"), 0, 100_000_000) or 0,
+                                                    _text(candidate.get("original_language"), 3))
                 self.last_match_diagnostic.update(candidateCount=len(candidates), exactMatchCount=len(matches),
                                                   candidateIds=sorted(matches or eligible or set(candidates), key=int)[:100])
                 self.last_match_diagnostic["searchComplete"] = bool(
                     page >= max(1, total_pages) and (total_results is None or observed_results == total_results))
                 # Two distinct exact IDs are enough to prove ambiguity. Evidence
                 # may resolve a small set, but never a partially inspected set.
-                if len(matches) > 1 and ((not evidence and not poster_available) or len(matches) > MAX_ALIAS_CANDIDATES):
+                if (len(matches) > 1 and ((not evidence and not poster_available) or len(matches) > MAX_ALIAS_CANDIDATES)
+                        and not (self.refinement_lanes and kind == "movie" and not evidence)):
                     return no_match("ambiguous_title_year")
                 if total_pages > MAX_SEARCH_PAGES:
                     return unavailable("incomplete_search")
@@ -1811,7 +1898,23 @@ class TmdbClient:
                     and len(adjacent_ids) == 1 and same_title_other_ids == adjacent_ids):
                 identifier = next(iter(adjacent_ids))
                 adjacent_year = True
-            if undated_poster or adjacent_year:
+            if (self.refinement_lanes and kind == "movie" and len(matches) > 1 and not evidence
+                    and not requires_corroboration):
+                favourite = _dominant_match(popularity, _text(item.get("title") or item.get("name")),
+                                            _expected_languages(item))
+                if favourite is None:
+                    return no_match("ambiguous_title_year")
+                matches = {favourite}
+                self.last_match_diagnostic["dominantMatch"] = True
+            if (self.refinement_lanes and kind == "movie" and year and not undated_poster and not adjacent_year and not matches
+                    and not evidence and not requires_corroboration and not (candidates and eligible)):
+                rescue_state, rescue_id = self._search_rescue(api_kind, kind, title, year, rejected_ids,
+                                                                  _expected_languages(item))
+                if rescue_state == "unavailable":
+                    return unavailable("incomplete_search")
+                if rescue_state == "ok":
+                    identifier, search_rescue = rescue_id, True
+            if undated_poster or adjacent_year or search_rescue:
                 pass
             elif not candidates:
                 return no_match("no_search_results")
@@ -1882,7 +1985,8 @@ class TmdbClient:
                 return unavailable()
         proof, translated = _detail_identity_for_query(details, kind, title)
         if (provider_binding is not None and provider_identifier and identifier == provider_identifier
-                and not (evidence or poster_assisted or undated_poster or adjacent_year or undated_unique)
+                and not (evidence or poster_assisted or undated_poster or adjacent_year or undated_unique
+                         or search_rescue)
                 and not _identity_matches(proof, title, year)):
             # A pinned work whose official title is the unchanged display
             # title keeps the pre-cleanup decision (e.g. a film titled "Film X").
@@ -1897,6 +2001,8 @@ class TmdbClient:
                          posterPaths=sorted(paths))
         if adjacent_year:
             proof.update(adjacentYearPolicy=ADJACENT_YEAR_POLICY, sourceYear=year)
+        if search_rescue:
+            proof.update(searchRescuePolicy=SEARCH_RESCUE_POLICY, sourceYear=year)
         # Lanes for a work pinned by the provider's own TMDB ID only; never for
         # a poster-index, evidence or search candidate.
         pinned = bool(provider_identifier and identifier == provider_identifier and not evidence
@@ -1925,6 +2031,7 @@ class TmdbClient:
                 proof = candidate
         if not (_identity_matches(proof, title, year)
                 or adjacent_year and _adjacent_year_identity_matches(proof, title, year)
+                or search_rescue and _search_rescue_identity_matches(proof, title, year)
                 or id_adjacent or id_loose
                 or _undated_poster_identity_matches(proof, item, kind, title, year)):
             rejected = True
@@ -2005,6 +2112,63 @@ class TmdbClient:
         """A provider poster already verified for a different work vetoes ID lanes."""
         owners = self.poster_index.identities(poster, kind) if poster else set()
         return bool(owners - {identifier})
+
+    def _search_rescue(self, api_kind, kind, title, year, rejected_ids, expected=frozenset()):
+        """Return the only work whose loose title equals ``title`` (see SEARCH_RESCUE_POLICY).
+
+        A search without a year is inspected completely. Exactly one work may
+        share the loose title, and its year must be ``year`` or one either
+        side. An undated or second same-title work makes it a guess.
+        """
+        key = _loose_title_key(title)
+        if len(key) < 4:
+            return "none", None
+        found: dict[str, tuple[str | None, str | None, int]] = {}
+        total_pages, total_results, observed = None, None, 0
+        for page in range(1, MAX_SEARCH_PAGES + 1):
+            state, search = self._request(f"/search/{api_kind}", {"query": title, "page": page, "include_adult": "true"})
+            if state != "ok" or search is None:
+                return "unavailable", None
+            results = search.get("results")
+            page_count = _integer(search.get("total_pages", 1), 0, 100_000)
+            result_count = _integer(search.get("total_results"), 0, 10_000_000)
+            if (not isinstance(results, list) or len(results) > 100 or page_count is None
+                    or (page > 1 and (page_count != total_pages or result_count != total_results))):
+                self.stats["errors"] += 1
+                return "unavailable", None
+            total_pages, total_results = page_count, result_count
+            if total_pages > MAX_SEARCH_PAGES:
+                return "none", None
+            observed += len(results)
+            for candidate in results:
+                if not isinstance(candidate, dict) or not _identifier(candidate.get("id")):
+                    self.stats["errors"] += 1
+                    return "unavailable", None
+                names = ((candidate.get("title"), candidate.get("original_title")) if kind == "movie"
+                         else (candidate.get("name"), candidate.get("original_name")))
+                if key in {_loose_title_key(name) for name in names}:
+                    release = _date(candidate.get("release_date" if kind == "movie" else "first_air_date"))
+                    language = candidate.get("original_language")
+                    found[_identifier(candidate["id"])] = (
+                        release[:4] if release else None,
+                        language if isinstance(language, str) else None,
+                        _integer(candidate.get("vote_count", 0), 0, 100_000_000) or 0)
+            if len(found) > 1:
+                return "none", None
+            if page >= max(1, total_pages):
+                if total_results is not None and observed != total_results:
+                    return "unavailable", None
+                break
+        else:
+            return "unavailable", None
+        if len(found) != 1:
+            return "none", None
+        identifier, (found_year, language, votes) = next(iter(found.items()))
+        if identifier in rejected_ids or found_year is None or abs(int(found_year) - int(year)) > 1:
+            return "none", None
+        if not _plausible_language(set(expected), language, votes):
+            return "none", None
+        return "ok", identifier
 
     def _unique_undated_title(self, api_kind, kind, title, rejected_ids):
         """Return the only work in TMDB whose title is exactly ``title``.

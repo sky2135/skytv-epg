@@ -25,6 +25,7 @@ from vod_provider_evidence import MovieEvidenceCollector
 
 
 class RollingClient(tmdb.TmdbClient):
+    refinement_lanes = True
     """A transient cached failure cannot suppress the queue's earlier retry."""
     def _identity_cache(self, key, item, kind, identifier, title, year):
         cached, fresh, rejected = super()._identity_cache(key, item, kind, identifier, title, year)

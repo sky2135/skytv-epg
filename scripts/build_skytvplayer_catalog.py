@@ -1488,6 +1488,7 @@ def main(argv=None):
         client = TmdbClient(args.cache_dir / "tmdb", token=os.environ.get("TMDB_READ_ACCESS_TOKEN", ""),
                             api_key=os.environ.get("TMDB_API_KEY", ""), max_requests=args.max_tmdb_requests,
                             max_elapsed_seconds=args.backfill_max_seconds)
+        client.refinement_lanes = True
         try:
             report = backfill_release_dates(offline, client, now,
                 max_elapsed_seconds=args.backfill_max_seconds, queue=queue, evidence=evidence,
@@ -1523,6 +1524,7 @@ def main(argv=None):
         session.close()
     client = TmdbClient(args.cache_dir / "tmdb", token=os.environ.get("TMDB_READ_ACCESS_TOKEN", ""),
                         api_key=os.environ.get("TMDB_API_KEY", ""), max_requests=args.max_tmdb_requests)
+    client.refinement_lanes = True
     try:
         timings = {}
         index = build(args.output_dir, args.cache_dir, sources, client,
