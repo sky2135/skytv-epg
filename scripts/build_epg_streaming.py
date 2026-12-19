@@ -7151,18 +7151,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             for row in rows
             if row.runtime_eligible and row.source_key == "epgshare01"
         }
+        # Server 1 reserves every reviewed connection; other servers reserve
+        # per-team league guides. The spool builder reserves the same set.
         wanted_epgshare.update(verified_guide_connections.selection_connection_ids(
-            (row for row in rows if row.server_id == "server_1"), allow_review=True,
+            rows, allow_review=True,
         ))
-        # Per-team league guides are reviewed for every server.
-        wanted_epgshare.update(
-            epg_id
-            for row in rows
-            if row.server_id != "server_1"
-            and (rule := verified_guide_connections.connection_for_row(row, allow_review=True)) is not None
-            and verified_guide_connections.is_league_team_connection(rule)
-            for epg_id in rule.candidate_ids
-        )
         if args.all_source_file:
             all_source_path = Path(args.all_source_file).resolve()
             if not all_source_path.is_file():
