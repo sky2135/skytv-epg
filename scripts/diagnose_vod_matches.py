@@ -195,6 +195,7 @@ def main(argv=None):
     with tempfile.TemporaryDirectory(prefix="skytv-match-diagnostic-") as cache:
         with TraceClient(Path(cache), token=token, api_key=api_key, max_requests=args.max_requests,
                          max_elapsed_seconds=args.max_seconds) as client:
+            client.refinement_lanes = True
             report = diagnose(document, client, max_seconds=args.max_seconds)
     report["inputSha256"] = hashlib.sha256(raw).hexdigest()
     serialized = json.dumps(report, ensure_ascii=False, indent=2)

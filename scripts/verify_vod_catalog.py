@@ -54,6 +54,9 @@ class VerificationClient(tmdb.TmdbClient):
     validator still checks its title, year, ID, poster and bound evidence. A
     current rejected identity must never be replaced with that earlier proof.
     """
+
+    refinement_lanes = True
+
     def _identity_cache(self, key, item, kind, identifier, title, year):
         cached, fresh, rejected = super()._identity_cache(key, item, kind, identifier, title, year)
         if cached and cached['matchStatus'].startswith('matched_'):
