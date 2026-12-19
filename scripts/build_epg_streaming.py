@@ -4859,6 +4859,50 @@ def output_programme_title(title: object, fallback_channel_name: object) -> str:
     return clean_text(rendered or "Channel", 180)
 
 
+_MATCHUP_SPORT_TITLE_RE = re.compile(
+    r"\b(?:cricket|odi|t20i?|test match|one[- ]day|football|soccer|rugby|hockey|"
+    r"basketball|baseball|tennis|kabaddi|league|cup|international)\b",
+    re.IGNORECASE,
+)
+_MATCHUP_HAS_SIDES_RE = re.compile(r"\s(?:v|vs\.?|versus)\s", re.IGNORECASE)
+_MATCHUP_TOUR_RE = re.compile(
+    r"\b(?P<order>\d{1,2}(?:st|nd|rd|th))\s+(?P<format>ODI|T20I?|Test)\b[^.]{0,40}?\bof the\s+"
+    r"(?P<visitor>[A-Z][A-Za-z .'&]{1,40}?)\s+tour of\s+(?P<host>[A-Z][A-Za-z .'&]{1,40}?)(?=[,.;:]|\s+\d{4}|\s+(?:takes|at|in)\b|$)",
+)
+_MATCHUP_SIDES_RE = re.compile(
+    r"\b(?P<home>[A-Z][A-Za-z.'&]*(?:\s+[A-Z][A-Za-z.'&]*){0,3})\s+(?:v|vs\.?|versus)\s+"
+    r"(?P<away>[A-Z][A-Za-z.'&]*(?:\s+[A-Z][A-Za-z.'&]*){0,3})"
+)
+
+
+def sports_title_with_matchup(title: str, description: object) -> str:
+    """Name the sides of a generic live sports title from its description.
+
+    Many guides title a live game "Live - One-Day International Cricket" and keep
+    the teams in the description ("3rd ODI of the Sri Lanka tour of India"). The
+    app's compact guide carries titles only, so the matchup is appended to the
+    title: "Live - One-Day International Cricket: India v Sri Lanka, 3rd ODI".
+    Titles that already name both sides, and non-sports titles, are unchanged.
+    """
+
+    text = clean_text(description, 2_000) if description else ""
+    if (not text or not title or _MATCHUP_HAS_SIDES_RE.search(title)
+            or not _MATCHUP_SPORT_TITLE_RE.search(title)):
+        return title
+    matchup = ""
+    tour = _MATCHUP_TOUR_RE.search(text)
+    if tour:
+        matchup = (f"{tour.group('host').strip()} v {tour.group('visitor').strip()}, "
+                   f"{tour.group('order')} {tour.group('format')}")
+    else:
+        sides = _MATCHUP_SIDES_RE.search(text)
+        if sides:
+            matchup = f"{sides.group('home').strip()} v {sides.group('away').strip()}"
+    if not matchup:
+        return title
+    return clean_text(f"{title.rstrip(' :-')}: {matchup}", 180)
+
+
 def xml_escape_text(value: object) -> str:
     return html.escape(clean_text(value, 10_000), quote=False)
 
@@ -5198,7 +5242,8 @@ def write_app_epg(
             for row_index, item in enumerate(chain((first_row,), iterator)):
                 if row_index:
                     output.write(",")
-                title = output_programme_title(item[2], schedule_names.get(schedule_key, ""))
+                title = sports_title_with_matchup(
+                    output_programme_title(item[2], schedule_names.get(schedule_key, "")), item[4])
                 if schema_version == RICH_APP_SCHEMA_VERSION:
                     rich = rich_programme_payload(item, title=title, source_key=source_key)
                     rich_field_counts.update(key for key, value in rich.items()
