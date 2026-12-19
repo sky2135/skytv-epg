@@ -3610,8 +3610,7 @@ def auto_match_and_spool(
     )
     fixed_ids = active_combined_source_ids(mapping_rows) | frozenset(
         verified_guide_connections.selection_connection_ids(
-            (row for row in (*mapping_rows, *new_rows, *review_rows, *synthetic_upgrade_rows)
-             if row.get("server_id") == "server_1"),
+            (*mapping_rows, *new_rows, *review_rows, *synthetic_upgrade_rows),
             allow_review=True,
         )
     )

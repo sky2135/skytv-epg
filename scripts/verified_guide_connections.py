@@ -569,8 +569,14 @@ def selection_connection_ids(
             connection = reviewed_connection(
                 _value(row, "channel_name"), _value(row, "category_name"), ("GB",),
             )
-        if connection is not None:
-            wanted.update(connection.candidate_ids)
+        if connection is None:
+            continue
+        # Server 1 rows reserve every reviewed connection; other servers only
+        # reserve per-team league guides, which are reviewed for every server.
+        server = str(_value(row, "server_id") or "server_1")
+        if server != "server_1" and not is_league_team_connection(connection):
+            continue
+        wanted.update(connection.candidate_ids)
     return wanted
 
 

@@ -330,6 +330,18 @@ class LeagueTeamGuideConnectionsTest(unittest.TestCase):
                 self.assertTrue(is_league_team_connection(connection))
                 self.assertEqual("US_SPORTS1", connection.epg_feed)
 
+    def test_other_servers_reserve_team_guides_for_the_selection_spool(self):
+        from verified_guide_connections import selection_connection_ids
+        rows = [
+            {"server_id": "server_2", "channel_name": "NHL | Dallas Stars", "category_name": "US | NHL Teams",
+             "action": "AUTO_DUMMY", "enabled": True, "reason": ""},
+            {"server_id": "server_2", "channel_name": "Sky Sports Main Event", "category_name": "UK | Sports",
+             "action": "AUTO_DUMMY", "enabled": True, "reason": ""},
+        ]
+        wanted = selection_connection_ids(rows, allow_review=True)
+        self.assertIn("NHL-DallasStars.us", wanted)
+        self.assertFalse(any("Sky" in epg_id for epg_id in wanted))
+
     def test_game_slots_networks_and_other_markets_do_not_match(self):
         for name, category in (
             ("NBA | Charlotte Hornets vs Oklahoma City Thunder @ Dec 18 7:00 PM", "US | NBA"),
