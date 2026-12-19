@@ -256,6 +256,34 @@ class TmdbEnrichmentTests(unittest.TestCase):
         session = FakeSession(FakeResponse(search({"vote_count": 9000}, {"vote_count": 0})))
         self.assertEqual(self.client(session).enrich({"title": "Leo (2023) HD"}, "movie")["matchStatus"], "no_match")
 
+    def test_refinement_lanes_take_a_dub_only_of_a_widely_seen_work(self):
+        def search(votes):
+            return {"page": 1, "total_pages": 1, "total_results": 2, "results": [
+                {"id": 101, "title": "Mary", "release_date": "2024-01-01", "vote_count": votes, "original_language": "en"},
+                {"id": 102, "title": "MARY", "release_date": "2024-02-01", "vote_count": 0, "original_language": "en"}]}
+        details = {**movie_details(101), "title": "Mary", "original_title": "Mary", "release_date": "2024-01-01"}
+        for item, name in (({"title": "Mary (2024) (Telugu)"}, "Mary"),
+                           ({"title": "Maryam (2024)", "languages": ["te"]}, "Maryam")):
+            with self.subTest(item=item):
+                same = search(215)
+                for result in same["results"]:
+                    result["title"] = name if result["id"] == 101 else name.upper()
+                client = self.rescue_client(FakeResponse(same))
+                self.assertEqual(client.enrich(item, "movie")["matchStatus"], "no_match")
+        popular = search(4200)
+        for result in popular["results"]:
+            result["title"] = result["title"].replace("ary", "arie").replace("ARY", "ARIE")
+        details = {**details, "title": "Marie", "original_title": "Marie"}
+        client = self.rescue_client(FakeResponse(popular), FakeResponse(details))
+        self.assertEqual(client.enrich({"title": "Marie (2024) (Hindi)"}, "movie")["tmdbId"], "101")
+        empty = {"page": 1, "total_pages": 0, "total_results": 0, "results": []}
+        yearless = {"page": 1, "total_pages": 1, "total_results": 1, "results": [
+            {"id": 101, "title": "Pournami Nights", "release_date": "2021-01-01", "vote_count": 3,
+             "original_language": "en"}]}
+        client = self.rescue_client(FakeResponse(empty), FakeResponse(yearless))
+        self.assertEqual(client.enrich({"title": "Pournami Nights (2020) (Malayalam)"}, "movie")["matchStatus"],
+                         "no_match")
+
     def test_search_rescue_proof_is_bound_to_the_provider_year_and_loose_title(self):
         proof = {"names": ["mosley it s complicated"], "year": "2021", "sourceYear": "2020", "searchRescuePolicy": 1}
         self.assertTrue(tmdb._search_rescue_identity_matches(proof, "Mosley Its Complicated", "2020"))

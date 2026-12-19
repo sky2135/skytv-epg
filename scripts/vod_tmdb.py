@@ -69,6 +69,12 @@ SEARCH_RESCUE_POLICY = 1
 # works is originally in.
 DOMINANT_MATCH_MIN_VOTES = 20
 DOMINANT_MATCH_RATIO = 10
+# When the provider says the copy is in a language (title label or category)
+# and the chosen work was made in another one, the copy is a dub. Dubs exist
+# for widely seen works, so the refinement lanes accept a different original
+# language only from DUBBED_WORK_MIN_VOTES TMDB votes up. Below that, the
+# provider's film is usually a local work TMDB lacks (e.g. a Telugu "Mary").
+DUBBED_WORK_MIN_VOTES = 500
 UNMATCHED_PASSTHROUGH_POLICY = 1
 PASSTHROUGH_REASONS = frozenset({"missing_identity", "no_search_results", "title_mismatch",
                                  "year_mismatch", "ambiguous_title_year", "alias_candidate_limit"})
@@ -625,7 +631,23 @@ def _id_loose_title_identity_matches(proof, title, year, identifier) -> bool:
                 and _loose_title_matches(proof, title, year))
 
 
-def _dominant_match(popularity: Mapping[str, tuple[int, str | None]], source_title: str | None) -> str | None:
+def _expected_languages(item: Mapping[str, Any]) -> set[str]:
+    """Languages the provider gives for its copy: title labels plus category languages."""
+    expected = _labelled_languages(_text(item.get("title") or item.get("name")))
+    languages = item.get("languages")
+    if isinstance(languages, (list, tuple)):
+        expected.update(language for language in languages[:8]
+                        if isinstance(language, str) and re.fullmatch(r"[a-z]{2}", language))
+    return expected - {"und", "mul"}
+
+
+def _plausible_language(expected: set[str], original_language: str | None, votes: int) -> bool:
+    """Whether a work can be the provider's copy given its language (see DUBBED_WORK_MIN_VOTES)."""
+    return not expected or original_language in expected or votes >= DUBBED_WORK_MIN_VOTES
+
+
+def _dominant_match(popularity: Mapping[str, tuple[int, str | None]], source_title: str | None,
+                    expected: set[str] | None = None) -> str | None:
     """The clear favourite among same-title, same-year works (see DOMINANT_MATCH_*)."""
     if len(popularity) < 2:
         return None
@@ -635,6 +657,8 @@ def _dominant_match(popularity: Mapping[str, tuple[int, str | None]], source_tit
         return None
     labelled = _labelled_languages(source_title)
     if any(language in labelled and language != top_language for _id, (_votes, language) in ranked[1:]):
+        return None
+    if not _plausible_language(expected or set(), top_language, top_votes):
         return None
     return top_id
 
@@ -1875,14 +1899,16 @@ class TmdbClient:
                 adjacent_year = True
             if (self.refinement_lanes and kind == "movie" and len(matches) > 1 and not evidence
                     and not requires_corroboration):
-                favourite = _dominant_match(popularity, _text(item.get("title") or item.get("name")))
+                favourite = _dominant_match(popularity, _text(item.get("title") or item.get("name")),
+                                            _expected_languages(item))
                 if favourite is None:
                     return no_match("ambiguous_title_year")
                 matches = {favourite}
                 self.last_match_diagnostic["dominantMatch"] = True
             if (self.refinement_lanes and kind == "movie" and year and not undated_poster and not adjacent_year and not matches
                     and not evidence and not requires_corroboration and not (candidates and eligible)):
-                rescue_state, rescue_id = self._search_rescue(api_kind, kind, title, year, rejected_ids)
+                rescue_state, rescue_id = self._search_rescue(api_kind, kind, title, year, rejected_ids,
+                                                                  _expected_languages(item))
                 if rescue_state == "unavailable":
                     return unavailable("incomplete_search")
                 if rescue_state == "ok":
@@ -2086,7 +2112,7 @@ class TmdbClient:
         owners = self.poster_index.identities(poster, kind) if poster else set()
         return bool(owners - {identifier})
 
-    def _search_rescue(self, api_kind, kind, title, year, rejected_ids):
+    def _search_rescue(self, api_kind, kind, title, year, rejected_ids, expected=frozenset()):
         """Return the only work whose loose title equals ``title`` (see SEARCH_RESCUE_POLICY).
 
         A search without a year is inspected completely. Exactly one work may
@@ -2096,7 +2122,7 @@ class TmdbClient:
         key = _loose_title_key(title)
         if len(key) < 4:
             return "none", None
-        found: dict[str, str | None] = {}
+        found: dict[str, tuple[str | None, str | None, int]] = {}
         total_pages, total_results, observed = None, None, 0
         for page in range(1, MAX_SEARCH_PAGES + 1):
             state, search = self._request(f"/search/{api_kind}", {"query": title, "page": page, "include_adult": "true"})
@@ -2121,7 +2147,11 @@ class TmdbClient:
                          else (candidate.get("name"), candidate.get("original_name")))
                 if key in {_loose_title_key(name) for name in names}:
                     release = _date(candidate.get("release_date" if kind == "movie" else "first_air_date"))
-                    found[_identifier(candidate["id"])] = release[:4] if release else None
+                    language = candidate.get("original_language")
+                    found[_identifier(candidate["id"])] = (
+                        release[:4] if release else None,
+                        language if isinstance(language, str) else None,
+                        _integer(candidate.get("vote_count", 0), 0, 100_000_000) or 0)
             if len(found) > 1:
                 return "none", None
             if page >= max(1, total_pages):
@@ -2132,8 +2162,10 @@ class TmdbClient:
             return "unavailable", None
         if len(found) != 1:
             return "none", None
-        identifier, found_year = next(iter(found.items()))
+        identifier, (found_year, language, votes) = next(iter(found.items()))
         if identifier in rejected_ids or found_year is None or abs(int(found_year) - int(year)) > 1:
+            return "none", None
+        if not _plausible_language(set(expected), language, votes):
             return "none", None
         return "ok", identifier
 
