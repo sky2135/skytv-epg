@@ -2,6 +2,11 @@ name: Inspect unmatched VOD metadata
 
 on:
   workflow_dispatch:
+    inputs:
+      input:
+        description: Reviewed public input snapshot under data/diagnostics
+        type: string
+        default: data/diagnostics/server1-unmatched-2026-12-19.json
 
 permissions:
   contents: read
@@ -14,7 +19,7 @@ jobs:
   inspect:
     name: Replay public movie identities without publishing
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,13 +38,19 @@ jobs:
         env:
           TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          DIAGNOSTIC_INPUT: ${{ inputs.input }}
         run: |
-          timeout --signal=TERM --kill-after=30s 12m \
+          case "$DIAGNOSTIC_INPUT" in
+            data/diagnostics/*.json) ;;
+            *) echo "::error::Input must be a reviewed file under data/diagnostics."; exit 1 ;;
+          esac
+          timeout --signal=TERM --kill-after=30s 16m \
             python -u scripts/diagnose_vod_matches.py \
-              --input data/diagnostics/server1-unmatched-2026-10-21.json \
+              --input "$DIAGNOSTIC_INPUT" \
               --output .build/vod-match-diagnostics/report.json \
-              --max-requests 900 \
-              --max-seconds 600
+              --max-requests 1800 \
+              --max-seconds 840 \
+              --log-records
       - name: Retain public identity diagnostic report
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

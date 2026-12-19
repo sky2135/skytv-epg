@@ -149,12 +149,35 @@ def diagnose(document, client, *, max_seconds=600, yearless=True):
             "records": output}
 
 
+def record_summaries(report, limit=5):
+    """One JSON line per record with only public identity fields, for CI logs."""
+    for row in report.get("records", []):
+        seen, candidates = set(), {"matcher": [], "yearless": []}
+        for trace in row.get("trace", []):
+            if trace.get("kind") != "search":
+                continue
+            bucket = "yearless" if trace.get("phase") == "yearless_review" else "matcher"
+            for candidate in trace.get("candidates", []):
+                key = (bucket, candidate.get("tmdbId"))
+                if key in seen or len(candidates[bucket]) >= limit:
+                    continue
+                seen.add(key)
+                candidates[bucket].append([candidate.get("title"), candidate.get("originalTitle"),
+                                           (candidate.get("releaseDate") or "")[:4],
+                                           candidate.get("originalLanguage")])
+        yield "DIAG " + json.dumps({"provider": row.get("providerTitle"), "title": row.get("searchTitle"),
+                                    "year": row.get("searchYear"), "reason": row.get("reason"),
+                                    "status": row.get("replayStatus"), **candidates}, ensure_ascii=False)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--max-requests", type=int, default=900)
     parser.add_argument("--max-seconds", type=float, default=600)
+    parser.add_argument("--log-records", action="store_true",
+                        help="Also print one public summary line per record (titles, years, reasons).")
     args = parser.parse_args(argv)
     if not 0 <= args.max_requests <= 2000 or not math.isfinite(args.max_seconds) or not 1 <= args.max_seconds <= 900:
         raise ValueError("Diagnostic budgets are invalid")
@@ -176,6 +199,9 @@ def main(argv=None):
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(serialized + "\n", encoding="utf-8")
     print(json.dumps({k: report[k] for k in ("recordCount", "uniqueQueries", "stoppedReason", "reasonCounts", "stats")}, sort_keys=True))
+    if args.log_records:
+        for line in record_summaries(report):
+            print(line)
     return 0
 
 
