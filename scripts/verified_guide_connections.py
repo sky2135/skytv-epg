@@ -210,6 +210,9 @@ _NON_US_CATEGORY = re.compile(
 )
 _WILLOW_PLAIN = re.compile(
     r"\Awillow(?:\s+(?P<family>cricket\s+extra|cricket\s+xtra|cricket\s+2|extra|xtra|2|cricket|sports))?"
+    # The main network is branded "Willow by Cricbuzz"; providers also write
+    # "WILLOW SPORTS Cricbuzz".  The brand word never names the Xtra channel.
+    r"(?P<cricbuzz>\s+(?:by\s+)?cricbuzz)?"
     r"(?P<suffix>.*)\Z", re.I,
 )
 # Provider rows such as "NHL | Dallas Stars" (US | NHL Teams) name one team
@@ -437,6 +440,8 @@ def _reviewed_willow_connection(
     if matched is None or not _quality_only(matched.group("suffix")):
         return None
     family = re.sub(r"\s+", " ", (matched.group("family") or "").casefold())
+    if matched.group("cricbuzz") and family not in {"", "cricket", "sports"}:
+        return None
     if family in {"", "cricket", "sports"}:
         return _WILLOW
     return _WILLOW_XTRA
