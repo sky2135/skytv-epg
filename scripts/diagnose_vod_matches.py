@@ -31,7 +31,10 @@ def public_candidate(value):
               "title": _text(value.get("title")),
               "originalTitle": _text(value.get("original_title")),
               "releaseDate": _date(value.get("release_date")),
-              "originalLanguage": _text(value.get("original_language"), 3)}
+              "originalLanguage": _text(value.get("original_language"), 3),
+              "voteCount": _integer(value.get("vote_count"), 0, 100_000_000),
+              "popularity": value.get("popularity") if isinstance(value.get("popularity"), (int, float))
+              and not isinstance(value.get("popularity"), bool) and math.isfinite(value["popularity"]) else None}
     if result["tmdbId"]:
         result["sourceURL"] = "https://www.themoviedb.org/movie/" + result["tmdbId"]
     return result
@@ -164,7 +167,8 @@ def record_summaries(report, limit=5):
                 seen.add(key)
                 candidates[bucket].append([candidate.get("title"), candidate.get("originalTitle"),
                                            (candidate.get("releaseDate") or "")[:4],
-                                           candidate.get("originalLanguage")])
+                                           candidate.get("originalLanguage"), candidate.get("voteCount"),
+                                           candidate.get("popularity")])
         yield "DIAG " + json.dumps({"provider": row.get("providerTitle"), "title": row.get("searchTitle"),
                                     "year": row.get("searchYear"), "reason": row.get("reason"),
                                     "status": row.get("replayStatus"), **candidates}, ensure_ascii=False)
