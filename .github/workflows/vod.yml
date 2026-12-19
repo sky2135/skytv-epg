@@ -156,6 +156,9 @@ jobs:
               --tmdb-workers 3
               --max-tmdb-requests 800
               --series-facts-limit 200
+              --max-series-requests 6000
+              --series-workers 6
+              --series-seconds 150
           )
           if [[ "${ALLOW_INSECURE_PANEL_HTTP,,}" == "true" ]]; then
             app_command+=(--allow-insecure-http)
@@ -163,7 +166,7 @@ jobs:
           if [[ -x /usr/bin/time ]]; then
             app_command=(/usr/bin/time -f "SkyTVPlayer peak RSS KiB: %M" "${app_command[@]}")
           fi
-          timeout --signal=TERM --kill-after=30s 20m "${app_command[@]}"
+          timeout --signal=TERM --kill-after=30s 24m "${app_command[@]}"
 
       # Default off. Set this repository variable only after the controlled rollout gates.
       - name: Retain catalogue closures and optionally attach series resume lookup

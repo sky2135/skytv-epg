@@ -35,6 +35,15 @@ exclusions, manual mappings and identity quarantines remain protected. The priva
 Sheet snapshot stays unchanged; applied runtime connections are disclosed in build
 provenance. Server 1 never reads provider programme schedules.
 
+Placeholder channels whose name carries a market prefix (`FRA | France 4 HD`,
+`Eg| Nile Life`, `DSTV: KASS TV`) get the EPGShare schedule with the same
+whole channel name in that market's feed (`France.4.fr`, `Nile.Life.ae`,
+`[266].KASS.TV.ke`). Only picture-quality words and bracketed notes are
+ignored; `+1`, numbers and regional editions stay part of the name. The same
+current-and-upcoming programme gate applies, and reviewer choices, quarantines
+and event slots are never changed. This is a build-time projection; the
+private Sheet is not edited.
+
 Each server also publishes `EPG/server_X_live_sports.json`, a small list of the
 sports events in its guide from three hours before the build to 30 hours after
 it. Games are merged across channels and list every stream that carries them,

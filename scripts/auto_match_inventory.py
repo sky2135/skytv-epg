@@ -43,6 +43,7 @@ import match_confidence as confidence  # noqa: E402
 import skytv_epg_country_identity as country_identity  # noqa: E402
 import matcher_decision_cache as decision_cache  # noqa: E402
 import verified_guide_connections  # noqa: E402
+import market_name_guide_connections  # noqa: E402
 from matcher_alias_index import install_alias_index  # noqa: E402
 from epg_selection_spool import EpgSelectionSpoolWriter, SpoolError  # noqa: E402
 from skytv_epg_auto_match_v1 import (  # noqa: E402
@@ -1347,6 +1348,29 @@ def _validate_text_catalog_generation(generated_token: str, *, now_epoch: int) -
             "The official ALL_SOURCES1 text catalog generation is not current."
         )
     return generated_epoch
+
+
+def market_name_connection_ids(
+    mapping_rows: Iterable[Mapping[str, Any]], catalog_ids: Iterable[str],
+) -> frozenset[str]:
+    """Reserve same-market, same-name schedules for active placeholder rows.
+
+    Reservation only: the builder connects a row after the programme gate.
+    """
+    index = market_name_guide_connections.index_epgshare_ids(catalog_ids)
+    wanted: set[str] = set()
+    for row in mapping_rows:
+        action = streaming.clean_text(row.get("action", ""), 40).upper()
+        if (
+            action != "AUTO_DUMMY"
+            or streaming.clean_text(row.get("source", ""), 40).casefold() != "dummy"
+            or not _mapping_is_enabled(row, action)
+        ):
+            continue
+        wanted.update(market_name_guide_connections.candidate_ids(
+            str(row.get("channel_name", "") or ""), index,
+        ))
+    return frozenset(wanted)
 
 
 def _validate_candidate_rows(
@@ -3613,6 +3637,8 @@ def auto_match_and_spool(
             (*mapping_rows, *new_rows, *review_rows, *synthetic_upgrade_rows),
             allow_review=True,
         )
+    ) | market_name_connection_ids(
+        mapping_rows, (entry.epg_id for entry in text_catalog.entries),
     )
     window_start = now_epoch - DEFAULT_EPG_HISTORY_DAYS * 86400
     # A caller may pin the rotation for exact replay. Otherwise advance it
