@@ -708,6 +708,28 @@ class TmdbEnrichmentTests(unittest.TestCase):
                 self.assertEqual(tmdb._title_and_year({"title": label, "releaseDate": "2016-10-25"}), expected)
         self.assertEqual(tmdb._title_and_year({"originalTitle": "Wrong cached title"}), ("", None))
 
+    def test_observed_language_lists_release_names_and_stray_marks_are_decoration(self):
+        for label, expected in (
+                ("Mission: Impossible - Fallout (2018) (HNDI+ENGLISH)", ("Mission: Impossible - Fallout", "2018")),
+                ("Fall (2022)[Tam, Tel, Hin, Eng]", ("Fall", "2022")),
+                ("London Has Fallen (2016) TAMIL-HINDI-ENG", ("London Has Fallen", "2016")),
+                ("Bharat Enna Njan 2018 Malayalam", ("Bharat Enna Njan", "2018")),
+                ("Silambattam (2008) (Tami)", ("Silambattam", "2008")),
+                ("Elmo's Giftmas (2025) (Telugu) (Kids)", ("Elmo's Giftmas", "2025")),
+                ("Abigail (2024) (Hindi).", ("Abigail", "2024")),
+                ("Killer.Rental.2025", ("Killer Rental", "2025")),
+                ("Joker-Folie.a.Deux.2024 HDCAM", ("Joker-Folie a Deux", "2024"))):
+            with self.subTest(label=label):
+                self.assertEqual(tmdb._title_and_year({"title": label}, cleanup=True, movie_query=True), expected)
+        # Identity-bearing dots, language words inside titles and bare codes stay.
+        for label, expected in (("Dr. No (1962)", ("Dr. No", "1962")),
+                                ("S.W.A.T. (2003)", ("S.W.A.T.", "2003")),
+                                ("English Vinglish (2012)", ("English Vinglish", "2012")),
+                                ("Tamil (2020)", ("Tamil", "2020")),
+                                ("Rocky (Eng) (1976)", ("Rocky (Eng)", "1976"))):
+            with self.subTest(label=label):
+                self.assertEqual(tmdb._title_and_year({"title": label}, cleanup=True, movie_query=True), expected)
+
     def test_supplied_ids_and_search_details_must_corroborate_display_identity(self):
         for title, year, details, extra in (
                 ("Doctor", 2021, {**movie_details(284052), "title": "Doctor Strange", "release_date": "2016-10-25"}, ()),

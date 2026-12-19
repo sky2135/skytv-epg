@@ -11,7 +11,9 @@ import math
 import os
 import re
 import tempfile
+import threading
 import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
@@ -276,6 +278,18 @@ def _write_cache(path: Path, value: dict[str, Any]) -> None:
             os.unlink(temporary)
 
 
+class _LockedDownloadBudget(vod.DownloadBudget):
+    """The shared provider byte budget, safe for concurrent requests."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._lock = threading.Lock()
+
+    def consume(self, amount: int, server_id: str) -> None:
+        with self._lock:
+            super().consume(amount, server_id)
+
+
 def enrich_series(
     source: dict[str, Any],
     server_id: str,
@@ -287,8 +301,12 @@ def enrich_series(
     deadline_seconds: float = 90,
     previous: tuple[Mapping[str, Any], Mapping[str, Any]] | None = None,
     priority_series_ids: Sequence[str] = (),
+    workers: int = 1,
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
     """Return episodes and per-series availability using a bounded request budget.
+
+    ``workers`` provider requests may be in flight at once; results are
+    stored in the caller's thread in completion order.
 
     Explicit priorities and changed inventories precede ordinary missing/old
     inventories. Failed attempts are timestamped,
@@ -425,23 +443,44 @@ def enrich_series(
         rank = 0 if series_id in priorities else (1 if changed else (2 if cached is None else 3))
         queue.append((rank, checked_at, series_id, cached, path, fingerprint))
     if session is not None and config is not None:
-        budget = vod.DownloadBudget()
-        for _, _, series_id, cached, path, fingerprint in sorted(queue, key=lambda entry: entry[:3]):
-            if requests_used >= max_requests:
-                break
-            if time.monotonic() - started >= deadline_seconds:
-                deadline_reached = True
-                break
-            requests_used += 1
-            attempted_series_ids.append(series_id)
-            episodes: list[dict[str, Any]] = []
-            complete = False
+        if isinstance(workers, bool) or not isinstance(workers, int) or not 1 <= workers <= 16:
+            raise vod.CatalogBuildError("The series worker count must be from 1 to 16.")
+        budget = _LockedDownloadBudget()
+
+        def fetch(series_id: str) -> tuple[list[dict[str, Any]], bool]:
             try:
                 detail = vod.request_panel_json(session, config, "get_series_info", item_id=series_id, maximum_bytes=vod.MAX_DETAIL_RESPONSE_BYTES, budget=budget)
-                episodes, complete = _normalize_inventory(detail, config)
+                return _normalize_inventory(detail, config)
             except (vod.CatalogBuildError, requests.RequestException):
-                pass
-            store_inventory(series_id, episodes, complete, cached, path, fingerprint)
+                return [], False
+
+        pending_queue = iter(sorted(queue, key=lambda entry: entry[:3]))
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            in_flight: dict[Any, tuple[str, Any, Path, str]] = {}
+            exhausted = False
+            while True:
+                while not exhausted and len(in_flight) < workers:
+                    if requests_used >= max_requests:
+                        exhausted = True
+                        break
+                    if time.monotonic() - started >= deadline_seconds:
+                        deadline_reached = exhausted = True
+                        break
+                    entry = next(pending_queue, None)
+                    if entry is None:
+                        exhausted = True
+                        break
+                    _, _, series_id, cached, path, fingerprint = entry
+                    requests_used += 1
+                    attempted_series_ids.append(series_id)
+                    in_flight[executor.submit(fetch, series_id)] = (series_id, cached, path, fingerprint)
+                if not in_flight:
+                    break
+                done, _ = wait(in_flight, return_when=FIRST_COMPLETED)
+                for future in done:
+                    series_id, cached, path, fingerprint = in_flight.pop(future)
+                    episodes, complete = future.result()
+                    store_inventory(series_id, episodes, complete, cached, path, fingerprint)
     return result, {"requests": requests_used, "cacheHits": cache_hits, "statusBySeries": statuses,
                     "budgetDeferred": len(queue) - requests_used, "deadlineReached": deadline_reached,
                     "attemptedSeriesIds": attempted_series_ids, "inventoryBySeries": inventories}

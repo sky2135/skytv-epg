@@ -50,6 +50,7 @@ if __package__:
     from . import provider_event_guide, provider_event_slots, provider_presentation
     from . import private_panel_cache
     from . import provider_guide_links, verified_guide_connections, tivimate_guide_health
+    from . import market_name_guide_connections
     from . import tvmaze_programme_fill
     from . import provider_logo_policy
     from . import live_genre_evidence
@@ -66,6 +67,7 @@ else:
     import tvmaze_programme_fill
     import provider_guide_links
     import verified_guide_connections
+    import market_name_guide_connections
     import tivimate_guide_health
     import provider_logo_policy
     import live_genre_evidence
@@ -4476,12 +4478,7 @@ def apply_same_name_guide_reuse(
              "noCurrentScheduleRows": 0}
     candidates: list[tuple[int, tuple[str, str, str]]] = []
     for index, row in enumerate(rows):
-        if (not row.enabled or row.action.upper() != "AUTO_DUMMY"
-                or row.requested_source != "dummy" or row.runtime_synthetic_reason
-                or row.reason in RESERVED_EFFECTIVE_QUARANTINE_REASONS
-                or row.metadata.channel_role not in _REUSE_ROLES
-                or _synthetic_event_like(row)
-                or provider_presentation.decorated_heading_label(row.channel_name)):
+        if not _placeholder_guide_recipient(row):
             continue
         key = same_name_reuse_key(row.channel_name)
         if key is None or key not in donors:
@@ -4507,6 +4504,71 @@ def apply_same_name_guide_reuse(
             runtime_epg_id=runtime, runtime_synthetic_reason="",
             metadata_evidence={**row.metadata_evidence, "guideReuse": {
                 "method": "same-market-same-name-unique-real-mapping",
+                "programmeGate": "CURRENT_OR_UPCOMING_WITHIN_6H",
+                "minimumInformativeIntervals": 2, "minimumDistinctTitles": 2,
+                "minimumFutureCoverageHours": 6,
+            }},
+        )
+        stats["connectedRows"] += 1
+    return output, stats
+
+
+def _placeholder_guide_recipient(row: MappingRow) -> bool:
+    """A machine-chosen linear placeholder that a real schedule may replace."""
+    return not (
+        not row.enabled or row.action.upper() != "AUTO_DUMMY"
+        or row.requested_source != "dummy" or row.runtime_synthetic_reason
+        or row.reason in RESERVED_EFFECTIVE_QUARANTINE_REASONS
+        or row.metadata.channel_role not in _REUSE_ROLES
+        or _synthetic_event_like(row)
+        or provider_presentation.decorated_heading_label(row.channel_name)
+    )
+
+
+def apply_market_name_guide_connections(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *, now_epoch: int,
+) -> tuple[list[MappingRow], dict[str, int]]:
+    """Give placeholder rows the EPGShare schedule with their market and name.
+
+    ``FRA | France 4 HD`` connects to ``France.4.fr`` only when the market
+    prefix maps to that ID's country feed and the whole channel name matches
+    (quality words and bracketed notes aside). The schedule must pass the
+    same current-and-upcoming programme gate as every other connection, and
+    the selection spool must already hold it. The private Sheet mapping is
+    not changed; this is a build-time projection.
+    """
+    stats = {"consideredRows": 0, "connectedRows": 0, "noCurrentScheduleRows": 0}
+    index = market_name_guide_connections.index_epgshare_ids(
+        str(key) for (key,) in connection.execute(
+            "SELECT channel_key FROM channels WHERE source_key='epgshare01'"
+        )
+    )
+    candidates: list[tuple[int, tuple[str, ...]]] = []
+    for position, row in enumerate(rows):
+        if not _placeholder_guide_recipient(row):
+            continue
+        found = market_name_guide_connections.candidate_ids(row.channel_name, index)
+        if not found:
+            continue
+        stats["consideredRows"] += 1
+        candidates.append((position, found))
+    usable = usable_epgshare_schedule_ids(
+        connection, {epg_id for _, found in candidates for epg_id in found},
+        now_epoch=now_epoch,
+    )
+    output = list(rows)
+    for position, found in candidates:
+        selected = next((epg_id for epg_id in found if epg_id in usable), None)
+        if selected is None:
+            stats["noCurrentScheduleRows"] += 1
+            continue
+        row = output[position]
+        output[position] = replace(
+            row, action="AUTO_EPGSHARE", requested_source="epgshare01",
+            effective_source="epgshare01", epg_feed="ALL_SOURCES1", epg_id=selected,
+            runtime_epg_id="", runtime_synthetic_reason="",
+            metadata_evidence={**row.metadata_evidence, "guideConnection": {
+                "method": "same-market-whole-name-epgshare-id",
                 "programmeGate": "CURRENT_OR_UPCOMING_WITHIN_6H",
                 "minimumInformativeIntervals": 2, "minimumDistinctTitles": 2,
                 "minimumFutureCoverageHours": 6,
@@ -7351,6 +7413,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"{same_name_reuse['connectedRows']:,} placeholder channel(s); "
             f"{same_name_reuse['ambiguousRows']:,} ambiguous and "
             f"{same_name_reuse['noCurrentScheduleRows']:,} without a current schedule were left as placeholders.",
+            flush=True,
+        )
+        rows, market_name = apply_market_name_guide_connections(rows, connection, now_epoch=generated_at)
+        source_provenance["marketNameGuideConnections"] = market_name
+        print(
+            "Connected placeholder channels to same-market, same-name schedules: "
+            + json_compact(market_name),
             flush=True,
         )
         rows, genre_evidence = apply_live_genre_evidence(rows, connection, now_epoch=generated_at)

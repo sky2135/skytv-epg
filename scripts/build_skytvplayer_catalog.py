@@ -460,6 +460,8 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
         for name in ("posterUrl", "backdropUrl"):
             item["artwork"][name] = metadata.get(name) or item["artwork"][name]
         next_state = {"firstSeenAt": item["firstSeenAt"], "addedAt": item["addedAt"]}
+        if movie and item.get("language") == "und":
+            item.update(_movie_language_fallback(item, sources, verified_external))
         if not movie:
             item.update(classify_series_language(
                 item["title"], item.get("originalLanguage"), sources,
@@ -803,6 +805,33 @@ def home_preview_matches(preview: Any, item: Mapping[str, Any]) -> bool:
     return missing <= LATER_HOME_PREVIEW_FIELDS and all(preview[key] == expected[key] for key in preview)
 
 
+# South Indian films are commonly carried as Hindi dubs in generic Indian
+# categories, so only these originals are trusted there without a suffix.
+_SOUTH_ASIAN_LANGUAGES = frozenset({"hi", "ur", "pa", "bn", "mr", "gu"})
+_SOUTH_ASIAN_CATEGORY = re.compile(
+    r"\b(?:indian?|bollywood|south indian|pakistan|desi|hindi|punjabi|tamil|telugu|"
+    r"malayalam|kannada|bangla|bengali|marathi|urdu)\b", re.I)
+
+
+def _movie_language_fallback(item: Mapping[str, Any], sources: Any, verified: bool) -> dict[str, Any]:
+    """Language for a movie whose provider category names none.
+
+    Uses the same evidence order as series editions: provider audio, then an
+    explicit title suffix such as "(Hindi)", then the verified TMDB original
+    language for a bare title. In a South Asian category a foreign or South
+    Indian original may be a Hindi dub, so it stays unknown there.
+    """
+    result = classify_series_language(item.get("title"), item.get("originalLanguage"), sources,
+                                      metadata_verified=verified)
+    if result["languageSource"] == "unknown":
+        return {}
+    category = (item.get("category") or {}).get("name") or ""
+    if (result["languageSource"] == "verified_original" and _SOUTH_ASIAN_CATEGORY.search(category)
+            and result["language"] not in _SOUTH_ASIAN_LANGUAGES):
+        return {}
+    return {"language": result["language"], "languages": list(result["languages"])}
+
+
 def home_preview(item: Mapping[str, Any]) -> dict:
     keys = ("id", "contentId", "providerStreamId", "providerSeriesId", "title", "category",
             "language", "languages", "genres", "adult", "tmdbId", "artwork", "releaseDate",
@@ -941,7 +970,8 @@ def _priority_series_ids(source: Mapping[str, Any]) -> list[str]:
 def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClient,
           now: str, epg_dir: Path | None = None, fetch_episodes=False,
           max_episode_requests=600, timings: dict | None = None,
-          tmdb_workers: int = 1, series_facts_limit: int = 0) -> dict:
+          tmdb_workers: int = 1, series_facts_limit: int = 0,
+          episode_workers: int = 1, episode_time_budget: float = 90) -> dict:
     build_started = time.monotonic()
     if type(tmdb_workers) is not int or not 1 <= tmdb_workers <= 3:
         raise vod.CatalogBuildError("Metadata worker count must be between 1 and 3.")
@@ -970,7 +1000,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
     # Refreshing three independent episode inventories can overlap their I/O;
     # Catalogue publication remains sequential after bounded enrichment.
     episode_elapsed = {}
-    def refresh_episodes(entry, quota, deadline=90, previous=None):
+    def refresh_episodes(entry, quota, deadline=episode_time_budget, previous=None):
         server_id, source, config = entry
         episode_started = time.monotonic()
         session = requests.Session() if fetch_episodes and config else None
@@ -979,7 +1009,8 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
         try:
             return enrich_series(source, server_id, cache / "episodes", config,
                                  session, max_requests=quota, now=now, deadline_seconds=deadline, previous=previous,
-                                 priority_series_ids=_priority_series_ids(source))
+                                 priority_series_ids=_priority_series_ids(source),
+                                 workers=episode_workers)
         finally:
             episode_elapsed[server_id] = episode_elapsed.get(server_id, 0) + time.monotonic() - episode_started
             if session:
@@ -999,7 +1030,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
         eligible = [position for position, (server_id, _source, config) in enumerate(sources)
                     if config and episode_results[position][1].get("budgetDeferred", 0)
                     and not episode_results[position][1].get("deadlineReached")
-                    and episode_elapsed.get(server_id, 90) < 90]
+                    and episode_elapsed.get(server_id, episode_time_budget) < episode_time_budget]
         for index, position in enumerate(eligible):
             if unused <= 0:
                 break
@@ -1009,7 +1040,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
                 continue
             server_id = sources[position][0]
             episodes, stats = refresh_episodes(sources[position], quota,
-                max(0, 90 - episode_elapsed[server_id]), previous=episode_results[position])
+                max(0, episode_time_budget - episode_elapsed[server_id]), previous=episode_results[position])
             unused -= stats["requests"]
             stats["requests"] += previous["requests"]
             stats["cacheHits"] += previous["cacheHits"]
@@ -1386,6 +1417,10 @@ def main(argv=None):
     parser.add_argument("--now-utc", default="")
     parser.add_argument("--fetch-series-details", action="store_true")
     parser.add_argument("--max-series-requests", type=int, default=600)
+    parser.add_argument("--series-workers", type=int, default=1,
+                        help="Provider episode-list requests in flight at once, per server.")
+    parser.add_argument("--series-seconds", type=float, default=90,
+                        help="Time budget for refreshing episode lists, per server.")
     parser.add_argument("--max-tmdb-requests", type=int, default=1500)
     parser.add_argument("--tmdb-workers", type=int, default=1,
                         help="Parallel metadata groups (1-3); each keeps a fixed fair request quota.")
@@ -1426,7 +1461,9 @@ def main(argv=None):
         validate(args.output_dir, epg_dir=args.epg_dir, expected_servers=selected)
         print("SkyTVPlayer publication verified.")
         return 0
-    if not 0 <= args.max_series_requests <= 5000 or not 0 <= args.max_tmdb_requests <= 20000:
+    if (not 0 <= args.max_series_requests <= 10000 or not 0 <= args.max_tmdb_requests <= 20000
+            or not 1 <= args.series_workers <= 16
+            or not math.isfinite(args.series_seconds) or not 0 <= args.series_seconds <= 600):
         raise vod.CatalogBuildError("App enrichment request budgets are invalid.")
     if backfill_servers:
         if args.cache_dir.resolve() == args.output_dir.resolve() or args.output_dir.resolve() in args.cache_dir.resolve().parents:
@@ -1491,7 +1528,8 @@ def main(argv=None):
         index = build(args.output_dir, args.cache_dir, sources, client,
                       vod.generated_timestamp(args.now_utc), args.epg_dir,
                       args.fetch_series_details, args.max_series_requests, timings=timings,
-                      tmdb_workers=args.tmdb_workers, series_facts_limit=args.series_facts_limit)
+                      tmdb_workers=args.tmdb_workers, series_facts_limit=args.series_facts_limit,
+                      episode_workers=args.series_workers, episode_time_budget=args.series_seconds)
     finally:
         client.close()
     print(f"SkyTVPlayer: published catalogs and Home feeds for {index['serverCount']} servers.")

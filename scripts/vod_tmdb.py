@@ -81,6 +81,36 @@ PROVIDER_BARE_4K_SUFFIX = re.compile(r"\s+4K\s*$", re.I)
 PROVIDER_BARE_YEAR = re.compile(r"\s+((?:19|20)\d{2})\s*$")
 PROVIDER_BARE_LANGUAGE = re.compile(rf"\s+(?:{PROVIDER_LANGUAGE})(?:\s+DUBBED)?\s*$", re.I)
 
+# Movie search queries only (never legacy identity keys or series, whose
+# language editions have their own corroborated lane): further observed
+# provider labels. Short codes count only inside a list ("[Tam, Tel, Hin]").
+MOVIE_LANGUAGE = (
+    rf"{PROVIDER_LANGUAGE}|KANNADA|MALAYALAM|BANGLA|BENGALI|URDU"
+    r"|GUJARATI|BHOJPURI|ODIA|TURKISH|ARABIC|GERMAN|FRENCH|SPANISH|KOREAN|CHINESE"
+    r"|JAPANESE|AFRIKAANS"
+    r"|HNDI|TAMI|TELGUE|TELGU|TEUGU"  # observed misspellings
+)
+MOVIE_LANGUAGE_CODE = r"ENG|HIN|TAM|TEL|MAL|KAN|CHI|BEN|URD|PUN"
+MOVIE_LANGUAGE_LIST = (
+    rf"(?:{MOVIE_LANGUAGE}|{MOVIE_LANGUAGE_CODE})"
+    rf"(?:\s*[+,/&-]\s*(?:{MOVIE_LANGUAGE}|{MOVIE_LANGUAGE_CODE}))+"
+)
+MOVIE_DECORATOR = (
+    rf"(?:{PROVIDER_QUALITY}|(?:{MOVIE_LANGUAGE})(?:\s+DUBBED)?|DUBBED|KIDS|{MOVIE_LANGUAGE_LIST})"
+)
+MOVIE_SUFFIX = re.compile(rf"\s*(?:\[{MOVIE_DECORATOR}\]|\({MOVIE_DECORATOR}\))\s*$", re.I)
+MOVIE_BARE_LANGUAGE = re.compile(rf"\s+(?:{MOVIE_LANGUAGE})(?:\s+DUBBED)?\s*$", re.I)
+# A bare language list or quality label right after a display year:
+# "London Has Fallen (2016) TAMIL-HINDI-ENG", "Joker 2024 HDCAM".
+MOVIE_TAG_AFTER_YEAR = re.compile(
+    rf"((?:19|20)\d{{2}}[\)\]]?)\s*(?:{MOVIE_LANGUAGE_LIST}|{PROVIDER_QUALITY})\s*$", re.I,
+)
+# A stray full stop after a closing bracket: "Abigail (2024) (Hindi).".
+# (A trailing quote is deliberately not equivalent; see the identity tests.)
+MOVIE_TRAILING_JUNK = re.compile(r"(?<=[\)\]])[\s.]+$")
+# Release-style names: "Killer.Rental.2025", "Me.Myself.and.The.Void.2023 HDCAM".
+MOVIE_DOTTED_NAME = re.compile(r"^[^\s.]+(?:\.[^\s.]+){2,}(?=\s|$)")
+
 
 def _text(value: object, limit: int = 300) -> str | None:
     if not isinstance(value, str):
@@ -125,7 +155,8 @@ def _normalized_title(value: object) -> str:
     return " ".join("".join(c if c.isalnum() else " " for c in text if not unicodedata.combining(c)).split())
 
 
-def _title_and_year(item: Mapping[str, Any], *, cleanup: bool = False, kind: str | None = None) -> tuple[str, str | None]:
+def _title_and_year(item: Mapping[str, Any], *, cleanup: bool = False, kind: str | None = None,
+                    movie_query: bool = False) -> tuple[str, str | None]:
     title = _text(item.get("title") or item.get("name")) or ""
     year = None
     for value in (item.get("year"), item.get("releaseDate"), item.get("release_date"), item.get("first_air_date")):
@@ -136,11 +167,19 @@ def _title_and_year(item: Mapping[str, Any], *, cleanup: bool = False, kind: str
     if cleanup:
         title = preprocess_provider_decorations(title, source_year=year, kind=kind)
     title = PROVIDER_PREFIX.sub("", title)
+    suffix_re, bare_language_re = PROVIDER_SUFFIX, PROVIDER_BARE_LANGUAGE
+    if movie_query:
+        suffix_re, bare_language_re = MOVIE_SUFFIX, MOVIE_BARE_LANGUAGE
+        title = MOVIE_TRAILING_JUNK.sub("", title)
+        dotted = MOVIE_DOTTED_NAME.match(title)
+        if dotted and re.search(r"\.(?:19|20)\d{2}$", dotted.group(0)):
+            title = dotted.group(0).replace(".", " ") + title[dotted.end():]
+        title = MOVIE_TAG_AFTER_YEAR.sub(r"\1", title)
     displayed_year = False
     # Each iteration removes a complete known terminal segment. A hard bound
     # keeps malformed/repeated provider decoration from becoming a parser loop.
     for _ in range(12):
-        cleaned = PROVIDER_SUFFIX.sub("", title).strip()
+        cleaned = suffix_re.sub("", title).strip()
         if cleaned and cleaned != title:
             title = cleaned
             continue
@@ -168,7 +207,7 @@ def _title_and_year(item: Mapping[str, Any], *, cleanup: bool = False, kind: str
             continue
         # The observed unwrapped language form is accepted only immediately
         # after a year, never from ordinary title words such as English Vinglish.
-        language = PROVIDER_BARE_LANGUAGE.search(title)
+        language = bare_language_re.search(title)
         without_language = title[:language.start()].strip() if language else title
         bare_year = PROVIDER_BARE_YEAR.search(without_language)
         if bare_year:
@@ -435,7 +474,8 @@ def _cleanup_kind(item, kind):
 def _effective_title_and_year(item, kind, source_title, source_year):
     # Reviewed source-specific identities retain their explicit existing query.
     return ((source_title, source_year) if _reviewed(item, kind)
-            else _title_and_year(item, cleanup=True, kind=_cleanup_kind(item, kind)))
+            else _title_and_year(item, cleanup=True, kind=_cleanup_kind(item, kind),
+                                 movie_query=kind == "movie"))
 
 
 def _provider_title_binding(source_title, source_year, title, year, *, force=False):

@@ -162,6 +162,36 @@ class EpisodeEnrichmentTests(unittest.TestCase):
             self.assertEqual(stats["statusBySeries"], {"1": "available", "2": "pending"})
             self.assertEqual(set(episodes), {"1", "2"})
 
+    def test_parallel_workers_fetch_concurrently_and_respect_the_request_budget(self) -> None:
+        import threading
+        active, peak, lock = [0], [0], threading.Lock()
+        gate = threading.Barrier(3, timeout=5)
+
+        def fetch(*_args, **kwargs):
+            with lock:
+                active[0] += 1
+                peak[0] = max(peak[0], active[0])
+            if kwargs["item_id"] in {"1", "2", "3"}:
+                gate.wait()
+            with lock:
+                active[0] -= 1
+            return detail(f"9{kwargs['item_id']}")
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(vod, "request_panel_json", side_effect=fetch) as request:
+            episodes, stats = series.enrich_series(source("1", "2", "3", "4", "5", "6"), "server_1", Path(folder), CONFIG,
+                                                   object(), max_requests=5, now=NOW, workers=3)
+        self.assertEqual(peak[0], 3)
+        self.assertEqual(request.call_count, 5)
+        self.assertEqual(stats["requests"], 5)
+        self.assertEqual(stats["budgetDeferred"], 1)
+        self.assertEqual(stats["statusBySeries"]["6"], "pending")
+        self.assertEqual(sum(status == "available" for status in stats["statusBySeries"].values()), 5)
+        self.assertEqual(episodes["4"][0]["id"], "94")
+
+    def test_worker_count_is_bounded(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, self.assertRaises(vod.CatalogBuildError):
+            series.enrich_series(source("1"), "server_1", Path(folder), CONFIG, object(), now=NOW, workers=0)
+
     def test_oversized_optional_cache_does_not_discard_fetched_episodes(self) -> None:
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(vod, "request_panel_json", return_value=detail()), mock.patch.object(series, "MAX_CACHE_BYTES", 32):
             cache = Path(folder)
@@ -424,3 +454,25 @@ class EpisodeInventoryFactsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MovieLanguageFallbackTests(unittest.TestCase):
+    def fallback(self, title, category, original, verified=True):
+        import build_skytvplayer_catalog as app
+        item = {"title": title, "category": {"id": "1", "name": category}, "originalLanguage": original}
+        return app._movie_language_fallback(item, [], verified)
+
+    def test_verified_original_language_fills_an_unknown_movie(self) -> None:
+        self.assertEqual(self.fallback("Rocky (1976)", "BLOCKBUSTER", "en"),
+                         {"language": "en", "languages": ["en"]})
+        self.assertEqual(self.fallback("83 (2021)", "INDIAN | 4K", "hi"),
+                         {"language": "hi", "languages": ["hi"]})
+
+    def test_title_suffix_wins_over_the_original_language(self) -> None:
+        self.assertEqual(self.fallback("Jailer (2023) (Hindi)", "INDIAN | GENERAL", "ta"),
+                         {"language": "hi", "languages": ["hi"]})
+
+    def test_possible_dubs_and_unverified_matches_stay_unknown(self) -> None:
+        self.assertEqual(self.fallback("Jailer (2023)", "INDIAN | 4K", "ta"), {})
+        self.assertEqual(self.fallback("Rocky (1976)", "INDIAN | GENERAL", "en"), {})
+        self.assertEqual(self.fallback("Rocky (1976)", "BLOCKBUSTER", "en", verified=False), {})
