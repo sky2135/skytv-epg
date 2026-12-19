@@ -69,12 +69,17 @@ SEARCH_RESCUE_POLICY = 1
 # works is originally in.
 DOMINANT_MATCH_MIN_VOTES = 20
 DOMINANT_MATCH_RATIO = 10
-# When the provider says the copy is in a language (title label or category)
+# When the provider's title labels the copy with a language, e.g. "(Telugu)",
 # and the chosen work was made in another one, the copy is a dub. Dubs exist
 # for widely seen works, so the refinement lanes accept a different original
 # language only from DUBBED_WORK_MIN_VOTES TMDB votes up. Below that, the
 # provider's film is usually a local work TMDB lacks (e.g. a Telugu "Mary").
+# Indian films are routinely dubbed between Indian languages, so those count
+# as one family. Only title labels count: they are part of the identity cache
+# key, while category languages are not, and a category-based refusal would
+# then decide other copies of the same title.
 DUBBED_WORK_MIN_VOTES = 500
+DUBBING_FAMILY = frozenset({"hi", "ur", "pa", "bn", "mr", "gu", "ta", "te", "kn", "ml", "or", "as"})
 UNMATCHED_PASSTHROUGH_POLICY = 1
 PASSTHROUGH_REASONS = frozenset({"missing_identity", "no_search_results", "title_mismatch",
                                  "year_mismatch", "ambiguous_title_year", "alias_candidate_limit"})
@@ -632,18 +637,14 @@ def _id_loose_title_identity_matches(proof, title, year, identifier) -> bool:
 
 
 def _expected_languages(item: Mapping[str, Any]) -> set[str]:
-    """Languages the provider gives for its copy: title labels plus category languages."""
-    expected = _labelled_languages(_text(item.get("title") or item.get("name")))
-    languages = item.get("languages")
-    if isinstance(languages, (list, tuple)):
-        expected.update(language for language in languages[:8]
-                        if isinstance(language, str) and re.fullmatch(r"[a-z]{2}", language))
-    return expected - {"und", "mul"}
+    """Languages the provider's title labels give for its copy (see DUBBED_WORK_MIN_VOTES)."""
+    return _labelled_languages(_text(item.get("title") or item.get("name")))
 
 
 def _plausible_language(expected: set[str], original_language: str | None, votes: int) -> bool:
     """Whether a work can be the provider's copy given its language (see DUBBED_WORK_MIN_VOTES)."""
-    return not expected or original_language in expected or votes >= DUBBED_WORK_MIN_VOTES
+    return (not expected or original_language in expected or votes >= DUBBED_WORK_MIN_VOTES
+            or (original_language in DUBBING_FAMILY and bool(expected & DUBBING_FAMILY)))
 
 
 def _dominant_match(popularity: Mapping[str, tuple[int, str | None]], source_title: str | None,

@@ -263,7 +263,7 @@ class TmdbEnrichmentTests(unittest.TestCase):
                 {"id": 102, "title": "MARY", "release_date": "2024-02-01", "vote_count": 0, "original_language": "en"}]}
         details = {**movie_details(101), "title": "Mary", "original_title": "Mary", "release_date": "2024-01-01"}
         for item, name in (({"title": "Mary (2024) (Telugu)"}, "Mary"),
-                           ({"title": "Maryam (2024)", "languages": ["te"]}, "Maryam")):
+                           ({"title": "Maryam (2024) (Tamil)"}, "Maryam")):
             with self.subTest(item=item):
                 same = search(215)
                 for result in same["results"]:
@@ -283,6 +283,11 @@ class TmdbEnrichmentTests(unittest.TestCase):
         client = self.rescue_client(FakeResponse(empty), FakeResponse(yearless))
         self.assertEqual(client.enrich({"title": "Pournami Nights (2020) (Malayalam)"}, "movie")["matchStatus"],
                          "no_match")
+        family = {"page": 1, "total_pages": 1, "total_results": 1, "results": [
+            {"id": 102, "title": "Yugantha", "release_date": "2006-01-01", "vote_count": 0, "original_language": "ta"}]}
+        details = {**movie_details(102), "title": "Yugantha", "original_title": "Yugantha", "release_date": "2006-01-01"}
+        client = self.rescue_client(FakeResponse(empty), FakeResponse(family), FakeResponse(details))
+        self.assertEqual(client.enrich({"title": "Yugantha (2007) (Kannada)"}, "movie")["tmdbId"], "102")
 
     def test_search_rescue_proof_is_bound_to_the_provider_year_and_loose_title(self):
         proof = {"names": ["mosley it s complicated"], "year": "2021", "sourceYear": "2020", "searchRescuePolicy": 1}
