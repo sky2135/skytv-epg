@@ -281,7 +281,8 @@ class CricketGroupConnectionsTest(unittest.TestCase):
         self.assertEqual(main.candidate_ids, ("Willow.Cricket.HD.us2",))
         self.assertEqual(xtra.candidate_ids, ("Willow.2.Xtra.us2",))
         self.assertEqual((main.country, main.epg_feed), ("US", "US2"))
-        for name in ["Willow", "US: Willow Cricket HD", "CRI: Willow Sports"]:
+        for name in ["Willow", "US: Willow Cricket HD", "CRI: Willow Sports",
+                     "CRIC || WILLOW SPORTS Cricbuzz ᴴᴰ", "Willow by Cricbuzz"]:
             self.assertEqual(reviewed_connection(name), main, name)
         for name in ["Willow Xtra", "US: Willow Cricket Extra", "CRIC || WILLOW XTRA FHD"]:
             self.assertEqual(reviewed_connection(name), xtra, name)
@@ -290,7 +291,7 @@ class CricketGroupConnectionsTest(unittest.TestCase):
         for name, category, countries in [
             ("IN | WILLOW CRICKET HD", "IN/PK | Sports", ()), ("UK - WILLOW 01 UHD", "", ()),
             ("Willow Cricket", "", ["IN"]), ("Willow 3", "", ()), ("Willow Sports +1", "", ()),
-            ("Willow Cricket: England vs India", "", ()),
+            ("Willow Cricket: England vs India", "", ()), ("Willow Xtra Cricbuzz", "", ()),
         ]:
             self.assertIsNone(reviewed_connection(name, category, countries), name)
 
