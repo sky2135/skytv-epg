@@ -12,6 +12,7 @@ on:
           - vod_evidence
           - vod_identity_coverage
           - vod_recent_samples
+          - vod_detail_fields
           - cricket_mapping
         default: live
 
@@ -63,6 +64,12 @@ jobs:
             mkdir -p .build/vod-recent-samples
             timeout --signal=TERM --kill-after=10s 8m python -u scripts/diagnose_vod_recent_samples.py \
               --output .build/vod-recent-samples/report.json
+          elif [[ "$DIAGNOSTIC_MODE" == "vod_detail_fields" ]]; then
+            # Counts only: safe for this public log.
+            insecure=()
+            if [[ "${ALLOW_INSECURE_PANEL_HTTP,,}" == "true" ]]; then insecure=(--allow-insecure-http); fi
+            timeout --signal=TERM --kill-after=10s 6m python -u scripts/diagnose_vod_detail_fields.py \
+              --per-kind 40 "${insecure[@]}"
           elif [[ "$DIAGNOSTIC_MODE" == "live" ]]; then
             python -u scripts/diagnose_provider_transport.py
           elif [[ "$DIAGNOSTIC_MODE" == "native_epg" ]]; then
