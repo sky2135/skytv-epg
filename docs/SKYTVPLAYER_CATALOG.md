@@ -104,8 +104,9 @@ playback URL with the prefixed `contentId`.
 
 Provider facts remain available when external enrichment has no confident
 match. Unknown adult status stays `null`. Unknown language stays `und`.
-Original language and provider edition classification remain separate facts;
-country or server market alone is not language evidence.
+Original language and provider edition classification remain separate facts.
+A market tag or market name in a category, or a title code a provider uses on
+most titles, is language evidence (see "Provider language conventions" below).
 
 Supplied TMDB IDs are hints. Title and year must independently corroborate both
 new responses and cache entries before external metadata is published. Cache
@@ -142,6 +143,35 @@ Hindi original under this convention. The original display title and category
 remain unchanged. Naming-based classification is not a probe of playable audio
 tracks; the app must not invent additional language options from it. Movie
 language classification is unchanged by these series rules.
+
+### Provider language conventions
+
+`scripts/category_language.py` reads each provider's own conventions in one
+pass, without naming any provider. Between steps 2 and 4 above (and for movies
+whose category names no language word) it uses, in this order:
+
+1. A short code in front of titles (`DE - Avatar`, `AR - Lingaa`, `TM - Jailer`)
+   when the provider puts one on at least 30% of titles. Each code is learned
+   from the categories it appears in, a standard language code or market
+   abbreviation, an abbreviation of a language name checked against the
+   titles' verified original languages (`TM` Tamil, `MA` Malayalam), or a
+   clearly dominant verified original language (`IN` Hindi).
+2. A tag in the category name: `[DE]`, `(FR)`, `AR |`, `| NL`, `ENG`, `LAT`,
+   `QC`. A provider that writes any language-only tag (`EN`) reads `AR` as
+   Arabic; one that writes only country tags (`MX`, `CL`, `PE`) reads it as
+   Argentina. `UK` is the United Kingdom.
+3. A single-language market name (`GERMANY`, `DANMARK`, `SOMALIA`).
+4. The writing system of the category name (Arabic, Thai, Hebrew, Greek,
+   Korean, Japanese, Indian scripts; Persian and Urdu letters are told apart).
+
+The category's language then combines with the verified original language:
+dubbing markets (German, French, Spanish, Italian, Polish, Indian languages
+...) and `DUB`/`مدبلج` labels publish the local language; English-market
+catalogues keep the original; subtitling markets (Dutch, Nordic, Greek, Arabic
+...) and `SUB`/`مترجم` labels publish both. Series take `provider_audio` (one
+language) or `provider_multilingual` (two), never a complete list. Codes and
+tags for languages the app cannot show yet (`BG`, `AL`, `EXYU`) stay `und`
+and are printed by the build as the queue for an assisted second stage.
 
 The eight added full-series fields are:
 
