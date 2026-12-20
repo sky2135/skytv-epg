@@ -2081,7 +2081,56 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--allow-insecure-http", action="store_true")
     parser.add_argument("--now-utc", default="")
+    parser.add_argument(
+        "--fallback-dir", type=Path,
+        help=("Private directory of each server's last good inventory. A server that "
+              "cannot be downloaded reuses it (bounded by --fallback-max-age-hours) so "
+              "the other servers still publish; fresh downloads refresh it."),
+    )
+    parser.add_argument("--fallback-max-age-hours", type=float, default=72.0)
     return parser
+
+
+def _fetch_with_fallback(session, configs, fallback_dir, *, fetch_details, max_age_hours):
+    """Download every server, reusing a bounded last-good inventory for failures.
+
+    At least one server must answer live: an outage of every provider (or of
+    this runner's network) still refuses publication rather than republish
+    only old inventories.
+    """
+    import private_vod_fallback as fallback
+
+    if not 0 < max_age_hours <= 14 * 24:
+        raise CatalogBuildError("--fallback-max-age-hours must be between 0 and 336.")
+    sources, reused = [], []
+    for config in configs:
+        account = fallback.account_binding(config.server_id, config.base_url, config.username)
+        try:
+            source = fetch_live_inputs(session, config, fetch_details=fetch_details)
+        except (CatalogBuildError, requests.RequestException) as error:
+            saved = fallback.load_bundle(fallback_dir, config.server_id, account,
+                                         max_age_seconds=max_age_hours * 3600)
+            if saved is None:
+                raise
+            raw, age = saved
+            source = json.loads(raw)
+            if not isinstance(source, Mapping):
+                raise
+            # Transport errors can quote a credentialed URL; print only the class.
+            reason = str(error) if isinstance(error, CatalogBuildError) else type(error).__name__
+            reused.append((config.server_id, age))
+            print(f"::warning::{config.server_id}: provider unavailable ({reason}); "
+                  f"reusing its last good inventory from {age / 3600:.1f} hours ago.", file=sys.stderr)
+        else:
+            try:
+                fallback.save_bundle(fallback_dir, config.server_id, _json_bytes(source), account)
+            except (OSError, ValueError) as error:
+                print(f"::warning::{config.server_id}: could not keep a fallback inventory ({type(error).__name__}).",
+                      file=sys.stderr)
+        sources.append((config.server_id, source, config))
+    if len(reused) == len(sources):
+        raise CatalogBuildError("No provider answered live; refusing to publish only old inventories.")
+    return sources, reused
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -2129,14 +2178,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         session = requests.Session()
         session.trust_env = False
         try:
-            for server_id in normalized_servers:
-                config = load_server_config(
-                    server_id, allow_insecure_http=args.allow_insecure_http
-                )
-                source = fetch_live_inputs(
-                    session, config, fetch_details=args.fetch_details
-                )
-                sources.append((server_id, source, config))
+            configs = [
+                load_server_config(server_id, allow_insecure_http=args.allow_insecure_http)
+                for server_id in normalized_servers
+            ]
+            if args.fallback_dir is not None:
+                sources, reused = _fetch_with_fallback(
+                    session, configs, args.fallback_dir,
+                    fetch_details=args.fetch_details, max_age_hours=args.fallback_max_age_hours)
+                summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+                if reused and summary_path:
+                    with open(summary_path, "a", encoding="utf-8") as handle:
+                        for server_id, age in reused:
+                            handle.write(f"- {server_id}: provider unavailable; published its last good "
+                                         f"inventory from {age / 3600:.1f} hours ago.\n")
+            else:
+                for config in configs:
+                    source = fetch_live_inputs(
+                        session, config, fetch_details=args.fetch_details
+                    )
+                    sources.append((config.server_id, source, config))
         finally:
             session.close()
     if args.snapshot_dir is not None:

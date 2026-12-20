@@ -82,6 +82,24 @@ jobs:
           SKYTV_CHANNEL_REGISTRY_DIR: ""
         run: python -m unittest discover -s tests -v
 
+      - name: Restore encrypted last-good provider inventories
+        continue-on-error: true
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .build/vod-provider-fallback.enc
+          key: private-vod-fallback-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            private-vod-fallback-v1-${{ runner.os }}-
+
+      - name: Open last-good provider inventories
+        continue-on-error: true
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+        run: >-
+          python scripts/private_vod_fallback.py restore
+          --directory "${{ runner.temp }}/skytv-vod-fallback"
+          --file .build/vod-provider-fallback.enc
+
       - name: Fetch and validate all provider VOD inventories
         shell: bash
         env:
@@ -100,12 +118,40 @@ jobs:
             python -u scripts/build_vod_catalogs.py
               --output-dir .build/vod-catalogs/public/VOD
               --snapshot-dir .build/vod-inputs
+              --fallback-dir "${RUNNER_TEMP}/skytv-vod-fallback"
+              --fallback-max-age-hours 72
           )
           if [[ "${ALLOW_INSECURE_PANEL_HTTP,,}" == "true" ]]; then
             vod_command+=(--allow-insecure-http)
             echo "::warning::Provider VOD credentials may be sent over unencrypted HTTP."
           fi
           timeout --signal=TERM --kill-after=30s 15m "${vod_command[@]}"
+
+      - name: Seal last-good provider inventories
+        id: vod_fallback_seal
+        if: always()
+        continue-on-error: true
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+        run: |
+          python - <<'PY'
+          import os, sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          from private_vod_fallback import seal
+          ready = seal(Path(os.environ['RUNNER_TEMP']) / 'skytv-vod-fallback', Path('.build/vod-provider-fallback.enc'))
+          with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+              handle.write('ready=' + str(ready).lower() + '\n')
+          print('Private VOD fallback sealed.' if ready else 'Private VOD fallback unavailable.')
+          PY
+
+      - name: Save encrypted last-good provider inventories
+        if: ${{ always() && steps.vod_fallback_seal.outputs.ready == 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .build/vod-provider-fallback.enc
+          key: private-vod-fallback-v1-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Install prepared movie and series catalogs
         shell: bash
