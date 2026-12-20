@@ -1,0 +1,178 @@
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+from category_language import (  # noqa: E402
+    CategoryLanguageResolver, ProviderLanguageProfile, unresolved_tags,
+)
+import build_skytvplayer_catalog as app  # noqa: E402
+
+# Real category names seen on three providers (Dec 2026).
+TAGGED = [
+    "VOD - NEW ADDED [EN]", "VOD - GERMANY 1990-2023 [DE]", "VOD - GREECE [GR]",
+    "VOD - DANMARK [DK]", "VOD - IRAN [IR]", "VOD - SHAHID-VIP [AR]", "VOD - ALBANIA [AL]",
+    "VOD - BULGARIA FILM [BG]", "VOD - NETFLIX [MULTISUB]", "SRS - QUEBEC SERIES [QC]",
+    "VOD - LEKTOR / DUBBING / NAPISY [PL]", "VOD - أفلام عربية", "مسلسلات تركيه مدبلج",
+    "مسلسلات تركيه مترجم", "VOD - SOMALIA", "VOD - GERMANY ANIME", "SRS - POLISH",
+    "VOD - INDIA",
+]
+
+
+def codes(result):
+    return None if result is None else (result.codes, result.mode, result.source)
+
+
+class CategoryNameTests(unittest.TestCase):
+    def setUp(self):
+        self.resolver = CategoryLanguageResolver(TAGGED)
+
+    def test_bracket_tags_name_languages_and_markets(self):
+        for name, expected in (
+            ("VOD - NEW ADDED [EN]", ("en",)), ("VOD - GERMANY 1990-2023 [DE]", ("de",)),
+            ("VOD - GREECE [GR]", ("el",)), ("VOD - DANMARK [DK]", ("da",)),
+            ("VOD - IRAN [IR]", ("fa",)), ("SRS - QUEBEC SERIES [QC]", ("fr",)),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(self.resolver.resolve(name).codes, expected)
+
+    def test_ar_is_arabic_for_a_provider_that_writes_language_tags(self):
+        self.assertEqual(codes(self.resolver.resolve("VOD - SHAHID-VIP [AR]")), (("ar",), "market", "tag"))
+
+    def test_ar_is_argentina_for_a_provider_that_only_writes_countries(self):
+        resolver = CategoryLanguageResolver(["MX | Cine", "CO | Novelas", "CL | Series", "PE | Cine", "AR | Futbol"])
+        self.assertTrue(resolver.country_convention)
+        self.assertEqual(resolver.resolve("AR | Futbol").codes, ("es",))
+
+    def test_prefix_and_suffix_tags_need_capitals_and_a_separator(self):
+        resolver = CategoryLanguageResolver()
+        self.assertEqual(resolver.resolve("DE | Kino").codes, ("de",))
+        self.assertEqual(resolver.resolve("Kino | NL").codes, ("nl",))
+        self.assertEqual(resolver.resolve("UK | Drama").codes, ("en",))
+        self.assertIsNone(resolver.resolve("AT-X"))  # a Japanese channel, not Austria
+        self.assertIsNone(resolver.resolve("De | kino".replace("De", "Dune")))
+        self.assertIsNone(resolver.resolve("[Kids] Cartoons"))
+
+    def test_unsupported_or_regional_tags_stay_unknown_and_are_reported(self):
+        for name in ("VOD - ALBANIA [AL]", "VOD - BULGARIA FILM [BG]", "VOD - NETFLIX [MULTISUB]",
+                     "VOD - FILMOVI [EXYU]"):
+            with self.subTest(name=name):
+                self.assertIsNone(self.resolver.resolve(name))
+        self.assertIn("VOD - BULGARIA FILM [BG]", unresolved_tags(TAGGED))
+
+    def test_language_words_are_left_to_the_catalog_builder(self):
+        self.assertIsNone(self.resolver.resolve("SRS - POLISH"))
+        self.assertIsNone(self.resolver.resolve("ENGLISH | NETFLIX"))
+        self.assertIsNone(self.resolver.resolve("TURKISH SERIES SUB [EN]"))
+
+    def test_market_words_and_script(self):
+        self.assertEqual(codes(self.resolver.resolve("VOD - SOMALIA")), (("so",), "market", "market"))
+        self.assertEqual(self.resolver.resolve("VOD - GERMANY ANIME").codes, ("de",))
+        self.assertEqual(codes(self.resolver.resolve("VOD - أفلام عربية")), (("ar",), "market", "script"))
+        self.assertEqual(self.resolver.resolve("ภาพยนตร์ไทย").codes, ("th",))
+        self.assertEqual(self.resolver.resolve("فیلم ایرانی").codes, ("fa",))
+        self.assertIsNone(self.resolver.resolve("VOD - INDIA"))  # many languages
+
+    def test_dub_and_subtitle_words(self):
+        self.assertEqual(self.resolver.resolve("مسلسلات تركيه مدبلج").mode, "dub")
+        self.assertEqual(self.resolver.resolve("مسلسلات تركيه مترجم").mode, "sub")
+        self.assertEqual(self.resolver.resolve("VOD - LEKTOR / DUBBING / NAPISY [PL]").mode, "mixed")
+
+
+class CombineTests(unittest.TestCase):
+    def resolve(self, name):
+        return CategoryLanguageResolver(TAGGED).resolve(name)
+
+    def test_dubbing_market_replaces_original(self):
+        self.assertEqual(self.resolve("VOD - GERMANY 1990-2023 [DE]").combine("en"), ["de"])
+
+    def test_english_market_keeps_original_audio(self):
+        self.assertEqual(self.resolve("VOD - NEW ADDED [EN]").combine("ar"), ["ar"])
+        self.assertEqual(self.resolve("VOD - NEW ADDED [EN]").combine(None), ["en"])
+
+    def test_subtitling_market_publishes_both(self):
+        self.assertEqual(self.resolve("VOD - DANMARK [DK]").combine("en"), ["en", "da"])
+        self.assertEqual(self.resolve("VOD - أفلام عربية").combine("en"), ["en", "ar"])
+        self.assertEqual(self.resolve("VOD - أفلام عربية").combine("ar"), ["ar"])
+
+    def test_explicit_dub_and_subtitle_labels(self):
+        self.assertEqual(self.resolve("مسلسلات تركيه مدبلج").combine("tr"), ["ar"])
+        self.assertEqual(self.resolve("مسلسلات تركيه مترجم").combine("tr"), ["tr", "ar"])
+        self.assertEqual(self.resolve("VOD - LEKTOR / DUBBING / NAPISY [PL]").combine("en"), ["en", "pl"])
+
+
+def observations(prefix, category, originals, count=40):
+    return [(f"{prefix} - Title {index}", category, originals[index % len(originals)])
+            for index in range(count)]
+
+
+class TitleCodeTests(unittest.TestCase):
+    def profile(self):
+        items = (observations("DE", "VOD - GERMANY 1990-2023 [DE]", ["en"])
+                 + observations("GR", "VOD - GREECE [GR]", ["en", "el"])
+                 + observations("AR", "VOD - أفلام عربية", ["ar", None])
+                 + observations("TM", "VOD - INDIA", ["ta", "ta", "te", "en"])
+                 + observations("MA", "VOD - INDIA", ["ml", "ml", "ta", "en"])
+                 + observations("IN", "VOD - INDIA", ["hi"] * 8 + ["en", "ta"])
+                 + observations("BG", "VOD - BULGARIA FILM [BG]", ["en"])
+                 + observations("NF", "VOD - NETFLIX [MULTISUB]", ["en", "ko", "es"]))
+        return ProviderLanguageProfile(TAGGED, items)
+
+    def test_codes_are_learned_from_the_providers_own_evidence(self):
+        profile = self.profile()
+        self.assertTrue(profile.uses_title_codes)
+        self.assertEqual({code: profile.title_codes[code] for code in ("de", "gr", "ar", "tm", "ma", "in", "bg", "nf")},
+                         {"de": "de", "gr": "el", "ar": "ar", "tm": "ta", "ma": "ml", "in": "hi",
+                          "bg": None, "nf": None})
+        self.assertEqual(profile.unresolved()["titleCodes"], [("BG", 40), ("NF", 40)])
+
+    def test_a_title_code_beats_its_category(self):
+        profile = self.profile()
+        evidence = profile.resolve("AR - Some Film", "VOD - NEW ADDED [EN]")
+        self.assertEqual((evidence.codes, evidence.source), (("ar",), "title_tag"))
+        self.assertEqual(profile.resolve("TM - Jailer", "VOD - INDIA").combine("en"), ["ta"])
+        self.assertEqual(profile.resolve("NF - Squid Game", "VOD - NETFLIX [MULTISUB]"), None)
+
+    def test_providers_without_title_codes_never_read_title_words(self):
+        items = [("DUNE - Part Two", "Movies", "en"), ("SAW - X", "Movies", "en")] + [
+            (f"Film {index}", "Movies", "en") for index in range(60)]
+        profile = ProviderLanguageProfile(["Movies"], items)
+        self.assertFalse(profile.uses_title_codes)
+        self.assertIsNone(profile.resolve("DUNE - Part Two", "Movies"))
+
+
+class CatalogIntegrationTests(unittest.TestCase):
+    def test_movies_and_series_take_profile_languages_below_explicit_labels(self):
+        def movie(title, category, original):
+            return {"title": title, "category": {"name": category}, "language": "und",
+                    "languages": ["und"], "originalLanguage": original}
+
+        dubbed = movie("Avatar", "VOD - GERMANY 1990-2023 [DE]", "en")
+        suffixed = movie("Avatar (Hindi)", "VOD - GERMANY 1990-2023 [DE]", "en")
+        worded = dict(movie("Avatar", "ENGLISH | NETFLIX", "en"), language="en", languages=["en"])
+        app.apply_provider_languages([(dubbed, [], True, False), (suffixed, [], True, False),
+                                      (worded, [], True, True)], TAGGED, True)
+        self.assertEqual(dubbed["languages"], ["de"])
+        self.assertEqual(suffixed["languages"], ["hi"])
+        self.assertEqual(worded["languages"], ["en"])
+
+        series = {"title": "Derry Girls", "category": {"name": "VOD - DANMARK [DK]"},
+                  "language": "und", "languages": ["und"], "originalLanguage": "en"}
+        app.apply_provider_languages([(series, [], True, False)], TAGGED, False)
+        self.assertEqual(series["language"], "mul")
+        self.assertEqual(series["languages"], ["en", "da"])
+        self.assertTrue(series["isMultilingual"])
+        self.assertFalse(series["languageListComplete"])
+        self.assertEqual(series["languageSource"], "provider_multilingual")
+        app.validate_series_metadata(dict(series, originalPlatforms=[], airedEpisodeCount=None,
+                                          serverEpisodeCount=None, episodeInventoryComplete=False,
+                                          episodeInventoryCheckedAt=None))
+
+
+if __name__ == "__main__":
+    unittest.main()

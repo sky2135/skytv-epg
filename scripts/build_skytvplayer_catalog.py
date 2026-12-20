@@ -26,6 +26,7 @@ from vod_tmdb import (TmdbClient, _date as tmdb_date, _enrichment_identity, _pro
                       unmatched_passthrough_fingerprint)
 from vod_series import enrich_series
 from vod_series_language import classify_series_language
+from category_language import ProviderLanguageProfile
 from vod_reviewed_corrections import apply_reviewed_correction, correction_for
 from vod_resolution_queue import ResolutionQueue
 from vod_provider_evidence import MovieEvidenceCollector
@@ -393,6 +394,13 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
     normalized.sort(key=lambda item: (
         priorities[item["id"]] if priorities is not None else priority(item, kind),
         vod._sort_item_id(item)))
+    category_names = []
+    for key in ("get_vod_categories", "get_series_categories"):
+        try:
+            category_names.extend(vod.categories_by_id(source.get(key, []), key).values())
+        except vod.CatalogBuildError:
+            pass
+    pending_languages = []
     for base in normalized:
         provider_id = base["id"]
         content_id = f"{server_id}:{kind}:{provider_id}"
@@ -460,13 +468,13 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
         for name in ("posterUrl", "backdropUrl"):
             item["artwork"][name] = metadata.get(name) or item["artwork"][name]
         next_state = {"firstSeenAt": item["firstSeenAt"], "addedAt": item["addedAt"]}
-        if movie and item.get("language") == "und":
-            item.update(_movie_language_fallback(item, sources, verified_external))
+        # Languages are settled after the loop, once the provider's own
+        # title-code and category conventions have been learned in one pass.
+        language_verified = verified_external or bool(
+            not movie and correction and correction["metadata"].get("originalLanguage"))
+        pending_languages.append((item, sources, language_verified,
+                                  movie and item.get("language") != "und"))
         if not movie:
-            item.update(classify_series_language(
-                item["title"], item.get("originalLanguage"), sources,
-                metadata_verified=verified_external or bool(correction and correction["metadata"].get("originalLanguage")),
-            ))
             item["originalPlatforms"] = list(metadata.get("originalPlatforms") or []) if verified_external else []
             item["airedEpisodeCount"] = metadata.get("airedEpisodeCount") if verified_external else None
             # Air dates describe the work, not provider inventory. An expired
@@ -498,8 +506,32 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
         state["items"][content_id] = next_state
         vod.ensure_no_secret_reflection(item, config)
         result.append(item)
+    profile = apply_provider_languages(pending_languages, category_names, movie)
+    unresolved = profile.unresolved()
+    if unresolved["titleCodes"] or unresolved["categories"]:
+        # The queue for the assisted second stage; nothing is guessed here.
+        print(f"{server_id} {kind}: language not found for title codes "
+              f"{unresolved['titleCodes'][:20]} and categories {unresolved['categories'][:20]}",
+              file=sys.stderr)
     result.sort(key=vod._sort_item_id)
     return result
+
+
+def apply_provider_languages(pending, category_names, movie: bool) -> ProviderLanguageProfile:
+    """Set each item's language from one learned provider profile."""
+    profile = ProviderLanguageProfile(category_names, (
+        (item.get("title"), (item.get("category") or {}).get("name"),
+         item.get("originalLanguage") if verified else None)
+        for item, _sources, verified, _known in pending))
+    for item, sources, verified, known in pending:
+        if movie and known:
+            continue  # A language word in the category or a provider field already decided.
+        evidence = profile.resolve(item.get("title"), (item.get("category") or {}).get("name"))
+        if movie:
+            item.update(_movie_language_fallback(item, sources, verified, evidence))
+        else:
+            item.update(_series_language(item, sources, evidence, verified))
+    return profile
 
 
 def backfill_release_dates(sources: Sequence[tuple[str, Mapping[str, Any]]],
@@ -813,16 +845,45 @@ _SOUTH_ASIAN_CATEGORY = re.compile(
     r"malayalam|kannada|bangla|bengali|marathi|urdu)\b", re.I)
 
 
-def _movie_language_fallback(item: Mapping[str, Any], sources: Any, verified: bool) -> dict[str, Any]:
-    """Language for a movie whose provider category names none.
+_EXPLICIT_LANGUAGE_SOURCES = frozenset({"provider_audio", "title_suffix", "provider_multilingual"})
+
+
+def _category_languages(result: Mapping[str, Any], category_language) -> list[str] | None:
+    """Category tag/market/script evidence, below explicit audio and title labels."""
+    if category_language is None or result["languageSource"] in _EXPLICIT_LANGUAGE_SOURCES:
+        return None
+    original = result["language"] if result["languageSource"] == "verified_original" else None
+    return category_language.combine(original)
+
+
+def _series_language(item: Mapping[str, Any], sources: Any, category_language, verified: bool) -> dict[str, Any]:
+    result = classify_series_language(item["title"], item.get("originalLanguage"), sources,
+                                      metadata_verified=verified)
+    codes = _category_languages(result, category_language)
+    if codes is None:
+        return result
+    # The app accepts only its known evidence labels: a category is the
+    # provider's own statement about the edition, never a complete track list.
+    return {"language": "mul" if len(codes) > 1 else codes[0], "languages": codes,
+            "isMultilingual": len(codes) > 1, "languageListComplete": False,
+            "languageSource": "provider_multilingual" if len(codes) > 1 else "provider_audio"}
+
+
+def _movie_language_fallback(item: Mapping[str, Any], sources: Any, verified: bool,
+                             category_language=None) -> dict[str, Any]:
+    """Language for a movie whose provider category names no language word.
 
     Uses the same evidence order as series editions: provider audio, then an
-    explicit title suffix such as "(Hindi)", then the verified TMDB original
+    explicit title suffix such as "(Hindi)", then a category tag, market or
+    script ("[DE]", "GERMANY", Arabic script), then the verified TMDB original
     language for a bare title. In a South Asian category a foreign or South
     Indian original may be a Hindi dub, so it stays unknown there.
     """
     result = classify_series_language(item.get("title"), item.get("originalLanguage"), sources,
                                       metadata_verified=verified)
+    codes = _category_languages(result, category_language)
+    if codes is not None:
+        return {"language": "mul" if len(codes) > 1 else codes[0], "languages": codes}
     if result["languageSource"] == "unknown":
         return {}
     category = (item.get("category") or {}).get("name") or ""
