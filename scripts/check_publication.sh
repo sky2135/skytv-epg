@@ -31,6 +31,7 @@ if [[ "$component" != live ]]; then
   "${app_check[@]}"
   # Optional remains compatible when absent; every advertised graph is strict.
   python scripts/series_resume_publication.py validate --app-dir public/skytvplayer
+  python scripts/opensubtitles_links.py validate --output-dir public/skytvplayer
 fi
 while IFS= read -r -d '' file; do gzip -t "$file"; done < <(find public -type f -name '*.gz' -print0)
 PUBLICATION_COMPONENT="$component" python - <<'PY'
