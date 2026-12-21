@@ -251,6 +251,21 @@ jobs:
           Path('.build/resume-public').rename('public')
           PY
 
+      - name: Restore English subtitle links
+        continue-on-error: true
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .build/subtitle-links
+          key: opensubtitles-links-v1-read-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            opensubtitles-links-v1-
+
+      - name: Publish English subtitle links
+        # Optional feed: a failure drops it instead of blocking the catalogue.
+        run: |
+          python scripts/opensubtitles_links.py publish --cache .build/subtitle-links/links.json --output-dir public/skytvplayer \
+            || { echo '::warning::English subtitle links were not published.'; rm -rf public/skytvplayer/subtitles; }
+
       - name: Trace selected Server 3 source fields without retaining raw data
         env:
           SERVER_3_BASE_URL: ${{ secrets.SERVER_3_BASE_URL }}
