@@ -179,6 +179,60 @@ class BuilderLaneTests(unittest.TestCase):
         self.assertEqual(stats["connectedRows"], 3)
 
 
+class NewProviderTests(unittest.TestCase):
+    """Things a first look at a new provider's list got wrong."""
+
+    AFRICA = ("Trace Africa", "Novelas TV", "Sunu Yeuf", "Vox Africa", "Cherifla TV", "Nollywood TV",
+              "Africa 24", "Canal2", "RTG", "ORTM")
+    ARAB = ("Rotana Drama", "Nour Mariam", "Al Sharqiya", "Dubai One", "Syria Drama", "Iqraa TV",
+            "Al Jadeed", "Oman TV", "Saudi Sunnah")
+    CATALOG = [*CATALOG,
+        "beIN_SPORTS1_DIGITAL_Mono_AR.bein", "beIN_SPORTS1_ENGLISH_Digital_Mono_AR.bein",
+        *(f"{name.replace(' ', '.')}.fr" for name in AFRICA),
+        *(f"{name.replace(' ', '.')}.ae" for name in ARAB),
+        "Cartoon.Network.ie", "Cartoon.Network.uk", "HUM.EUROPE.uk", "America.TV.us2", "America.TV.ar",
+        "Takbeer.TV.uk", "Takbeer.TV.be", "OBN.ba", "Hayat.ba", "Bahrain.TV.ae", "Omroep.Gelderland.nl",
+    ]
+
+    def guide(self, name, category, rows=()):
+        learned = profile.ListProfile(
+            [*rows, (name, category)], profile.GuideCatalog.from_ids(self.CATALOG))
+        return learned.candidates(learned.read(name, category))[:1]
+
+    def test_bein_schedules_and_ball_letters(self):
+        rows = [(f"AR: {name}", "AR| GENERAL") for name in self.ARAB]
+        self.assertEqual(self.guide("AR: BEIN SP\u26bdRTS 1 HD", "AR| BEIN SPORTS", rows),
+                         ("beIN_SPORTS1_DIGITAL_Mono_AR.bein",))
+        self.assertEqual(self.guide("AR: BEIN SPORTS 1 ENGLISH", "AR| BEIN SPORTS", rows),
+                         ("beIN_SPORTS1_ENGLISH_Digital_Mono_AR.bein",))
+
+    def test_a_category_that_spells_out_a_code_defines_it(self):
+        self.assertEqual(self.guide("BH: OBN", "BH| BOSNIA"), ("OBN.ba",))
+
+    def test_country_without_a_feed_needs_a_name_found_nowhere_else(self):
+        rows = [("PK: HUM TV EUROPE", "ASIA| PAKISTAN")]
+        self.assertEqual(self.guide("PK: CARTOON NETWORK", "ASIA| PAKISTAN", rows), ())
+        self.assertEqual(self.guide("PK: TAKBEER TV", "ASIA| PAKISTAN", rows), ())
+
+    def test_radio_headings_and_stand_ins_take_no_guide(self):
+        self.assertEqual(self.guide("NL: OMROEP GELDERLAND", "NL| REGIONAAL"), ("Omroep.Gelderland.nl",))
+        self.assertEqual(self.guide("NL: OMROEP GELDERLAND", "NL| RADIO LIVE"), ())
+        self.assertEqual(self.guide("###### BAHRAIN TV ######", "AR| BAHRAIN"), ())
+        self.assertIsNone(profile.parse_guide_id("24.7.Dummy.us"))
+
+    def test_shared_initials_do_not_pick_one_country(self):
+        rows = [(f"AF - {name}", "|AF| C+ AFRIQUE") for name in self.AFRICA if name not in {"RTG", "ORTM"}]
+        rows += [(f"{code} - {name}", f"|AF| {country}") for name in ("Uno", "Dos", "Tres", "Quatro", "Cinco")
+                 for code, country in (("MAL", "MALI"), ("CON", "CONGO"), ("GUI", "GUINEE"))]
+        rows += [("CON - RTG", "|AF| CONGO"), ("GUI - RTG", "|AF| GUINEE")]
+        self.assertEqual(self.guide("MAL - ORTM", "|AF| MALI", rows), ("ORTM.fr",))
+        self.assertEqual(self.guide("CON - RTG", "|AF| CONGO", rows), ())
+
+    def test_a_channel_called_america_is_not_naming_the_country(self):
+        learned = profile.ListProfile([], profile.GuideCatalog.from_ids(self.CATALOG))
+        self.assertTrue(learned.wrong_country("LAT - AMERICA TV", "|AM| ARGENTINA", "America.TV.us2"))
+
+
 class SyncTests(unittest.TestCase):
     def test_reserves_schedules_for_placeholders_and_wrong_country_guides(self):
         base = {"server_id": "server_2", "enabled": "TRUE"}
