@@ -975,6 +975,11 @@ jobs:
       - name: Audit enriched live metadata and rich programme parity
         run: python scripts/audit_live_enrichment.py --public-dir public --output public/reports/live_enrichment.json
 
+      - name: Cut programme summaries into small files for the TV app
+        # An extra for the app: a problem here must not hold back the guides.
+        continue-on-error: true
+        run: python scripts/programme_summaries.py build --epg-dir public/EPG
+
       - name: Check local publication freshness
         shell: bash
         run: |
