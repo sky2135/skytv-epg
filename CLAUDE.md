@@ -8,6 +8,33 @@ agents, sessions or scheduled tasks, use:
 - **medium**: CI watching, merging, reports and scorecards
 - **low**: simple status checks (is a run finished, did a PR merge)
 
+## How a piece of work runs
+- When the owner sends examples of wrong channels or titles, treat them as
+  symptoms. Find the general rule that would fix them and everything like them,
+  because the goal is an engine that reads any provider list in one pass. Add
+  the examples as tests.
+- Before changing a matching rule, count how many rows it changes on real data.
+  Afterwards list what it gained and what it lost.
+- **Fresh eyes on matches.** For a matching or classification change, start a
+  new agent before the pull request. Give it 40 changed rows picked at random,
+  plus every lost match up to 40, with the source names only. Do not tell it
+  the rule or your reasons. Ask it to mark each one right, wrong or unsure. Fix
+  the wrong ones and run it once more. Two rounds at most. Put the counts in the
+  pull request.
+- An item is done when the published guide or the app shows it, not when the
+  code merges. If they reported it before, say why the earlier fix failed.
+
+## How much to test
+- Run the tests for the module you changed, once
+  (`python3 -m unittest tests.test_<name>`). Run the full suite once at the end
+  (`python3 -m unittest discover -s tests`, about 2 minutes).
+- Do not re-run passing tests or benchmark unless the owner asks or speed is the
+  complaint. Wording and documentation changes need no tests.
+- Check as much as it takes for matching rules, publishing, the shared JSON and
+  XMLTV formats, and anything the owner has reported twice.
+- Do what was asked. List other things you notice at the end and leave them.
+- Think for yourself. Another agent's or bot's claim is not proof.
+
 ## Merging
 The owner approved merging Claude's own pull requests once CI passes and the
 PR is mergeable. Never merge with failing checks, and never push to `main`
