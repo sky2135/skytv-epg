@@ -174,5 +174,18 @@ class CatalogIntegrationTests(unittest.TestCase):
                                           episodeInventoryCheckedAt=None))
 
 
+class OtherProviderCodeTests(unittest.TestCase):
+    def test_wrapped_and_joined_codes_are_read(self):
+        rows = [(f"{code} Film {number}", category, None) for number in range(25) for code, category in (
+            ("|DE|", "MOVIES"), ("\u2503FR\u2503", "MOVIES"), ("[ES]", "MOVIES"),
+            ("4K-IT -", "MOVIES"), ("FR-HDR -", "MOVIES"), ("IN-TL -", "TAMIL"))]
+        profile = ProviderLanguageProfile((), rows)
+        for title, language in (("|DE| Avatar", "de"), ("\u2503FR\u2503 Avatar", "fr"), ("[ES] Avatar", "es"),
+                                ("4K-IT - Avatar", "it"), ("FR-HDR - Avatar", "fr"), ("IN-TL - Avatar", "ta")):
+            with self.subTest(title=title):
+                self.assertEqual(profile.resolve(title, "MOVIES").codes, (language,))
+        self.assertIsNone(profile._prefix("[REC]"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -209,5 +209,57 @@ class ProviderTitleCleanupTests(unittest.TestCase):
             self.assertIsNone(source["releaseDate"])
 
 
+class OtherProviderLayoutTests(unittest.TestCase):
+    """The same film written the way other providers write it."""
+
+    def query(self, title, **facts):
+        return tmdb._title_and_year({"title": title, **facts}, cleanup=True, movie_query=True)
+
+    def test_unfamiliar_layouts_give_the_same_search(self):
+        for source in (
+            "|EN| Dune: Part Two (2024)", "\u2503EN\u2503 Dune: Part Two (2024)", "[EN] Dune: Part Two (2024)",
+            "EN: Dune: Part Two (2024)", "4K-EN - Dune: Part Two (2024)", "EN-4K - Dune: Part Two (2024)",
+            "AR-SUBS - Dune: Part Two (2024)", "4K-NF - Dune: Part Two (2024)",
+            "Dune: Part Two [2024] [4K] MULTI", "Dune: Part Two (2024) \u1d34\u1d30",
+            "Dune: Part Two (2024) \u2074\u1d37 1080p WEB-DL", "FR - Dune: Part Two (2024) VOSTFR",
+            "DE-TOP - 02. Dune: Part Two (2024)",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.query(source), ("Dune: Part Two", "2024"))
+        for source in ("The.Dark.Knight.2008.1080p.WEB-DL.x264", "The Dark Knight 2008 1080p BluRay",
+                       "The_Dark_Knight_2008_720p"):
+            with self.subTest(source=source):
+                self.assertEqual(self.query(source), ("The Dark Knight", "2008"))
+        self.assertEqual(self.query("TOP - Tillsammans.a.k.a.Together.2000.DVDRip.x264.aac"), ("Tillsammans", "2000"))
+
+    def test_real_titles_that_look_like_layouts_are_kept(self):
+        for source, expected in (
+            ("IT: Chapter Two (2019)", ("IT: Chapter Two", "2019")),
+            ("DE - ES: Welcome to Derry (2025) (US)", ("ES: Welcome to Derry", "2025")),
+            ("ES: Kapitel 2 (2019)", ("ES: Kapitel 2", "2019")),
+            ("BTS: The Return (2026)", ("BTS: The Return", "2026")),
+            ("[REC] (2007)", ("[REC]", "2007")),
+            ("G.D.N (2026) [MULTI]", ("G.D.N", "2026")),
+            ("Alien\u00b3 (1992)", ("Alien\u00b3", "1992")),
+            ("Blade Runner 2049 HD", ("Blade Runner 2049", None)),
+            ("2001 - A Space Odyssey", ("2001 - A Space Odyssey", None)),
+            ("WALL-E - Special (2008)", ("WALL-E - Special", "2008")),
+            ("81. Bölge (2020)", ("81. Bölge", "2020")),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.query(source), expected)
+        self.assertEqual(self.query("Death Race 2000 HD", releaseDate="1975-04-27"), ("Death Race 2000", "1975"))
+
+    def test_only_language_labels_skip_the_extra_proof(self):
+        proof = tmdb.provider_cleanup_requires_corroboration
+        self.assertFalse(proof("|EN| Dune"))
+        self.assertTrue(proof("|NF| Dune"))
+        self.assertTrue(proof("4K-AL - Dune"))
+        self.assertTrue(proof("EN: Dune"))  # a colon can belong to the title
+
+    def test_the_stored_identity_of_a_title_does_not_change(self):
+        self.assertEqual(tmdb._title_and_year({"title": "|EN| Dune (2024)"}), ("|EN| Dune", "2024"))
+
+
 if __name__ == "__main__":
     unittest.main()

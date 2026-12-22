@@ -102,7 +102,7 @@
   "nativeEpgRecoverySha256": "445fc0e9c5cf581b7e524c951366b64c1e45dfbc8b33a24d0fbcc452d615ce62",
   "nativeEpgRecoveryWorkflowSha256": "fa0fc8eaa3ad4673e1a92dd56408929ec1d833413dec1b085d178a9d0aa13256",
   "providerTransportDiagnosticSha256": "b081e2638711045a7291d6fa8fb6cb7b37c450093702f107aa3a84b85bf97e52",
-  "vodTitleCleanupSha256": "f94cdf4ffd02cff1871e3b8c5ea27106e10edcbf7ca632676cc523aa059402c1",
+  "vodTitleCleanupSha256": "fe1176f0552deb31ccfeb148f596e380c553d4cdb23e60501099884527ea60f5",
   "vodOfficialAliasesSha256": "c3adbaed03c0ba08d14429a711cfdaf4a9abfc856406729aedf99edb8fe711a0",
   "vodRuleEvaluationSha256": "d000edd92cf0920a7f52ba10e1e1c112106177c8e1f348fac5e2c29fbb2bd2db",
   "vodRuleSamplingSha256": "23e965488d7cdb1aec447c9522a13bee886f89a07462e69f005e62de0ab05486",
@@ -120,6 +120,6 @@
   "providerLogoPolicySha256": "c8bdc9bc92ef8b369eeaf3dff083aa3783506f5540dcee1a5e035c2dc67214aa",
   "liveGenreEvidenceSha256": "bb29bb2131ab2c1b291f282ca4e88d5a119d572efc5a3db047ee9dbbbb0ee874",
   "vodServicesSha256": "3ee4a676c44d7f20f3cffba777ede10048401850951bb4df97fcc78255c17f5a",
-  "categoryLanguageSha256": "5f7caa26efd481c8bfe11788b896109b74f9ba79e8bd8a2f96d3a10ceddf1ea2",
+  "categoryLanguageSha256": "0c69b59af4e0585e1543d5c00956513569c6d42fb36b0edacccff20722ba82ab",
   "providerListProfileSha256": "dcd2ef23a756f6a35a633fdf1faadf69f968314ab1d3130150fdf55cccfc4a4a"
 }
