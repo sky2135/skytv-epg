@@ -853,6 +853,8 @@ def _category_languages(result: Mapping[str, Any], category_language) -> list[st
     if category_language is None or result["languageSource"] in _EXPLICIT_LANGUAGE_SOURCES:
         return None
     original = result["language"] if result["languageSource"] == "verified_original" else None
+    if category_language.mode == "fallback" and original:
+        return None  # "Pakistani Dramas" speaks only for titles of unknown language.
     return category_language.combine(original)
 
 
