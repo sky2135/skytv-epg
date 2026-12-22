@@ -941,6 +941,8 @@ jobs:
               --inventory-summary-file .build/channel-sync/summary.json \
               --all-source-file \
                 "$RUNNER_TEMP/skytv-epg-v1/epg_ripper_ALL_SOURCES1.xml.gz" \
+              --all-source-catalog-file \
+                "$RUNNER_TEMP/skytv-epg-v1/epg_ripper_ALL_SOURCES1.txt" \
               --all-source-file-origin-url "$EPG_ALL_SOURCE_URL" \
               --epgshare-spool-file \
                 "$RUNNER_TEMP/skytv-epg-v1/selected_epg.sqlite3" \

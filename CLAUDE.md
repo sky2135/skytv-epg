@@ -24,6 +24,22 @@ agents, sessions or scheduled tasks, use:
 - An item is done when the published guide or the app shows it, not when the
   code merges. If they reported it before, say why the earlier fix failed.
 
+## Reading provider lists
+- `scripts/provider_list_profile.py` learns what each list's codes and
+  categories mean. Do not add a provider's private code to a dictionary; if the
+  profile misreads one, fix the learning rule. Country names and standard codes
+  may be added.
+- For a change to how names, codes or categories are read, run
+  `python3 scripts/read_provider_list.py --guide-catalog <ALL_SOURCES1.txt> --benchmark`
+  before and after. No style may drop, and wrong country must stay at 0. This
+  measures labels only, so also compare the three real lists with the published
+  `reports/server_N/server_N_guide_link_health.csv`: gained, replaced, lost.
+- For a new server, run the same script with `--list` first. Report the share
+  with a known country, the share with a guide, and the largest categories it
+  could not place, before connecting anything.
+- A wrong guide is worse than a placeholder. When two countries fit, choose
+  neither.
+
 ## How much to test
 - Run the tests for the module you changed, once
   (`python3 -m unittest tests.test_<name>`). Run the full suite once at the end

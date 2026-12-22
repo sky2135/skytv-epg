@@ -44,6 +44,7 @@ import skytv_epg_country_identity as country_identity  # noqa: E402
 import matcher_decision_cache as decision_cache  # noqa: E402
 import verified_guide_connections  # noqa: E402
 import market_name_guide_connections  # noqa: E402
+import provider_list_profile  # noqa: E402
 from matcher_alias_index import install_alias_index  # noqa: E402
 from epg_selection_spool import EpgSelectionSpoolWriter, SpoolError  # noqa: E402
 from skytv_epg_auto_match_v1 import (  # noqa: E402
@@ -1373,6 +1374,34 @@ def market_name_connection_ids(
     return frozenset(wanted)
 
 
+def learned_list_connection_ids(
+    rows: Iterable[Mapping[str, Any]], catalog_ids: Iterable[str],
+) -> frozenset[str]:
+    """Reserve the schedules each provider list's own labels point at.
+
+    Reservation only, for placeholders and for automatic guides that belong
+    to another country. The builder learns the same profile from the same
+    rows and connects a row after the programme gate.
+    """
+    rows = list(rows)
+    catalog = provider_list_profile.GuideCatalog.from_ids(catalog_ids)
+    profiles = provider_list_profile.profiles_by_server((
+        (str(row.get("server_id", "") or ""), str(row.get("channel_name", "") or ""),
+         str(row.get("category_name", "") or "")) for row in rows
+    ), catalog)
+    wanted: set[str] = set()
+    for row in rows:
+        action = streaming.clean_text(row.get("action", ""), 40).upper()
+        profile = profiles[str(row.get("server_id", "") or "")]
+        name = str(row.get("channel_name", "") or "")
+        category = str(row.get("category_name", "") or "")
+        if action == "AUTO_EPGSHARE":
+            wanted.update(profile.wrong_country(name, category, str(row.get("epg_id", "") or "")))
+        elif action in {"", "AUTO_DUMMY", "REVIEW"}:
+            wanted.update(profile.candidates(profile.read(name, category)))
+    return frozenset(wanted)
+
+
 def _validate_candidate_rows(
     *,
     new_rows: Sequence[Mapping[str, Any]],
@@ -1483,10 +1512,26 @@ def _enforce_approval_blast_radius(
         )
 
 
+def first_import_servers(
+    new_keys: Iterable[tuple[str, str]], existing_keys: Iterable[tuple[str, str]],
+) -> frozenset[str]:
+    """Servers whose whole list is new, so no published channel can change.
+
+    With no mapping at all nothing qualifies: a Sheet that came back empty
+    looks the same, and that is what the approval limit is for.
+    """
+    known = frozenset(key[0] for key in existing_keys)
+    return frozenset(key[0] for key in new_keys) - known if known else frozenset()
+
+
 def _bounded_new_approval_keys(
     approved_keys: Iterable[tuple[str, str]], *, total_new_rows: int
 ) -> frozenset[tuple[str, str]]:
-    """Retain a safe first batch; disabled REVIEW rows resume on later runs."""
+    """Retain a safe first batch; disabled REVIEW rows resume on later runs.
+
+    The limit protects a published list from an unexpectedly broad change.
+    Callers leave out servers that are being imported for the first time.
+    """
 
     keys = frozenset(approved_keys)
     if total_new_rows < LARGE_BATCH_THRESHOLD:
@@ -3639,6 +3684,8 @@ def auto_match_and_spool(
         )
     ) | market_name_connection_ids(
         mapping_rows, (entry.epg_id for entry in text_catalog.entries),
+    ) | learned_list_connection_ids(
+        (*mapping_rows, *new_rows), (entry.epg_id for entry in text_catalog.entries),
     )
     window_start = now_epoch - DEFAULT_EPG_HISTORY_DAYS * 86400
     # A caller may pin the rotation for exact replay. Otherwise advance it
@@ -4344,8 +4391,13 @@ def auto_match_and_spool(
                 if key not in coverage_fallback_keys
                 and patched_by_key_during_run[key].get("enabled") == "TRUE"
             )
-            selected_new_keys = _bounded_new_approval_keys(
-                new_approval_keys, total_new_rows=len(new_keys)
+            first_import = first_import_servers(new_keys, existing_keys)
+            first_import_keys = frozenset(
+                key for key in new_approval_keys if key[0] in first_import
+            )
+            limited_new_rows = sum(1 for key in new_keys if key[0] not in first_import)
+            selected_new_keys = first_import_keys | _bounded_new_approval_keys(
+                new_approval_keys - first_import_keys, total_new_rows=limited_new_rows
             )
             deferred_new_keys = new_approval_keys.difference(selected_new_keys)
             for key in deferred_new_keys:
@@ -4381,9 +4433,10 @@ def auto_match_and_spool(
                     and row.get("enabled") == "TRUE"
                 )
                 for server_id in SUPPORTED_SERVERS
+                if server_id not in first_import
             }
             _enforce_approval_blast_radius(
-                new_approved_by_server, total_new_rows=len(new_keys)
+                new_approved_by_server, total_new_rows=limited_new_rows
             )
 
             resolved_targets = frozenset(result.resolved_source_ids.values())

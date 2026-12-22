@@ -1,0 +1,229 @@
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from dataclasses import replace
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import auto_match_inventory as automatch
+import build_epg_streaming as builder
+import provider_list_profile as profile
+import read_provider_list as reader
+from tests.test_build_epg_streaming import _mapping_bytes, _mapping_row
+
+NOW = 1_800_000_000
+INDIA = ("Zee.Keralam", "Asianet", "Surya", "Mazhavil.Manorama", "Amrita", "Kairali", "Jaihind",
+         "Flowers", "Media.One", "Reporter", "Janam", "Safari")
+TURKEY = ("Kanal.D", "Show", "Teve2", "Halk", "Sozcu", "Beyaz", "Tele1", "Ulke", "Fox.Life",
+          "Kanal.7", "Tivibu.Spor", "A.Haber")
+ARABIC = ("Aghapy", "SAT.7.Kids", "CTV.Coptic", "Noursat", "Al.Karma", "ME.Sat", "Suboro",
+          "Mar.Mari", "Al.Horreya", "Nour.Mariam")
+CATALOG = (
+    *(f"{name}.in" for name in INDIA), *(f"{name}.HD.tr" for name in TURKEY),
+    *(f"{name}.ae" for name in ARABIC), *(f"Swiss.{n}.Regional.ch" for n in range(50)),
+    *(f"Malaysia.{n}.Regional.my" for n in range(50)),
+    "Disney.Channel.in", "DISNEY.CHANNEL.tr", "Disney.Channel.HD.us2", "NTV.HD.tr", "NTV.HD.ca2",
+    "Film4.HD.uk", "[TV4FILM].TV4.Film.se", "Sky.Sports.Golf.HD.ie", "AMC.HD.us2",
+    "AMC.HD.(Pacific).us2", "Zee.TV.HD.uk", "Zee.TV.HD.UK.in", "Caracol.co", "Canal.7.HD.uy",
+    "Canal.7.cr", "Syria.TV.ae", "Sportsnet.4K.ca2", "Sportsnet.East.ca2", "NFL-NewYorkJets.us",
+    "Eleven.Sports.1.pl", "NDTV.24x7.in", "Friends.in",
+)
+
+
+def names(ids, style):
+    return [(style(name.replace(".", " ")), "Everything") for name in ids]
+
+
+def learn(rows):
+    return profile.ListProfile(rows, profile.GuideCatalog.from_ids(CATALOG))
+
+
+def guide(rows, name, category="Everything"):
+    learned = learn([*rows, (name, category)])
+    found = learned.candidates(learned.read(name, category))
+    return found[0] if found else ""
+
+
+class UnfamiliarListTests(unittest.TestCase):
+    """The same channels must be recognised however a provider writes them."""
+
+    STYLES = {
+        "country code": lambda n: f"TR: {n}",
+        "three letters": lambda n: f"TUR | {n} ᴴᴰ",
+        "box drawing": lambda n: f"┃TR┃ {n} FHD",
+        "bracketed word": lambda n: f"[Turkey] {n} (1080p)",
+        "flag": lambda n: f"🇹🇷 {n}",
+        "stars and small capitals": lambda n: f"★ TR ★ {n} ʜᴅ",
+        "country last": lambda n: f"{n} HD (TR)",
+        "dots, lower case": lambda n: "tr." + n.lower().replace(" ", "_") + "_hd",
+        "quality first": lambda n: f"4K - TR - {n}",
+        "code this provider invented": lambda n: f"QX7 ▎ {n}",
+        "numbered, no label": lambda n: f"014. {n}",
+    }
+
+    def test_every_style_reaches_the_same_guides(self):
+        for label, style in self.STYLES.items():
+            rows = names(TURKEY, style)
+            learned = learn(rows)
+            found = [learned.candidates(learned.read(*row))[:1] for row in rows]
+            with self.subTest(style=label):
+                self.assertEqual(found, [(f"{name}.HD.tr",) for name in TURKEY])
+
+    def test_native_category_is_enough(self):
+        self.assertEqual(guide([], "Kanal D", "TÜRKİYE | ULUSAL"), "Kanal.D.HD.tr")
+
+    def test_same_code_means_what_each_list_uses_it_for(self):
+        self.assertEqual(guide(names(INDIA, lambda n: f"MY: {n}"), "MY: Disney Channel"), "Disney.Channel.in")
+        self.assertEqual(guide(names(ARABIC, lambda n: f"CH - {n}"), "CH - Noursat"), "Noursat.ae")
+        # Without evidence against it, a country code keeps its usual meaning.
+        self.assertEqual(guide([], "TR: Disney Channel"), "DISNEY.CHANNEL.tr")
+
+    def test_subject_labels_are_never_a_country(self):
+        rows = names(INDIA, lambda n: f"NEWS | {n}")
+        self.assertEqual(learn(rows).read("NEWS | Surya", "").markets, ())
+
+
+class SafetyTests(unittest.TestCase):
+    def test_other_country_and_other_coast_are_not_the_same_channel(self):
+        self.assertEqual(guide([], "PL: Disney Channel"), "")
+        self.assertEqual(guide([], "US: AMC (West)"), "AMC.HD.(Pacific).us2")
+        self.assertEqual(guide([], "US: AMC HD"), "AMC.HD.us2")
+        self.assertEqual(guide([], "CA: Sportsnet East HD"), "Sportsnet.East.ca2")
+
+    def test_headings_and_numbered_names_need_a_country(self):
+        self.assertEqual(guide([], "##### SY - SYRIA #####"), "")
+        self.assertEqual(guide([], "SY - SYRIA TV"), "Syria.TV.ae")
+        self.assertEqual(guide([], "LAT - CANAL 7", "|AM| GUATEMALA"), "")
+        self.assertEqual(guide([], "LAT - CANAL 7", "|AM| COSTA RICA"), "Canal.7.cr")
+        self.assertEqual(guide([], "LAT - CARACOL", "|AM| COLOMBIA"), "Caracol.co")
+
+    def test_wrong_country_guide(self):
+        learned = learn([])
+        fix = learned.wrong_country
+        self.assertEqual(fix("TR | DISNEY CHANNEL", "INT | Turkey", "Disney.Channel.in"), ("DISNEY.CHANNEL.tr",))
+        self.assertEqual(fix("TR: NTV HD", "TURKEY", "NTV.HD.ca2"), ("NTV.HD.tr",))
+        self.assertEqual(fix("|SW| TV4 FILM", "INT | Scandinavia", "Film4.HD.uk"), ("[TV4FILM].TV4.Film.se",))
+        # Right country, its Irish twin, a category that disagrees, or a row
+        # that names the current guide's country itself: all left alone.
+        self.assertEqual(fix("TR | DISNEY CHANNEL", "INT | Turkey", "DISNEY.CHANNEL.tr"), ())
+        self.assertEqual(fix("UK: Sky Sports Golf", "UK SPORTS", "Sky.Sports.Golf.HD.ie"), ())
+        self.assertEqual(fix("Disney Channel (TR)", "INDIA KIDS", "Disney.Channel.in"), ())
+        self.assertEqual(fix("IN - ZEE TV UK", "|AS| INDIA", "Zee.TV.HD.uk"), ())
+
+
+class BuilderLaneTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.db = builder.create_database(Path(self.temp.name) / "test.sqlite")
+        self.addCleanup(self.db.close)
+
+    def schedule(self, *channels):
+        for channel in channels:
+            self.db.execute("INSERT OR IGNORE INTO channels VALUES(?,?,?,?,?)",
+                            ("epgshare01", channel, channel, channel, ""))
+            for index, title in enumerate(("Morning news", "Evening film")):
+                start = NOW - 600 + index * 4 * 3600
+                self.db.execute("INSERT INTO programmes VALUES(?,?,?,?,?,?,?,?,?,?)",
+                                ("epgshare01", channel, start, start + (1 + index) * 4 * 3600,
+                                 title, "", "", "[]", 0, "{}"))
+
+    def rows(self, *items):
+        raws = []
+        for index, (name, category, action, epg_id) in enumerate(items):
+            dummy = action in {"AUTO_DUMMY"}
+            raw = _mapping_row(
+                server_id="server_2", stream_id=str(index + 1), channel_name=name,
+                category_name=category, epg_id=epg_id, source="dummy" if dummy else "epgshare01",
+                epg_feed="DUMMY_CHANNELS" if dummy else "ALL_SOURCES1")
+            raw["action"] = action
+            raws.append(raw)
+        return builder.parse_mapping_csv(_mapping_bytes(raws), {"server_2"}, require_enabled_servers=False)
+
+    def connect(self, rows):
+        return builder.apply_learned_guide_connections(rows, self.db, catalog_ids=CATALOG, now_epoch=NOW)
+
+    def test_wrong_country_guide_is_replaced_only_when_machine_chosen(self):
+        self.schedule("DISNEY.CHANNEL.tr")
+        name = ("TR | DISNEY CHANNEL", "INT | Turkey")
+        rows = self.rows((*name, "AUTO_EPGSHARE", "Disney.Channel.in"), (*name, "MANUAL", "Disney.Channel.in"),
+                         (*name, "APPROVED", "Disney.Channel.in"), (*name, "AUTO_EPGSHARE", "Disney.Channel.in"))
+        rows[3] = replace(rows[3], reason=builder.EFFECTIVE_QUARANTINE_REASON)
+        output, stats = self.connect(rows)
+        self.assertEqual(output[0].epg_id, "DISNEY.CHANNEL.tr")
+        self.assertEqual(output[0].metadata_evidence["guideConnection"]["replacedOtherCountryGuide"],
+                         "Disney.Channel.in")
+        self.assertEqual(output[1:], rows[1:])
+        self.assertEqual((stats["correctedCountryRows"], stats["connectedRows"]), (1, 0))
+
+    def test_wrong_guide_stays_when_own_country_has_no_current_schedule(self):
+        rows = self.rows(("TR: NTV HD", "TURKEY", "AUTO_EPGSHARE", "NTV.HD.ca2"))
+        output, stats = self.connect(rows)
+        self.assertEqual(output, rows)
+        self.assertEqual(stats["noCurrentScheduleRows"], 1)
+
+    def test_channels_guessed_to_be_events_get_their_guide_but_event_slots_do_not(self):
+        self.schedule("NFL-NewYorkJets.us", "Eleven.Sports.1.pl", "NDTV.24x7.in", "Friends.in")
+        placeholder = ("AUTO_DUMMY", "PPV.EVENTS.Dummy.us")
+        output, stats = self.connect(self.rows(
+            ("NFL | New York Jets HD", "US | NFL Teams", *placeholder),
+            ("PL | ELEVEN SPORTS 1 FHD", "INT | Poland", *placeholder),
+            ("IN: NDTV 24x7", "INDIAN NEWS", "AUTO_DUMMY", "24.7.Dummy.us"),
+            ("24/7: Friends", "INDIA 24X7", "AUTO_DUMMY", "24.7.Dummy.us"),
+            ("PL: Eleven Sports 1", "PL | PPV EVENTS", *placeholder),
+        ))
+        self.assertEqual([row.epg_id for row in output], [
+            "NFL-NewYorkJets.us", "Eleven.Sports.1.pl", "NDTV.24x7.in", "24.7.Dummy.us", "PPV.EVENTS.Dummy.us"])
+        self.assertEqual(stats["connectedRows"], 3)
+
+
+class SyncTests(unittest.TestCase):
+    def test_reserves_schedules_for_placeholders_and_wrong_country_guides(self):
+        base = {"server_id": "server_2", "enabled": "TRUE"}
+        reserved = automatch.learned_list_connection_ids([
+            {**base, "channel_name": "TR: Kanal D", "category_name": "TURKEY", "action": "AUTO_DUMMY"},
+            {**base, "channel_name": "TR: NTV", "category_name": "TURKEY", "action": "AUTO_EPGSHARE",
+             "epg_id": "NTV.HD.ca2"},
+            {**base, "channel_name": "TR: Show TV", "category_name": "TURKEY", "action": "MANUAL",
+             "epg_id": "Show.in"},
+        ], CATALOG)
+        self.assertEqual(reserved, {"Kanal.D.HD.tr", "NTV.HD.tr"})
+
+    def test_only_a_wholly_new_server_skips_the_batch_limit(self):
+        new = {("server_1", "9"), ("server_3", "1"), ("server_3", "2")}
+        self.assertEqual(automatch.first_import_servers(new, {("server_1", "1")}), {"server_3"})
+        # An empty mapping may be a failed read, so the limit stays.
+        self.assertEqual(automatch.first_import_servers(new, set()), frozenset())
+
+
+class ReaderTests(unittest.TestCase):
+    def read(self, name, text):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / name
+            path.write_text(text, encoding="utf-8")
+            return reader.read_list(path)
+
+    def test_reads_common_list_formats_without_stream_addresses(self):
+        row = ("TR: Kanal D, HD", "TURKEY, ULUSAL")
+        self.assertEqual(self.read("a.m3u", (
+            '#EXTM3U\n#EXTINF:-1 tvg-id="" tvg-name="x" group-title="TURKEY, ULUSAL",TR: Kanal D, HD\n'
+            "http://host/live/user/secret/1.ts\n")), [row])
+        self.assertEqual(self.read("a.json", '[{"name": "TR: Kanal D, HD", "category_name": "TURKEY, ULUSAL"}]'), [row])
+        self.assertEqual(self.read("a.csv", 'channel_name,category_name\n"TR: Kanal D, HD","TURKEY, ULUSAL"\n'), [row])
+        self.assertEqual(self.read("b.m3u", "#EXTM3U\n#EXTINF:-1,Kanal D\nhttp://host/1\n"), [("Kanal D", "")])
+
+    def test_refined_list_and_benchmark(self):
+        catalog = profile.GuideCatalog.from_ids(CATALOG)
+        refined = reader.refine(names(TURKEY, lambda n: f"QX7: {n} HD"), catalog)
+        self.assertEqual({row["country"] for row in refined}, {"tr"})
+        self.assertEqual(reader.scorecard(refined)["guide exists"], "12 (100.0%)")
+        for style, counts in reader.benchmark(catalog).items():
+            with self.subTest(style=style):
+                self.assertEqual(counts["wrong country"], 0)
+                self.assertGreater(counts["right"] / counts["channels"], 0.6)
+
+
+if __name__ == "__main__":
+    unittest.main()

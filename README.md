@@ -44,6 +44,15 @@ current-and-upcoming programme gate applies, and reviewer choices, quarantines
 and event slots are never changed. This is a build-time projection; the
 private Sheet is not edited.
 
+Provider lists do not share one set of labels: `MY` is Malayalam on one server
+and Malaysia on another. `scripts/provider_list_profile.py` learns each list's
+own codes and categories from the channels behind them, then connects a channel
+to the guide with the same whole name in its own country. It also replaces an
+automatic guide that belongs to another country (`TR | DISNEY CHANNEL` on
+India's schedule) when the right one is current. To see how the engine reads a
+list it has never met, without touching the Sheet or the site, run
+`python3 scripts/read_provider_list.py --guide-catalog epg_ripper_ALL_SOURCES1.txt --list new_provider.m3u --out refined.csv`.
+
 Each server also publishes `EPG/server_X_live_sports.json`, a small list of the
 sports events in its guide from three hours before the build to 30 hours after
 it. Games are merged across channels and list every stream that carries them,

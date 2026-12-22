@@ -438,11 +438,18 @@ class CrossServerIntegrationTests(unittest.TestCase):
 
     def test_new_batch_cap_still_applies(self):
         new = [row(str(index)) for index in range(100)]
-        outcome = self.run_lane(new=new, supports=[support("9")], limit=2500)
+        published = support("500", server_id="server_1")
+        outcome = self.run_lane(new=new, supports=[support("9"), published], limit=2500)
         approved = [item for item in outcome.rows if item["enabled"] == "TRUE"]
         self.assertEqual(len(approved), 35)
         self.assertEqual(outcome.new_approval_deferred_rows, 65)
         self.assertEqual(outcome.cross_server_stats["new_applied_rows"], 35)
+
+    def test_a_wholly_new_server_loads_in_one_run(self):
+        new = [row(str(index)) for index in range(100)]
+        outcome = self.run_lane(new=new, supports=[support("9")], limit=2500)
+        self.assertEqual(sum(item["enabled"] == "TRUE" for item in outcome.rows), 100)
+        self.assertEqual(outcome.new_approval_deferred_rows, 0)
 
     def test_invalid_limit_is_rejected(self):
         with self.assertRaises(integration.AutoMatchError):
