@@ -233,6 +233,68 @@ class NewProviderTests(unittest.TestCase):
         self.assertTrue(learned.wrong_country("LAT - AMERICA TV", "|AM| ARGENTINA", "America.TV.us2"))
 
 
+class CategoryCountryTests(unittest.TestCase):
+    """A private label two countries share means the country its category names."""
+
+    GERMAN = ("Das.Erste", "Kabel.Eins", "Nitro", "Sixx", "Vox", "Tele.5", "Phoenix", "Comedy.Central")
+    MEXICAN = ("Las.Estrellas", "Azteca.Uno", "ADN.40", "Teleformula", "Multimedios")
+    CATALOG = (
+        *(f"{n}.de" for n in GERMAN), *(f"{n}.HD.be" for n in GERMAN), *(f"{n}.mx" for n in MEXICAN),
+        *(f"WDR.{n}.be" for n in ("Koln", "Bonn", "Essen", "Aachen", "Dortmund", "Munster")),
+        *(f"Region.{n}.de" for n in range(50)), *(f"Pan.America.{n}.uy" for n in range(12)),
+        "ESPN.2.mx", "ESPN.2.HD.uy", "AXN.HD.uy", "AXN.HD.pe", "Discovery.HD.il", "5STARS.il",
+        "Al.Majd.Quran.ae", "Al.Majd.Quran.al",
+    )
+
+    def setUp(self):
+        german, mexican = ([n.replace(".", " ") for n in g] for g in (self.GERMAN, self.MEXICAN))
+        rows = [(f"QX| {n}", "DE| QX RAW") for n in german]
+        rows += [(f"QX| WDR {n}", "DE| QX RAW") for n in ("Koln", "Bonn", "Essen", "Aachen", "Dortmund", "Munster")]
+        rows += [(f"MXC| Pan America {n}", "LAT| MEXICO VIP") for n in range(12)]
+        rows += [(f"MXC| {n}", "LAT| MEXICO VIP") for n in (*mexican, "ESPN 2", "AXN")]
+        rows += [("IS| Discovery", "IS| ISRAEL HD"), ("IS| 5 Stars", "IS| BOXES"), ("IS| Sport", "IS| ISRAEL VIP")]
+        rows += [(f"IS| Show {n}", f"IS| BOX {n}") for n in range(6)]
+        self.learned = profile.ListProfile(rows, profile.GuideCatalog.from_ids(self.CATALOG))
+
+    def first(self, name, category):
+        return (*self.learned.candidates(self.learned.read(name, category)), "")[0]
+
+    def test_category_country_beats_a_neighbours_feed(self):
+        self.assertEqual(self.first("QX| Das Erste", "DE| QX RAW"), "Das.Erste.de")
+        self.assertEqual(self.first("MXC| ESPN 2", "LAT| MEXICO VIP"), "ESPN.2.mx")
+        self.assertEqual(self.first("MXC| AXN", "LAT| MEXICO VIP"), "")  # Uruguay's hours differ
+
+    def test_a_channel_known_in_one_feed_only_keeps_it(self):
+        self.assertEqual(self.first("QX| WDR Koln", "DE| QX RAW"), "WDR.Koln.be")
+
+    def test_a_word_a_feed_puts_before_every_name_is_not_part_of_it(self):
+        feed = [*(f"Canal.Marca.{chr(97 + n)}{chr(97 + n)}a.cr" for n in range(24)), "Canal.TCM.(Costa.Rica).cr",
+                "Canal.Discovery.Turbo.(Latinoamérica).cr", "Canal.5.de.Costa.Rica.cr"]
+        rows = [("CR: TCM HD", "LATINO | COSTA RICA"), ("X", "LATINO")]
+        learned = profile.ListProfile(rows, profile.GuideCatalog.from_ids(feed))
+        for name, expected in (("TCM HD", "Canal.TCM.(Costa.Rica).cr"),
+                               ("Discovery Turbo", "Canal.Discovery.Turbo.(Latinoamérica).cr"), ("5", "")):
+            self.assertEqual((*learned.candidates(learned.read(name, "LATINO | COSTA RICA")), "")[0], expected)
+        nordic = [f"Kanal.{chr(97 + n)}{chr(97 + n)}o.Norway.(NO,nb-NO).no" for n in range(24)]
+        norway = profile.ListProfile([("NO: X", "")], profile.GuideCatalog.from_ids([*nordic, "NRK1.Norway.(NO,nb-NO).no"]))
+        self.assertEqual(norway.candidates(norway.read("NOR| NRK1 HD", "")), ("NRK1.Norway.(NO,nb-NO).no",))
+
+        indian = [f"{n}.{chr(97 + i)}{chr(97 + i)}o.{n}.in" for n in ("Tamil", "Telugu") for i in range(24)]
+        india = profile.ListProfile([("IN: X", "")], profile.GuideCatalog.from_ids([*indian, "Zee.Movies.Tamil.in"]))
+        self.assertEqual(india.candidates(india.read("IN: Zee Movies", "")), ())
+
+        # Another country's edition is no guide for "somewhere in Latin America".
+        self.assertEqual(learned.candidates(learned.read("TCM HD", "LATINO")), ())
+
+    def test_two_agreeing_categories_define_a_code(self):
+        self.assertEqual(self.first("IS| 5 Stars", "IS| BOXES"), "5STARS.il")
+
+    def test_short_words_in_a_title_are_not_countries(self):
+        for category in ("AR| WATCH IT", "AR| AL-MAJD GROUP"):
+            self.assertEqual(self.learned._country_of_category(category), "")
+        self.assertEqual(self.learned._country_of_category("NORWAY GOLD"), "no")
+
+
 class SyncTests(unittest.TestCase):
     def test_reserves_schedules_for_placeholders_and_wrong_country_guides(self):
         base = {"server_id": "server_2", "enabled": "TRUE"}
