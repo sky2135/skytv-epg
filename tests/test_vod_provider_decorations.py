@@ -78,7 +78,7 @@ class ProviderDecorationDiscoveryTests(unittest.TestCase):
                 self.assertEqual(clean(f"{prefix}-Example Film"), f"{prefix}-Example Film")
                 self.assertEqual(clean(f"{prefix}-Example Film", source_year="2025"), "Example Film")
         for title in ("EX-Husbands (2024)", "NF-Example Film (2025)", "ABC - Example Film (2025)",
-                      "FR: A Real Title (2025)", "In - A Real Title (2025)"):
+                      "IT: A Real Title (2025)", "In - A Real Title (2025)"):
             self.assertEqual(clean(title), title)
             self.assertFalse(needs_proof(title))
 

@@ -7,6 +7,7 @@ this fallback additionally requires independent poster or bound external proof.
 from __future__ import annotations
 
 import re
+from datetime import date
 
 MAX_TITLE_CHARACTERS = 2048
 MAX_DECORATIONS = 12
@@ -97,6 +98,96 @@ YEAR_ONLY = re.compile(
     r"(?:(?:19|20)[0-9]{2}|\((?:19|20)[0-9]{2}\)|\[(?:19|20)[0-9]{2}\])"
     r"[.,:;!?。]*\Z"
 )
+
+
+# -- Layouts other providers use ------------------------------------------
+# "|EN| Film", "\u2503EN\u2503 Film", "[EN] Film": a known label in its own wrapper.
+WRAPPED_LABEL = re.compile(
+    r"^\s*(?:[|\u2502\u2503\u2551]\s*(?P<bar>[^|\u2502\u2503\u2551]{2,12}?)\s*[|\u2502\u2503\u2551]"
+    r"|\[(?P<square>[^\[\]]{2,12})\]|\((?P<round>[^()]{2,12})\))\s*(?:[-:]\s+)?(?=\S)")
+# "4K-EN - Film", "AR-SUBS - Film": one label and what it adds to it.
+COMPOUND_LABEL = re.compile(r"^(?P<label>[A-Z0-9+]{1,6}(?:-[A-Z0-9+]{1,6}){1,3})\s+[-|:]\s+(?=\S)")
+# "EN: Film". Only labels that are not a word: "IT: Chapter Two" is "ES: Kapitel 2" in German.
+COLON_LABEL = re.compile(r"^(?P<label>[A-Z]{2,3}):\s+(?=\S)")
+COLON_LABELS = frozenset("EN ENG FR TR PL NL RU PT AR GR BG RO HU CS UK".split())
+RANK = re.compile(r"^\d{1,3}\.\s*(?=\S)")
+LABEL_EXTRAS = frozenset("SUB SUBS DUB DUBS S D B HDR HDR10 DV KIDS MULTI 8K 4K UHD FHD HD".split())
+# Raised letters are decoration ("\u1d34\u1d30", "\u2074\u1d37"); a lone raised digit may be "Alien\u00b3".
+RAISED_DIGITS = "\u00b2\u00b3\u00b9\u2070-\u2079"
+RAISED_LETTERS = "\u02b0-\u02b8\u02e0-\u02e4\u1d2c-\u1d6a\u1d9b-\u1dbf\u2c7d"
+RAISED = re.compile(
+    rf"\s*(?=[{RAISED_DIGITS}]*[{RAISED_LETTERS}])[{RAISED_DIGITS}{RAISED_LETTERS}]{{2,}}\s*")
+# File and release words that only ever follow the year.
+RELEASE_WORD = (
+    r"(?:2160p?|1080[pi]?|720p|576p|480p|3840p|4K|8K|UHD|FHD|HD|SD|HQ|LQ|HDR(?:10)?\+?|DV|DoVi|SDR|10bit|8bit"
+    r"|WEB[-. ]?(?:DL|Rip)?|Blu-?Ray|B[DR]-?Rip|DVD-?(?:Rip|Scr)?|HD-?(?:Rip|TV|CAM|TS|TC)|CAM(?:Rip)?|TS|TC|REMUX"
+    r"|[xh][. ]?26[45]|HEVC|AVC|AV1|XviD|DivX|AAC(?:[257][. ][01])?|E?AC-?3|DD[P+]?(?:[257][. ][01])?|DTS(?:-HD)?"
+    r"|TrueHD|Atmos|[257][. ][01]|MULTI(?:[-. ]?(?:SUBS?|AUDIO|LANG))?|DUAL(?:[-. ]?AUDIO)?|DUBBED|DUB|SUBBED|SUBS?"
+    r"|VOSTFR|VFF?|VFQ|TRUEFRENCH|PROPER|REPACK|EXTENDED|UNCUT|REMASTERED|IMAX|NF|AMZN|DSNP|HMAX|ATVP)")
+RELEASE_TAIL = rf"(?:[\s._-]*[\[(]?{RELEASE_WORD}(?![A-Za-z0-9])[\])]?)+"
+WRAPPED_YEAR_RELEASE = re.compile(
+    rf"(?P<head>.*?\S)\s*[\[(](?P<year>(?:19|20)\d{{2}})[\])](?P<tail>{RELEASE_TAIL})\s*\Z", re.I)
+BARE_YEAR_RELEASE = re.compile(
+    rf"(?P<head>.*?[^\s._-])[\s._]+(?P<year>(?:19|20)\d{{2}})(?P<tail>{RELEASE_TAIL})(?:-[A-Za-z0-9]{{2,12}})?\s*\Z", re.I)
+LEGACY_TAIL = re.compile(r"(?:\s*(?:\[(?:4K|FHD|UHD|HD|SD|CAM|HDCAM|HDTS|HDTC|TS|TC|DUBBED)\]"
+                         r"|\((?:4K|FHD|UHD|HD|SD|CAM|HDCAM|HDTS|HDTC|TS|TC|DUBBED)\)))+", re.I)
+FILE_NAME = re.compile(r"((?:[A-Z0-9+]{2,4}\s+[-|]\s+)?)(.+)")
+DOTTED_YEAR = re.compile(r"(?P<head>[^\s.]+(?:\.[^\s.]+)*)\.(?P<year>(?:19|20)\d{2})\Z")
+
+
+def _known_label(label: str) -> str | None:
+    """The provider label inside "4K-EN" or "AR-SUBS", or None if any part is unknown."""
+    parts = label.strip().split("-")
+    labels = [part for part in parts if part in PREFIX_LABELS and part not in LABEL_EXTRAS]
+    if not labels or any(part not in PREFIX_LABELS and part not in LABEL_EXTRAS for part in parts):
+        return None
+    return labels[0]
+
+
+def provider_layout(title: str, source_year: str | None = None) -> str:
+    """Rewrite a layout from another provider as "LABEL - Title (Year)".
+
+    Only the arrangement changes: "|EN| Film", "4K-EN - Film", "Film.2008.1080p"
+    and "Film [2008] [4K] MULTI" say the same as "EN - Film (2008)". A plain
+    language label is dropped, as the main parser does for "EN - ". Any other
+    label, and "EN: Film", take the usual form, whose removal needs separate proof.
+    """
+    current = title.strip()
+    raised = RAISED.sub(" ", current).strip()
+    if any(character.isalnum() for character in raised):
+        current = raised
+    for pattern in (WRAPPED_LABEL, COMPOUND_LABEL, COLON_LABEL):
+        match = pattern.match(current)
+        if not match:
+            continue
+        text = next(value for value in match.groupdict().values() if value)
+        label = _known_label(text)
+        rest = current[match.end():].strip()
+        if (label is None or pattern is COLON_LABEL and label not in COLON_LABELS
+                or not any(character.isalnum() for character in rest)
+                or _only_year_and_terminal_descriptors(rest)):
+            continue
+        if "TOP" in text.split("-"):  # "DE-TOP - 02. The Dark Knight": its place in the list
+            label, rest = "TOP", RANK.sub("", rest)
+        plain = label in LEGACY_PREFIXES and pattern is not COLON_LABEL
+        current = rest if plain else f"{label} - {rest}"
+        break
+    wrapped = WRAPPED_YEAR_RELEASE.fullmatch(current)
+    match = wrapped or BARE_YEAR_RELEASE.fullmatch(current) or DOTTED_YEAR.fullmatch(current)
+    if match and not wrapped and (  # "Blade Runner 2049 HD" is not from 2049
+            int(match.group("year")) > date.today().year + 1 or source_year not in (None, match.group("year"))):
+        match = None
+    if wrapped and LEGACY_TAIL.fullmatch(wrapped.group("tail")):
+        match = None  # "(2025) [HD]" already belongs to the main parser
+    if match and any(character.isalnum() for character in match.group("head")):
+        head = match.group("head")
+        if not wrapped:
+            label, name = FILE_NAME.fullmatch(head).groups()
+            if " " not in name:  # a file name; "G.D.N (2026)" is a title
+                name = re.split(r"[._]a\.?k\.?a[._]", name, flags=re.I)[0]
+                head = label + re.sub(r"[._]+", " ", name).strip()
+        current = f"{head} ({match.group('year')})"
+    return current
 
 
 def _year_context(title: str, source_year: str | None) -> bool:
@@ -233,10 +324,10 @@ def _preprocess_flags(title: str, source_year: str | None, kind: str | None) -> 
     if len(title) > MAX_TITLE_CHARACTERS:
         return title, False, False
     original = title.strip()
-    current = original
+    current = provider_layout(original, source_year)
     classifier_pattern = ARABIC_CLASSIFIERS.get(kind or "")
     arabic_context = classifier_pattern is not None and re.match(r"^AR\s+[-|]\s+", original) is not None
-    new_rule = prefix_changed = classifier_removed = False
+    new_rule, prefix_changed, classifier_removed = current != original, False, False
     for _ in range(MAX_DECORATIONS):
         if arabic_context:
             classifier = classifier_pattern.match(current)

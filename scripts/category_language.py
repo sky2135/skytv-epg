@@ -361,6 +361,9 @@ class CategoryLanguageResolver:
 
 
 _TITLE_PREFIX = re.compile(r"^\s*([A-Za-z]{2,4})(?:-\[[^\]]{1,12}\])?\s*[-|:]\s")
+# "|EN| Film", "\u2503EN\u2503 Film", "[EN] Film", "4K-EN - Film", "AR-SUBS - Film".
+_WRAPPED_PREFIX = re.compile(r"^\s*(?:[|\u2502\u2503\u2551]\s*([A-Z]{2,4})\s*[|\u2502\u2503\u2551]|\[([A-Z]{2,4})\])\s*\S")
+_COMPOUND_PREFIX = re.compile(r"^\s*(?:(?:4K|8K|UHD|FHD|HD)-)?([A-Z]{2,4}(?:-[A-Z]{1,5}){0,2})(?:-(?:4K|HDR))*\s+[-|:]\s")
 
 
 def _abbreviation_languages(token: str) -> set[str]:
@@ -434,11 +437,17 @@ class ProviderLanguageProfile:
             if count >= self.MIN_CODE_ITEMS:
                 self.title_codes[token] = self._learn(token, count, by_category[token],
                                                       by_original.get(token, Counter()))
+        for token, code in self.title_codes.items():  # "FR-HDR" without evidence of its own: "FR"
+            if code is None and "-" in token:
+                self.title_codes[token] = self.title_codes.get(token.split("-")[0])
 
     @staticmethod
     def _prefix(title: str | None) -> str | None:
-        match = _TITLE_PREFIX.match(title or "")
-        return match.group(1).casefold() if match else None
+        for pattern in (_TITLE_PREFIX, _WRAPPED_PREFIX, _COMPOUND_PREFIX):
+            match = pattern.match(title or "")
+            if match:
+                return next(value for value in match.groups() if value).casefold()
+        return None
 
     def _category_code(self, name: str) -> str | None:
         resolved = self.categories.resolve(name)
