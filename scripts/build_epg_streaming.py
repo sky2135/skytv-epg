@@ -51,6 +51,7 @@ if __package__:
     from . import private_panel_cache
     from . import provider_guide_links, verified_guide_connections, tivimate_guide_health
     from . import market_name_guide_connections
+    from . import provider_list_profile
     from . import tvmaze_programme_fill
     from . import provider_logo_policy
     from . import live_genre_evidence
@@ -68,6 +69,7 @@ else:
     import provider_guide_links
     import verified_guide_connections
     import market_name_guide_connections
+    import provider_list_profile
     import tivimate_guide_health
     import provider_logo_policy
     import live_genre_evidence
@@ -4578,6 +4580,97 @@ def apply_market_name_guide_connections(
     return output, stats
 
 
+def read_guide_catalog_ids(path: Path) -> tuple[str, ...]:
+    """Every EPGShare ID in the official text catalog."""
+    from epg_catalog_stream import CatalogStreamError, parse_all_sources_text
+    try:
+        return tuple(entry.epg_id for entry in parse_all_sources_text(Path(path).read_bytes()).entries)
+    except (OSError, CatalogStreamError) as exc:
+        raise BuildError("--all-source-catalog-file could not be read.") from exc
+
+
+def _guide_country_correctable(row: MappingRow) -> bool:
+    """A machine-chosen EPGShare guide, never a reviewer's or reviewed one."""
+    return (
+        row.runtime_eligible and row.action.upper() == "AUTO_EPGSHARE"
+        and row.requested_source == "epgshare01" and row.source_key == "epgshare01"
+        and row.reason not in RESERVED_EFFECTIVE_QUARANTINE_REASONS
+        and "guideConnection" not in row.metadata_evidence
+    )
+
+
+def apply_learned_guide_connections(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
+    catalog_ids: Iterable[str], now_epoch: int,
+) -> tuple[list[MappingRow], dict[str, Any]]:
+    """Use each provider list's own labels to find its channels' guides.
+
+    The list's codes and categories are learned from the list itself (see
+    provider_list_profile). Two kinds of row change, and only when the
+    schedule passes the same current-and-upcoming gate as every connection:
+      * a machine placeholder gets its own country's same-name schedule;
+      * an automatic guide from another country ("TR: Disney Channel" on
+        India's schedule) is replaced by its own country's same-name one.
+    The private Sheet mapping is not changed; this is a build-time projection.
+    """
+    stats: dict[str, Any] = {
+        "consideredRows": 0, "connectedRows": 0, "correctedCountryRows": 0,
+        "noCurrentScheduleRows": 0,
+    }
+    catalog = provider_list_profile.GuideCatalog.from_ids(catalog_ids)
+    profiles = provider_list_profile.profiles_by_server(
+        ((row.server_id, row.channel_name, row.category_name) for row in rows), catalog,
+    )
+    candidates: list[tuple[int, bool, tuple[str, ...]]] = []
+    for position, row in enumerate(rows):
+        profile = profiles[row.server_id]
+        correction = _guide_country_correctable(row)
+        if correction:
+            found = profile.wrong_country(
+                row.channel_name, row.category_name, row.schedule_channel_key)
+        else:
+            reading = profile.read(row.channel_name, row.category_name)
+            if row.metadata.channel_role == "virtual" and "24x7" not in reading.words:
+                continue  # a looped "24/7: Friends", unlike the channel "NDTV 24x7"
+            found = profile.candidates(reading)
+            # "NFL | New York Jets" or "Eleven Sports 1" was guessed to be an
+            # event. A guide with that whole name shows it is a channel; rows
+            # whose own name or category is an event slot still stay out.
+            if not found or not _placeholder_guide_recipient(replace(
+                row, epg_id="Synthetic.Channel.local",
+                metadata=replace(row.metadata, channel_role="linear", genre="unknown"),
+            )):
+                continue
+        if found:
+            stats["consideredRows"] += 1
+            candidates.append((position, correction, found))
+    usable = usable_epgshare_schedule_ids(
+        connection, {epg_id for _, _, found in candidates for epg_id in found},
+        now_epoch=now_epoch,
+    )
+    output = list(rows)
+    for position, correction, found in candidates:
+        selected = next((epg_id for epg_id in found if epg_id in usable), None)
+        if selected is None:
+            stats["noCurrentScheduleRows"] += 1
+            continue
+        row = output[position]
+        output[position] = replace(
+            row, action="AUTO_EPGSHARE", requested_source="epgshare01",
+            effective_source="epgshare01", epg_feed="ALL_SOURCES1", epg_id=selected,
+            runtime_epg_id="", runtime_synthetic_reason="",
+            metadata_evidence={**row.metadata_evidence, "guideConnection": {
+                "method": provider_list_profile.METHOD,
+                "programmeGate": "CURRENT_OR_UPCOMING_WITHIN_6H",
+                "minimumInformativeIntervals": 2, "minimumDistinctTitles": 2,
+                "minimumFutureCoverageHours": 6,
+                **({"replacedOtherCountryGuide": row.schedule_channel_key} if correction else {}),
+            }},
+        )
+        stats["correctedCountryRows" if correction else "connectedRows"] += 1
+    return output, stats
+
+
 def apply_reviewed_guide_connections(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
     now_epoch: int, provider_links: Mapping[tuple[str, str], Mapping[str, Any]],
@@ -6930,6 +7023,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     source.add_argument("--all-source-url", default=DEFAULT_ALL_SOURCE_URL)
     source.add_argument("--all-source-file", type=Path)
     parser.add_argument(
+        "--all-source-catalog-file",
+        type=Path,
+        help=(
+            "Official ALL_SOURCES1 text catalog that inventory matching used. "
+            "Lets the builder learn each provider list's own labels."
+        ),
+    )
+    parser.add_argument(
         "--all-source-file-origin-url",
         default="",
         help=(
@@ -7406,6 +7507,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             rows, connection, now_epoch=generated_at, provider_links=provider_links,
         )
         rows, shared_link_rows = provider_guide_links.apply_shared_playlist_aliases(rows, provider_links)
+        if args.all_source_catalog_file:
+            rows, learned = apply_learned_guide_connections(
+                rows, connection, catalog_ids=read_guide_catalog_ids(args.all_source_catalog_file),
+                now_epoch=generated_at,
+            )
+            source_provenance["learnedGuideConnections"] = learned
+            print(
+                "Connected channels by their provider list's own labels: " + json_compact(learned),
+                flush=True,
+            )
         rows, same_name_reuse = apply_same_name_guide_reuse(rows, connection, now_epoch=generated_at)
         source_provenance["sameNameGuideReuse"] = same_name_reuse
         print(

@@ -1049,7 +1049,8 @@ class AutoMatchInventoryTests(unittest.TestCase):
             self.assertEqual(existing, before)
             self.assertEqual(len(factory.resolver.calls), 1)
             self.assertEqual(factory.resolver.calls[0]["row"]["channel_name"], "US: Good Channel")
-            self.assertEqual(outcome.fixed_requested_ids, 1)
+            # The existing guide, and the new row's own same-name candidate.
+            self.assertEqual(outcome.fixed_requested_ids, 2)
 
     def test_no_new_rows_still_seals_existing_active_epg_id(self) -> None:
         existing = mapping_row(
