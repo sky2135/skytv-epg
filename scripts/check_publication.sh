@@ -21,6 +21,8 @@ if [[ "$component" != vod ]]; then
       jq -e '.schemaVersion == 1 and (.events | type == "array")' "$sports" > /dev/null
     fi
   done
+  # Optional, like the sports feed; every published summary set is checked in full.
+  python scripts/programme_summaries.py validate --epg-dir public/EPG
 fi
 if [[ "$component" != live ]]; then
   python scripts/build_vod_catalogs.py --validate-only \

@@ -133,3 +133,20 @@ envelope also has `programmeAttribution` with the same source and license.
 The XMLTV feed appends "Episode details from TVmaze (tvmaze.com), CC BY-SA
 4.0." to the description of programmes whose subtitle, description or
 categories came from TVmaze.
+
+## Short summaries for the TV app
+
+`scripts/programme_summaries.py` cuts the descriptions of the next 36 hours into 64
+files per server, `EPG/server_N_summaries/00.json.gz` to `63.json.gz` (about 100 KB
+each), listed with sizes and hashes in `EPG/server_N_summaries_manifest.json`. The
+app fetches one file when a viewer stops on a channel. No other guide file changes.
+
+- The file number is `CRC32(schedule key as UTF-8) % 64`, with the schedule key
+  taken from `streamToEpg`. The app computes the same number, so changing the
+  rule or the file count needs a new `schemaVersion` and a new directory.
+- `summaries` maps a schedule key to `[start, text]` rows. `start` equals the
+  programme's start in the v1 guide. Text is at most 240 characters plus "…".
+- A programme without useful text has no row. Generated labels (`synthetic`) are
+  left out because they only repeat the title.
+- A failure to build them does not stop a guide publish. Published sets are
+  checked by `scripts/check_publication.sh`.
