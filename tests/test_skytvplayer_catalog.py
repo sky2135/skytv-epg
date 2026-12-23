@@ -84,6 +84,28 @@ def walk_rows(rows):
         yield from walk_rows(row.get("byLanguage", {}).values())
 
 
+class FailurePlaceTests(unittest.TestCase):
+    def test_names_the_check_without_quoting_the_error(self):
+        try:
+            app.validate_series_metadata({"isMultilingual": True})
+        except vod.CatalogBuildError as error:
+            place = app.failure_place(error)
+        self.assertRegex(place, r"^CatalogBuildError at build_skytvplayer_catalog\.py:\d+ validate_series_metadata$")
+
+    def test_names_a_title_only_by_its_published_id(self):
+        for content_id, expected in (("server_1:movie:12", " for server_1:movie:12"), ("http://private.example", "")):
+            try:
+                raise ValueError("private")
+            except ValueError as error:
+                self.assertEqual(app.failure_place(error), "ValueError at unknown place" + expected)
+
+    def test_never_repeats_private_text(self):
+        try:
+            raise ValueError("http://private.example/user/secret")
+        except ValueError as error:
+            self.assertEqual(app.failure_place(error), "ValueError at unknown place")
+
+
 class SkytvPlayerCatalogTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()

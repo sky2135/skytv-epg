@@ -12,6 +12,7 @@ import re
 import sys
 import time
 import threading
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -853,6 +854,8 @@ def _category_languages(result: Mapping[str, Any], category_language) -> list[st
     if category_language is None or result["languageSource"] in _EXPLICIT_LANGUAGE_SOURCES:
         return None
     original = result["language"] if result["languageSource"] == "verified_original" else None
+    if category_language.mode == "fallback" and original:
+        return None  # "Pakistani Dramas" speaks only for titles of unknown language.
     return category_language.combine(original)
 
 
@@ -1468,6 +1471,22 @@ def validate(output: Path, *, epg_dir=None, expected_servers=vod.DEFAULT_SERVERS
     return {"serverCount": len(servers)}
 
 
+def failure_place(error: BaseException) -> str:
+    """Name the check that stopped the build: script, line and function only.
+
+    The exception text may quote provider data or a private address, so it is
+    never part of the answer. A title is named only by its published ID.
+    """
+    folder = Path(__file__).resolve().parent
+    calls = [f"{Path(frame.filename).name}:{frame.lineno} {frame.name}"
+             for frame in traceback.extract_tb(error.__traceback__)
+             if Path(frame.filename).resolve().parent == folder]
+    titles = [value for frame, _line in traceback.walk_tb(error.__traceback__)
+              if re.fullmatch(r"server_\d+:(?:movie|series):\d+", str(value := frame.f_locals.get("content_id")))]
+    return (f"{type(error).__name__} at " + " > ".join(calls[-4:] or ["unknown place"])
+            + (f" for {titles[-1]}" if titles else ""))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input-dir", type=Path)
@@ -1604,7 +1623,8 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (vod.CatalogBuildError, OSError, ValueError, KeyError, TypeError):
+    except (vod.CatalogBuildError, OSError, ValueError, KeyError, TypeError) as error:
         # No raw provider or HTTP exception text can reach public build logs.
+        print(f"Stopped by {failure_place(error)}", file=sys.stderr)
         print("SkyTVPlayer catalog failed validation; the release was not switched.", file=sys.stderr)
         raise SystemExit(2) from None

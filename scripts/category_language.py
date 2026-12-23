@@ -17,6 +17,10 @@ Category language names ("HINDI", "ENGLISH | NETFLIX") are already read by
 ``build_vod_catalogs.normalize_languages``; this module stays silent for those
 names so the two never disagree.
 
+* Pakistani categories (``Pakistani Dramas``, ``URDU 1``, ``PK | FILMS``) say
+  Urdu only for titles whose own language nobody knows: Turkish shows and
+  Punjabi films are common there and keep theirs.
+
 A two-letter tag can be a language code or a country code. A tag that is only
 ever a language (``EN``) shows the provider writes languages, and then ``AR``
 means Arabic. A provider whose tags are only countries (``MX``, ``CO``, ``CL``)
@@ -158,6 +162,13 @@ _MARKET_WORD_RE = [
     for code, words in _MARKET_WORDS.items()
 ]
 
+# Pakistan is no single-language market, so it never overrules a known language.
+_PAKISTAN = re.compile(r"(?<![^\W\d_])(?:pakistani?|urdu)(?![^\W\d_])", re.I)
+_PAKISTAN_TAGS = {"pk", "pak", "urd"}
+_INDIA = re.compile(r"(?<![^\W\d_])(?:indian?|bollywood)(?![^\W\d_])", re.I)
+# Pakistani stage plays are performed in Punjabi, mixed with Urdu.
+_STAGE = re.compile(r"(?<![^\W\d_])stage(?![^\W\d_])", re.I)
+
 # Dubbing markets: the local audio usually replaces the original there
 # (Indian-language and Somali catalogues carry dubs of foreign films too).
 # Other markets (English, Nordic, Dutch, Greek, Arabic, ...) mostly subtitle.
@@ -186,12 +197,14 @@ class CategoryLanguage:
     """Language evidence one category name carries."""
 
     codes: tuple[str, ...]
-    mode: str  # "dub", "sub", "mixed" or "market"
+    mode: str  # "dub", "sub", "mixed", "market" or "fallback" (unknown originals only)
     source: str  # "tag", "market", or "script"
 
     def combine(self, original: str | None) -> list[str]:
         """Published languages for an item whose verified original is known or not."""
         codes = list(self.codes)
+        if self.mode == "fallback" and original in SUPPORTED:
+            return [original]
         if len(codes) > 1:
             return codes
         local = codes[0]
@@ -212,6 +225,17 @@ class CategoryLanguage:
 
 def _fold(value: str) -> str:
     return unicodedata.normalize("NFKC", value).casefold().strip()
+
+
+def _pakistani(name: str) -> CategoryLanguage | None:
+    folded = _fold(name)
+    tagged = any(token in _PAKISTAN_TAGS for token, _where in _tokens(name))
+    if not (tagged or _PAKISTAN.search(folded)) or _INDIA.search(folded):
+        return None
+    if _named_language(folded) and _language_word(folded) != "ur":
+        return None  # "PAKISTANI PUNJABI", "TURKISH IN URDU": another language is named.
+    codes = ("ur", "pa") if _STAGE.search(folded) else ("ur",)
+    return CategoryLanguage(codes, "fallback", "market")
 
 
 def _named_language(folded: str) -> bool:
@@ -334,6 +358,9 @@ class CategoryLanguageResolver:
 
     def _resolve(self, name: str) -> CategoryLanguage | None:
         folded = _fold(name)
+        pakistani = _pakistani(name)
+        if pakistani is not None:
+            return pakistani
         if _named_language(folded):
             return None  # Language words are build_vod_catalogs' evidence.
         codes: list[str] = []
@@ -451,7 +478,7 @@ class ProviderLanguageProfile:
 
     def _category_code(self, name: str) -> str | None:
         resolved = self.categories.resolve(name)
-        if resolved is not None:
+        if resolved is not None and resolved.mode != "fallback":
             return resolved.codes[0] if len(resolved.codes) == 1 else None
         return _language_word(_fold(name)) if name else None
 

@@ -111,6 +111,36 @@ def observations(prefix, category, originals, count=40):
             for index in range(count)]
 
 
+class PakistaniCategoryTests(unittest.TestCase):
+    """Pakistani categories name the language only of titles nobody else could place."""
+
+    def test_unknown_titles_are_urdu_and_known_ones_keep_their_language(self):
+        resolver = CategoryLanguageResolver([])
+        for name in ("Pakistani Dramas", "SRS - PAKISTAN", "VOD | Pakistani Telefilms", "URDU 1", "FILMS [PK]", "PK | FILMS"):
+            result = resolver.resolve(name)
+            self.assertEqual([result.combine(None), result.combine("tr"), result.combine("uz")],
+                             [["ur"], ["tr"], ["ur"]], name)
+        # Pakistani stage plays are performed in Punjabi, mixed with Urdu.
+        self.assertEqual(resolver.resolve("PAKISTAN | STAGE DRAMA").combine(None), ["ur", "pa"])
+
+    def test_other_languages_and_mixed_markets_are_not_urdu(self):
+        resolver = CategoryLanguageResolver([])
+        for name in ("INDIA & PAKISTAN", "PAKISTANI PUNJABI", "PUNJABI MOVIES", "PAKET 4K", "TURKISH IN URDU"):
+            self.assertIsNone(resolver.resolve(name), name)
+
+    def test_series_and_movies_in_the_catalog(self):
+        def items(movie):
+            rows = [("Mera Yaar", None, False), ("Kuzey Guney", "tr", True), ("Maula Jatt", "pa", True),
+                    ("Zindagi (Hindi)", None, False)]
+            made = [({"title": title, "category": {"name": "Pakistani Dramas"}, "originalLanguage": original,
+                      "language": "und", "languages": ["und"]}, (), verified, False) for title, original, verified in rows]
+            app.apply_provider_languages(made, ["Pakistani Dramas"], movie)
+            return [(item["language"], item["languages"]) for item, *_rest in made]
+        self.assertEqual(items(False), [("ur", ["ur"]), ("tr", ["tr"]), ("pa", ["pa"]), ("hi", ["hi"])])
+        self.assertEqual([language for language, _all in items(True)][0], "ur")
+        self.assertEqual([language for language, _all in items(True)][2:], ["pa", "hi"])
+
+
 class TitleCodeTests(unittest.TestCase):
     def profile(self):
         items = (observations("DE", "VOD - GERMANY 1990-2023 [DE]", ["en"])
