@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 import tempfile
 from typing import Sequence
 
@@ -92,7 +93,7 @@ def _source_manifest(public: Path) -> dict:
 
 
 def _validate_public(public: Path, expected_servers: Sequence[str], *, require_lookup=False,
-                     ordinary_only=False) -> dict:
+                     withheld_servers: Sequence[str] = (), ordinary_only=False) -> dict:
     ordinary_vod = vod.validate_publication(public / "VOD", expected_servers=expected_servers)
     index = None
     if ordinary_only:
@@ -108,7 +109,7 @@ def _validate_public(public: Path, expected_servers: Sequence[str], *, require_l
                                                 index=index)
     validation = closure_result["validation"]
     graphs = dict(validation["lookup"])
-    _require(not require_lookup or graphs["lookupServerCount"] == len(expected_servers),
+    _require(not require_lookup or graphs["lookupServerCount"] == len(expected_servers) - len(withheld_servers),
              "An enabled prepared component is missing a server lookup.")
     graphs["lookupRequired"] = require_lookup
     if ordinary_only:
@@ -189,7 +190,8 @@ def prepare(candidate_public_dir: Path, last_good_app_dir: Path, output_dir: Pat
                               if lookup_change_source_index is not None else {})
             retention = closure.retain_app_closures(app_dir, last_good, expected_servers=expected_servers,
                                                    compensation_index=compensation_index, **origin_options)
-            validation = _validate_public(public, expected_servers, require_lookup=enabled)
+            validation = _validate_public(public, expected_servers, require_lookup=enabled,
+                                          withheld_servers=attachment.get("withheldServers", ()))
             final_manifest = _source_manifest(public)
             snapshot = staging / "snapshot"
             sealed = snapshots.package("vod", public, snapshot)
@@ -266,6 +268,13 @@ def materialize(bundle_dir: Path, public_output_dir: Path, *, expected_snapshot_
         raise PreparedComponentError("Could not materialize the pinned private VOD component.") from exc
 
 
+def _stopped_by(error: BaseException) -> str:
+    """Name the first failing check by script and line, never by its data."""
+    while error.__cause__ is not None:
+        error = error.__cause__
+    return "Stopped by " + catalog.failure_place(error)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -296,7 +305,9 @@ def main(argv=None) -> int:
             report = materialize(args.bundle_dir, args.output_dir,
                                  expected_snapshot_sha256=args.snapshot_sha256, expected_servers=servers)
     except PreparedComponentError as exc:
-        parser.exit(2, str(exc) + "\n")
+        parser.exit(2, f"{exc}\n{_stopped_by(exc)}\n")
+    for server in report.get("attachment", {}).get("withheldServers", ()):
+        print(f"::warning::{server}: its Continue watching lookup does not fit; published without it.", file=sys.stderr)
     print(json.dumps(report, sort_keys=True))
     return 0
 

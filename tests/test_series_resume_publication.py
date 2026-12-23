@@ -130,6 +130,23 @@ class SeriesResumePublicationTests(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
         self.assert_clean_stage()
 
+    def test_a_server_whose_lookup_does_not_fit_does_not_hold_back_the_others(self):
+        self.build(servers=("server_1", "server_2", "server_3"))
+        original = lookup.write_series_resume_lookup
+
+        def too_large(source, target, server, reference):
+            if server == "server_2":
+                raise lookup.ResumeLookupCapacityError("Source projection exceeds its resume bucket byte limit.")
+            return original(source, target, server, reference)
+
+        with mock.patch.object(lookup, "write_series_resume_lookup", side_effect=too_large):
+            result = self.attach(enabled=True)
+        self.assertEqual((result["withheldServers"], result["lookupServerCount"]), (["server_2"], 2))
+        self.assertEqual(["seriesResumeLookup" in server for server in self.accepted()["servers"]],
+                         [True, False, True])
+        self.assertEqual(self.validate()["lookupServerCount"], 2)
+        self.assert_clean_stage()
+
     def test_all_collisions_are_preflighted_before_any_install(self):
         stage = self.root / "collision-reference"
         lookup.write_series_resume_lookup(self.app, stage, "server_1", self.index["servers"][0]["series"])
