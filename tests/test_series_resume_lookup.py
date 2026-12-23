@@ -288,6 +288,82 @@ class SeriesResumeLookupTests(ResumeLookupFixture):
         self.assertNotIn(later_name, [call.args[1].get("file") for call in reads.call_args_list])
         self.assertFalse(self.output.exists())
 
+    def mixed_inventories(self, stale):
+        """One checked inventory of two episodes beside one stale inventory."""
+        def episodes(first, count):
+            return {"episodes": {"1": [{"id": str(first + number), "episode_num": number + 1,
+                "title": f"Episode {number + 1}", "container_extension": "mp4"} for number in range(count)]}}
+
+        source = app_source()
+        source["series_details"]["202"] = episodes(910000, stale)
+        source["series_details"]["203"] = episodes(920000, 2)
+        self.source = self.root / f"mixed-{stale}"
+        self.index = catalog.build(self.source, self.root / f"private-mixed-{stale}",
+                                   [("server_1", source, None)], FakeTmdbClient(), NOW)
+        self.server = self.index["servers"][0]
+        parents = self.parents()
+        for parent in parents:
+            if parent["id"] == "202":
+                parent.update(episodesStatus="stale", episodeInventoryComplete=False)
+            elif parent["id"] == "203":
+                parent.update(episodesStatus="available", episodeInventoryComplete=True,
+                              serverEpisodeCount=2, episodeInventoryCheckedAt=NOW)
+            else:
+                parent.update(episodesStatus="pending", episodes=[], episodeFiles=[], availableEpisodeCount=0,
+                              serverEpisodeCount=None, episodeInventoryComplete=False,
+                              episodeInventoryCheckedAt=None)
+        self.replace_parents(parents)
+
+    def listed(self, reference):
+        root = self.payload(reference)
+        return root, [row for entry in root["episodeBuckets"].values() if "file" in entry
+                      for row in self.payload(entry)["items"]]
+
+    def test_inventories_no_client_reads_make_room_when_the_list_outgrows_its_buckets(self):
+        self.mixed_inventories(300)
+        # Three hundred rows spread over 256 buckets need more than two in one.
+        limits = resume.LookupLimits(max_episode_rows=2)
+        reference = resume.write_series_resume_lookup(
+            self.source, self.output, "server_1", self.server["series"], limits=limits)
+        root, rows = self.listed(reference)
+        self.assertEqual({row["providerSeriesId"] for row in rows}, {"203"})
+        self.assertEqual((root["episodeRecords"], len(rows)), (2, 2))
+        self.assertEqual(root["seriesRecords"], len(self.parents()))
+        metrics = resume.validate_series_resume_lookup(
+            self.output, reference, source_dir=self.source, server_id="server_1",
+            series_ref=self.server["series"], limits=limits)
+        self.assertEqual(metrics["episodeRecords"], 2)
+
+    def test_every_episode_stays_listed_while_the_list_fits(self):
+        self.mixed_inventories(300)
+        root, rows = self.listed(self.build())
+        self.assertEqual((root["episodeRecords"], len(rows)), (302, 302))
+
+    def test_envelope_overflow_also_makes_room(self):
+        self.mixed_inventories(1)
+        rows = {}
+        real = resume._graph
+
+        def record(server_id, series_ref, limits, parents, episodes):
+            rows[len(rows)] = {key[0] for key in episodes}
+            if len(rows) == 1:
+                raise resume.ResumeLookupCapacityError("Resume artifact exceeds its expanded byte limit.")
+            return real(server_id, series_ref, limits, parents, episodes)
+
+        with mock.patch.object(resume, "_graph", side_effect=record):
+            resume._prepare(self.source, "server_1", self.server["series"], resume.DEFAULT_LIMITS)
+        self.assertEqual(rows, {0: {"202", "203"}, 1: {"203"}})
+
+    def test_a_list_that_can_never_fit_reports_its_size_and_not_damage(self):
+        self.mixed_inventories(1)
+        with self.assertRaises(resume.ResumeLookupCapacityError):
+            resume.write_series_resume_lookup(self.source, self.output, "server_1", self.server["series"],
+                                              limits=resume.LookupLimits(bucket_expanded_bytes=1))
+        with self.assertRaises(resume.ResumeLookupError) as damaged:
+            resume.write_series_resume_lookup(self.source, self.output, "server_1",
+                                              dict(self.server["series"], sha256="0" * 64))
+        self.assertNotIsInstance(damaged.exception, resume.ResumeLookupCapacityError)
+
     def test_moves_removal_and_root_only_change_are_observable_without_home_mutation(self):
         first = self.build()
         original_index = copy.deepcopy(self.index)

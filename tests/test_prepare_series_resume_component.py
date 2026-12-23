@@ -101,6 +101,23 @@ class PreparedComponentTests(unittest.TestCase):
                 self.assertEqual((self.output / "snapshot/files" / name).read_bytes(), data)
         self.assertNotEqual((app / "index.json").read_bytes(), original["skytvplayer/index.json"])
 
+    def test_a_lookup_that_does_not_fit_leaves_the_catalogue_publishable(self):
+        too_large = resume.lookup.ResumeLookupCapacityError("Source projection exceeds its resume bucket byte limit.")
+        with mock.patch.object(resume.lookup, "write_series_resume_lookup", side_effect=too_large):
+            result = self.prepare(enabled=True)
+        self.assertEqual(result["attachment"]["withheldServers"], list(SERVERS))
+        app = self.output / "snapshot/files/skytvplayer"
+        self.assertEqual(resume.validate_optional_graphs(app, expected_servers=SERVERS)["lookupServerCount"], 0)
+
+    def test_a_stopped_preparation_names_the_failing_check_without_its_data(self):
+        private = resume.lookup.ResumeLookupError("http://private.example")
+        with mock.patch.object(resume.lookup, "write_series_resume_lookup", side_effect=private), \
+                self.assertRaises(prepared.PreparedComponentError) as stopped:
+            self.prepare(enabled=True)
+        place = prepared._stopped_by(stopped.exception)
+        self.assertRegex(place, r"^Stopped by ResumeLookupError at .*series_resume_publication\.py:\d+ attach")
+        self.assertNotIn("private", place)
+
     def test_compensation_removes_only_optional_references_and_retains_objects(self):
         self.enable_source()
         original = bytes_map(self.source)

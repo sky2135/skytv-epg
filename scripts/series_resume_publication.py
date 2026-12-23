@@ -254,7 +254,11 @@ def _commit_index(app_dir: Path, document: dict, expected_sha256: str, pins: Map
 
 def attach(app_dir: Path, *, enabled: bool = False, expected_index_sha256: str,
            expected_servers: Sequence[str] = DEFAULT_SERVERS) -> dict:
-    """Attach all server references, explicitly enabled and pinned; index is last.
+    """Attach the server references, explicitly enabled and pinned; index is last.
+
+    A valid server whose lookup cannot fit the version 1 limits is published
+    without this optional reference and named in ``withheldServers``: clients
+    then keep the saved progress, and the catalogue itself is not held back.
 
     Disabled calls are byte-preserving. Failures preserve the accepted index;
     installation failures can leave unadvertised immutable artifacts for retry.
@@ -288,13 +292,18 @@ def attach(app_dir: Path, *, enabled: bool = False, expected_index_sha256: str,
             candidate = copy.deepcopy(document)
             with tempfile.TemporaryDirectory(prefix=".series-resume-publication-", dir=directory.parent) as temporary:
                 stage = lookup._io_path(temporary)
-                graph_dirs = {}
+                graph_dirs, withheld = {}, []
                 for entry in candidate["servers"]:
                     output = stage / entry["serverId"]
-                    entry["seriesResumeLookup"] = lookup.write_series_resume_lookup(
-                        directory, output, entry["serverId"], entry["series"])
+                    try:
+                        entry["seriesResumeLookup"] = lookup.write_series_resume_lookup(
+                            directory, output, entry["serverId"], entry["series"])
+                    except lookup.ResumeLookupCapacityError:
+                        entry.pop("seriesResumeLookup", None)
+                        withheld.append(entry["serverId"])
+                        continue
                     graph_dirs[entry["serverId"]] = output
-                metrics = _validate(directory, candidate, expected_servers, True, graph_dirs)
+                metrics = _validate(directory, candidate, expected_servers, not withheld, graph_dirs)
                 staged = []
                 for output in graph_dirs.values():
                     for path in sorted(output.iterdir()):
@@ -309,7 +318,8 @@ def attach(app_dir: Path, *, enabled: bool = False, expected_index_sha256: str,
             final = lookup._json_bytes(candidate) if changed else original
             result = {"enabled": True, "changed": changed,
                       "previousIndexSha256": hashlib.sha256(original).hexdigest(),
-                      "indexSha256": hashlib.sha256(final).hexdigest(), **metrics}
+                      "indexSha256": hashlib.sha256(final).hexdigest(),
+                      "withheldServers": withheld, **metrics}
             if changed:
                 _commit_index(directory, candidate, expected_index_sha256, pins)
             else:

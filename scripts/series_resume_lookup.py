@@ -26,6 +26,10 @@ class ResumeLookupError(ValueError):
     """The candidate is incomplete, inconsistent, unsupported, or over limit."""
 
 
+class ResumeLookupCapacityError(ResumeLookupError):
+    """The source is valid, but its lookup does not fit the version 1 limits."""
+
+
 @dataclass(frozen=True)
 class LookupLimits:
     root_compressed_bytes: int = 65_536
@@ -75,6 +79,11 @@ _ADULT_EVIDENCE = re.compile(r"(?:^|[^a-z0-9])(?:adult|xxx|18\+|porn)(?:$|[^a-z0
 def _require(condition: bool, message: str) -> None:
     if not condition:
         raise ResumeLookupError(message)
+
+
+def _fits(condition: bool, message: str) -> None:
+    if not condition:
+        raise ResumeLookupCapacityError(message)
 
 
 def _io_path(value: str | Path) -> Path:
@@ -288,7 +297,22 @@ def _episode_projection(item: object, series_id: str) -> dict:
             **{key: item[key] for key in EPISODE_FIELDS if key not in {"providerSeriesId", "providerEpisodeId"}}}
 
 
+def _inventory_is_read(parent: Mapping[str, Any]) -> bool:
+    """Whether a client opens episode rows of this parent.
+
+    Version 1 answers Unknown from the parent alone when its inventory is stale,
+    pending, unavailable or unchecked, so such episode rows are never consulted.
+    """
+    return parent["episodesStatus"] == "available" and parent["episodeInventoryCheckedAt"] is not None
+
+
 def _source_rows(source_dir: Path, server_id: str, series_ref: Mapping[str, Any], limits: LookupLimits):
+    """Validate every source row and return the parents and episodes to list.
+
+    All reachable episodes are listed while they fit. Once they do not, only
+    those a client can read are kept, so growth of old inventories cannot
+    exhaust the fixed version 1 buckets. The choice depends on the source alone.
+    """
     _require(isinstance(server_id, str) and _SERVER.fullmatch(server_id) is not None, "Invalid source server.")
     manifest = _read_artifact(source_dir, series_ref, compressed_limit=_SOURCE_MAX_BYTES, expanded_limit=_SOURCE_MAX_BYTES)
     _keys(manifest, {"schemaVersion", "serverId", "dataset", "generatedAt", "totalRecords", "categories", "shards"},
@@ -303,21 +327,41 @@ def _source_rows(source_dir: Path, server_id: str, series_ref: Mapping[str, Any]
     if "seriesMetadataVersion" in manifest:
         _require(type(manifest["seriesMetadataVersion"]) is int and manifest["seriesMetadataVersion"] == 2,
                  "Unsupported source series metadata version.")
-    parents, episodes, seen_files = {}, {}, set()
+    parents, episodes, seen_files, read_inventories_only = {}, {}, set(), False
     bucket_counts = {kind: dict.fromkeys(SLOTS, 0) for kind in ("series", "episodes")}
     bucket_bytes = {kind: dict.fromkeys(SLOTS, 0) for kind in ("series", "episodes")}
 
     def reserve(kind, slot, row):
         count = bucket_counts[kind][slot]
         maximum = limits.max_parent_rows if kind == "series" else limits.max_episode_rows
-        _require(count < maximum, "Source projection exceeds its resume bucket record limit.")
+        _fits(count < maximum, "Source projection exceeds its resume bucket record limit.")
         # Rows and separating commas are a lower bound on the final JSON
         # envelope. Reject obvious overflow before retaining more source rows;
         # final encoded envelope/compression checks remain authoritative.
         size = bucket_bytes[kind][slot] + len(_json_bytes(row)) + int(count > 0)
-        _require(size <= limits.bucket_expanded_bytes, "Source projection exceeds its resume bucket byte limit.")
+        _fits(size <= limits.bucket_expanded_bytes, "Source projection exceeds its resume bucket byte limit.")
         bucket_counts[kind][slot] = count + 1
         bucket_bytes[kind][slot] = size
+
+    def reserve_episode(identity, row):
+        nonlocal read_inventories_only
+        slot = episode_bucket(server_id, *identity)
+        if read_inventories_only:
+            if _inventory_is_read(parents[identity[0]]):
+                reserve("episodes", slot, row)
+                episodes[identity] = row
+            return
+        try:
+            reserve("episodes", slot, row)
+            episodes[identity] = row
+        except ResumeLookupCapacityError:
+            read_inventories_only = True
+            listed = [*episodes.items(), (identity, row)]
+            episodes.clear()
+            bucket_counts["episodes"] = dict.fromkeys(SLOTS, 0)
+            bucket_bytes["episodes"] = dict.fromkeys(SLOTS, 0)
+            for entry in listed:
+                reserve_episode(*entry)
     for reference in manifest["shards"]:
         _require(isinstance(reference, dict) and reference.get("file") not in seen_files, "Duplicate source parent shard.")
         seen_files.add(reference.get("file"))
@@ -339,22 +383,22 @@ def _source_rows(source_dir: Path, server_id: str, series_ref: Mapping[str, Any]
             _require(isinstance(item.get("episodes"), list) and isinstance(item.get("episodeFiles"), list)
                      and not (item["episodes"] and item["episodeFiles"]) and len(item["episodes"]) <= 500,
                      "Invalid source inline or external inventory.")
-            logical, previous, inventory_count = set(), None, 0
+            logical, seen_episodes, previous, inventory_count = set(), set(), None, 0
 
             def retain_episode(episode):
                 nonlocal previous, inventory_count
                 projected = _episode_projection(episode, sid)
                 identity = (sid, projected["providerEpisodeId"])
-                _require(identity not in episodes, "Duplicate source episode identity.")
+                _require(identity not in seen_episodes, "Duplicate source episode identity.")
                 order = (projected["seasonNumber"], projected["episodeNumber"], projected["providerEpisodeId"])
                 _require(previous is None or previous < order, "Source episode inventory is out of order.")
                 _require(inventory_count < parent["availableEpisodeCount"] and inventory_count < 50_000,
                          "Source inventory exceeds its declared record count.")
-                reserve("episodes", episode_bucket(server_id, *identity), projected)
+                reserve_episode(identity, projected)
                 previous = order
                 logical.add(order[:2])
                 inventory_count += 1
-                episodes[identity] = projected
+                seen_episodes.add(identity)
 
             for episode in item["episodes"]:
                 retain_episode(episode)
@@ -388,12 +432,12 @@ def _source_rows(source_dir: Path, server_id: str, series_ref: Mapping[str, Any]
 
 def _encoded(prefix: str, payload: dict, count: int, compressed_limit: int, expanded_limit: int):
     raw = _json_bytes(payload)
-    _require(len(raw) <= expanded_limit, "Resume artifact exceeds its expanded byte limit.")
+    _fits(len(raw) <= expanded_limit, "Resume artifact exceeds its expanded byte limit.")
     buffer = io.BytesIO()
     with gzip.GzipFile(filename="", mode="wb", fileobj=buffer, mtime=0, compresslevel=9) as handle:
         handle.write(raw)
     data = buffer.getvalue()
-    _require(len(data) <= compressed_limit, "Resume artifact exceeds its compressed byte limit.")
+    _fits(len(data) <= compressed_limit, "Resume artifact exceeds its compressed byte limit.")
     digest = hashlib.sha256(data).hexdigest()
     reference = {"file": f"{prefix}.{digest[:16]}.json.gz", "sha256": digest,
                  "compressedBytes": len(data), "uncompressedBytes": len(raw), "recordCount": count}
@@ -403,6 +447,17 @@ def _encoded(prefix: str, payload: dict, count: int, compressed_limit: int, expa
 def _prepare(source_dir: Path, server_id: str, series_ref: Mapping[str, Any], limits: LookupLimits):
     _limits(limits)
     parents, episodes = _source_rows(Path(source_dir), server_id, series_ref, limits)
+    try:
+        return _graph(server_id, series_ref, limits, parents, episodes)
+    except ResumeLookupCapacityError:
+        # The rows fitted, but not with their envelope or once compressed.
+        read = {key: row for key, row in episodes.items() if _inventory_is_read(parents[key[0]])}
+        if len(read) == len(episodes):
+            raise
+        return _graph(server_id, series_ref, limits, parents, read)
+
+
+def _graph(server_id: str, series_ref: Mapping[str, Any], limits: LookupLimits, parents: dict, episodes: dict):
     grouped = {"series": {slot: [] for slot in SLOTS}, "episodes": {slot: [] for slot in SLOTS}}
     for identity in sorted(parents, key=lambda value: value.encode("ascii")):
         grouped["series"][series_bucket(server_id, identity)].append(parents[identity])
@@ -414,8 +469,8 @@ def _prepare(source_dir: Path, server_id: str, series_ref: Mapping[str, Any], li
     artifacts = []
     for kind, table in (("series", "seriesBuckets"), ("episodes", "episodeBuckets")):
         for slot, rows in grouped[kind].items():
-            _require(len(rows) <= (limits.max_parent_rows if kind == "series" else limits.max_episode_rows),
-                     "Resume bucket exceeds its record limit.")
+            _fits(len(rows) <= (limits.max_parent_rows if kind == "series" else limits.max_episode_rows),
+                  "Resume bucket exceeds its record limit.")
             if not rows:
                 root[table][slot] = {"empty": True, "recordCount": 0}
                 continue

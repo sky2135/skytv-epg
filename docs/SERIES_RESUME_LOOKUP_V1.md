@@ -42,7 +42,7 @@ The root has exactly these keys:
 | `seriesManifestSha256` | accepted `servers[].series.sha256` |
 | `hashAlgorithm` | `"sha256-domain-nul-first-byte-v1"` |
 | `seriesRecords` | exact number of all final published parent records |
-| `episodeRecords` | exact number of all reachable published `(series, episode)` pairs |
+| `episodeRecords` | exact number of listed `(series, episode)` pairs: all reachable ones, or the reduced set under "Bounds" |
 | `seriesBuckets` | object with exactly the 256 keys `00` through `ff` |
 | `episodeBuckets` | object with exactly the 256 keys `00` through `ff` |
 
@@ -180,6 +180,12 @@ expanded bytes. Series buckets have at most 2048 records; episode buckets at
 most 8192. Root tables each have exactly 256 slots; its reference count is 512.
 Validate declared bounds before allocating, exact received lengths/hash after
 reading and decoded bounds/counts while processing. Empty slots contain no file.
+
+When all reachable pairs do not fit, the publisher lists only pairs whose parent
+is `available` with a checked time. Every other parent is `Unknown` before its
+episode bucket is opened (see the table above), so no decision changes. If a
+server still does not fit, its optional reference is left out and the rest of
+the catalogue is published normally.
 
 Per slice: at most four candidates, nine artifact attempts including retries,
 1048576 received compressed bytes, 4194304 expanded bytes, ten seconds shared
