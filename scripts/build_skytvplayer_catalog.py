@@ -132,31 +132,6 @@ def _prepare_catalog(server_id, kind, source, config=None):
             "corrections": corrections}
 
 
-def _known_id(item: Mapping[str, Any], title: str) -> str:
-    """One short note per title: these files hold every title of a server."""
-    return f"{item['tmdbId']}:{hashlib.sha256(title.encode('utf-8')).hexdigest()[:12]}"
-
-
-def _restore_known_ids(prepared: Mapping[str, Any], items: Mapping[str, Any]) -> int:
-    """Give a title back the TMDB ID its provider used to send with it.
-
-    A provider can drop every ID and picture from its list overnight. An ID
-    that was accepted before is offered again as the provider's own, for the
-    same record with the same title only: a provider reuses record numbers.
-    Titles found by search are not kept here, so those can still improve.
-    """
-    restored = 0
-    for item in prepared["normalized"]:
-        if item["tmdbId"] is not None or prepared["corrections"].get(item["id"]) is not None:
-            continue
-        note = items.get(item["contentId"], {}).get("knownId")
-        tmdb_id = str(note).split(":")[0]
-        if re.fullmatch(r"[1-9][0-9]{0,11}", tmdb_id) and note == _known_id({"tmdbId": tmdb_id}, item["title"]):
-            item["tmdbId"] = tmdb_id
-            restored += 1
-    return restored
-
-
 def _matching_item(item, row, kind, evidence):
     match_item = dict(item, providerLastModified=timestamp(row.get("last_modified")))
     if kind == "movie" and evidence is not None:
@@ -410,9 +385,7 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
                prepared: Mapping[str, Any] | None = None,
                *, inventory_facts: Mapping[str, Mapping[str, Any]] | None = None) -> list[dict[str, Any]]:
     movie = kind == "movie"
-    if prepared is None:
-        prepared = _prepare_catalog(server_id, kind, source, config)
-        _restore_known_ids(prepared, state["items"])
+    prepared = prepared if prepared is not None else _prepare_catalog(server_id, kind, source, config)
     normalized, raw_rows, details = (prepared[key] for key in ("normalized", "raw_rows", "details"))
     baseline = not bool(state.get("initialized"))
     result = []
@@ -496,8 +469,6 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
         for name in ("posterUrl", "backdropUrl"):
             item["artwork"][name] = metadata.get(name) or item["artwork"][name]
         next_state = {"firstSeenAt": item["firstSeenAt"], "addedAt": item["addedAt"]}
-        if item["metadataMatch"] == "matched_id" and not correction:
-            next_state["knownId"] = _known_id(item, base["title"])
         # Languages are settled after the loop, once the provider's own
         # title-code and category conventions have been learned in one pass.
         language_verified = verified_external or bool(
@@ -1150,14 +1121,8 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
     if tmdb_workers > 1 or warm_serial or series_facts_limit:
         metadata_started = time.monotonic()
         for server_id, source, config in sources:
-            known = load_state(cache / f"{server_id}_inventory.json")["items"]
             for kind in ("movie", "series"):
-                prepared = _prepare_catalog(server_id, kind, source, config)
-                restored = _restore_known_ids(prepared, known)
-                if restored:
-                    print(f"{server_id} {kind}: the provider dropped {restored:,} TMDB IDs; using the known ones.")
-                prepared_groups[(server_id, kind)] = prepared
-            del known
+                prepared_groups[(server_id, kind)] = _prepare_catalog(server_id, kind, source, config)
         groups = [{"serverId": server_id, "kind": kind, "prepared": prepared_groups[(server_id, kind)]}
                   for server_id, _source, _config in sources for kind in ("movie", "series")]
         if series_facts_limit:

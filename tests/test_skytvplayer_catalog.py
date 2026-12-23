@@ -129,24 +129,6 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
     def home(self, index, server=0):
         return app.read_artifact(self.output, index["servers"][server]["home"])
 
-    def test_a_provider_that_drops_its_ids_keeps_its_matches(self):
-        """Server 2 stopped sending movie IDs and pictures on 23 December."""
-        def found(source, now):
-            movies, _ = self.catalog(self.build(source, now=now)["servers"][0], "movies")
-            return next(item for item in movies if item["id"] == "104")
-        self.assertEqual(found(app_source(), NOW)["tmdbId"], "104")
-        dropped = app_source()
-        for row in dropped["get_vod_streams"]:
-            row.pop("tmdb_id", None)
-        for _ in range(2):  # The note survives further runs without an ID.
-            item = found(copy.deepcopy(dropped), LATER)
-            self.assertEqual((item["tmdbId"], item["metadataMatch"]), ("104", "matched_id"))
-            self.assertIsNotNone(item["artwork"]["posterUrl"])
-        # The provider gave this record number to another film.
-        reused = copy.deepcopy(dropped)
-        next(row for row in reused["get_vod_streams"] if row["stream_id"] == 104)["name"] = "Another Film"
-        self.assertIsNone(found(reused, LATER)["tmdbId"])
-
     def test_legacy_home_projection_does_not_gain_version_two_fields(self):
         item = {"providerSeriesId": "1", "title": "Legacy show", "originalLanguage": "hi",
                 "seasonCount": 1, "episodeCount": 8, "availableEpisodeCount": 0,
