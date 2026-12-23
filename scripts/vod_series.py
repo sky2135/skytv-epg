@@ -93,6 +93,27 @@ def _duration(row: Mapping[str, Any], info: Mapping[str, Any]) -> int | None:
 
 
 def _episode(row: Mapping[str, Any], season_hint: Any, config: vod.ServerConfig | None) -> dict[str, Any] | None:
+    """Normalize one provider row to the form that a second reading keeps.
+
+    Publication reads every saved episode again and refuses the whole release
+    when one changes. A web address removed from a description leaves a double
+    space, and an image address can end in one, so a raw row is read until it
+    settles. An episode that never settles is left out.
+    """
+    result = _episode_facts(row, season_hint, config)
+    if result is None or set(row) == EPISODE_KEYS:
+        return result
+    for _ in range(5):
+        again = _episode_facts(result, None, config)
+        if again == result:
+            return result
+        if again is None:
+            return None
+        result = again
+    return None
+
+
+def _episode_facts(row: Mapping[str, Any], season_hint: Any, config: vod.ServerConfig | None) -> dict[str, Any] | None:
     episode_id = vod.normalize_item_id(row.get("id", row.get("stream_id", row.get("episode_id"))))
     season = _integer(row.get("seasonNumber", row.get("season", row.get("season_number", season_hint))))
     number = _integer(row.get("episodeNumber", row.get("episode_num", row.get("episode_number", row.get("episode")))))

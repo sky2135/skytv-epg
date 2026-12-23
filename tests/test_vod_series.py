@@ -88,6 +88,21 @@ class EpisodeNormalizationTests(unittest.TestCase):
         self.assertEqual(series._timestamp("2026-10-16T08:00:00-04:00"), NOW)
 
 
+    def test_every_kept_episode_reads_the_same_a_second_time(self):
+        """One episode that changed on a second reading stopped two daily releases."""
+        texts = ("A guest http://x.example/a sings", "a hthttp://q w", "x" * 1999 + " yz",
+                 "x" * 295 + " http://aaaaaaaa b", "e\u0301" * 1500, "http://x.example")
+        for image in ("http://images.example/a b ?size=1", "/still.jpg", None):
+            for text in texts:
+                with self.subTest(text=text[:30], image=image):
+                    value = {"episodes": [{"id": "1", "season": 1, "episode_num": 2, "title": text,
+                                           "info": {"plot": text, "movie_image": image}}]}
+                    rows = series.normalize_episodes(value, CONFIG)
+                    self.assertEqual(len(rows), 1)
+                    self.assertNotIn("://", rows[0]["title"] + (rows[0]["overview"] or ""))
+                    self.assertEqual(series.normalize_episodes({"episodes": rows}), rows)
+
+
 class EpisodeEnrichmentTests(unittest.TestCase):
     def test_offline_details_are_normalized_without_any_request(self) -> None:
         value = source("1", "2")
