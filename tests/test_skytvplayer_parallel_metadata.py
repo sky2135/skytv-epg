@@ -397,6 +397,30 @@ class ParallelMetadataTests(unittest.TestCase):
         self.assertEqual(json.loads((self.root / "serial-state/server_1_inventory.json").read_text()),
                          json.loads((self.root / "parallel-state/server_1_inventory.json").read_text()))
 
+    def test_the_parallel_lookup_uses_ids_the_provider_dropped(self):
+        original, asked = app._prefetch_metadata, []
+
+        def prefetch(groups, *args):
+            asked.append({(group["kind"], row["id"]): row["tmdbId"]
+                          for group in groups for row in group["prepared"]["normalized"]})
+            return original(groups, *args, session_factory=Sessions().factory)
+
+        first, second = source(), source()
+        for key in ("get_vod_streams", "get_series"):
+            for row in second[key]:
+                for name in ("tmdb", "tmdb_id", "tmdbId"):
+                    row.pop(name, None)
+        with mock.patch.object(app, "_prefetch_metadata", side_effect=prefetch):
+            for inputs in (first, second):
+                client = self.client()
+                client.trending = mock.Mock(return_value={})
+                app.build(self.root / "output", self.root / "state", [("server_1", inputs, None)],
+                          client, NOW, tmdb_workers=3)
+        accepted = {tuple(key.split(":")[1:]): value["knownId"].split(":")[0] for key, value in json.loads(
+            (self.root / "state/server_1_inventory.json").read_text())["items"].items() if "knownId" in value}
+        self.assertTrue(accepted)
+        self.assertEqual({key: value for key, value in asked[1].items() if value}, accepted)
+
     def test_worker_failure_closes_sessions_and_leaves_index_unchanged(self):
         output = self.root / "output"
         output.mkdir()
