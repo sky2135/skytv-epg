@@ -4,7 +4,7 @@ The app can offer English captions without searching, because the guide pre-link
 the best English OpenSubtitles file for each published movie and episode.
 
 ## How it runs
-- `.github/workflows/subtitle-links.yml` (every 3 hours, 20-minute budget) reads the
+- `.github/workflows/subtitle-links.yml` (manual only for now; the every-3-hours schedule is commented out until the owner approves; 20-minute budget) reads the
   public catalogue, searches OpenSubtitles by TMDB id (movies) or series TMDB id and
   season (episodes), and keeps results in the `opensubtitles-links-v1-` Actions cache.
   New titles go first (Home titles, then by popularity); found links are re-checked
