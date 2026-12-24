@@ -94,6 +94,7 @@ class IndependentPublicationTests(unittest.TestCase):
         self.assertIn('actions: read', publisher)
         self.assertIn('--max-tmdb-requests 800', publisher)
         self.assertIn('--series-facts-limit 200', publisher)
+        self.assertIn('--release-date-limit 600', publisher)
         self.assertNotIn('--backfill-release-dates', publisher)
         build_step = publisher.split('- name: Build SKYTVPlayer movie and TV home database', 1)[1].split('      - name:', 1)[0]
         self.assertIn('TMDB_READ_ACCESS_TOKEN:', build_step)

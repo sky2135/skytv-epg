@@ -202,6 +202,7 @@ jobs:
               --tmdb-workers 3
               --max-tmdb-requests 800
               --series-facts-limit 200
+              --release-date-limit 600
               --max-series-requests 6000
               --series-workers 6
               --series-seconds 150
