@@ -6,8 +6,9 @@ run-name: "Subtitle links (${{ github.event_name }} #${{ github.run_number }})"
 # publishes the cached links as skytvplayer/subtitles/en.
 
 on:
-  schedule:
-    - cron: "23 */3 * * *"
+  # Schedule is off until the owner approves running it. To turn it on, restore:
+  #   schedule:
+  #     - cron: "23 */3 * * *"
   workflow_dispatch:
     inputs:
       seconds:
@@ -48,7 +49,7 @@ jobs:
           cache-dependency-path: requirements.txt
 
       - name: Install pinned dependencies
-        run: python -m pip install --only-binary=:all: -r requirements.txt
+        run: python -m pip install "--only-binary=:all:" -r requirements.txt
 
       - name: Restore subtitle link cache
         continue-on-error: true
