@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,7 +34,7 @@ class ChannelGroupTests(unittest.TestCase):
     def test_shared_cases(self) -> None:
         rows = [groups.SourceRow(
             item["streamId"], item["name"], item["category"], item.get("role", "linear"),
-            real_guide=item.get("realGuide", "")) for item in CASES["rows"]]
+            real_guide=item.get("realGuide", ""), slot=item.get("slot", False)) for item in CASES["rows"]]
         self.assertEqual(sorted(by_group(joined(rows)).values()), sorted(CASES["expected"]))
 
     def test_a_repeated_channel_gets_a_clean_name_and_its_picture_quality(self) -> None:
@@ -43,6 +44,37 @@ class ChannelGroupTests(unittest.TestCase):
         ])
         self.assertEqual({item.name for item in found.values()}, {"Sky Sports News"})
         self.assertEqual((found["1"].quality, found["2"].quality), ("fhd", "hd"))
+
+    def test_names_keep_the_providers_spelling(self) -> None:
+        rows = [groups.SourceRow(item["streamId"], item["name"], item["category"], item.get("role", "linear"),
+                                 real_guide=item.get("realGuide", "")) for item in CASES["rows"]]
+        found = joined(rows)
+        self.assertEqual(
+            [found[stream_id].name for stream_id in ("22", "31", "200", "206", "210", "222", "230") if stream_id in found],
+            ["SPORTSNET WEST", "TF 1", "&TV", "FX", "LA 1", "ABC 7 (WABC) New York"])
+
+    def test_a_code_the_list_adds_to_every_channel_is_not_a_language(self) -> None:
+        names = ("TSN 1", "SPORTSNET ONE", "HGTV", "SHOWCASE", "W NETWORK", "SLICE", "GLOBAL TORONTO", "CTV NEWS")
+        rows = [groups.SourceRow(f"{index}{label}", f"{text}{name}", "CA | Canada")
+                for index, name in enumerate(names) for label, text in (("1", "CA "), ("2", "CA-F | "))]
+        found = joined(rows, [f"{name.replace(' ', '.')}.HD.ca2" for name in names])
+        self.assertEqual({item.size for item in found.values()}, {2})
+        self.assertEqual(len(found), 2 * len(names))
+
+    def test_a_list_that_numbers_every_row_still_joins(self) -> None:
+        self.assertEqual({item.name for item in joined([
+            groups.SourceRow("1", "1. UK: Sky Sports News HD", "UK"),
+            groups.SourceRow("2", "2. UK: Sky Sports News FHD", "UK"),
+        ]).values()}, {"Sky Sports News"})
+
+    def test_a_coast_word_or_another_network_does_not_make_a_station(self) -> None:
+        self.assertEqual(joined([
+            groups.SourceRow("1", "US FOX WEST HD", "USA"),
+            groups.SourceRow("2", "US FOX SPORTS MID WEST", "USA"),
+            groups.SourceRow("3", "US ABC 13 (KRDO) Colorado Springs", "USA", real_guide="KRDO-DT.us_locals1"),
+            groups.SourceRow("4", "US Telemundo 13 (KRDO) Colorado Springs", "USA", real_guide="KRDO-DT.us_locals1"),
+            groups.SourceRow("5", "US (Tubi) KRDO ABC 13 Colorado Springs", "USA", real_guide="KRDO-DT.us_locals1"),
+        ]), {})
 
     def test_an_adult_row_never_joins_an_ordinary_one(self) -> None:
         self.assertEqual(joined([
@@ -57,7 +89,7 @@ class ChannelGroupTests(unittest.TestCase):
         ]), {})
 
     def test_the_order_of_the_list_does_not_matter(self) -> None:
-        rows = [groups.SourceRow(item["streamId"], item["name"], item["category"],
+        rows = [groups.SourceRow(item["streamId"], item["name"], item["category"], item.get("role", "linear"),
                                  real_guide=item.get("realGuide", "")) for item in CASES["rows"]]
         self.assertEqual(joined(rows), joined(rows[::-1]))
 
@@ -87,9 +119,27 @@ class PublishedChannelGroupTests(unittest.TestCase):
         self.assertEqual([row.schedule_key for row in rows], [row.schedule_key for row in output])
         self.assertEqual(stats["servers"]["server_1"], {"streams": 3, "groupedStreams": 2, "groups": 1})
         self.assertEqual(streams["2"]["channelGroup"], {
-            "id": "uk:sky sports news", "name": "Sky Sports News", "quality": "fhd", "order": 1, "size": 2})
+            "id": "uk:skysportsnews", "name": "Sky Sports News", "quality": "fhd", "order": 1, "size": 2})
         self.assertEqual(streams["1"]["channelGroup"]["order"], 2)
         self.assertNotIn("channelGroup", streams["3"])
+
+    def test_a_stored_guess_of_radio_is_read_again(self) -> None:
+        rows = builder.parse_mapping_csv(_mapping_bytes([
+            _mapping_row(server_id="server_1", stream_id=stream_id, channel_name=name,
+                         category_name="|AM| CANADA", epg_id="Showcase.HD.ca2")
+            for stream_id, name in (("1", "CA: SHOWCASE HD"), ("2", "CA: SHOWCASE FHD"),
+                                    ("3", "CA: SMOOTH RADIO"), ("4", "CA: SMOOTH RADIO HD"))
+        ]), {"server_1"})
+        # An older rule took "|AM| CANADA" for AM radio.
+        rows[0] = replace(rows[0], metadata=replace(rows[0].metadata, channel_role="radio"))
+        with tempfile.TemporaryDirectory() as temporary:
+            connection = builder.create_database(Path(temporary) / "stage.db")
+            try:
+                output, stats = builder.apply_channel_groups(rows, connection, catalog_ids=(), now_epoch=FIXED_NOW)
+            finally:
+                connection.close()
+        self.assertEqual(stats["servers"]["server_1"], {"streams": 4, "groupedStreams": 2, "groups": 1})
+        self.assertEqual([row.metadata.channel_role for row in output], ["radio", "linear", "radio", "radio"])
 
 
 if __name__ == "__main__":

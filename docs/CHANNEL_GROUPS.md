@@ -7,12 +7,12 @@ do not work this out for themselves.
 `EPG/server_X_metadata.json.gz`, `streamMetadata.<stream ID>.channelGroup`:
 
 ```json
-{"id": "uk:sky sports news", "name": "Sky Sports News", "quality": "fhd", "order": 2, "size": 7}
+{"id": "uk:skysportsnews", "name": "Sky Sports News", "quality": "fhd", "order": 2, "size": 7}
 ```
 
 | Field | Meaning |
 | --- | --- |
-| `id` | The channel. Streams with the same `id` on the same server are the same channel. |
+| `id` | The channel. Streams with the same `id` on the same server are the same channel. Do not read anything into its text. |
 | `name` | The channel's own name, without country labels or picture quality. |
 | `quality` | `4k`, `fhd`, `hd`, `sd`, or empty when the provider does not say. |
 | `order` | 1 is tried first: best picture, then a stream with a real guide; backups last. |
@@ -43,14 +43,35 @@ A stream without `channelGroup` is a channel of its own.
 the list. Showing a channel twice is better than joining two different ones.
 
 Joined: the same whole name in the same country, whatever the picture quality,
-capital letters, label style or category.
+spelling (`TF 1`, `TF1`; `Nova Sport 1`, `Nova Sports 1`), label style or
+category. Loops of one show (`24/7: Friends`) count as channels.
+
+Joined only inside one category:
+
+- names that are short or general on their own (`FX`, `Sport TV 1`);
+- rows whose country is unknown;
+- slots for changing games (`WNBA 7`), which may carry another game elsewhere.
 
 Kept apart: other countries, languages (`Colors Marathi`), regions (`BBC One
 Scotland`), coasts (`HBO West`; plain `HBO` is the US east feed), `+1`, numbers,
-source letters in brackets (`beIN 1 (F)`), adult from ordinary, and events,
-pay-per-view, radio and one-show loops. Rows in different packages (`Canal+ |
-Eurosport 1`, `PlayerPL | Eurosport 1`) join only if they have the same real
-guide. When the country is unknown, only rows of one category join.
+source letters in brackets (`beIN 1 (F)`), numbered streams of one event
+(`01. Festival`, `02. Festival`), adult from ordinary, and events, pay-per-view
+and radio.
+
+Two things depend on the list:
+
+- **`RAW` and `VIP`** are a note in one category (`HBO RAW`) and part of the name
+  in another (`WWE RAW`). They count as a note where at least three names of the
+  category stand both with and without them.
+- **Packages** (`Canal+ | Eurosport 1`, `PlayerPL | Eurosport 1`) join only if
+  they have the same real guide. The same guide alone never joins two names:
+  one schedule is often used for several channels.
+
+American stations are known by call sign and network, whatever else the row
+says: `US abc 7 (WABC) New York`, `US New York, NY WABC ABC 7`. The call sign
+must also be in a row's real guide. Kept apart: another network or sub-channel of
+the station, its news stream (`(Tubi) WAGA Fox 5 Atlanta`), and rows that agree on
+neither the city nor the channel number, because one of them is mislabelled.
 
 `contracts/channel_groups_cases.json` holds shared examples. TiviMate's XMLTV
 does not use any of this and is unchanged.
