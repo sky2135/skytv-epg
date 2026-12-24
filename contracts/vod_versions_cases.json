@@ -1,0 +1,278 @@
+{
+ "about": "Titles of one server. 'works' lists the copies that share one card. 'choices' is what the title page offers a viewer whose languages are in 'viewerLanguages': languages in order, each with its pictures in order, and the copies behind each picture in the order to try. Rules: docs/VOD_VERSIONS.md in this repository",
+ "viewerLanguages": [
+  "hi",
+  "en"
+ ],
+ "titles": [
+  {
+   "id": "1",
+   "kind": "movie",
+   "title": "Jailer (2023)",
+   "tmdbId": 937020,
+   "languages": [
+    "ta"
+   ],
+   "category": "TAMIL | 2023",
+   "addedAt": "2026-01-01",
+   "originalLanguage": "ta"
+  },
+  {
+   "id": "2",
+   "kind": "movie",
+   "title": "Jailer (2023) (Hindi)",
+   "tmdbId": 937020,
+   "languages": [
+    "hi"
+   ],
+   "category": "INDIAN | FHD 2023",
+   "addedAt": "2026-01-01",
+   "originalLanguage": "ta"
+  },
+  {
+   "id": "3",
+   "kind": "movie",
+   "title": "Jailer (2023) (Hindi)",
+   "tmdbId": 937020,
+   "languages": [
+    "hi"
+   ],
+   "category": "INDIAN | 4K",
+   "addedAt": "2026-01-01",
+   "originalLanguage": "ta"
+  },
+  {
+   "id": "4",
+   "kind": "movie",
+   "title": "Jailer (2023) (Hindi)",
+   "tmdbId": 937020,
+   "languages": [
+    "hi"
+   ],
+   "category": "INDIAN | 2023 CAM",
+   "addedAt": "2026-01-01",
+   "originalLanguage": "ta"
+  },
+  {
+   "id": "5",
+   "kind": "movie",
+   "title": "Jailer (2023) (Hindi)",
+   "tmdbId": 937020,
+   "languages": [
+    "hi"
+   ],
+   "category": "INDIAN | FHD 2023",
+   "addedAt": "2026-03-01",
+   "originalLanguage": "ta"
+  },
+  {
+   "id": "6",
+   "kind": "movie",
+   "title": "Jailer (2023)",
+   "tmdbId": 937020,
+   "languages": [
+    "te"
+   ],
+   "category": "TELUGU | 2023",
+   "addedAt": "2026-01-01",
+   "originalLanguage": "ta"
+  },
+  {
+   "id": "10",
+   "kind": "movie",
+   "title": "Jailer",
+   "tmdbId": 555,
+   "languages": [
+    "hi"
+   ],
+   "category": "HINDI",
+   "addedAt": "2026-01-01",
+   "originalLanguage": "hi"
+  },
+  {
+   "id": "20",
+   "kind": "movie",
+   "title": "Leo (2023)",
+   "tmdbId": null,
+   "languages": [
+    "ta"
+   ],
+   "category": "TAMIL | 2023",
+   "addedAt": "2026-01-01",
+   "originalLanguage": null
+  },
+  {
+   "id": "21",
+   "kind": "movie",
+   "title": "Leo (2023).",
+   "tmdbId": null,
+   "languages": [
+    "ta"
+   ],
+   "category": "TAMIL | HD",
+   "addedAt": "2026-01-01",
+   "originalLanguage": null
+  },
+  {
+   "id": "22",
+   "kind": "movie",
+   "title": "Leo (2023)",
+   "tmdbId": null,
+   "languages": [
+    "en"
+   ],
+   "category": "ENGLISH | KIDS",
+   "addedAt": "2026-01-01",
+   "originalLanguage": null
+  },
+  {
+   "id": "30",
+   "kind": "movie",
+   "title": "AR - (2022) فيلم عوامة",
+   "tmdbId": null,
+   "languages": [
+    "ar"
+   ],
+   "category": "",
+   "addedAt": "2026-01-01",
+   "originalLanguage": null
+  },
+  {
+   "id": "31",
+   "kind": "movie",
+   "title": "AR - (2022) فيلم فجوة",
+   "tmdbId": null,
+   "languages": [
+    "ar"
+   ],
+   "category": "",
+   "addedAt": "2026-01-01",
+   "originalLanguage": null
+  },
+  {
+   "id": "40",
+   "kind": "series",
+   "title": "Jailer (2023)",
+   "tmdbId": 937020,
+   "languages": [
+    "hi"
+   ],
+   "category": "SERIES",
+   "addedAt": "2026-01-01",
+   "originalLanguage": null
+  },
+  {
+   "id": "50",
+   "kind": "movie",
+   "title": "Night Raiders - 2021",
+   "tmdbId": null,
+   "languages": [
+    "en"
+   ],
+   "category": "",
+   "addedAt": "2026-01-01",
+   "originalLanguage": null
+  },
+  {
+   "id": "51",
+   "kind": "movie",
+   "title": "EN - Night Raiders (2021)",
+   "tmdbId": null,
+   "languages": [
+    "en"
+   ],
+   "category": "",
+   "addedAt": "2026-01-01",
+   "originalLanguage": null
+  }
+ ],
+ "works": [
+  [
+   "1",
+   "2",
+   "3",
+   "4",
+   "5",
+   "6"
+  ],
+  [
+   "10"
+  ],
+  [
+   "20",
+   "21"
+  ],
+  [
+   "22"
+  ],
+  [
+   "30"
+  ],
+  [
+   "31"
+  ],
+  [
+   "40"
+  ],
+  [
+   "50",
+   "51"
+  ]
+ ],
+ "choices": {
+  "work": "1",
+  "languages": [
+   {
+    "language": "hi",
+    "pictures": [
+     {
+      "quality": "4k",
+      "copies": [
+       "3"
+      ]
+     },
+     {
+      "quality": "fhd",
+      "copies": [
+       "5",
+       "2"
+      ]
+     },
+     {
+      "quality": "cam",
+      "copies": [
+       "4"
+      ]
+     }
+    ]
+   },
+   {
+    "language": "ta",
+    "pictures": [
+     {
+      "quality": "",
+      "copies": [
+       "1"
+      ]
+     }
+    ]
+   },
+   {
+    "language": "te",
+    "pictures": [
+     {
+      "quality": "",
+      "copies": [
+       "6"
+      ]
+     }
+    ]
+   }
+  ],
+  "opensOn": "3",
+  "backupsForOpening": [
+   "5",
+   "2"
+  ]
+ }
+}

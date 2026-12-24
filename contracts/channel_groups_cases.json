@@ -1,0 +1,299 @@
+{
+ "about": "Rows of one server and the channel each belongs to. A stream missing from 'expected' is a channel of its own. Rules: docs/CHANNEL_GROUPS.md",
+ "guideCatalog": [
+  "Sky.Sports.News.HD.uk",
+  "BBC.One.EastHD.uk",
+  "BBC.One.Wal.HD.uk",
+  "HBO.HD.us2",
+  "HBO.HD.(Pacific).us2",
+  "Sportsnet.East.ca2",
+  "Sportsnet.West.HD.ca2",
+  "COLORS.HD.in",
+  "COLORS.MARATHI.in",
+  "Star.Plus.HD.in",
+  "Eurosport.1.HD.pl",
+  "Eurosport.2.HD.pl",
+  "TV5.Monde.fr"
+ ],
+ "rows": [
+  {
+   "streamId": "1",
+   "name": "UK: SKY SPORTS NEWS FHD",
+   "category": "UK | NEWS",
+   "realGuide": "Sky.Sports.News.HD.uk"
+  },
+  {
+   "streamId": "2",
+   "name": "UK HD : Sky Sports News",
+   "category": "UK | NEWS"
+  },
+  {
+   "streamId": "3",
+   "name": "UK: Sky Sports News (4K)",
+   "category": "UK | SPORTS"
+  },
+  {
+   "streamId": "4",
+   "name": "UK: Sky Sports News SD",
+   "category": "UK | SPORTS"
+  },
+  {
+   "streamId": "5",
+   "name": "UK: Sky Sports News FHD (Backup)",
+   "category": "UK | SPORTS"
+  },
+  {
+   "streamId": "10",
+   "name": "UK: BBC ONE HD",
+   "category": "UK | GENERAL"
+  },
+  {
+   "streamId": "11",
+   "name": "UK: BBC One FHD",
+   "category": "UK | GENERAL"
+  },
+  {
+   "streamId": "12",
+   "name": "UK: BBC ONE (SCOTLAND)",
+   "category": "UK | GENERAL"
+  },
+  {
+   "streamId": "13",
+   "name": "UK: BBC ONE WALES",
+   "category": "UK | GENERAL"
+  },
+  {
+   "streamId": "14",
+   "name": "UK: BBC ONE +1",
+   "category": "UK | GENERAL"
+  },
+  {
+   "streamId": "20",
+   "name": "US: HBO",
+   "category": "USA"
+  },
+  {
+   "streamId": "21",
+   "name": "US: HBO (East) HD",
+   "category": "USA"
+  },
+  {
+   "streamId": "22",
+   "name": "US: HBO (West)",
+   "category": "USA"
+  },
+  {
+   "streamId": "30",
+   "name": "CA: SPORTSNET EAST",
+   "category": "CANADA"
+  },
+  {
+   "streamId": "31",
+   "name": "CA: SPORTSNET WEST",
+   "category": "CANADA"
+  },
+  {
+   "streamId": "32",
+   "name": "CA: SPORTSNET PACIFIC",
+   "category": "CANADA"
+  },
+  {
+   "streamId": "33",
+   "name": "CA: SPORTSNET WEST HD",
+   "category": "CANADA"
+  },
+  {
+   "streamId": "40",
+   "name": "IN: COLORS HD",
+   "category": "INDIA"
+  },
+  {
+   "streamId": "41",
+   "name": "IN: Colors FHD",
+   "category": "INDIA"
+  },
+  {
+   "streamId": "42",
+   "name": "Marathi: Colors HD",
+   "category": "INDIA | MARATHI"
+  },
+  {
+   "streamId": "43",
+   "name": "IN: Colors HD",
+   "category": "INDIA | TAMIL"
+  },
+  {
+   "streamId": "50",
+   "name": "IN: STAR PLUS",
+   "category": "INDIA"
+  },
+  {
+   "streamId": "51",
+   "name": "US (IN) Star Plus",
+   "category": "USA ASIAN"
+  },
+  {
+   "streamId": "60",
+   "name": "PL | Canal+ | Eurosport 1 FHD",
+   "category": "POLAND",
+   "realGuide": "Eurosport.1.HD.pl"
+  },
+  {
+   "streamId": "61",
+   "name": "PL | PlayerPL | Eurosport 1 HD",
+   "category": "POLAND",
+   "realGuide": "Eurosport.1.HD.pl"
+  },
+  {
+   "streamId": "62",
+   "name": "PL | Canal+ | Eurosport 2 HD",
+   "category": "POLAND",
+   "realGuide": "Eurosport.2.HD.pl"
+  },
+  {
+   "streamId": "70",
+   "name": "SPORTS BOX OFFICE 1 HD",
+   "category": "UK | SPORTS"
+  },
+  {
+   "streamId": "71",
+   "name": "SPORTS BOX OFFICE 1 HD",
+   "category": "UK | SPORTS"
+  },
+  {
+   "streamId": "80",
+   "name": "US: Team Event 1",
+   "category": "USA",
+   "role": "event"
+  },
+  {
+   "streamId": "81",
+   "name": "US: Team Event 1",
+   "category": "USA",
+   "role": "event"
+  },
+  {
+   "streamId": "100",
+   "name": "UK HD : Quest",
+   "category": "UK | GENERAL"
+  },
+  {
+   "streamId": "101",
+   "name": "UK HD : Dave",
+   "category": "UK | GENERAL"
+  },
+  {
+   "streamId": "102",
+   "name": "UK HD : Alibi",
+   "category": "UK | GENERAL"
+  },
+  {
+   "streamId": "103",
+   "name": "UK HD : Gold",
+   "category": "UK | GENERAL"
+  },
+  {
+   "streamId": "104",
+   "name": "UK HD : Yesterday",
+   "category": "UK | GENERAL"
+  },
+  {
+   "streamId": "110",
+   "name": "PL | Canal+ | Kino Polska",
+   "category": "POLAND"
+  },
+  {
+   "streamId": "111",
+   "name": "PL | Canal+ | Polonia 1",
+   "category": "POLAND"
+  },
+  {
+   "streamId": "112",
+   "name": "PL | Canal+ | Stopklatka",
+   "category": "POLAND"
+  },
+  {
+   "streamId": "113",
+   "name": "PL | Canal+ | Zoom TV",
+   "category": "POLAND"
+  },
+  {
+   "streamId": "114",
+   "name": "PL | Canal+ | Fokus TV",
+   "category": "POLAND"
+  },
+  {
+   "streamId": "120",
+   "name": "PL | PlayerPL | Metro",
+   "category": "POLAND"
+  },
+  {
+   "streamId": "121",
+   "name": "PL | PlayerPL | TTV",
+   "category": "POLAND"
+  },
+  {
+   "streamId": "122",
+   "name": "PL | PlayerPL | Tele 5",
+   "category": "POLAND"
+  },
+  {
+   "streamId": "123",
+   "name": "PL | PlayerPL | Antena",
+   "category": "POLAND"
+  },
+  {
+   "streamId": "124",
+   "name": "PL | PlayerPL | Nowa TV",
+   "category": "POLAND"
+  },
+  {
+   "streamId": "90",
+   "name": "Cartoon Fun HD",
+   "category": "KIDS"
+  },
+  {
+   "streamId": "91",
+   "name": "Cartoon Fun",
+   "category": "KIDS"
+  },
+  {
+   "streamId": "92",
+   "name": "Cartoon Fun",
+   "category": "ARABIC"
+  }
+ ],
+ "expected": [
+  [
+   "3",
+   "1",
+   "2",
+   "4",
+   "5"
+  ],
+  [
+   "11",
+   "10"
+  ],
+  [
+   "21",
+   "20"
+  ],
+  [
+   "33",
+   "31"
+  ],
+  [
+   "41",
+   "40"
+  ],
+  [
+   "60",
+   "61"
+  ],
+  [
+   "90",
+   "91"
+  ]
+ ]
+}
