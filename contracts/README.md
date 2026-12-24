@@ -22,7 +22,7 @@ checks that they agree.
 | `schemas/live-sports-v1.schema.json` | Home "Live now" sports feed |
 | `schemas/common.schema.json` | Shared types (server IDs, times, checksums) |
 | `channel_groups_cases.json` | Shared examples: which streams are one channel (`docs/CHANNEL_GROUPS.md`) |
-| `vod_versions_cases.json` | Shared examples: which titles share a card (`docs/VOD_VERSIONS.md`) |
+| `vod_versions_cases.json` | Shared examples: which titles share a card, their pictures and names (`docs/VOD_VERSIONS.md`) |
 | `samples/server_X/` | Small, readable sample of every file, made by the real builder |
 
 Schemas list only the fields readers rely on and allow extra fields, so adding

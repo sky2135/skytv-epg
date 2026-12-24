@@ -1,5 +1,5 @@
 {
- "about": "Titles of one server. 'works' lists the copies that share one card. 'choices' is what the title page offers a viewer whose languages are in 'viewerLanguages': languages in order, each with its pictures in order, and the copies behind each picture in the order to try. Rules: docs/VOD_VERSIONS.md in this repository",
+ "about": "Titles of one server. 'works' lists the copies that share one card. 'choices' is what the title page offers a viewer whose languages are in 'viewerLanguages': languages in order, each with its pictures in order, and the copies behind each picture in the order to try. 'pictures' says what a title and its category state: 'cam' is a cinema recording. 'names' says what a card calls a title: its own name and year, without what the server says about one copy. Rules: docs/VOD_VERSIONS.md in this repository",
  "viewerLanguages": [
   "hi",
   "en"
@@ -274,5 +274,172 @@
    "5",
    "2"
   ]
- }
+ },
+ "pictures": [
+  {
+   "title": "Dune: Part Three (2026) [HDTC]",
+   "category": "VOD | English 2026",
+   "quality": "cam"
+  },
+  {
+   "title": "Minions & Monsters - 2026 | TS",
+   "category": "VOD | English 2026",
+   "quality": "cam"
+  },
+  {
+   "title": "The India Story - 2026 | Hindi [TS]",
+   "category": "VOD | Hindi (2026)",
+   "quality": "cam"
+  },
+  {
+   "title": "Mirza (2024)(CAM)",
+   "category": "PUNJABI | 2024",
+   "quality": "cam"
+  },
+  {
+   "title": "EN - CAM - Wicker (2026)",
+   "category": "VOD - NEW ADDED [EN]",
+   "quality": "cam"
+  },
+  {
+   "title": "Balan The Boy 2026 PreDVD (2026) (Hindi)",
+   "category": "INDIAN | 2026",
+   "quality": "cam"
+  },
+  {
+   "title": "PL - Karate Kid - Legendy (2025) Dubbing Kino",
+   "category": "VOD - LEKTOR / DUBBING / NAPISY [PL]",
+   "quality": "cam"
+  },
+  {
+   "title": "Haal (2025)",
+   "category": "INDIAN | 2025 CAM",
+   "quality": "cam"
+  },
+  {
+   "title": "Some Film (2024)",
+   "category": "VOD - HDCAM أفلام",
+   "quality": "cam"
+  },
+  {
+   "title": "EN - After the Hunt (HDAM) (2025)",
+   "category": "VOD - NEW ADDED [EN]",
+   "quality": "cam"
+  },
+  {
+   "title": "Court Cam",
+   "category": "A&E",
+   "quality": ""
+  },
+  {
+   "title": "Cam - 2018",
+   "category": "VOD | Horror",
+   "quality": ""
+  },
+  {
+   "title": "Body Cam (2020) (Hindi)",
+   "category": "ENGLISH | 2020",
+   "quality": ""
+  },
+  {
+   "title": "IN | Cam Girls (2021)",
+   "category": "VOD | English 2021",
+   "quality": ""
+  },
+  {
+   "title": "FR - Caméra Café, 20 ans déjà (2023)",
+   "category": "VOD - COMEDIE [FR]",
+   "quality": ""
+  },
+  {
+   "title": "DE - Rücksturz ins Kino (2003)",
+   "category": "VOD - GERMANY [DE]",
+   "quality": ""
+  },
+  {
+   "title": "Kurup (2021)(HD)",
+   "category": "INDIAN | FHD 2021",
+   "quality": "hd"
+  },
+  {
+   "title": "Prey (2022) (4K)",
+   "category": "ENGLISH | FHD 2022",
+   "quality": "4k"
+  },
+  {
+   "title": "Some Film (2024)",
+   "category": "ENGLISH | FHD 2024",
+   "quality": "fhd"
+  }
+ ],
+ "names": [
+  {
+   "title": "EN - The River Runner (2021)",
+   "name": "The River Runner (2021)"
+  },
+  {
+   "title": "D+ - Black Panther: Wakanda Forever (2022)",
+   "name": "Black Panther: Wakanda Forever (2022)"
+  },
+  {
+   "title": "DE-TOP - 94. Gandhi (1982)",
+   "name": "94. Gandhi (1982)"
+  },
+  {
+   "title": "DE-[4K] - Power Book II: Ghost (2020)",
+   "name": "Power Book II: Ghost (2020)"
+  },
+  {
+   "title": "PK- Baby (2018)",
+   "name": "Baby (2018)"
+  },
+  {
+   "title": "EN - 2012 (2009)",
+   "name": "2012 (2009)"
+  },
+  {
+   "title": "PK - 2014 | Hindi",
+   "name": "PK - 2014"
+  },
+  {
+   "title": "IT - Chapter Two (2019)",
+   "name": "IT - Chapter Two (2019)"
+  },
+  {
+   "title": "HIT: The First Case (2022)",
+   "name": "HIT: The First Case (2022)"
+  },
+  {
+   "title": "JSK - Janaki V vs State of Kerala - 2025 | Kannada",
+   "name": "JSK - Janaki V vs State of Kerala (2025)"
+  },
+  {
+   "title": "TAYLOR SWIFT | THE ERAS TOUR (2023)",
+   "name": "TAYLOR SWIFT | THE ERAS TOUR (2023)"
+  },
+  {
+   "title": "Ip Man 4: The Finale - 2019 | Multi Audio",
+   "name": "Ip Man 4: The Finale (2019)"
+  },
+  {
+   "title": "Comrade Kalyan (2026) | [Hin + Mal + Kan]",
+   "name": "Comrade Kalyan (2026)"
+  },
+  {
+   "title": "Titanic (1997)[Tam, Tel, Hin, Eng]",
+   "name": "Titanic (1997)"
+  },
+  {
+   "title": "Vaar Tahevaar (2024) (Gujrati)",
+   "name": "Vaar Tahevaar (2024)"
+  },
+  {
+   "title": "Birds of Prey (and the Fantabulous Emancipation of One Harley Quinn) (2020)",
+   "name": "Birds of Prey (and the Fantabulous Emancipation of One Harley Quinn) (2020)"
+  },
+  {
+   "title": "19(1)(a) (2022).",
+   "name": "19(1)(a) (2022)"
+  }
+ ]
 }
