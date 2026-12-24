@@ -130,13 +130,29 @@ reviewed provider naming convention in this order:
 1. Explicit `audio_languages` or `audio_language` evidence takes precedence.
 2. An anchored edition suffix such as `(Hindi)` or `(Hindi/Tamil)` identifies
    the named version, ahead of generic provider language and category labels.
-   Bounded year, quality and codec wrappers do not hide that suffix. A language
-   word inside a title, such as *Hindi Medium*, is not an edition suffix.
+   Bounded year, quality and codec wrappers do not hide that suffix, nor do
+   other bracketed notes behind it: `(Hindi) (Kids)`, `(Tamil) (CAM)`. One typing
+   slip in a bracketed name is read (`(Tukish)`, `(Malyalam)`). A language word
+   inside a title, such as *Hindi Medium*, is not an edition suffix. `(UK)` is
+   the country, as in *The Office (UK)*, not Ukrainian, and `(ENG-SUB)` says
+   nothing about audio.
 3. A multilingual marker retains the verified original and any explicitly
    named languages, with unknown additional languages left unspecified.
 4. A bare title means the original version under this provider convention,
    using `originalLanguage` only after the work's external identity is verified.
-   If that evidence is unavailable, publish `und` and `["und"]`.
+5. A bare title that nobody could identify is English when the lists prove that
+   the show was made in English (`scripts/series_original_language.py`). One of
+   these is enough, and nothing may point to another language:
+   - its label names the United States, United Kingdom, Australia or New
+     Zealand: *The Office (U.S.)*, *The Traitors US*;
+   - its folder holds shows made in English: at least 75% of the folder's bare
+     titles are identified and at least 90% of those are English originals, as
+     in `ENGLISH | BBC` (not `ENGLISH | NETFLIX`, where 42% are not);
+   - every identified show of that name and year, on any server, is English.
+
+   `originalLanguage` stays `null`, because the work is still unidentified.
+6. Otherwise publish `und` and `["und"]`. Most of these are Indian, Pakistani,
+   African or Balkan shows, so unknown never means English by itself.
 
 An `ENGLISH | AMAZON PRIME` folder cannot override a Hindi edition or a verified
 Hindi original under this convention. The original display title and category

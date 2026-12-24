@@ -304,6 +304,7 @@ class MatcherIntegrityTests(unittest.TestCase):
             ("vodPreparedInstallerSha256", "scripts/install_vod_catalogs.py"),
             ("vodSeriesSha256", "scripts/vod_series.py"),
             ("vodSeriesLanguageSha256", "scripts/vod_series_language.py"),
+            ("seriesOriginalLanguageSha256", "scripts/series_original_language.py"),
             ("vodSeriesFactsSha256", "scripts/vod_series_facts.py"),
             ('aliasIndexSha256', 'scripts/matcher_alias_index.py'),
             ('matcherDecisionCacheSha256', 'scripts/matcher_decision_cache.py'),

@@ -152,6 +152,14 @@ class ParallelMetadataTests(unittest.TestCase):
             item = group["prepared"]["normalized"][0]
             self.assertEqual(results.enrich(item, "movie")["tmdbId"], "101")
 
+    def test_identified_shows_of_every_list_are_kept_as_language_evidence(self):
+        groups = [{"serverId": f"server_{number}", "kind": kind, "prepared": app._prepare_catalog(
+                       f"server_{number}", kind, source(100 + number, 200 + number))}
+                  for number in (1, 2) for kind in ("movie", "series")]
+        results = app._prefetch_metadata(groups, self.client(), 3, None, None, session_factory=Sessions().factory)
+        self.assertEqual(sorted(results.identified_shows),
+                         [("Show201 (2026)", "en", "2026-01-02"), ("Show202 (2026)", "en", "2026-01-02")])
+
     def test_reviewed_constraints_do_not_share_results_or_cache_writers(self):
         groups = self.groups(2, duplicate=True)
         client, sessions = self.client(), Sessions()
