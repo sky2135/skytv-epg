@@ -51,6 +51,7 @@ if __package__:
     from . import private_panel_cache
     from . import provider_guide_links, verified_guide_connections, tivimate_guide_health
     from . import market_name_guide_connections
+    from . import channel_groups
     from . import provider_list_profile
     from . import tvmaze_programme_fill
     from . import provider_logo_policy
@@ -69,6 +70,7 @@ else:
     import provider_guide_links
     import verified_guide_connections
     import market_name_guide_connections
+    import channel_groups
     import provider_list_profile
     import tivimate_guide_health
     import provider_logo_policy
@@ -353,6 +355,7 @@ class MappingRow:
     provider_epg_id_aliases: tuple[str, ...] = ()
     metadata_evidence: dict[str, Any] = field(default_factory=dict)
     runtime_epg_id: str = ""
+    channel_group: dict[str, Any] | None = None
 
     @property
     def schedule_channel_key(self) -> str:
@@ -4671,6 +4674,51 @@ def apply_learned_guide_connections(
     return output, stats
 
 
+def apply_channel_groups(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
+    catalog_ids: Iterable[str], now_epoch: int,
+) -> tuple[list[MappingRow], dict[str, Any]]:
+    """Mark the streams that are the same channel (see channel_groups).
+
+    Only app metadata changes. Every stream keeps its own row, ID and guide,
+    so the XMLTV output is the same with or without this step.
+    """
+    catalog = provider_list_profile.GuideCatalog.from_ids(catalog_ids)
+    published = [row for row in rows if row.runtime_eligible]
+    profiles = provider_list_profile.profiles_by_server(
+        ((row.server_id, row.channel_name, row.category_name) for row in published), catalog,
+    )
+    real = {row.schedule_channel_key for row in published if row.source_key == "epgshare01"}
+    usable = usable_epgshare_schedule_ids(connection, real, now_epoch=now_epoch)
+    by_server: dict[str, list[channel_groups.SourceRow]] = defaultdict(list)
+    for row in published:
+        proven = not row.uses_local_synthetic and (
+            row.effective_source == "panel" or row.schedule_channel_key in usable)
+        by_server[row.server_id].append(channel_groups.SourceRow(
+            stream_id=row.stream_id, name=row.channel_name, category=row.category_name,
+            role=row.metadata.channel_role, adult=row.metadata.content_rating == "adult",
+            real_guide=row.schedule_channel_key if proven else "",
+        ))
+    groups = {
+        server_id: channel_groups.group_channels(found, profiles[server_id])
+        for server_id, found in by_server.items()
+    }
+    output = [
+        replace(row, channel_group=groups[row.server_id][row.stream_id].payload())
+        if row.runtime_eligible and row.stream_id in groups[row.server_id] else row
+        for row in rows
+    ]
+    return output, {
+        "policyVersion": channel_groups.POLICY_VERSION,
+        "servers": {
+            server_id: {
+                "streams": len(by_server[server_id]), "groupedStreams": len(found),
+                "groups": len({item.group_id for item in found.values()}),
+            } for server_id, found in sorted(groups.items())
+        },
+    }
+
+
 def apply_reviewed_guide_connections(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
     now_epoch: int, provider_links: Mapping[tuple[str, str], Mapping[str, Any]],
@@ -5582,6 +5630,8 @@ def write_metadata_json(
             }
             if row.runtime_synthetic_reason:
                 payload["guideFallbackReason"] = row.runtime_synthetic_reason
+            if row.channel_group:
+                payload["channelGroup"] = row.channel_group
             if row.metadata_evidence:
                 payload["metadataEvidence"] = row.metadata_evidence
             _source_name, source_icon = source_channel_info(connection, row.source_key, row.schedule_channel_key)
@@ -7536,6 +7586,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         rows, genre_evidence = apply_live_genre_evidence(rows, connection, now_epoch=generated_at)
         source_provenance["genreEvidence"] = genre_evidence
         print("Filled unknown channel genres from agreeing evidence: " + json_compact(genre_evidence), flush=True)
+        if args.all_source_catalog_file:
+            rows, channel_group_stats = apply_channel_groups(
+                rows, connection, catalog_ids=read_guide_catalog_ids(args.all_source_catalog_file),
+                now_epoch=generated_at,
+            )
+            source_provenance["channelGroups"] = channel_group_stats
+            print("Joined repeated channels: " + json_compact(channel_group_stats), flush=True)
         if "providerPlaylistLinks" in source_provenance:
             source_provenance["providerPlaylistLinks"]["sharedIdRowsBoundToSameSchedule"] = shared_link_rows
         source_provenance["reviewedGuideConnections"] = {

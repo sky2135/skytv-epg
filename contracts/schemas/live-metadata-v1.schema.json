@@ -56,6 +56,18 @@
         "contentRating": {"type": ["string", "null"]},
         "channelRole": {"type": ["string", "null"]},
         "tags": {"$ref": "common.schema.json#/$defs/stringSet"},
+        "channelGroup": {
+          "description": "Present when two or more streams of this server are the same channel. See docs/CHANNEL_GROUPS.md.",
+          "type": "object",
+          "required": ["id", "name", "quality", "order", "size"],
+          "properties": {
+            "id": {"type": "string", "minLength": 1},
+            "name": {"type": "string", "minLength": 1},
+            "quality": {"enum": ["4k", "fhd", "hd", "sd", ""]},
+            "order": {"type": "integer", "minimum": 1},
+            "size": {"type": "integer", "minimum": 2}
+          }
+        },
         "classification": {
           "type": "object",
           "required": ["status", "confidence"],

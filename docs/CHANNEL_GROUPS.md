@@ -1,0 +1,58 @@
+# One entry per channel
+
+Providers list one channel many times. The guide build marks the streams of a
+server that are the same channel, and every app shows them as one entry. Apps
+do not work this out for themselves.
+
+`EPG/server_X_metadata.json.gz`, `streamMetadata.<stream ID>.channelGroup`:
+
+```json
+{"id": "uk:sky sports news", "name": "Sky Sports News", "quality": "fhd", "order": 2, "size": 7}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | The channel. Streams with the same `id` on the same server are the same channel. |
+| `name` | The channel's own name, without country labels or picture quality. |
+| `quality` | `4k`, `fhd`, `hd`, `sd`, or empty when the provider does not say. |
+| `order` | 1 is tried first: best picture, then a stream with a real guide; backups last. |
+| `size` | How many streams the channel has. |
+
+A stream without `channelGroup` is a channel of its own.
+
+## What apps must do
+
+- **Save stream IDs, not group IDs.** An `id` can change when a provider renames
+  its labels. Favourites, history, hidden channels and a chosen source are kept
+  by stream ID; find the group from the stream each time.
+- **Any member counts.** A channel is a favourite if any of its streams is one.
+  Hiding the entry hides every stream in it.
+- **Safety first.** Apply adult, PIN and hidden-category rules to each stream
+  before grouping, and never offer or switch to one that the rules exclude.
+- **Check the name.** Providers reuse stream IDs. If the server's current name
+  for a stream differs from `channelName`, treat it as a channel of its own.
+- **One stream at a time.** Many accounts allow a single connection. Stop the
+  failed stream before starting the next one; never open two to compare them.
+- **Switch only on failure.** Try each source once in `order`, starting with the
+  one the viewer chose. After the last one, say that the channel is not working.
+- One entry per list. A channel may still appear in two categories.
+
+## Rules
+
+`scripts/channel_groups.py`, using what `provider_list_profile` learned about
+the list. Showing a channel twice is better than joining two different ones.
+
+Joined: the same whole name in the same country, whatever the picture quality,
+capital letters, label style or category.
+
+Kept apart: other countries, languages (`Colors Marathi`), regions (`BBC One
+Scotland`), coasts (`HBO West`; plain `HBO` is the US east feed), `+1`, numbers,
+source letters in brackets (`beIN 1 (F)`), adult from ordinary, and events,
+pay-per-view, radio and one-show loops. Rows in different packages (`Canal+ |
+Eurosport 1`, `PlayerPL | Eurosport 1`) join only if they have the same real
+guide. When the country is unknown, only rows of one category join.
+
+`contracts/channel_groups_cases.json` holds shared examples. TiviMate's XMLTV
+does not use any of this and is unchanged.
+
+Movies and shows: [VOD_VERSIONS.md](VOD_VERSIONS.md).
