@@ -63,10 +63,11 @@ _REGIONS: Mapping[str, str] = {
 }
 _COASTS = frozenset({"east", "west", "pacific"})
 
-_UHD = frozenset({"8k", "4k", "uhd", "2160p"})
-_FHD = frozenset({"fhd", "1080p", "1080i"})
-_HD = frozenset({"hd", "720p"})
-_LOW = frozenset({"sd", "lq", "low", "576p", "480p"})
+_QUALITY_OF: Mapping[str, str] = {
+    word: quality for quality, words in {
+        "4k": "8k 4k uhd 2160p", "fhd": "fhd 1080p 1080i", "hd": "hd 720p", "sd": "sd lq low 576p 480p",
+    }.items() for word in words.split()
+}
 _SPARE = frozenset({"backup", "bk", "bkp", "alt", "test"})
 # Notes in one list ("HBO RAW", "VIP HBO"), names in another ("WWE RAW", "ViP
 # Serial"). They count as notes where a category has names with and without them.
@@ -245,13 +246,15 @@ def _by_place(rows: Iterable[SourceRow]) -> dict[str, list[SourceRow]]:
 
 
 def source_quality(name: str, category: str = "") -> str:
-    """The picture quality a row states; its own name wins over its category."""
+    """The picture quality a row states; its own name wins over its category.
+
+    The last mark counts: "8K - BEIN SPORTS 1 SD" is the SD copy in a package called 8K.
+    """
     for text in (name, category):
-        words = set(_raw_words(text))
-        words |= {word[-3:] for word in words if word.endswith("fhd")}
-        for quality, found in (("4k", _UHD), ("fhd", _FHD), ("hd", _HD), ("sd", _LOW)):
-            if words & found:
-                return quality
+        marks = [word[-3:] if word.endswith("fhd") else word for word in _raw_words(text)]
+        stated = [_QUALITY_OF[mark] for mark in marks if mark in _QUALITY_OF]
+        if stated:
+            return stated[-1]
     return ""
 
 
@@ -368,10 +371,11 @@ def _station_name(rows: Sequence[SourceRow]) -> str:
         if _network(tokens[0]):  # "abc10"
             network = tokens[0].rstrip(_DIGITS)
             tokens[:1] = filter(None, [network.upper() if network.islower() else network, tokens[0][len(network):]])
-        names.append(" ".join(tokens).strip(" -|:"))
+        # "PBS (KBDI) CO | Denver"
+        names.append(re.sub(r"\b[A-Z]{2} \| ", "", " ".join(tokens)).strip(" -|:"))
     usual = Counter(names)
     return min(names, key=lambda text: (
-        not _network(text.split()[0]), text.isupper(), not re.search(r"\d", text),
+        "#" in text, not _network(text.split()[0]), text.isupper(), not re.search(r"\d", text),
         -usual[text], -len(text), text))
 
 
