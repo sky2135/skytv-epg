@@ -4694,10 +4694,17 @@ def apply_channel_groups(
     for row in published:
         proven = not row.uses_local_synthetic and (
             row.effective_source == "panel" or row.schedule_channel_key in usable)
+        role = row.metadata.channel_role
+        if role in {"radio", "ppv"} and not row.metadata.locked:
+            # Discovery stored a guess: an older rule read "|AM| CANADA" as AM
+            # radio, and the pay-per-view placeholder guide made a channel such
+            # as "TR: beIN Sports 1" pay-per-view. The row's own words decide.
+            role = infer_role("\n".join((row.category_name, row.channel_name, row.canonical_name)))
         by_server[row.server_id].append(channel_groups.SourceRow(
             stream_id=row.stream_id, name=row.channel_name, category=row.category_name,
-            role=row.metadata.channel_role, adult=row.metadata.content_rating == "adult",
+            role=role, adult=row.metadata.content_rating == "adult",
             real_guide=row.schedule_channel_key if proven else "",
+            slot=row.metadata.channel_role == "ppv" and not proven,
         ))
     groups = {
         server_id: channel_groups.group_channels(found, profiles[server_id])

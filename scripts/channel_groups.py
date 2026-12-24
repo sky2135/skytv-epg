@@ -11,28 +11,32 @@ no app has to work it out. The rules are written down in
 Joining two different channels is worse than showing one twice: a viewer would
 be switched to the wrong programme. So anything that could tell two feeds apart
 keeps them apart: country, language, region, coast, +1, numbers, bracketed
-source letters. A package name ("Canal+ | Eurosport 1") also keeps rows apart
-unless both rows already carry the same real guide.
+source letters. Spelling does not: "TF 1" is "TF1", "MAV TV" is "MAVTV". A
+package name ("Canal+ | Eurosport 1") also keeps rows apart unless both rows
+already carry the same real guide. An American station is known by its call
+sign and network, however the rest is written.
 
 The module is pure: no network, no Sheet, no clock.
 """
 from __future__ import annotations
 
+import itertools
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 try:
     from . import provider_list_profile as profile
 except ImportError:  # run as a script
     import provider_list_profile as profile
 
-POLICY_VERSION = 1
+POLICY_VERSION = 2
 
-# Only ordinary channels are joined. Event slots, pay-per-view, radio, loops of
-# one show and +1 services change what they carry or are separate by nature.
-_JOINABLE_ROLES = frozenset({"linear"})
+# Ordinary channels and loops of one show ("24/7: Friends") are joined. Event
+# slots, pay-per-view, radio and +1 services change what they carry or are
+# separate by nature.
+_JOINABLE_ROLES = frozenset({"linear", "virtual"})
 
 # The same slot name can carry a different fight on each row.
 _EVENT_NAME = re.compile(r"\b(?:box\s*office|ppv|pay\s*per\s*view|no event)\b", re.I)
@@ -48,7 +52,7 @@ _INDIAN_LANGUAGES: Mapping[str, str] = {
         "or": "or odia oriya", "ur": "ur urdu", "as": "assamese", "bho": "bhojpuri",
     }.items() for word in words.split()
 }
-_CANADIAN_LANGUAGES = {"f": "fr", "fr": "fr", "french": "fr", "francais": "fr", "quebec": "fr"}
+_CANADIAN_LANGUAGES = {"fr": "fr", "french": "fr", "francais": "fr", "quebec": "fr"}
 _DEFAULT_LANGUAGE = {"in": "hi", "ca": "en"}
 
 # Places inside one country, or areas, whose edition is its own feed.
@@ -64,6 +68,32 @@ _FHD = frozenset({"fhd", "1080p", "1080i"})
 _HD = frozenset({"hd", "720p"})
 _LOW = frozenset({"sd", "lq", "low", "576p", "480p"})
 _SPARE = frozenset({"backup", "bk", "bkp", "alt", "test"})
+# Notes in one list ("HBO RAW", "VIP HBO"), names in another ("WWE RAW", "ViP
+# Serial"). They count as notes where a category has names with and without them.
+_DOUBTFUL_NOTES = ("raw", "vip")
+_QUALITY_PLUS = re.compile(r"\b(4k|u?hd|fhd)\+(?!\w)", re.I)        # "TV2 SPORT 1 HD+"
+_CODEC = re.compile(r"\bh\.(26[45])\b", re.I)                     # "H.264"
+_SLOT = re.compile(r"^\W*(\d{1,4})\s*[.)#]\s+(?=\S)")            # "02. Festival"
+# "US abc 7 (WABC) New York" and "US New York, NY WABC ABC 7" are one station.
+# The network counts too: KRDO is ABC, but Telemundo on its second channel.
+_CALL_SIGN = re.compile(
+    r"(?<![A-Za-z0-9])([KW][A-Z]{2,3})(?:-?(?:DT|TV|LD|CD|LP|CA|D)(\d?))?(?![A-Za-z0-9])")
+_GUIDE_CALL_SIGN = re.compile(  # WABC-DT.us_locals1, loc.ABC (KATV) Little Rock, CBSWBZ.us
+    r"^([KW][A-Z]{2,3})-(?:DT|TV|LD|CD|LP|CA)|\(([KW][A-Z]{2,3})(?:-[A-Z]{2}\d?)?\)"
+    r"|^(?:ABC|CBS|NBC|FOX|CW|PBS|MY)([KW][A-Z]{2,3})\.us$")
+_TWO_STATIONS = re.compile(r"\b[KW][A-Z]{2,3}\s*[/-]\s*[KW][A-Z]{2,3}\b")  # "(WLBZ/WCSH)"
+_DIGITS = "0123456789"
+_NETWORKS: Mapping[str, str] = {
+    word: network for network, words in {
+        "abc": "abc", "cbs": "cbs", "nbc": "nbc", "fox": "fox", "cw": "cw", "pbs": "pbs", "ion": "ion",
+        "my": "my mytv mynet mynetwork mynetworktv mnt", "telemundo": "telemundo",
+        "univision": "univision", "unimas": "unimas",
+    }.items() for word in words.split()
+}
+# Words that make it another service of the station: "FOX 5+", "PBS Kids", and
+# "(Tubi) WAGA Fox 5 Atlanta", which is only the station's news stream.
+_STATION_SERVICES = frozenset(
+    "news sports sport kids plus extra encore create world weather now stream tubi pluto roku plex xumo".split())
 _QUALITY_RANK = {"4k": 4, "fhd": 3, "hd": 2, "": 1, "sd": 0}
 
 
@@ -77,6 +107,7 @@ class SourceRow:
     role: str = "linear"
     adult: bool = False
     real_guide: str = ""           # the EPG ID, only when it has a real schedule
+    slot: bool = False             # perhaps a slot for changing games, such as "WNBA 7"
 
 
 @dataclass(frozen=True)
@@ -96,18 +127,121 @@ class ChannelGroup:
 
 @dataclass(frozen=True)
 class _Identity:
-    place: str                     # the country, or the category when unknown
-    words: tuple[str, ...]
+    place: str                     # the country, or the category when that is not enough
+    letters: str                   # the channel's own name, see _letters
     apart: tuple[str, ...]         # language, region, coast, other countries, letters
     brands: tuple[str, ...]        # package names the row is filed under
+    station: bool = False          # an American station: letters are its call sign and network
 
     def text(self) -> str:
         return ":".join(part for part in (
-            self.place, " ".join(self.words), *self.apart, *(f"in {b}" for b in self.brands)) if part)
+            self.place, self.letters, *self.apart, *(f"in {b}" for b in self.brands)) if part)
 
 
 def _raw_words(text: str) -> list[str]:
     return profile._words(profile._plain(text))
+
+
+def _letters(words: Iterable[str]) -> str:
+    """One text for every spelling: "TF 1" and "TF1", "Nova Sport 1" and "Nova Sports 1".
+
+    A space between two numbers stays: channel "1 1" is not channel "11". So does
+    the "and" of "&TV" and "M&E TV", unlike the one in "Movies & Mysteries".
+    """
+    text = " ".join("sports" if word == "sport" else word for word in words)
+    text = re.sub(r"(?<=\w{3}) and (?=\w{3})", " ", text)
+    return re.sub(r"(?<!\d) | (?!\d)", "", text)
+
+
+def _proven_notes(rows: Sequence[SourceRow]) -> frozenset[tuple[str, str]]:
+    """(category, word) where RAW or VIP is a note: three names stand with and without it."""
+    wanted = {(row.category, note) for row in rows for note in _DOUBTFUL_NOTES
+              if note in _raw_words(row.name)}
+    ignored = profile._QUALITY - set(_DOUBTFUL_NOTES) | _SPARE
+    names: dict[str, set[tuple[str, ...]]] = defaultdict(set)
+    categories = {category for category, _ in wanted}
+    for row in rows:
+        if row.category in categories:
+            names[row.category].add(tuple(w for w in _raw_words(row.name) if w not in ignored))
+    return frozenset(
+        (category, note) for category, note in wanted
+        if sum(note in name and tuple(w for w in name if w != note) in names[category]
+               for name in names[category]) >= 3)
+
+
+def _plain_quality(name: str) -> str:
+    """The name with "HD+" as "HD" and "H.264" as "h264", which the profile knows."""
+    return _CODEC.sub(r"h\1", _QUALITY_PLUS.sub(r"\1", profile._plain(name)))
+
+
+def _readable(row: SourceRow, notes: frozenset[tuple[str, str]]) -> str:
+    """The row's name, written so that the profile reads its notes and words right."""
+    name = _plain_quality(row.name)
+    # Glued to its neighbour a word is part of the name; spacing does not matter
+    # to the identity. Small raised letters are always a note.
+    if (row.category, "raw") not in notes and "raw" in row.name.casefold():
+        name = re.sub(r"(?i)(?<=\w)\s+raw\b", "RAW", name)
+    if (row.category, "vip") not in notes:  # but "VIP DE: DAZN" is a label
+        name = re.sub(r"(?i)\bvip\s+(?=\w(?:(?!\s-|[|:]).)*$)", "VIP", name)
+    return name
+
+
+def _network(word: str) -> str:
+    """The network a word such as "CBS", "abc10" or "MyTV" names."""
+    return _NETWORKS.get(word.rstrip(_DIGITS).casefold(), "")
+
+
+def _guide_station(epg_id: str) -> str:
+    found = _GUIDE_CALL_SIGN.search(epg_id)
+    return next(filter(None, found.groups()), "") if found else ""
+
+
+def _proven_stations(rows: Iterable[SourceRow]) -> frozenset[str]:
+    """Call signs that a row's name and its real guide agree on; "KIDS" is not one."""
+    return frozenset(
+        sign for row in rows if (sign := _guide_station(row.real_guide))
+        and any(found.group(1) == sign for found in _CALL_SIGN.finditer(profile._plain(row.name))))
+
+
+def _station(name: str, proven: frozenset[str]) -> tuple[str, frozenset[str]] | None:
+    """("wabc abc", other services named) for the one station and network in a name."""
+    text = profile._plain(name)
+    signs = {(found.group(1), (found.group(2) or "").strip("1"))
+             for found in _CALL_SIGN.finditer(text) if found.group(1) in proven}
+    words = _raw_words(re.sub(r"(?i)newport news", "", text))
+    networks = {_network(word) for word in words} - {""}
+    if len(signs) != 1 or len(networks) != 1 or _TWO_STATIONS.search(text):
+        return None
+    (sign, channel), = signs
+    return f"{sign.casefold()}{channel} {networks.pop()}", _STATION_SERVICES & set(words)
+
+
+def _by_place(rows: Iterable[SourceRow]) -> dict[str, list[SourceRow]]:
+    """One call sign's rows, apart where neither the city nor the channel number agrees.
+
+    "NBC (KSL) Shreveport" stands beside four rows for Salt Lake City: either its
+    sign or its city is wrong. The largest set comes first, under "".
+    """
+    sets: list[tuple[set[str], list[SourceRow]]] = []
+    unplaced = []
+    for row in rows:
+        words = [word for word in _raw_words(_CALL_SIGN.sub(" ", _plain_quality(row.name)))
+                 if word not in profile._QUALITY | _SPARE]
+        clues = {word for word in words if len(word) > 2 and word.isalpha()
+                 and word not in _NETWORKS and not profile.known_markets(word)}
+        if not clues:
+            unplaced.append(row)
+            continue
+        clues.update(*(re.findall(r"\d+", word) for word in words))
+        same = [item for item in sets if item[0] & clues]
+        sets = [item for item in sets if not item[0] & clues]
+        sets.append((clues.union(*(known for known, _ in same)),
+                     [row, *itertools.chain.from_iterable(found for _, found in same)]))
+    sets.sort(key=lambda item: (-len(item[1]), min(item[0])))
+    result = {min(filter(str.isalpha, clues)) if index else "": found
+              for index, (clues, found) in enumerate(sets)}
+    result.setdefault("", []).extend(unplaced)
+    return result
 
 
 def source_quality(name: str, category: str = "") -> str:
@@ -121,19 +255,28 @@ def source_quality(name: str, category: str = "") -> str:
     return ""
 
 
-def _identity(row: SourceRow, reading: profile.ChannelReading) -> _Identity | None:
+def _identity(
+    row: SourceRow, reading: profile.ChannelReading, *, numbered: bool = False,
+    stations: frozenset[str] = frozenset(),
+) -> _Identity | None:
     if row.role not in _JOINABLE_ROLES or reading.no_guide or _EVENT_NAME.search(profile._plain(row.name)):
         return None
-    words = reading.words if profile._usable_key(reading.words) else reading.joined
-    if not profile._usable_key(words):
-        return None  # "Sports 1" alone names no channel
+    words = reading.words
+    if reading.joined and not profile._usable_key(words):
+        words = reading.joined
     words = tuple(word for word in words if word not in _COASTS and word not in _SPARE)
-    if not profile._usable_key(words):
+    if not any(char.isalpha() for word in words for char in word):
         return None
+    if station := _station(row.name, stations):  # also as "CA NBC 2 (WGRZ) Buffalo"
+        letters, services = station
+        marks = services | {"adult"} if row.adult else services
+        return _Identity("us", letters, tuple(sorted(marks)), (), station=True)
     markets = reading.preferred or reading.markets
     category = profile.label_key(row.category)
     market = markets[0] if len(markets) == 1 else ""
     place = market or f"?{category}"
+    if market and not profile._usable_key(words):
+        place = f"{market}?{category}"  # "Sport TV 1", "FX": too short or general on its own
     item = profile.split_name(row.name)
     # Notes in brackets are read by the profile only as far as guides need them.
     labels = [*reading.labels, *(profile.label_key(note) for note in item.notes)]
@@ -143,6 +286,9 @@ def _identity(row: SourceRow, reading: profile.ChannelReading) -> _Identity | No
         apart.discard("east")  # but Sportsnet East is one of four Canadian channels
     apart.update(_REGIONS[word] for word in (*raw, *category.split()) if word in _REGIONS)
     apart.update(f"({label})" for label in labels if len(label) == 1 and label.isalnum())
+    slot = _SLOT.match(profile._plain(row.name))
+    if slot and not numbered:  # "01. Festival" and "02. Festival" are two streams of one event
+        apart.add(f"#{int(slot.group(1))}")
 
     codes = {"in": _INDIAN_LANGUAGES, "ca": _CANADIAN_LANGUAGES}.get(market, {})
     language_labels: set[str] = set()
@@ -177,7 +323,7 @@ def _identity(row: SourceRow, reading: profile.ChannelReading) -> _Identity | No
             apart.add(f"for {named[0]}")
     if row.adult:
         apart.add("adult")
-    return _Identity(place, words, tuple(sorted(apart)), tuple(sorted(brands)))
+    return _Identity(place, _letters(words), tuple(sorted(apart)), tuple(sorted(brands)))
 
 
 def _guide_family(epg_id: str) -> str:
@@ -186,25 +332,60 @@ def _guide_family(epg_id: str) -> str:
     return f"{parsed[0]}:{''.join(parsed[1])}" if parsed else ""
 
 
-def _display_name(rows: Sequence[SourceRow], identity: _Identity) -> str:
-    """The channel's own name as the provider writes it, without labels or quality."""
-    choices = []
-    wanted = "".join(identity.words)
+def _own_name(row: SourceRow, identity: _Identity) -> str:
+    """The part of a row's name that is the channel's own, as the provider writes it."""
+    item = profile.split_name(_plain_quality(row.name))
+    parts = [*item.parts, *(
+        note for note in item.notes if profile.label_key(note) not in profile._IGNORED_NOTES)]
+    quality = profile._QUALITY | _SPARE
+    coasts = _COASTS & set(identity.apart)
+    for text, dropped in itertools.product(
+        # "UK-Gold" is Gold with a label, and "WWE RAW" keeps its RAW.
+        (" ".join(parts), " ".join(profile._TIGHT_DASH.sub(r"\1 ", part) for part in parts)),
+        (quality, quality - set(_DOUBTFUL_NOTES)),
+    ):
+        tokens = [token for token in text.split() if profile.label_key(token) not in dropped]
+        for size in range(1, len(tokens) + 1):  # the shortest run is free of labels and notes
+            for start in range(len(tokens) - size + 1):
+                name = " ".join(tokens[start:start + size])
+                words = _raw_words(name)
+                if (_letters(word for word in words if word not in _COASTS) == identity.letters
+                        and _COASTS & set(words) == coasts):
+                    return re.sub(r"^[^\w&]+|[^\w+!]+$", "", name)
+    return ""
+
+
+def _station_name(rows: Sequence[SourceRow]) -> str:
+    """The best written of a station's names: "ABC 7 (WABC) New York"."""
+    names = []
     for row in rows:
-        parts = profile.split_name(row.name)
-        text = re.sub(r"[\W_]+$", "", " ".join(
-            word for part in (*parts.parts, *parts.notes) for word in part.split()
-            if profile.label_key(word) not in profile._QUALITY | _SPARE))
-        # Drop leading labels word by word until only the channel's words are left.
-        tokens = text.split()
-        while tokens and "".join(w for w in _raw_words(" ".join(tokens)) if w not in _COASTS) != wanted:
+        tokens = [token for token in _plain_quality(row.name).replace(" )", ")").split()
+                  if profile.label_key(token) not in profile._QUALITY | _SPARE]
+        # Labels in front: "USA -", "(SP2) US".
+        while len(tokens) > 1 and not _network(tokens[0]) and (
+                re.fullmatch(r"\W*|\(.*\)", tokens[0]) or profile.known_markets(profile.label_key(tokens[0]))):
             tokens.pop(0)
-        if tokens:
-            choices.append(" ".join(tokens))
+        if _network(tokens[0]):  # "abc10"
+            network = tokens[0].rstrip(_DIGITS)
+            tokens[:1] = filter(None, [network.upper() if network.islower() else network, tokens[0][len(network):]])
+        names.append(" ".join(tokens).strip(" -|:"))
+    usual = Counter(names)
+    return min(names, key=lambda text: (
+        not _network(text.split()[0]), text.isupper(), not re.search(r"\d", text),
+        -usual[text], -len(text), text))
+
+
+def _display_name(rows: Sequence[SourceRow], identity: _Identity) -> str:
+    """The channel's own name, without labels or quality."""
+    if identity.station:
+        return _station_name(rows)
+    choices = [text for row in rows if (text := _own_name(row, identity))]
     if not choices:
-        return " ".join(identity.words).title()
-    # "Sky Sports News" reads better than "SKY SPORTS NEWS".
-    return min(choices, key=lambda text: (text.isupper() or text.islower(), len(text), text))
+        return identity.letters.upper()
+    # "Sky Sports News" reads better than "SKY SPORTS NEWS"; then the usual spelling.
+    usual = Counter(text.casefold() for text in choices)
+    return min(choices, key=lambda text: (
+        text.isupper() or text.islower(), -usual[text.casefold()], -len(text), text))
 
 
 def _source_rank(row: SourceRow) -> tuple[object, ...]:
@@ -221,20 +402,36 @@ def group_channels(
 
     A stream that is missing from the result is a channel of its own.
     """
+    rows = list(rows)
+    notes = _proven_notes(rows)
+    stations = _proven_stations(rows)
+    # In a list that numbers every row, "12." is only the row's place.
+    numbered = 2 * sum(bool(_SLOT.match(profile._plain(row.name))) for row in rows) > len(rows)
     members: dict[_Identity, list[SourceRow]] = defaultdict(list)
     for row in rows:
-        identity = _identity(row, learned.read(row.name, row.category))
+        identity = _identity(
+            row, learned.read(_readable(row, notes), row.category), numbered=numbered, stations=stations)
         if identity is not None:
             members[identity].append(row)
+    for identity in [identity for identity in members if identity.station]:
+        for place, found in _by_place(members.pop(identity)).items():
+            members[replace(identity, apart=(*identity.apart, place) if place else identity.apart)] = found
+    # "WNBA 7" may be another game in another category.
+    for identity, found in list(members.items()):
+        if "?" not in identity.place and all(row.slot for row in found):
+            for row in members.pop(identity):
+                place = f"{identity.place}?{profile.label_key(row.category)}"
+                members[replace(identity, place=place)].append(row)
     # The same channel in two packages, proved by the same real guide.
     by_guide: dict[tuple[object, ...], list[_Identity]] = defaultdict(list)
     for identity, found in members.items():
         families = {_guide_family(row.real_guide) for row in found} - {""}
-        # "HT - TV5 MONDE": an unknown two-letter code is probably a country with
-        # its own feed. The Arab world shares its satellite feeds.
-        coded = identity.place != "ae" and any(len(b) == 2 and b.isalpha() for b in identity.brands)
+        # "HT - TV5 MONDE": an unknown two-letter code is probably a country with its
+        # own feed. The Arab world shares its satellite feeds, but not the English one.
+        coded = any(len(b) == 2 and b.isalpha() and (identity.place != "ae" or b == "en")
+                    for b in identity.brands)
         if len(families) == 1 and not coded:
-            by_guide[(identity.place, identity.words, identity.apart, families.pop())].append(identity)
+            by_guide[(identity.place, identity.letters, identity.apart, families.pop())].append(identity)
     joined: dict[_Identity, _Identity] = {}
     for identities in by_guide.values():
         first = min(identities, key=lambda item: (len(item.brands), item.text()))

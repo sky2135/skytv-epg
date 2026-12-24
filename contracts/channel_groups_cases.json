@@ -13,7 +13,14 @@
   "Star.Plus.HD.in",
   "Eurosport.1.HD.pl",
   "Eurosport.2.HD.pl",
-  "TV5.Monde.fr"
+  "TV5.Monde.fr",
+  "TF1.HD.fr",
+  "TSN1.HD.ca2",
+  "TV2.SPORT.1.HD.dk",
+  "WABC-DT.us_locals1",
+  "WWE.Network.us2",
+  "&TV.in",
+  "Sky.Sports.Main.Event.HD.uk"
  ],
  "rows": [
   {
@@ -261,6 +268,182 @@
    "streamId": "92",
    "name": "Cartoon Fun",
    "category": "ARABIC"
+  },
+  {
+   "streamId": "200",
+   "name": "FR: TF 1 HD",
+   "category": "FRANCE",
+   "realGuide": "TF1.HD.fr"
+  },
+  {
+   "streamId": "201",
+   "name": "FR: TF1 FHD",
+   "category": "FRANCE"
+  },
+  {
+   "streamId": "202",
+   "name": "DK: TV2 SPORT 1 HD+",
+   "category": "DENMARK"
+  },
+  {
+   "streamId": "203",
+   "name": "DK: TV2 Sports 1 HD",
+   "category": "DENMARK"
+  },
+  {
+   "streamId": "204",
+   "name": "UK: SKY SPORTS MAIN EVENT H.264",
+   "category": "UK | SPORTS"
+  },
+  {
+   "streamId": "205",
+   "name": "UK: Sky Sports Main Event HD",
+   "category": "UK | SPORTS"
+  },
+  {
+   "streamId": "206",
+   "name": "IN: &TV HD",
+   "category": "INDIA"
+  },
+  {
+   "streamId": "207",
+   "name": "IN: &TV",
+   "category": "INDIA"
+  },
+  {
+   "streamId": "210",
+   "name": "US: FX HD",
+   "category": "USA"
+  },
+  {
+   "streamId": "211",
+   "name": "US: FX",
+   "category": "USA"
+  },
+  {
+   "streamId": "212",
+   "name": "US: FX",
+   "category": "USA | MOVIES"
+  },
+  {
+   "streamId": "213",
+   "name": "24/7: Friends",
+   "category": "24/7 SHOWS",
+   "role": "virtual"
+  },
+  {
+   "streamId": "214",
+   "name": "24/7: Friends HD",
+   "category": "24/7 SHOWS",
+   "role": "virtual"
+  },
+  {
+   "streamId": "215",
+   "name": "US: WNBA 7",
+   "category": "USA",
+   "slot": true
+  },
+  {
+   "streamId": "216",
+   "name": "US: WNBA 7",
+   "category": "USA | SPORTS",
+   "slot": true
+  },
+  {
+   "streamId": "217",
+   "name": "US: WWE NETWORK HD",
+   "category": "USA"
+  },
+  {
+   "streamId": "218",
+   "name": "US: WWE NETWORK RAW",
+   "category": "USA"
+  },
+  {
+   "streamId": "219",
+   "name": "RUS - SERIAL",
+   "category": "RUSSIA"
+  },
+  {
+   "streamId": "220",
+   "name": "RUS - VIP SERIAL",
+   "category": "RUSSIA"
+  },
+  {
+   "streamId": "221",
+   "name": "ES: LA 1 RAW",
+   "category": "SPAIN"
+  },
+  {
+   "streamId": "222",
+   "name": "ES: LA 1 HD",
+   "category": "SPAIN"
+  },
+  {
+   "streamId": "223",
+   "name": "ES: CUATRO RAW",
+   "category": "SPAIN"
+  },
+  {
+   "streamId": "224",
+   "name": "ES: CUATRO HD",
+   "category": "SPAIN"
+  },
+  {
+   "streamId": "225",
+   "name": "ES: TELECINCO RAW",
+   "category": "SPAIN"
+  },
+  {
+   "streamId": "226",
+   "name": "ES: TELECINCO HD",
+   "category": "SPAIN"
+  },
+  {
+   "streamId": "227",
+   "name": "01. Tomorrow Festival",
+   "category": "LIVE EVENTS"
+  },
+  {
+   "streamId": "228",
+   "name": "02. Tomorrow Festival",
+   "category": "LIVE EVENTS"
+  },
+  {
+   "streamId": "230",
+   "name": "US abc 7 (WABC) New York",
+   "category": "US | LOCALS",
+   "realGuide": "WABC-DT.us_locals1"
+  },
+  {
+   "streamId": "231",
+   "name": "US New York, NY WABC ABC 7",
+   "category": "US | LOCALS"
+  },
+  {
+   "streamId": "232",
+   "name": "(SP2) US ABC (WABC)",
+   "category": "US | ABC"
+  },
+  {
+   "streamId": "233",
+   "name": "US WABC News New York ABC 7",
+   "category": "US | LOCALS"
+  },
+  {
+   "streamId": "234",
+   "name": "US Telemundo 7 (WABC) New York",
+   "category": "US | LOCALS"
+  },
+  {
+   "streamId": "235",
+   "name": "US ABC 7 (WABC-DT2) New York",
+   "category": "US | LOCALS"
+  },
+  {
+   "streamId": "236",
+   "name": "US ABC (WABC) Shreveport",
+   "category": "US | ABC"
   }
  ],
  "expected": [
@@ -294,6 +477,47 @@
   [
    "90",
    "91"
+  ],
+  [
+   "201",
+   "200"
+  ],
+  [
+   "202",
+   "203"
+  ],
+  [
+   "205",
+   "204"
+  ],
+  [
+   "206",
+   "207"
+  ],
+  [
+   "210",
+   "211"
+  ],
+  [
+   "214",
+   "213"
+  ],
+  [
+   "222",
+   "221"
+  ],
+  [
+   "224",
+   "223"
+  ],
+  [
+   "226",
+   "225"
+  ],
+  [
+   "230",
+   "231",
+   "232"
   ]
  ]
 }
