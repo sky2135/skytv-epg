@@ -23,7 +23,7 @@ import requests
 
 import build_vod_catalogs as vod
 from vod_tmdb import (TmdbClient, _date as tmdb_date, _enrichment_identity, _provider_query_constraints,
-                      poster_identity,
+                      _title_and_year, earlier_release, poster_identity,
                       unmatched_passthrough_fingerprint)
 from vod_series import enrich_series
 from vod_series_language import classify_series_language
@@ -48,6 +48,10 @@ HOME_ROW_LIMIT = 20
 HOME_SERVICE_ROWS = 10
 HOME_SERVICE_ITEMS = 12
 NEW_SERIES_WINDOW_DAYS = 30
+# The app's New releases row for movies goes back this far.
+NEW_RELEASE_DAYS = 365
+# Time for asking TMDB when movies first came out, for all servers together.
+RELEASE_DATE_SECONDS = 60
 MAX_INLINE_EPISODE_BYTES = 256 * 1024
 SAFE_EXTENSION = re.compile(r"[A-Za-z0-9]{1,8}\Z")
 ARTIFACT_NAME = re.compile(r"[a-z0-9_.-]+\.[0-9a-f]{16}\.json(?:\.gz)?\Z")
@@ -551,6 +555,56 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
               file=sys.stderr)
     result.sort(key=vod._sort_item_id)
     return result
+
+
+def settle_release_dates(movies: Sequence[dict[str, Any]], client: TmdbClient, now: str, *,
+                         max_requests: int, max_seconds: float) -> dict[str, int]:
+    """Date each movie by the first day viewers of any country could watch it.
+
+    TMDB's own date is the first cinema release, so a TV or streaming movie can
+    look a year newer than it is and lead the app's New releases. Movies which
+    that row can show are checked, and older ones whose provider disagrees with
+    TMDB: the name holds an earlier year, or the movie was already on the
+    server. Every copy of a movie gets the same date. What the budget leaves
+    keeps TMDB's date until a later build.
+    """
+    copies_by_id: dict[str, list[dict[str, Any]]] = {}
+    for item in movies:
+        # A reviewed correction has already settled its own date.
+        if item["tmdbId"] and tmdb_date(item["releaseDate"]) and not item.get("metadataEvidence"):
+            copies_by_id.setdefault(item["tmdbId"], []).append(item)
+    recent = (datetime.fromisoformat(now.replace("Z", "+00:00")) - timedelta(days=NEW_RELEASE_DAYS)).date().isoformat()
+    queue = []
+    for identifier, copies in copies_by_id.items():
+        main_date = max(item["releaseDate"] for item in copies)
+        doubtful = any((item["addedAt"] or main_date) < main_date
+                       or any(year < main_date[:4] for year in re.findall(r"(?:19|20)\d{2}", item["title"]))
+                       for item in copies)
+        if doubtful or main_date >= recent:
+            queue.append((main_date >= recent, doubtful, main_date, identifier))
+    queue.sort(reverse=True)
+    counts = {"checked": 0, "corrected": 0, "waiting": 0}
+    shared_limit = client.max_requests
+    client.max_requests = client.stats["requests"] + max_requests
+    client.reset_elapsed_budget(max_seconds)
+    try:
+        for _recent, _doubtful, main_date, identifier in queue:
+            days = client.first_public_days(identifier)
+            if days is None:
+                counts["waiting"] += 1
+                continue
+            counts["checked"] += 1
+            copies = copies_by_id[identifier]
+            named = [_title_and_year({"title": item["title"]}, cleanup=True, kind="movie", movie_query=True)[1]
+                     for item in copies]
+            first = earlier_release(days, main_date, min(filter(None, named), default=""))
+            if first:
+                counts["corrected"] += 1
+                for item in copies:
+                    item["releaseDate"] = min(item["releaseDate"], first)
+    finally:
+        client.max_requests = shared_limit
+    return counts
 
 
 def apply_provider_languages(pending, category_names, movie: bool,
@@ -1095,12 +1149,15 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
           now: str, epg_dir: Path | None = None, fetch_episodes=False,
           max_episode_requests=600, timings: dict | None = None,
           tmdb_workers: int = 1, series_facts_limit: int = 0,
-          episode_workers: int = 1, episode_time_budget: float = 90) -> dict:
+          episode_workers: int = 1, episode_time_budget: float = 90,
+          release_date_limit: int = 0) -> dict:
     build_started = time.monotonic()
     if type(tmdb_workers) is not int or not 1 <= tmdb_workers <= 3:
         raise vod.CatalogBuildError("Metadata worker count must be between 1 and 3.")
     if type(series_facts_limit) is not int or not 0 <= series_facts_limit <= 1000:
         raise vod.CatalogBuildError("Series facts refresh limit is invalid.")
+    if type(release_date_limit) is not int or not 0 <= release_date_limit <= 5000:
+        raise vod.CatalogBuildError("Release date check limit is invalid.")
     output.mkdir(parents=True, exist_ok=True)
     if len({server_id for server_id, _source, _config in sources}) != len(sources):
         raise vod.CatalogBuildError("Each app server must be selected once.")
@@ -1209,6 +1266,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
         metadata_seconds += time.monotonic() - metadata_started
     tmdb_limit = client.max_requests
     groups_remaining = len(sources) * 2
+    dates_left, date_seconds = release_date_limit, 0
     for position, (server_id, source, config) in enumerate(sources):
         state_path = cache / f"{server_id}_inventory.json"
         state = load_state(state_path)
@@ -1237,6 +1295,17 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
             groups_remaining -= 1
         client.max_requests = tmdb_limit
         movies, series = catalogs
+        if release_date_limit:
+            dates_started, used = time.monotonic(), client.stats["requests"]
+            servers_left = len(sources) - position
+            settled = settle_release_dates(movies, client, now, max_requests=dates_left // servers_left,
+                                           max_seconds=max(0, RELEASE_DATE_SECONDS - date_seconds) / servers_left)
+            used = client.stats["requests"] - used
+            dates_left -= used
+            tmdb_limit += used  # Matching keeps its own allowance.
+            date_seconds += time.monotonic() - dates_started
+            print(f"{server_id} movie: {settled['corrected']:,} of {settled['checked']:,} checked films came out "
+                  f"well before TMDB's date; {settled['waiting']:,} still to check.")
         write_episode_files(output, server_id, series, now)
         live_ids = {item["contentId"] for item in movies + series}
         state["items"] = {key: value for key, value in state["items"].items() if key in live_ids}
@@ -1280,7 +1349,9 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
         total = time.monotonic() - build_started
         timings.update(totalSeconds=round(total, 3), trendingSeconds=round(trend_seconds, 3),
                        episodeSeconds=round(episode_seconds, 3), metadataSeconds=round(metadata_seconds, 3),
-                       writeAndValidationSeconds=round(max(0, total - trend_seconds - episode_seconds - metadata_seconds), 3))
+                       releaseDateSeconds=round(date_seconds, 3),
+                       writeAndValidationSeconds=round(max(0, total - trend_seconds - episode_seconds - metadata_seconds
+                                                           - date_seconds), 3))
     return index
 
 
@@ -1572,6 +1643,8 @@ def main(argv=None):
                         help="Parallel metadata groups (1-3); each keeps a fixed fair request quota.")
     parser.add_argument("--series-facts-limit", type=int, default=0,
                         help="Resume bounded verified series platform/air-date facts; ordinary matching stays cache-only.")
+    parser.add_argument("--release-date-limit", type=int, default=0,
+                        help="Look up this many movies' releases by country and use the first public one as the date.")
     parser.add_argument("--backfill-release-dates", action="append", metavar="SERVER",
                         help="Warm current-year English movie metadata caches for selected offline servers; do not publish.")
     parser.add_argument("--backfill-max-seconds", type=float, default=600)
@@ -1593,6 +1666,8 @@ def main(argv=None):
         raise vod.CatalogBuildError("Metadata worker count must be between 1 and 3.")
     if not 0 <= args.series_facts_limit <= 1000:
         raise vod.CatalogBuildError("Series facts refresh limit is invalid.")
+    if not 0 <= args.release_date_limit <= 5000:
+        raise vod.CatalogBuildError("Release date check limit is invalid.")
     if not math.isfinite(args.backfill_max_seconds) or not 1 <= args.backfill_max_seconds <= 900:
         raise vod.CatalogBuildError("Release-date backfill time budget is invalid.")
     if (not 1 <= args.resolution_limit <= 1000 or not 0 <= args.max_provider_detail_requests <= 200
@@ -1677,7 +1752,8 @@ def main(argv=None):
                       vod.generated_timestamp(args.now_utc), args.epg_dir,
                       args.fetch_series_details, args.max_series_requests, timings=timings,
                       tmdb_workers=args.tmdb_workers, series_facts_limit=args.series_facts_limit,
-                      episode_workers=args.series_workers, episode_time_budget=args.series_seconds)
+                      episode_workers=args.series_workers, episode_time_budget=args.series_seconds,
+                      release_date_limit=args.release_date_limit)
     finally:
         client.close()
     print(f"SkyTVPlayer: published catalogs and Home feeds for {index['serverCount']} servers.")

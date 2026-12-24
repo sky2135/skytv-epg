@@ -65,7 +65,9 @@ with seven-day retention. They identify the title, reason, candidate TMDB IDs
 and next attempt. Candidate links are references, not accepted identities.
 Uncertain primary release years and possible TV specials stay unresolved with
 an explicit reason. Yearless diagnostic candidates and regional release dates
-are not silently converted into a different global release date or media type.
+never decide a match or change its media type. The date a matched movie is
+published with is described under
+[Movie release dates](SKYTVPLAYER_CATALOG.md#movie-release-dates).
 
 ## Efficiency changes and evidence
 

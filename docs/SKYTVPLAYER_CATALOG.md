@@ -315,6 +315,36 @@ These observation and upload timestamps describe catalog changes. They do not
 establish when a show premiered. A provider library addition may be an older
 work, and `lastAirDate` may refer to an episode the provider does not offer.
 
+### Movie release dates
+
+A matched movie's `releaseDate` is the first day viewers of any country could
+watch it: in cinemas, by streaming or paid download, on disc or on TV. TMDB's
+own date is the first cinema release, or the first premiere without one, so it
+can be a year late. *Melt My Heart This Christmas* aired in November 2025, but
+TMDB dates it 24 December 2026, its only cinema release (Ukraine), and it led
+the app's New releases that day.
+
+The build therefore reads TMDB's releases by country for every movie New
+releases can show (TMDB date in the last 365 days, or still to come) and for
+older movies the provider contradicts: the name holds an earlier year, or the
+movie was on the server before that date. The rules are:
+
+- Premieres and showings whose note names a festival do not count.
+- A release up to seven days before TMDB's date changes nothing. One release
+  reaches the world over a few days and time zones.
+- A day in a year before the one in the movie's name needs two countries, so
+  that one wrong entry cannot turn a new movie into an old one.
+- All copies of a movie on a server get the same date. Movies with a reviewed
+  correction keep their own.
+- A date only ever moves earlier. Without an earlier release, TMDB's date stays,
+  also for a festival movie of 2025 that first opened in 2026.
+
+`--release-date-limit` sets how many movies one build may ask about; 0, the
+default, keeps TMDB's dates. The publisher uses 600, shared fairly between the
+servers, within 60 seconds in total. New releases the provider contradicts go
+first, then the newest. Answers are kept for 30 days, and movies still waiting
+keep TMDB's date until a later build. The build log counts both.
+
 ## Streaming services
 
 Verified movie and series records can carry one optional, additive `service`

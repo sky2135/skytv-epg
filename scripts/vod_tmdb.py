@@ -13,7 +13,7 @@ import re
 import tempfile
 import time
 import unicodedata
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Mapping
@@ -80,6 +80,16 @@ DOMINANT_MATCH_RATIO = 10
 # then decide other copies of the same title.
 DUBBED_WORK_MIN_VOTES = 500
 DUBBING_FAMILY = frozenset({"hi", "ur", "pa", "bn", "mr", "gu", "ta", "te", "kn", "ml", "or", "as"})
+# TMDB dates a movie by its first cinema release in any country, or without one
+# by its first premiere, whatever came before on TV, streaming or disc: a TV
+# film of November 2025 that Ukraine shows in cinemas in December 2026 is dated
+# December 2026. Its list of releases by country still says when viewers could
+# first watch it. Type 1 is a premiere, and some festival showings are listed as
+# digital or TV releases with the festival in their note; neither counts.
+PUBLIC_RELEASE_TYPES = frozenset({2, 3, 4, 5, 6})
+RELEASE_LIST_TTL = 30 * 24 * 60 * 60
+# One release reaches the world over a few days and time zones.
+SAME_RELEASE_DAYS = 7
 UNMATCHED_PASSTHROUGH_POLICY = 1
 PASSTHROUGH_REASONS = frozenset({"missing_identity", "no_search_results", "title_mismatch",
                                  "year_mismatch", "ambiguous_title_year", "alias_candidate_limit"})
@@ -714,6 +724,42 @@ def _released_in_year(payload, identifier, year) -> bool | None:
             if isinstance(value, str) and value[:4] == year and _date(value[:10]):
                 return True
     return False
+
+
+def _first_public_days(payload, identifier) -> dict[str, str] | None:
+    """The first day viewers of each country could watch this movie.
+
+    Returns None for a malformed response so the caller can ask again later.
+    """
+    if not isinstance(payload, Mapping) or _identifier(payload.get("id")) != identifier:
+        return None
+    results = payload.get("results")
+    if not isinstance(results, list):
+        return None
+    days = {}
+    for country in results:
+        releases = country.get("release_dates") if isinstance(country, Mapping) else None
+        if not isinstance(releases, list) or not isinstance(country.get("iso_3166_1"), str):
+            return None
+        public = [_date(str(release.get("release_date"))[:10]) for release in releases
+                  if isinstance(release, Mapping) and _integer(release.get("type")) in PUBLIC_RELEASE_TYPES
+                  and "fest" not in str(release.get("note")).casefold()]
+        if any(public):
+            days[country["iso_3166_1"]] = min(filter(None, public))
+    return days
+
+
+def earlier_release(days: Mapping[str, str], main_date: str, named_year: str) -> str | None:
+    """The first day viewers could watch a movie, when well before its TMDB date.
+
+    A year before the one in the movie's name needs two countries, so that one
+    wrong entry on TMDB cannot turn a new movie into an old one.
+    """
+    limit = (date.fromisoformat(main_date) - timedelta(days=SAME_RELEASE_DAYS)).isoformat()
+    early = sorted(day for day in days.values() if day < limit)
+    if sum(day[:4] < named_year for day in early) < 2:
+        early = [day for day in early if day[:4] >= named_year]
+    return early[0] if early else None
 
 
 def _undated_poster_identity_matches(proof, item, kind, title, year):
@@ -2210,6 +2256,30 @@ class TmdbClient:
         if len(found) != 1 or next(iter(found)) in rejected_ids:
             return "none", None
         return "ok", next(iter(found))
+
+    def first_public_days(self, identifier: str) -> dict[str, str] | None:
+        """First public day by country, or None when TMDB could not be asked."""
+        key = f"movie:first-public-days-v1:{identifier}"
+        cached, fresh = self._read_cache(key)
+        known = cached.get("days") if cached else None
+        if not isinstance(known, dict) or any(_date(day) is None for day in known.values()):
+            known = None
+        if known is not None and fresh:
+            self.stats["cacheHits"] += 1
+            return known
+        self.stats["cacheMisses"] += 1
+        state, payload = self._request(f"/movie/{identifier}/release_dates")
+        days = {} if state == "not_found" else None
+        if state == "ok":
+            days = _first_public_days(payload, identifier)
+            if days is None:
+                self.stats["errors"] += 1
+        if days is None:
+            # An older answer is better than none.
+            self.stats["staleFallbacks"] += known is not None
+            return known
+        self._write_cache(key, {"days": days}, RELEASE_LIST_TTL)
+        return days
 
     def trending(self, kind: str) -> dict[str, int]:
         api_kind = self._kind(kind)
