@@ -203,6 +203,13 @@ class CatalogIntegrationTests(unittest.TestCase):
                                           serverEpisodeCount=None, episodeInventoryComplete=False,
                                           episodeInventoryCheckedAt=None))
 
+    def test_a_label_that_names_no_language_leaves_it_to_the_category(self):
+        for movie in (False, True):
+            item = {"title": "Unconditional (Multi) (2026)", "category": {"name": "SRS - NEW ADDED [EN]"},
+                    "language": "und", "languages": ["und"], "originalLanguage": None}
+            app.apply_provider_languages([(item, [], False, False)], TAGGED, movie)
+            self.assertEqual(item["languages"], ["en"])
+
 
 class OtherProviderCodeTests(unittest.TestCase):
     def test_wrapped_and_joined_codes_are_read(self):

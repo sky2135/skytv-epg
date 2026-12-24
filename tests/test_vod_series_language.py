@@ -102,6 +102,42 @@ class SeriesLanguageTests(unittest.TestCase):
                 self.assertEqual(result["language"], "ta" if "Tamil" in title else "hi")
                 self.assertEqual(result["languageSource"], "title_suffix")
 
+    def test_a_label_before_another_note_is_read(self):
+        for title, expected in (("Jentry Chau vs the Underworld (Tamil) (Kids)", ["ta"]),
+                                ("The Garfield Movie (2024) (Hindi)(CAM)", ["hi"]),
+                                ("Zamanin Kapilari (Turkish) (The Doors of Time)", ["tr"]),
+                                ("The Odyssey (2026)[Tam,Hin,Tel,Eng](CAM)", ["ta", "hi", "te", "en"])):
+            with self.subTest(title=title):
+                result = self.classify(title, "en")
+                self.assertEqual((result["languages"], result["languageSource"]), (expected, "title_suffix"))
+        # Behind such a note stands the title, which is never a label.
+        for title in ("ES - It (Eso) (2017)", "EN - Dan Da Dan - (English Sub) (2024)"):
+            with self.subTest(title=title):
+                self.assertEqual(self.classify(title, "fr")["languageSource"], "verified_original")
+
+    def test_uk_in_a_title_is_the_country(self):
+        for title in ("The Office (UK)", "Shameless (UK) (2004)", "Survivor [UK]"):
+            with self.subTest(title=title):
+                self.assertEqual(self.classify(title, "en")["languages"], ["en"])
+                self.assertEqual(self.classify(title, None)["language"], "und")
+        self.assertEqual(self.classify("Show (Ukrainian)", "en")["languages"], ["uk"])
+        self.assertEqual(self.classify("Show", "en", [{"audio_language": "uk"}])["languages"], ["uk"])
+
+    def test_misspelt_labels_are_read_but_other_words_are_not(self):
+        for label, expected in (("Hiindi", "hi"), ("Hndi", "hi"), ("Turskish", "tr"), ("Tukish", "tr"), ("Engish", "en"),
+                                ("Punjabii", "pa"), ("malaylam", "ml"), ("Malyalam", "ml"), ("Bangali", "bn"), ("Teugu", "te")):
+            with self.subTest(label=label):
+                self.assertEqual(self.classify(f"Show ({label})", "ko")["languages"], [expected])
+        for title in ("Show (Green)", "Show (Roman)", "Show (Thaw)", "Show (Shindi)", "Show - Hiindi", "Hiindi"):
+            with self.subTest(title=title):
+                self.assertEqual(self.classify(title, "ko")["languages"], ["ko"])
+
+    def test_subtitles_are_not_audio_and_joined_names_are_two_languages(self):
+        for label, expected in (("KOREAN ENG-SUB", ["ko"]), ("Spanish - ENG SUB", ["es"]), ("ENG-SUB", ["fr"]),
+                                ("ITA-ENG", ["it", "en"]), ("Hindi-English", ["hi", "en"]), ("pt-BR", ["pt"])):
+            with self.subTest(label=label):
+                self.assertEqual(self.classify(f"Show ({label}) (2023)", "fr")["languages"], expected)
+
     def test_actual_audio_fields_beat_conflicting_suffix_and_keep_inputs(self):
         sources = [{"audio_languages": ["en-US", "fr"]}]
         before = copy.deepcopy(sources)

@@ -28,6 +28,7 @@ from vod_tmdb import (TmdbClient, _date as tmdb_date, _enrichment_identity, _pro
 from vod_series import enrich_series
 from vod_series_language import classify_series_language
 from category_language import ProviderLanguageProfile
+from series_original_language import EnglishOriginals
 from vod_reviewed_corrections import apply_reviewed_correction, correction_for
 from vod_resolution_queue import ResolutionQueue
 from vod_provider_evidence import MovieEvidenceCollector
@@ -299,9 +300,10 @@ class _PacedTmdbSession(requests.Session):
 
 
 class _PrefetchedMetadata:
-    def __init__(self, results, resolution_queue):
+    def __init__(self, results, resolution_queue, identified_shows=()):
         self.results = results
         self.resolution_queue = resolution_queue
+        self.identified_shows = identified_shows
 
     def enrichment_priority(self, _item, _kind):
         return 0
@@ -397,7 +399,10 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue,
     client.stats.update(parallelWorkers=workers, parallelGroups=len(groups),
         parallelUniqueIdentities=len(results), parallelResultReuse=record_count - len(results),
         parallelUnusedRequests=max(0, client.max_requests - client.stats.get("requests", 0)))
-    return _PrefetchedMetadata(results, resolution_queue)
+    shows = [(item["title"], results[key]) for work in ranked for key, item, kind, _priority in work if kind == "series"]
+    return _PrefetchedMetadata(results, resolution_queue, [
+        (title, metadata["originalLanguage"], metadata.get("releaseDate")) for title, metadata in shows
+        if metadata.get("matchStatus", "").startswith("matched_") and metadata.get("originalLanguage")])
 
 
 def make_items(server_id: str, kind: str, source: Mapping[str, Any],
@@ -536,7 +541,8 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
         state["items"][content_id] = next_state
         vod.ensure_no_secret_reflection(item, config)
         result.append(item)
-    profile = apply_provider_languages(pending_languages, category_names, movie)
+    profile = apply_provider_languages(pending_languages, category_names, movie,
+                                       getattr(client, "identified_shows", ()))
     unresolved = profile.unresolved()
     if unresolved["titleCodes"] or unresolved["categories"]:
         # The queue for the assisted second stage; nothing is guessed here.
@@ -547,8 +553,13 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
     return result
 
 
-def apply_provider_languages(pending, category_names, movie: bool) -> ProviderLanguageProfile:
-    """Set each item's language from one learned provider profile."""
+def apply_provider_languages(pending, category_names, movie: bool,
+                             identified_shows=()) -> ProviderLanguageProfile:
+    """Set each item's language from one learned provider profile.
+
+    ``identified_shows`` adds the title, original language and release date of
+    shows other lists carry, as evidence for the unidentified ones of this list.
+    """
     profile = ProviderLanguageProfile(category_names, (
         (item.get("title"), (item.get("category") or {}).get("name"),
          item.get("originalLanguage") if verified else None)
@@ -561,7 +572,25 @@ def apply_provider_languages(pending, category_names, movie: bool) -> ProviderLa
             item.update(_movie_language_fallback(item, sources, verified, evidence))
         else:
             item.update(_series_language(item, sources, evidence, verified))
+    if not movie:
+        _settle_english_originals(pending, identified_shows)
     return profile
+
+
+def _settle_english_originals(pending, identified_shows) -> None:
+    """Treat a show as English when nobody names its language or could identify
+    it, but the lists prove that it was made in English."""
+    shows = [(item, (item.get("category") or {}).get("name") or "", item.get("originalLanguage") if verified else None)
+             for item, _sources, verified, _known in pending]
+    unlabelled = [show for show in shows if show[0]["languageSource"] in {"verified_original", "unknown"}]
+    originals = EnglishOriginals(
+        [(item["title"], folder, original) for item, folder, original in unlabelled],
+        [(item["title"], original, item.get("releaseDate")) for item, _folder, original in shows if original]
+        + list(identified_shows))
+    for item, folder, original in unlabelled:
+        if original is None and originals.proof(item["title"], folder, item.get("releaseDate")):
+            item.update(language="en", languages=["en"], isMultilingual=False,
+                        languageListComplete=True, languageSource="verified_original")
 
 
 def backfill_release_dates(sources: Sequence[tuple[str, Mapping[str, Any]]],
@@ -880,8 +909,10 @@ _EXPLICIT_LANGUAGE_SOURCES = frozenset({"provider_audio", "title_suffix", "provi
 
 def _category_languages(result: Mapping[str, Any], category_language) -> list[str] | None:
     """Category tag/market/script evidence, below explicit audio and title labels."""
-    if category_language is None or result["languageSource"] in _EXPLICIT_LANGUAGE_SOURCES:
+    if category_language is None:
         return None
+    if result["languageSource"] in _EXPLICIT_LANGUAGE_SOURCES and result["language"] != "und":
+        return None  # "(Multi)" alone names no language, so the category still speaks.
     original = result["language"] if result["languageSource"] == "verified_original" else None
     if category_language.mode == "fallback" and original:
         return None  # "Pakistani Dramas" speaks only for titles of unknown language.

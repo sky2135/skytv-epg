@@ -33,6 +33,9 @@ _WRAPPER = re.compile(
     r"web[ -]?(?:dl|rip)|blu[ -]?ray|brrip|webrip|remux|10bit|8bit|"
     r"s\d{1,3}(?:e\d{1,4})?|season\s*\d{1,3})", re.I)
 _BARE_WRAPPER_END = re.compile(r"(?:^|\s|\s[-|:]\s)([^\s]+|season\s*\d{1,3})\s*$", re.I)
+# Words that say nothing about which language is spoken: "(KOREAN ENG-SUB)" is Korean.
+_NOT_AUDIO = re.compile(r"\b(?:audio|languages?|dubbed|dub|version|[a-z]{2,3}[ -]subs?)\b")
+_LONG_NAMES = {name: code for name, code in LANGUAGE_NAMES.items() if len(name) >= 5 and name.isalpha()}
 
 
 def _code(value: Any) -> str | None:
@@ -50,21 +53,44 @@ def _code(value: Any) -> str | None:
     return None
 
 
-def _label(value: str) -> tuple[list[str], bool] | None:
+def _misspelt(word: str) -> str | None:
+    """A language name with one typing slip: "Hiindi", "Tukish", "Malyalam".
+
+    Only for a word that is a whole label. The first letter must be right, and
+    in a five-letter name no letter may be replaced ("Green" is not Greek).
+    """
+    if len(word) < 4 or not word.isalpha():
+        return None
+    found = {code for name, code in _LONG_NAMES.items() if word[0] == name[0] and _one_slip(word, name)}
+    return found.pop() if len(found) == 1 else None
+
+
+def _one_slip(word: str, name: str) -> bool:
+    start = next((i for i, (a, b) in enumerate(zip(word, name)) if a != b), min(len(word), len(name)))
+    rest, right = word[start:], name[start:]
+    if len(word) != len(name):  # One letter too many or too few.
+        return rest[1:] == right or rest == right[1:]
+    return len(name) > 5 and (rest[1:] == right[1:] or rest[:2] == right[1::-1] and rest[2:] == right[2:])
+
+
+def _label(value: str, *, misspelt: bool = False) -> tuple[list[str], bool] | None:
     """Accept a complete language label, never a language word in a title."""
     value = unicodedata.normalize("NFKC", value).casefold().strip()
     multi = bool(_MULTI.search(value))
     value = _MULTI.sub(" ", value)
-    value = re.sub(r"\b(?:audio|languages?|dubbed|dub|version)\b", " ", value).strip(" ._-:/|+;&")
+    value = _NOT_AUDIO.sub(" ", value).strip(" ._-:/|+;&")
     if not value:
         return ([], True) if multi else None
+    names = [part.strip() for part in value.split("-")]
+    if len(names) > 1 and all(len(name) > 2 and _code(name) for name in names):
+        return list(dict.fromkeys(map(_code, names))), multi  # "ITA-ENG", but not "pt-BR"
     direct = _code(value)
     if direct:
         return [direct], multi
     parts = _SEPARATORS.split(value)
     if len(parts) == 1:
         parts = value.split()
-    codes = [_code(part.strip()) for part in parts]
+    codes = [_code(part.strip()) or (_misspelt(part.strip()) if misspelt else None) for part in parts]
     if not codes or any(code is None for code in codes):
         return None
     return list(dict.fromkeys(codes)), multi
@@ -83,19 +109,23 @@ def _title_suffix(title: Any) -> tuple[list[str], bool] | None:
     codes: list[str] = []
     multi = False
     found = False
+    passed_note = False
     for _ in range(16):
         match = _BRACKET_END.search(remaining)
         if match:
             label = next(part for part in match.groups() if part is not None)
-            parsed = _label(label)
+            # In a title "(UK)" is the country, as in "The Office (UK)", not Ukrainian.
+            parsed = None if label.strip().casefold() == "uk" else _label(label, misspelt=True)
             if parsed is not None:
                 codes = list(dict.fromkeys(parsed[0] + codes))
                 multi = multi or parsed[1]
                 found = True
             elif not _wrappers_only(label):
-                break
+                passed_note = True  # "(Kids)", "(CAM)", "(US)": the language may stand before it.
             remaining = remaining[:match.start()].rstrip(" -|:")
             continue
+        if passed_note:
+            break  # What is left is the title itself: "ES - It (Eso)" is not Italian.
         # An unbracketed language label needs an explicit presentation delimiter.
         match = re.search(r"\s[-|:]\s([^\n]+)$", remaining)
         if match:
