@@ -174,37 +174,6 @@ def record_summaries(report, limit=5):
                                     "status": row.get("replayStatus"), **candidates}, ensure_ascii=False)
 
 
-def release_lists(records, token, api_key):
-    """TEMPORARY: print each movie's public TMDB release list up to its main date."""
-    import concurrent.futures
-
-    def work(rows):
-        lines = []
-        with tempfile.TemporaryDirectory() as cache:
-            with TmdbClient(Path(cache), token=token, api_key=api_key, max_requests=None,
-                            max_elapsed_seconds=700) as client:
-                for identifier, main_date in rows:
-                    state, body = client._request(f"/movie/{identifier}/release_dates")
-                    found = []
-                    for country in (body or {}).get("results") or []:
-                        for release in country.get("release_dates") or []:
-                            found.append([str(release.get("release_date"))[:10], release.get("type"),
-                                          country.get("iso_3166_1"), str(release.get("note") or "")[:60]])
-                    found.sort(key=str)
-                    early = [row for row in found if row[0] <= main_date]
-                    late = [row for row in found if row[0] > main_date][:3]
-                    lines.append("REL " + json.dumps([identifier, main_date, state, len(found), early[:25], late],
-                                                     ensure_ascii=False, separators=(",", ":")))
-        return lines, dict(client.stats)
-
-    shares = [records[position::3] for position in range(3)]
-    with concurrent.futures.ThreadPoolExecutor(3) as pool:
-        for lines, stats in pool.map(work, shares):
-            print("STATS " + json.dumps(stats))
-            print("\n".join(lines))
-    return 0
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, required=True)
@@ -223,8 +192,6 @@ def main(argv=None):
         raise ValueError("TMDB application credential is not configured")
     raw = args.input.read_bytes()
     document = json.loads(raw)
-    if document.get("mode") == "release_lists":
-        return release_lists(document["records"], token, api_key)
     with tempfile.TemporaryDirectory(prefix="skytv-match-diagnostic-") as cache:
         with TraceClient(Path(cache), token=token, api_key=api_key, max_requests=args.max_requests,
                          max_elapsed_seconds=args.max_seconds) as client:
