@@ -14,7 +14,7 @@ do not work this out for themselves.
 | --- | --- |
 | `id` | The channel. Streams with the same `id` on the same server are the same channel. Do not read anything into its text. |
 | `name` | The channel's own name, without country labels or picture quality. |
-| `quality` | `4k`, `fhd`, `hd`, `sd`, or empty when the provider does not say. |
+| `quality` | `4k`, `fhd`, `hd`, `sd`, or empty when the provider does not say. The last mark in a name counts: `8K - BEIN SPORTS 1 SD` is `sd`. |
 | `order` | 1 is tried first: best picture, then a stream with a real guide; backups last. |
 | `size` | How many streams the channel has. |
 

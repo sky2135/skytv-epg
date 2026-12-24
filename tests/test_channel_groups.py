@@ -45,6 +45,14 @@ class ChannelGroupTests(unittest.TestCase):
         self.assertEqual({item.name for item in found.values()}, {"Sky Sports News"})
         self.assertEqual((found["1"].quality, found["2"].quality), ("fhd", "hd"))
 
+    def test_the_last_quality_mark_counts(self) -> None:
+        # "8K" names the package here; the copy's own quality stands at the end.
+        rows = [groups.SourceRow(str(index), f"8K - BEIN SPORTS 1 {mark}", "|AR| BEIN SPORTS 8K")
+                for index, mark in enumerate(("LQ", "SD", "ᴴᴰ", "ʰᵉᵛᶜ"))]
+        found = joined(rows)
+        self.assertEqual([found[row.stream_id].quality for row in rows], ["sd", "sd", "hd", "4k"])
+        self.assertEqual(by_group(found), {next(iter(by_group(found))): ["3", "2", "0", "1"]})
+
     def test_names_keep_the_providers_spelling(self) -> None:
         rows = [groups.SourceRow(item["streamId"], item["name"], item["category"], item.get("role", "linear"),
                                  real_guide=item.get("realGuide", "")) for item in CASES["rows"]]
@@ -75,6 +83,16 @@ class ChannelGroupTests(unittest.TestCase):
             groups.SourceRow("4", "US Telemundo 13 (KRDO) Colorado Springs", "USA", real_guide="KRDO-DT.us_locals1"),
             groups.SourceRow("5", "US (Tubi) KRDO ABC 13 Colorado Springs", "USA", real_guide="KRDO-DT.us_locals1"),
         ]), {})
+
+    def test_a_station_name_is_the_tidy_one(self) -> None:
+        found = joined([
+            groups.SourceRow("1", "US PBS (KBDI) CO | Denver", "US | Locals", real_guide="KBDI-DT.us_locals1"),
+            groups.SourceRow("2", "US PBS KBDI", "US | PBS"),
+            groups.SourceRow("3", "US NBC 6 (KRIS) Corp#EXTINF:-1,US Christi", "US | NBC"),
+            groups.SourceRow("4", "US NBC 6 (KRIS) Corpus Christi", "US | NBC", real_guide="KRIS-DT.us_locals1"),
+        ])
+        self.assertEqual({item.name for item in found.values()},
+                         {"PBS (KBDI) Denver", "NBC 6 (KRIS) Corpus Christi"})
 
     def test_an_adult_row_never_joins_an_ordinary_one(self) -> None:
         self.assertEqual(joined([
