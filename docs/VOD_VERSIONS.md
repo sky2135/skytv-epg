@@ -20,9 +20,21 @@ that has an ID.
 **Language** is the record's `languages`. More than one is one choice of its
 own ("Hindi, Tamil"). `und` is shown as "Other".
 
-**Picture** is read from the title, then the category: cinema recording (`CAM`,
-`HDCAM`, `HDTS`, `TELESYNC`), 4K (`4K`, `UHD`, `2160p`), Full HD, HD, SD, or not
-stated. Order: 4K, Full HD, HD, not stated or SD, cinema recording.
+**Picture** is one of: 4K (`4K`, `UHD`, `2160p`), Full HD, HD, SD or not
+stated, cinema recording. That is also the order they are offered in. The title
+counts before the category, except that either one can say "cinema recording":
+
+- `HDCAM`, `HDTS`, `HDTC`, `CAMRIP`, `TELESYNC`, `TELECINE` and `PREDVD` say so
+  anywhere.
+- `CAM`, `TS` and `TC` are ordinary words too, so a title has to use them as a
+  label: in brackets, after a bar, after the year, or as a code in front
+  (`EN - CAM - Wicker (2026)`). "Court Cam" and "Cam (2018)" are names.
+
+**Name on a card:** the title's own name and year. A card stands for every
+copy, so what the server says about one of them is left out: a code in front
+(`EN - `, `DE-TOP - `), and brackets or a part after a bar that hold only
+language and picture words (`(Tam, Tel)`, `| HINDI`). Other brackets are part of
+the name. An app may mark a card whose only copies are cinema recordings.
 
 **Order of languages:** the viewer's languages as they chose them, then the
 film's original language, then by name.
