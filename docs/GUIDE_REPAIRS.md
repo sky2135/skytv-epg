@@ -18,11 +18,13 @@ The order in `main()` of `scripts/build_epg_streaming.py`:
 | `lengthen_short_guides` | fills a guide that ends soon up to 36 hours, and moves a provider's guide that stands hours off | `scripts/guide_lengthening.py` |
 | `connect_by_programmes` | lets a guide that still ends soon go on with a listing under another name, and gives a channel its own listing where the provider sends another channel's | `scripts/same_programmes.py`, `scripts/guide_lengthening.py` |
 | `connect_west_feeds` | gives an American channel's West feed the guide of its own hours | `scripts/west_feeds.py` |
+| `connect_harmandir_sahib` | gives the channels that show Sri Harmandir Sahib its daily routine | `scripts/harmandir_sahib.py` |
 | `drop_doubled_programmes` | takes out programmes a guide lists twice | `scripts/doubled_programmes.py` |
 
 The counts stand in the build's source provenance under `listingClocks`,
 `repeatedDays`, `lateListings`, `borrowedListings`, `guideRepairs`,
-`lengthenedGuides`, `guidesByProgrammes`, `westFeeds` and `doubledProgrammes`.
+`lengthenedGuides`, `guidesByProgrammes`, `westFeeds`, `harmandirSahib` and
+`doubledProgrammes`.
 
 ## A guide that is empty
 
@@ -150,6 +152,19 @@ sent for the next twelve hours. Of 1,324 guides with a listing, 1,197 went on
 with the same programmes, 90 with more than half of them and 37 with fewer.
 Those 37 were the same channels too, except for two or three sister stations:
 the listing already had the Christmas programmes.
+
+## Sri Harmandir Sahib
+
+SGPC's channels ("PB: SGPC Sri Amritsar") show Sri Harmandir Sahib in Amritsar all
+day. No guide source lists them, but the day there follows a routine that SGPC
+publishes: the doors open, Asa di Var, the first Hukamnama, Kirtan, Rehras Sahib
+after sunset, the last Hukamnama and Sukhasan. `scripts/harmandir_sahib.py` holds
+the hours of every month with their sources and works out the sunset, so nothing
+is downloaded. A viewer sees the hours in their own time.
+
+A channel gets this guide when its name has no other word than those of this place
+(`shown_on`) and it would show a placeholder otherwise. Its own guide and a
+reviewer's choice stay.
 
 ## Programmes listed twice
 
