@@ -12,6 +12,7 @@ listings again, and moves it only while they still show that error.
 
 Others print an evening twice and are a day late from there on, see
 ``repeated_day``. That shows in the listing itself, and is proven the same way.
+And part of a listing's channels can be a day late as a whole, see ``late_parts``.
 
 A channel's ID ending and the host of its picture tell the listing it came from.
 Pure: no database, no network, no clock.
@@ -19,7 +20,8 @@ Pure: no database, no network, no clock.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections import defaultdict
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -165,3 +167,86 @@ def late_days(
             "contradictingChannels": len(no), "movedChannels": len(late),
         }
     return result, counts
+
+
+# Channels of a listing that begin further apart than this were not read on the same day.
+SAME_READING = 6 * HOUR
+# So much of what a channel shows makes another channel comparable with it.
+COMPARABLE_SHARE = 0.2
+LATE_LISTINGS = 3
+
+
+def _listing(epg_id: str, picture: str) -> str:
+    return f".{epg_id.rpartition('.')[2]} {urlsplit(picture or '').hostname or ''}".strip()
+
+
+def _parts(begins: Iterable[tuple[int, str]]) -> Iterator[frozenset[str]]:
+    """The channels of a listing, split where hours lie between their first programmes."""
+    begins = sorted(begins)
+    splits = [index for index in range(1, len(begins)) if begins[index][0] - begins[index - 1][0] >= SAME_READING]
+    for first, last in zip([0, *splits], [*splits, len(begins)]):
+        yield frozenset(epg_id for _, epg_id in begins[first:last])
+
+
+def late_parts(
+    programmes: Mapping[str, Collection[tuple[int, str]]], pictures: Mapping[str, str],
+) -> tuple[frozenset[str], list[dict[str, object]]]:
+    """(channels whose whole listing is a day late, counts per listing with such a part).
+
+    A website is read one channel after the other, and some channels come out
+    with every programme under the date of the next day. On 25 December 2026 the
+    King of Spain's Christmas message stood on the 24th on Antena 3 and on the
+    25th on La 1 and Telecinco. Such channels begin a day behind the others of
+    their listing, so each part of a listing is judged by itself.
+
+    The proof are other channels that show the same programmes a day earlier,
+    whatever they are called: the same channel in another listing, or its
+    international edition. Three channels of a part that have one speak for all
+    of it, if they lean on three different listings and hardly any contradicts.
+
+    ``programmes`` holds (start, title) of every channel.
+    """
+    shown_by: dict[tuple[int, str], list[str]] = defaultdict(list)
+    begins: dict[str, list[tuple[int, str]]] = defaultdict(list)
+    for epg_id, entries in programmes.items():
+        if entries:
+            begins[_listing(epg_id, pictures.get(epg_id, ""))].append((min(entries)[0], epg_id))
+        for entry in entries:
+            shown_by[entry].append(epg_id)
+
+    def closest(epg_id: str, part: frozenset[str]) -> tuple[int, int, str]:
+        """(programmes shown a day earlier, at the same time, by whom) for the most similar channel."""
+        shared: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+        for start, title in programmes[epg_id]:
+            for index, when in enumerate((start - DAY, start)):
+                for other in shown_by.get((when, title), ()):
+                    if other not in part:
+                        shared[other][index] += 1
+        _, earlier, same, other = max((
+            (share, *counts, other) for other, counts in shared.items()
+            if max(counts) >= LATE_PROGRAMMES and (share := max(counts) / min(
+                len(programmes[epg_id]), len(programmes[other]))) >= COMPARABLE_SHARE
+        ), default=(0, 0, 0, ""))
+        return earlier, same, other
+
+    late: set[str] = set()
+    found: list[dict[str, object]] = []
+    for listing, channels in sorted(begins.items()):
+        for part in _parts(channels):
+            if len(part) < LATE_CHANNELS:
+                continue
+            compared = [closest(epg_id, part) for epg_id in sorted(part)]
+            confirming = [other for earlier, same, other in compared if other and earlier >= 2 * same]
+            against = sum(bool(other) and same >= 2 * earlier for earlier, same, other in compared)
+            if len(confirming) < LATE_CHANNELS:
+                continue
+            listings = {_listing(other, pictures.get(other, "")) for other in confirming}
+            confirmed = len(confirming) >= 10 * against and len(listings) >= LATE_LISTINGS
+            if confirmed:
+                late |= part
+            found.append({
+                "listing": listing, "channels": len(part), "confirmingChannels": len(confirming),
+                "confirmingListings": len(listings), "contradictingChannels": against,
+                "movedChannels": len(part) if confirmed else 0,
+            })
+    return frozenset(late), found

@@ -7,7 +7,9 @@ the EPGShare rows are read and before any channel is connected to a guide:
   changes daily (`scripts/source_clock.py`, the next two sections);
 * listings with a fixed error (`scripts/listing_clocks.py`);
 * listings that print an evening twice and are a day late from there on (the
-  same file, the last section).
+  same file);
+* channels that came out of their listing a day late as a whole (the same file,
+  the last section).
 
 A provider's own guide with a wrong clock is found by comparing it with
 EPGShare's guide of the same channel. See
@@ -86,3 +88,30 @@ ten contradicts, only the proven ones are corrected.
 
 `close_repeated_days` takes the second evening out and moves the rest back a
 day. `repeatedDays` in the build's source provenance holds the counts.
+
+## Channels that came out of their listing a day late
+
+A website's listing is read one channel after the other, and some channels come
+out with every programme under the date of the next day. On 25 December 2026
+that was the case for 145 of the 238 Spanish channels of one website. The King's
+Christmas message of the 24th stood on the 25th on all 23 of them that show it
+(La 1, Telecinco, laSexta), and on the right day on all 12 of the others
+(Antena 3, Canal Sur). Which channels it hits changes from day to day: of those
+in use 8 were right the evening before, and 6 that were late then were right again.
+
+Such channels begin a day behind the others of their listing. So `late_parts`
+takes each listing (ID ending and host of the picture) apart where 6 hours or
+more lie between the first programmes of its channels, and judges each part by
+itself. The proof are other channels that show the same programmes to the
+minute, but a day earlier: the channel in another country's listing (Canal
+Cocina), a neighbouring one (Caza y Pesca in Portugal) or its international
+edition (Aragón TV). The names don't matter. It counts when a fifth of the
+programmes are the same, and only half as many or fewer at the same time.
+
+Three such channels in three different listings speak for the whole part, as long
+as hardly any contradicts. In the whole source of that day the Spanish part was
+the only one that passed (42 channels confirm, none contradicts). Among the
+listings that a build keeps, 5 confirm it.
+
+`correct_late_parts` moves the part back a day. It runs after the corrections
+above. `lateListings` in the build's source provenance holds the counts.

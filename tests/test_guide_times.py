@@ -178,6 +178,38 @@ class RepeatedDayTests(unittest.TestCase):
         self.assertEqual(self.late(twins=0)[0], [])
 
 
+class LateChannelTests(unittest.TestCase):
+    """One website's channels, of which some came out with every day under the date of the next."""
+    LATE = frozenset(f"Late.{n}.es" for n in range(5))
+
+    def found(self, lands=("pt", "fr", "sv"), right=(), titles=SHOWS):
+        def shown(n, late=0):
+            programmes = guide(first=-20, count=65, late=late, titles=[f"{title} {n}" for title in titles])
+            return {(start, title) for start, _, title in programmes}
+        channels = {f"Late.{n}.es": shown(n, late=24) for n in range(5)}
+        channels |= {f"Right.{n}.es": shown(n + 5) for n in range(5)}
+        # The first late channels are also shown elsewhere, under other names.
+        channels |= {f"Elsewhere.{n}.{land}": shown(n, late=24 * (n in right)) for n, land in enumerate(lands)}
+        late, counts = listing_clocks.late_parts(
+            channels, {epg_id: "https://pictures.example/1.png" for epg_id in channels if epg_id.endswith(".es")})
+        return late, counts
+
+    def test_three_channels_in_three_listings_speak_for_all_late_ones(self):
+        self.assertEqual(self.found(), (self.LATE, [{
+            "listing": ".es pictures.example", "channels": 5, "confirmingChannels": 3,
+            "confirmingListings": 3, "contradictingChannels": 0, "movedChannels": 5}]))
+
+    def test_with_less_proof_nothing_moves(self):
+        self.assertEqual(self.found(lands=("pt", "fr")), (frozenset(), []))
+        self.assertEqual(self.found(lands=("pt", "fr", "sv", "be"), right=(3,))[0], frozenset())
+        # One other listing could be a day early itself.
+        late, counts = self.found(lands=("pt", "pt", "pt"))
+        self.assertEqual((late, counts[0]["confirmingListings"], counts[0]["movedChannels"]), (frozenset(), 1, 0))
+
+    def test_programmes_that_come_every_day_prove_nothing(self):
+        self.assertEqual(self.found(titles=SHOWS[:24]), (frozenset(), []))
+
+
 class BuilderTests(unittest.TestCase):
     CATALOG = ("Rai.1.HD.it", "Rai.2.it", "Canale.5.it", "Italia.1.it", "Zee.News.in", "ZEE.NEWS.in",
                "Zee.Bangla.HD.in", "ZEE.BANGLA.HD.in")
@@ -291,6 +323,24 @@ class BuilderTests(unittest.TestCase):
             "brokenOffChannels": 4, "confirmingChannels": 3, "contradictingChannels": 0, "movedChannels": 4}})
         for name in names:
             self.assertEqual(self.published(f"{name}.it"), real)
+
+    def test_channels_that_came_out_a_day_late_move_back(self):
+        real = guide(first=-20, count=65)
+        named = [(number, [f"{title} {number}" for title in SHOWS]) for number in range(5)]
+        for number, titles in named:
+            late = guide(first=-20, count=65, late=24, titles=titles)
+            self.schedule(f"La.{number}.es", late, picture="https://pictures.example/1.png")
+            self.schedule(f"Sports_{number}.bein", late)  # has its own correction
+        self.schedule("Antena.3.es", real, picture="https://pictures.example/3.png")
+        for (_, titles), land in zip(named, ("pt", "fr", "sv")):
+            self.schedule(f"Elsewhere.{land}", guide(first=-20, count=65, titles=titles))
+        counts, = builder.correct_late_parts(self.db)
+        self.assertEqual((counts["confirmingChannels"], counts["movedChannels"]), (3, 5))
+        for number, titles in named:
+            self.assertEqual(self.published(f"La.{number}.es"), guide(first=-20, count=65, titles=titles))
+            self.assertEqual(self.published(f"Sports_{number}.bein"), guide(first=-20, count=65, late=24, titles=titles))
+        self.assertEqual(self.published("Antena.3.es"), real)
+        self.assertEqual(builder.correct_late_parts(self.db), [])
 
     def test_only_one_of_two_copies_is_published(self):
         twice = guide(count=6) + [(start + 60, stop + 60, title.upper()) for start, stop, title in guide(count=6)]
