@@ -2726,11 +2726,13 @@ class MappingContractTests(unittest.TestCase):
                     generated_at=FIXED_NOW,
                     mapping_sha256="fixture",
                     icon_overrides=runner.empty_icon_overrides(),
+                    names_read_at=FIXED_NOW - 60,
                 )
             finally:
                 connection.close()
             payload = _read_gzip_json(root / "metadata.json.gz")
 
+        self.assertEqual(payload["namesReadAt"], FIXED_NOW - 60)
         self.assertEqual(result["metadataStreams"], 1)
         self.assertIn("1", payload["streamMetadata"])
         self.assertNotIn("2", payload["streamMetadata"])

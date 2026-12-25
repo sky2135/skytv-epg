@@ -60,10 +60,11 @@ _COUNTRY = r"US|USA|UK|GB|CA|CAN|CANADA|IN|INDIA|FR|DE|ES|NL|BR|LAT|PK|AU|NZ|UAE
 _PREFIXES = (
     re.compile(r"^\(\s*(?:US|AU)\s*\)\s+ESPN\s+PLAY\s*(?!0+(?=\s*(?:[|:–—-]|$)))[0-9]{1,3}(?=\s*(?:[|:–—-]|$))\s*(?:[|:–—-]\s*)?", re.I),
     re.compile(r"^(?:US|USA)?\s*\(\s*ESPN\s*(?:\+|PLAY)?\s*\d{1,4}\s*\)\s*[|:\-–—]*\s*", re.I),
-    re.compile(r"^\(\s*(?:FLSP|FLO)\s+\d{1,4}\s*\)\s*[|:\-–—]*\s*", re.I),
+    re.compile(r"^(?:USA?\s*)?\(\s*(?:FLSP|FLO)\s+\d{1,4}\s*\)\s*[|:\-–—]*\s*", re.I),
     re.compile(rf"^(?:\[\s*(?:{_COUNTRY})\s*\]\s*|(?:{_COUNTRY})\s*(?:[|:]|\s[-–—])\s*)", re.I),
     re.compile(r"^(?:(?:US|USA)\s+)?ESPN\s*(?:\+|PLAY)?\s*\d{1,4}\s*[|:\-–—]\s*", re.I),
-    re.compile(r"^(?:NFL|NBA|WNBA|NHL|MLB|MLS|UEFA|CFL|CHL|UFC|WWE)\s*(?:\|\s*)?\d{1,3}\s*[-–—:|]\s*", re.I),
+    # "UFC 05:" is a slot, "UFC 310:" the name of a card.
+    re.compile(r"^(?!UFC\s*\d{3})(?:NFL|NBA|WNBA|NHL|MLB|MLS|UEFA|CFL|CHL|UFC|WWE)\s*(?:\|\s*)?\d{1,3}\s*[-–—:|]\s*", re.I),
     re.compile(r"^(?:DAZN\+?|NETFLIX)\s+PPV\s+\d{1,3}\s*[-–—:]\s*", re.I),
     re.compile(r"^BTN\+\s*\d{1,3}\s+(?:4K|UHD|FHD|HD|SD)\s*(?:\(D\))?\s*:\s*(?:B1G\+\s*\|\s*)?", re.I),
     re.compile(r"^(?:FLO\s+\d{1,4}|(?:PPV\s+)?(?:LIVE\s+)?EVENT(?:\s*(?:NO\.?|#)?\s*\d+)?)\s*[|:\-–—]*\s*", re.I),
@@ -383,7 +384,9 @@ def _parse_exact_stamp(
             if has_start_label and match is not matches[0][0]:
                 prefix = re.sub(r"\b(?:stop|end)\s*:?\s*$", "", prefix, flags=re.I)
             name_text = prefix + " " + name_text[match.end():]
-    name = _clean_name(name_text, had_date=bool(matches))
+    # "Hornets vs Thunder @ Dec 18 7:00 PM :NBA 01" has its slot behind the stamp.
+    title = event_name_clock.event_title(name_text, []) if matches and not stamp_timezone else name_text
+    name = _clean_name(title, had_date=bool(matches))
     normalized_name = name.casefold()
     if re.search(r"\b(?:no events?(?: scheduled)?|no scheduled events?)\b", normalized_name):
         return ProviderEventGuide("No Event Scheduled", timing_status="no_event", timing_evidence="provider_no_event")

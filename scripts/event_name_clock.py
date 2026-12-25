@@ -288,6 +288,8 @@ _SLOT_WITHOUT_MARK = re.compile(
     r"^(?:(?:LIVE\s+)?EVENT|NFL|W?NBA|NCAA[A-Z]?|NHL|MLB|MLS)\s+\d{1,3}\s+(?=[^\W\d])", re.I
 )
 _SLOT_AT_END = re.compile(r"^(?:[A-Z]{2,3}\s*:\s*)?[^|:]{1,40}\b(?:PPV|EVENT)\s+\d{1,3}$", re.I)
+# "Hornets vs Thunder @ Dec 18 7:00 PM :NBA 01"
+_SLOT_BEHIND = re.compile(r"(?:^|\s):[A-Z][A-Z+]{1,9}\s*\d{1,3}\s*$", re.I)
 
 
 _MARKET = re.compile(r"^\(?\s*(?:[A-Z]{2,3}|CANADA|INDIA)\s*\)?\s*(?:[:|]|-(?=\s)|$)\s*")
@@ -325,7 +327,7 @@ def event_title(text: str, times: list[NameTime]) -> str:
     for time in sorted(times, key=lambda item: item.start, reverse=True):
         before = re.sub(r"\b(?:start|stop|end)\s*:?\s*$", "", bare[:time.start], flags=re.I)
         bare = before + " " + bare[time.end:]
-    bare = _NUMBERING.sub("", bare.strip())
+    bare = _SLOT_BEHIND.sub("", _NUMBERING.sub("", bare.strip()))
     fields = [_trim_field(field) for field in re.split(r"\||//", bare)]
     fields = [field for field in fields if field and not _NOISE_FIELD.match(field)]
     if not fields:

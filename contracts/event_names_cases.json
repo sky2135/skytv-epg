@@ -389,6 +389,23 @@
    "status": "open",
    "words": "12/26 8 PM",
    "title": "Commanders at Vikings"
+  },
+  {
+   "name": "Charlotte Hornets vs Oklahoma City Thunder (Hornets) @ Dec 25 7:00 PM :NBA 01",
+   "age": "new",
+   "easternMarket": true,
+   "status": "scheduled",
+   "start": "2026-12-26T00:00:00Z",
+   "words": "Dec 25 7:00 PM",
+   "title": "Charlotte Hornets vs Oklahoma City Thunder (Hornets)"
+  },
+  {
+   "name": "UFC 310: Pantoja vs Asakura @ Dec 26 10 PM ET",
+   "age": "new",
+   "status": "scheduled",
+   "start": "2026-12-27T03:00:00Z",
+   "words": "Dec 26 10 PM ET",
+   "title": "UFC 310: Pantoja vs Asakura"
   }
  ]
 }
