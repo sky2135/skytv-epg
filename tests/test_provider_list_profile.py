@@ -101,7 +101,10 @@ class SafetyTests(unittest.TestCase):
 
     def test_wrong_country_guide(self):
         learned = learn([])
-        fix = learned.wrong_country
+
+        def fix(*row):
+            return learned.foreign_guide(*row)[0]
+
         self.assertEqual(fix("TR | DISNEY CHANNEL", "INT | Turkey", "Disney.Channel.in"), ("DISNEY.CHANNEL.tr",))
         self.assertEqual(fix("TR: NTV HD", "TURKEY", "NTV.HD.ca2"), ("NTV.HD.tr",))
         self.assertEqual(fix("|SW| TV4 FILM", "INT | Scandinavia", "Film4.HD.uk"), ("[TV4FILM].TV4.Film.se",))
@@ -112,6 +115,32 @@ class SafetyTests(unittest.TestCase):
         self.assertEqual(fix("Disney Channel (TR)", "INDIA KIDS", "Disney.Channel.in"), ())
         self.assertEqual(fix("IN - ZEE TV UK", "|AS| INDIA", "Zee.TV.HD.uk"), ())
 
+    def test_a_foreign_guide_stays_only_for_the_same_channel(self):
+        ids = ["Cartoon.Network.HD.us2", "Cartoon.Network.dk", "Zee.Cinema.HD.in", "Sky.News.HD.uk", "Sky.News.ie",
+               "SkyNewsUK.au", "Racing.TV.uk", "The.Family.Channel.us2", "4.TV.in", "Euronews.uk", "Euronews.al.dk",
+               "beIN.Sports.USA.HD.us2", "beIN_SPORTS7_DIGITAL_Mono_EN.bein", "beIN_SPORTS1_DIGITAL_Mono_AR.bein",
+               "ATN.Star.Plus.ca2", "STAR.PLUS.in", "RSI.La.1.ch", "KTV.in", "MTV.Music.uk", "MTV.Music.de"]
+        learned = profile.ListProfile([("X", "")], profile.GuideCatalog.from_ids(ids))
+        for name, category, guide_id, stays in (
+            ("AL: Cartoon Network HD", "INT | Albania", "Cartoon.Network.HD.us2", False),
+            ("AL: Family HD", "INT | Albania", "The.Family.Channel.us2", False),
+            ("TR | TV 4 TV", "INT | Turkey", "4.TV.in", False),
+            ("|AU| SKY News", "AUSTRALIA", "Sky.News.HD.uk", False),   # Australia has another Sky News
+            ("AU - RACING", "|AU| AUSTRALIA", "Racing.TV.uk", False),  # not the whole name
+            ("US beIN SPORTS 7", "US | Sports", "beIN_SPORTS7_DIGITAL_Mono_EN.bein", False),
+            ("MY beIN Sports 1", "MALAYSIA", "beIN_SPORTS1_DIGITAL_Mono_AR.bein", False),
+            ("AL: MY Music", "INT | Albania", "KTV.in", False),        # two countries, and neither is India
+            ("NL: Zee Cinema", "NETHERLANDS", "Zee.Cinema.HD.in", True),
+            ("NO: Sky News", "NORWAY", "Sky.News.HD.uk", True),
+            ("SE: Euronews", "SWEDEN", "Euronews.uk", True),
+            ("US (IN) Star Plus", "USA ASIAN", "ATN.Star.Plus.ca2", True),
+            ("IT: RSI La 1", "ITALY", "RSI.La.1.ch", True),            # a neighbour's
+            ("TM: KTV (USA)", "TAMIL", "KTV.in", True),                # the category names India
+            ("Sky News", "", "Sky.News.HD.uk", True),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(learned.foreign_guide(name, category, guide_id)[1], stays)
+
 
 class BuilderLaneTests(unittest.TestCase):
     def setUp(self):
@@ -120,11 +149,11 @@ class BuilderLaneTests(unittest.TestCase):
         self.db = builder.create_database(Path(self.temp.name) / "test.sqlite")
         self.addCleanup(self.db.close)
 
-    def schedule(self, *channels):
+    def schedule(self, *channels, titles=("Morning news", "Evening film")):
         for channel in channels:
             self.db.execute("INSERT OR IGNORE INTO channels VALUES(?,?,?,?,?)",
                             ("epgshare01", channel, channel, channel, ""))
-            for index, title in enumerate(("Morning news", "Evening film")):
+            for index, title in enumerate(titles):
                 start = NOW - 600 + index * 4 * 3600
                 self.db.execute("INSERT INTO programmes VALUES(?,?,?,?,?,?,?,?,?,?)",
                                 ("epgshare01", channel, start, start + (1 + index) * 4 * 3600,
@@ -142,8 +171,8 @@ class BuilderLaneTests(unittest.TestCase):
             raws.append(raw)
         return builder.parse_mapping_csv(_mapping_bytes(raws), {"server_2"}, require_enabled_servers=False)
 
-    def connect(self, rows):
-        return builder.apply_learned_guide_connections(rows, self.db, catalog_ids=CATALOG, now_epoch=NOW)
+    def connect(self, rows, catalog=CATALOG):
+        return builder.apply_learned_guide_connections(rows, self.db, catalog_ids=catalog, now_epoch=NOW)
 
     def test_wrong_country_guide_is_replaced_only_when_machine_chosen(self):
         self.schedule("DISNEY.CHANNEL.tr")
@@ -158,11 +187,41 @@ class BuilderLaneTests(unittest.TestCase):
         self.assertEqual(output[1:], rows[1:])
         self.assertEqual((stats["correctedCountryRows"], stats["connectedRows"]), (1, 0))
 
-    def test_wrong_guide_stays_when_own_country_has_no_current_schedule(self):
-        rows = self.rows(("TR: NTV HD", "TURKEY", "AUTO_EPGSHARE", "NTV.HD.ca2"))
+    def test_a_wrong_countrys_guide_gives_way_to_a_placeholder(self):
+        self.schedule("NTV.HD.ca2")
+        name = ("TR: NTV HD", "TURKEY")
+        rows = self.rows((*name, "AUTO_EPGSHARE", "NTV.HD.ca2"), (*name, "MANUAL", "NTV.HD.ca2"))
         output, stats = self.connect(rows)
-        self.assertEqual(output, rows)
-        self.assertEqual(stats["noCurrentScheduleRows"], 1)
+        self.assertTrue(output[0].uses_local_synthetic)
+        self.assertEqual((output[0].action, output[0].source_key), ("AUTO_DUMMY", output[0].source_key))
+        self.assertEqual(output[0].metadata_evidence["guideWithheld"]["otherCountryGuide"], "NTV.HD.ca2")
+        self.assertEqual(output[1], rows[1])
+        self.assertEqual((stats["otherCountryPlaceholderRows"], stats["noCurrentScheduleRows"]), (1, 0))
+
+    def test_a_neighbours_guide_gives_way_to_the_channels_own(self):
+        kids = ("Motu Patlu", "Doraemon", "Shinchan", "Oggy", "Chhota Bheem", "Rudra", "Pinaki", "Kicko")
+        self.schedule("COLORS.HD.in", "Discovery.HD.uk", "Disc.Turbo.uk", "ETV.HD.in")
+        self.schedule("COLORS.KANNADA.HD.in", titles=("Nandagokula", "Bigg Boss Kannada"))
+        self.schedule("NICK.in", titles=kids)
+        self.schedule("Nick.Kannada.in", titles=("మోటు పత్లు",) * len(kids))
+        choice = "AUTO_EPGSHARE"
+        rows = self.rows(
+            ("IN | Colors FHD", "INR | Kannada", choice, "COLORS.HD.in"),
+            ("IN | Nick", "INR | Kannada", choice, "NICK.in"),             # one channel in every language
+            ("IN | ETV HD", "INR | Kannada", choice, "ETV.HD.in"),         # no such edition
+            ("IN | Colors FHD", "INR | Kannada", "MANUAL", "COLORS.HD.in"),
+            ("IN | Colors FHD", "IN | Entertainment", choice, "COLORS.HD.in"),
+            ("UK | Discovery Turbo", "UK | Documentaries", choice, "Discovery.HD.uk"),
+            ("UK | Discovery Channel HD", "UK | Documentaries", choice, "Discovery.HD.uk"),
+        )
+        output, stats = self.connect(rows, [
+            *CATALOG, "COLORS.HD.in", "COLORS.KANNADA.HD.in", "NICK.in", "Nick.Kannada.in", "ETV.HD.in",
+            "Discovery.HD.uk", "Disc.Turbo.uk"])
+        self.assertEqual([row.epg_id for row in output], [
+            "COLORS.KANNADA.HD.in", "NICK.in", "ETV.HD.in", "COLORS.HD.in", "COLORS.HD.in", "Disc.Turbo.uk",
+            "Discovery.HD.uk"])
+        self.assertEqual(output[0].metadata_evidence["guideConnection"]["replacedNeighbourGuide"], "COLORS.HD.in")
+        self.assertEqual((stats["ownListingRows"], stats["correctedCountryRows"]), (2, 0))
 
     def test_channels_guessed_to_be_events_get_their_guide_but_event_slots_do_not(self):
         self.schedule("NFL-NewYorkJets.us", "Eleven.Sports.1.pl", "NDTV.24x7.in", "Friends.in")
@@ -208,6 +267,11 @@ class NewProviderTests(unittest.TestCase):
         self.assertEqual(self.guide("AR: BEIN SPORTS 1 ENGLISH", "AR| BEIN SPORTS", rows),
                          ("beIN_SPORTS1_ENGLISH_Digital_Mono_AR.bein",))
 
+    def test_a_subtitle_note_is_no_part_of_the_name(self):
+        for note in ("[SUB NL]", "(Sub NL - BE)", "[MULTI-SUB]", "(Subtitles)"):
+            self.assertEqual(self.guide(f"NL: OMROEP GELDERLAND HD {note}", "EUROPE | NETHERLANDS"),
+                             ("Omroep.Gelderland.nl",), note)
+
     def test_a_category_that_spells_out_a_code_defines_it(self):
         self.assertEqual(self.guide("BH: OBN", "BH| BOSNIA"), ("OBN.ba",))
 
@@ -232,7 +296,7 @@ class NewProviderTests(unittest.TestCase):
 
     def test_a_channel_called_america_is_not_naming_the_country(self):
         learned = profile.ListProfile([], profile.GuideCatalog.from_ids(self.CATALOG))
-        self.assertTrue(learned.wrong_country("LAT - AMERICA TV", "|AM| ARGENTINA", "America.TV.us2"))
+        self.assertTrue(learned.foreign_guide("LAT - AMERICA TV", "|AM| ARGENTINA", "America.TV.us2")[0])
 
 
 class CategoryCountryTests(unittest.TestCase):

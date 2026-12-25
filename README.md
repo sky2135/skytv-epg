@@ -47,10 +47,13 @@ private Sheet is not edited.
 Provider lists do not share one set of labels: `MY` is Malayalam on one server
 and Malaysia on another. `scripts/provider_list_profile.py` learns each list's
 own codes and categories from the channels behind them, then connects a channel
-to the guide with the same whole name in its own country. It also replaces an
-automatic guide that belongs to another country (`TR | DISNEY CHANNEL` on
-India's schedule) when the right one is current. To see how the engine reads a
-list it has never met, without touching the Sheet or the site, run
+to the guide with the same whole name in its own country. An automatic guide
+that belongs to another country (`TR | DISNEY CHANNEL` on India's schedule) is
+replaced by the right one, or by a placeholder. Canada's and Australia's
+stations, worldwide channels such as Euronews, and what counts as another
+country's guide are described in
+[which guide a channel gets](docs/GUIDE_CONNECTIONS.md). To see how the engine
+reads a list it has never met, without touching the Sheet or the site, run
 `python3 scripts/read_provider_list.py --guide-catalog epg_ripper_ALL_SOURCES1.txt --list new_provider.m3u --out refined.csv`.
 
 Channels named after a single game get their guide from that name, and a stream
@@ -93,6 +96,9 @@ A TVmaze outage only skips this step. See
 **Recover unavailable native EPG** checks affected sources every two hours and
 requests a live refresh after genuine current and upcoming schedules return.
 It skips another refresh when one is already active or recently started.
+The same job requests a refresh when the guide source has written a newer file
+than the published guide was built from
+([why](docs/PROVIDER_RECOVERY.md#a-newer-file-at-the-guide-source)).
 **Diagnose provider transport**, in `native_epg` mode, checks servers 2 and 3
 without publishing anything. A first valid source fetch seeds the private cache.
 

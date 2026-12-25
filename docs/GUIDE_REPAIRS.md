@@ -12,7 +12,7 @@ The order in `main()` of `scripts/build_epg_streaming.py`:
 | --- | --- | --- |
 | `correct_listing_clocks` | moves EPGShare listings that stand a fixed number of hours off | [sources at the wrong time](SOURCE_CLOCKS.md) |
 | `apply_guide_repairs` | gives a channel its own guide where the present one is empty or another's | `scripts/guide_repair.py` |
-| `lengthen_provider_guides` | fills a provider's short guide up to 36 hours, and moves one that stands hours off | `scripts/guide_lengthening.py` |
+| `lengthen_short_guides` | fills a guide that ends soon up to 36 hours, and moves a provider's guide that stands hours off | `scripts/guide_lengthening.py` |
 | `drop_doubled_programmes` | takes out programmes a guide lists twice | `scripts/doubled_programmes.py` |
 
 The counts stand in the build's source provenance under `listingClocks`,
@@ -57,7 +57,8 @@ network's own. Affiliations change, so there is no table. With that
 
 ## A guide that is short
 
-Some providers send only the next 12 to 18 hours. When EPGShare lists the same
+Some providers send only the next 12 to 18 hours, and EPGShare's own Indian
+listings stop every night. When another EPGShare listing has the same
 channel and at least three programmes, and half of those that can be compared,
 start at the same time under the same title, its later programmes are added.
 
