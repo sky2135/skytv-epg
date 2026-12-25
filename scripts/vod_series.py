@@ -10,6 +10,7 @@ import json
 import math
 import os
 import re
+import sys
 import tempfile
 import threading
 import time
@@ -27,8 +28,14 @@ except ImportError:
     import build_vod_catalogs as vod
 
 
-CACHE_SCHEMA = 2
+CACHE_SCHEMA = 3
 CACHE_TTL = timedelta(days=1)
+# After this many requests in a row without a usable answer, a few shows that
+# were read before tell whether the provider still answers anybody.
+UNANSWERED_LIMIT = 12
+KNOWN_SHOWS_ASKED = 3
+# A failure can be a hiccup, so each run tries this many failed shows again early.
+RETRIED_SHOWS = 20
 MAX_CACHE_BYTES = 8 * 1024 * 1024
 MAX_EPISODES_PER_SERIES = 50_000
 EPISODE_KEYS = {
@@ -225,9 +232,12 @@ def _validated_facts(value: Any, episodes: list[dict[str, Any]]) -> dict[str, An
     return _inventory_facts(count, complete, checked_at)
 
 
+def _last_modified(row: Mapping[str, Any]) -> Any:
+    return row.get("last_modified", row.get("lastModified", row.get("modified", "")))
+
+
 def _fingerprint(row: Mapping[str, Any]) -> str:
-    value = row.get("last_modified", row.get("lastModified", row.get("modified", "")))
-    return hashlib.sha256(vod.clean_text(value, 120).encode("utf-8")).hexdigest()
+    return hashlib.sha256(vod.clean_text(_last_modified(row), 120).encode("utf-8")).hexdigest()
 
 
 def _cache_path(cache_dir: Path, server_id: str, series_id: str) -> Path:
@@ -246,7 +256,7 @@ def _load_cache(path: Path, server_id: str, series_id: str, config: vod.ServerCo
         if (
             not isinstance(value, dict)
             or (value.get("schemaVersion"), frozenset(value)) not in {
-                (1, frozenset(LEGACY_CACHE_KEYS)), (CACHE_SCHEMA, frozenset(CACHE_KEYS)),
+                (1, frozenset(LEGACY_CACHE_KEYS)), (2, frozenset(CACHE_KEYS)), (CACHE_SCHEMA, frozenset(CACHE_KEYS)),
             }
             or value.get("serverId") != server_id or value.get("seriesId") != series_id
             or value.get("status") not in {"available", "stale", "unavailable"}
@@ -271,6 +281,11 @@ def _load_cache(path: Path, server_id: str, series_id: str, config: vod.ServerCo
         if facts is None or (value["status"] == "stale" and facts["episodeInventoryComplete"]):
             return None
         if facts["episodeInventoryComplete"] and value["fetchedAt"] != facts["episodeInventoryCheckedAt"]:
+            return None
+        if (value["schemaVersion"] < CACHE_SCHEMA and value["status"] == "unavailable"
+                and not facts["episodeInventoryComplete"]):
+            # Older builds wrote this for every show when the provider answered
+            # nobody. It says nothing about the show, which was never read.
             return None
         value = dict(value, **facts)
         return value
@@ -329,9 +344,13 @@ def enrich_series(
     ``workers`` provider requests may be in flight at once; results are
     stored in the caller's thread in completion order.
 
-    Explicit priorities and changed inventories precede ordinary missing/old
-    inventories. Failed attempts are timestamped,
-    so the same failing titles cannot consume every later run's request budget.
+    Explicit priorities and changed inventories come first. Shows without
+    episodes follow, the newest provider change first, and then the oldest
+    inventories. Failed attempts are timestamped: a few are tried again early in
+    each run, and the others wait behind the shows nobody asked for yet, so the
+    same failing titles cannot consume every later run's request budget. When
+    the provider answers nobody, that is no failed attempt: the run stops
+    asking, says ``providerRefused`` and leaves every show as it was.
     Cached episodes survive transient errors with an explicit ``stale`` status.
     A supplemental pass over the same source can retain its predecessor's
     validated inventories and attempts even when an optional cache was too big.
@@ -369,10 +388,12 @@ def enrich_series(
     result: dict[str, list[dict[str, Any]]] = {}
     statuses: dict[str, str] = {}
     inventories: dict[str, dict[str, Any]] = {}
-    queue: list[tuple[int, str, str, dict[str, Any] | None, Path, str]] = []
+    queue: list[tuple[int, str, float, str, dict[str, Any] | None, Path, str]] = []
+    read_before: list[tuple[str, str]] = []
     requests_used = 0
     cache_hits = 0
     deadline_reached = False
+    provider_refused = False
     attempted_series_ids = []
 
     def retain_inventory(series_id: str) -> None:
@@ -449,6 +470,8 @@ def enrich_series(
             if normalized or complete:
                 store_inventory(series_id, normalized, complete, cached, path, fingerprint)
                 continue
+        if cached is not None and episodes:
+            read_before.append((cached["fetchedAt"] or "", series_id))
         checked_at = cached["checkedAt"] if cached is not None else ""
         age = current - datetime.fromisoformat(checked_at.replace("Z", "+00:00")) if checked_at else None
         changed = cached is not None and cached["sourceFingerprint"] != fingerprint
@@ -457,12 +480,18 @@ def enrich_series(
             statuses[series_id] = cached["status"]
             cache_hits += 1
             continue
-        statuses[series_id] = "stale" if episodes else "pending"
+        # What gave nothing last time keeps that mark until the provider changes it or answers.
+        gave_nothing = cached is not None and not changed and cached["status"] == "unavailable"
+        statuses[series_id] = "stale" if episodes else ("unavailable" if gave_nothing else "pending")
         retain_inventory(series_id)
         # Priorities explicitly refresh even a fresh cache. Changed provider
-        # fingerprints come next, then first attempts, then oldest retries.
-        rank = 0 if series_id in priorities else (1 if changed else (2 if cached is None else 3))
-        queue.append((rank, checked_at, series_id, cached, path, fingerprint))
+        # fingerprints come next. A show nobody could read yet gains more from
+        # a request than one whose provider entry has not changed since.
+        unread = cached is None or not episodes and not cached["episodeInventoryComplete"]
+        rank = 0 if series_id in priorities else (1 if changed else (2 if unread else 3))
+        modified = _timestamp(_last_modified(row))
+        newest_first = -datetime.fromisoformat(modified.replace("Z", "+00:00")).timestamp() if modified else 0.0
+        queue.append((rank, checked_at, newest_first, series_id, cached, path, fingerprint))
     if session is not None and config is not None:
         if isinstance(workers, bool) or not isinstance(workers, int) or not 1 <= workers <= 16:
             raise vod.CatalogBuildError("The series worker count must be from 1 to 16.")
@@ -475,12 +504,23 @@ def enrich_series(
             except (vod.CatalogBuildError, requests.RequestException):
                 return [], False
 
-        pending_queue = iter(sorted(queue, key=lambda entry: entry[:3]))
+        def record_unanswered() -> None:
+            for series_id, *place in unanswered:
+                store_inventory(series_id, [], False, *place)
+            unanswered.clear()
+
+        failed_before = sorted((entry[:4] for entry in queue if entry[0] == 2 and entry[1]))
+        retried = {series_id for *_, series_id in failed_before[:RETRIED_SHOWS]}
+        pending_queue = iter(sorted(queue, key=lambda entry: (1 if entry[3] in retried else entry[0], *entry[1:4])))
+        known_shows = [series_id for _, series_id in sorted(read_before, reverse=True)[:KNOWN_SHOWS_ASKED]]
+        # Shows whose request brought nothing since the last usable answer. They
+        # may be at fault, or the provider answers nobody.
+        unanswered: list[tuple[str, Any, Path, str]] = []
         with ThreadPoolExecutor(max_workers=workers) as executor:
             in_flight: dict[Any, tuple[str, Any, Path, str]] = {}
             exhausted = False
             while True:
-                while not exhausted and len(in_flight) < workers:
+                while not exhausted and len(in_flight) < workers and len(unanswered) < UNANSWERED_LIMIT:
                     if requests_used >= max_requests:
                         exhausted = True
                         break
@@ -491,17 +531,34 @@ def enrich_series(
                     if entry is None:
                         exhausted = True
                         break
-                    _, _, series_id, cached, path, fingerprint = entry
+                    _, _, _, series_id, cached, path, fingerprint = entry
                     requests_used += 1
                     attempted_series_ids.append(series_id)
                     in_flight[executor.submit(fetch, series_id)] = (series_id, cached, path, fingerprint)
-                if not in_flight:
+                if in_flight:
+                    done, _ = wait(in_flight, return_when=FIRST_COMPLETED)
+                    for future in done:
+                        series_id, cached, path, fingerprint = in_flight.pop(future)
+                        episodes, complete = future.result()
+                        if episodes or complete:
+                            record_unanswered()  # The provider answers, so those failures were theirs.
+                            store_inventory(series_id, episodes, complete, cached, path, fingerprint)
+                        else:
+                            unanswered.append((series_id, cached, path, fingerprint))
+                    continue
+                if unanswered:
+                    streak = len(unanswered)
+                    requests_used += len(known_shows)
+                    answers = any(episodes or complete for episodes, complete in executor.map(fetch, known_shows))
+                    if answers or not known_shows:
+                        record_unanswered()
+                    provider_refused = not answers and (bool(known_shows) or streak >= UNANSWERED_LIMIT)
+                if exhausted or provider_refused:
                     break
-                done, _ = wait(in_flight, return_when=FIRST_COMPLETED)
-                for future in done:
-                    series_id, cached, path, fingerprint = in_flight.pop(future)
-                    episodes, complete = future.result()
-                    store_inventory(series_id, episodes, complete, cached, path, fingerprint)
+    if provider_refused:
+        print(f"WARNING: {server_id}: the provider stopped answering requests for episodes; "
+              "the remaining shows wait for the next run.", file=sys.stderr)
     return result, {"requests": requests_used, "cacheHits": cache_hits, "statusBySeries": statuses,
-                    "budgetDeferred": len(queue) - requests_used, "deadlineReached": deadline_reached,
+                    "budgetDeferred": len(queue) - len(attempted_series_ids), "deadlineReached": deadline_reached,
+                    "providerRefused": provider_refused,
                     "attemptedSeriesIds": attempted_series_ids, "inventoryBySeries": inventories}

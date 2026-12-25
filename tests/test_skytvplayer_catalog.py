@@ -262,7 +262,7 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
         self.assertEqual(home["movieRows"][-1]["dataset"], "vod-movies")
         self.assertEqual(home["seriesRows"][-1]["dataset"], "vod-series")
 
-    def test_discovery_excludes_unknown_adult_and_pending_series_but_browse_keeps_them(self):
+    def test_discovery_excludes_unknown_adult_but_shows_a_matched_series_that_waits_for_its_episodes(self):
         index = self.build()
         home = self.home(index)
         movies, _ = self.catalog(index["servers"][0], "movies")
@@ -277,8 +277,11 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
         self.assertEqual(by_id["server_1:series:204"]["availableEpisodeCount"], 0)
         discovery_ids = {identifier for row in walk_rows(home["movieRows"] + home["seriesRows"]) for identifier in row["itemIds"]}
         self.assertEqual(discovery_ids, {
-            "server_1:movie:101", "server_1:movie:104", "server_1:series:202",
+            "server_1:movie:101", "server_1:movie:104", "server_1:series:202", "server_1:series:204",
         })
+        for row in home["seriesRows"]:
+            if row["id"] in {"newEpisodes", "newSeries"}:
+                self.assertNotIn("server_1:series:204", row["itemIds"])
         for identifier in discovery_ids:
             self.assertIs(by_id[identifier]["adult"], False)
         self.assertEqual(len(by_id), 8)
@@ -432,6 +435,7 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
             item = copy.deepcopy(template)
             item.update(id=identifier, contentId=f"server_1:series:{identifier}",
                         providerSeriesId=identifier, episodesStatus=status,
+                        tmdbId=None if status == "pending" else "202",
                         availableEpisodeCount=count, releaseDate=NOW[:10],
                         addedAt=NOW, latestEpisodeAddedAt=NOW)
             candidates.append(item)
@@ -452,10 +456,10 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
         template = next(item for item in records if item["id"] == "202")
         candidates = []
         for identifier, status, tmdb_id, modified in (
-            ("401", "pending", 77, "2026-10-10T00:00:00Z"),
+            ("401", "pending", "77", "2026-10-10T00:00:00Z"),
             ("402", "pending", None, "2026-10-10T00:00:00Z"),
-            ("403", "unavailable", 78, "2026-10-10T00:00:00Z"),
-            ("404", "pending", 79, "2026-01-01T00:00:00Z"),
+            ("403", "unavailable", "78", "2026-10-10T00:00:00Z"),
+            ("404", "pending", "79", "2026-01-01T00:00:00Z"),
         ):
             item = copy.deepcopy(template)
             item.update(id=identifier, contentId=f"server_1:series:{identifier}",
@@ -463,7 +467,7 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
                         availableEpisodeCount=0, releaseDate=NOW[:10], addedAt=NOW,
                         latestEpisodeAddedAt=NOW, providerLastModified=modified, popularity=5.0)
             candidates.append(item)
-        home = app.make_home("server_1", [], candidates, {"series": {77: 1, 78: 2, 79: 3}}, NOW)
+        home = app.make_home("server_1", [], candidates, {"series": {"77": 1, "78": 2, "79": 3}}, NOW)
         rows = {row["id"]: row for row in home["seriesRows"]}
         self.assertEqual(rows["trendingTv"]["itemIds"], ["server_1:series:401", "server_1:series:404"])
         self.assertEqual(rows["newEpisodes"]["itemIds"], [])
@@ -503,7 +507,7 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
         records, _ = self.catalog(index["servers"][0], "series")
         by_id = {item["id"]: item for item in records}
         for identifier, row_id, message in (
-            ("204", "trendingTv", "lacks provider episode inventory"),
+            ("204", "newEpisodes", "lacks provider episode inventory"),
             ("202", "newSeries", "lacks a recent premiere date"),
         ):
             with self.subTest(identifier=identifier):

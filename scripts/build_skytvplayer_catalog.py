@@ -953,9 +953,7 @@ def is_pending_matched_series(item: Mapping[str, Any]) -> bool:
     show may appear in browse rows. Shows the provider reported as empty
     ("unavailable") never do.
     """
-    tmdb_id = item.get("tmdbId")
-    return (item.get("episodesStatus") == "pending"
-            and type(tmdb_id) is int and tmdb_id > 0)
+    return item.get("episodesStatus") == "pending" and bool(item.get("tmdbId"))
 
 
 def is_home_series(item: Mapping[str, Any]) -> bool:
@@ -1344,6 +1342,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
         eligible = [position for position, (server_id, _source, config) in enumerate(sources)
                     if config and episode_results[position][1].get("budgetDeferred", 0)
                     and not episode_results[position][1].get("deadlineReached")
+                    and not episode_results[position][1].get("providerRefused")
                     and episode_elapsed.get(server_id, episode_time_budget) < episode_time_budget]
         for index, position in enumerate(eligible):
             if unused <= 0:
