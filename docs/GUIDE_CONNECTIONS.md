@@ -25,6 +25,21 @@ Radio-Canada's ICI Télé, and `CNN.International.ae` shows France 24.
 `CA Addik TV (FR)` is a Canadian channel in French. A note behind a name that
 says which language is spoken there doesn't move the channel to another country.
 
+## Marks that are no part of the name
+
+* Small raised letters: `NOVA SPORTS 5 ᴿᴬᵂ ᴱᴼᴺ`, `KANAL Dᴴᴰ`.
+* A picture height behind the channel's number: `BEIN SPORTS 4 480`.
+* A word the list puts behind many channels, as in `Das Erste -HD (Local)
+  Magneta`. It is learned for each label in front of the names: without the word
+  they must be known channels, at least eight of them, and with it hardly one
+  is. `FL` behind `CA` says nothing, behind `US` it is Florida. Areas, languages
+  and countries stay, because `COLORS EU` and `Nickelodeon Português` are other
+  editions.
+* The country's own name: `Sat 1 Austria` is `SAT.1.at`.
+
+Letters that were read with the wrong table on the way (`TÃ©lÃ©`) are put right
+before a name is read.
+
 ## Channels that are the same everywhere
 
 Euronews, CGTN, NHK World or BBC News show the same programmes at the same

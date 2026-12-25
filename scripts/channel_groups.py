@@ -178,9 +178,10 @@ def _plain_quality(name: str) -> str:
 
 def _readable(row: SourceRow, notes: frozenset[tuple[str, str]]) -> str:
     """The row's name, written so that the profile reads its notes and words right."""
-    name = _SPARE_NUMBER.sub(r"\1", _plain_quality(row.name))
+    # Small raised letters are always a note: "NOVA SPORTS 5 ᴿᴬᵂ ᴱᴼᴺ".
+    name = _SPARE_NUMBER.sub(r"\1", _plain_quality(profile._without_raised_marks(row.name)))
     # Glued to its neighbour a word is part of the name; spacing does not matter
-    # to the identity. Small raised letters are always a note.
+    # to the identity.
     if (row.category, "raw") not in notes and "raw" in row.name.casefold():
         name = re.sub(r"(?i)(?<=\w)\s+raw\b", "RAW", name)
     if (row.category, "vip") not in notes:  # but "VIP DE: DAZN" is a label
@@ -263,7 +264,10 @@ def source_quality(name: str, category: str = "") -> str:
     The last mark counts: "8K - BEIN SPORTS 1 SD" is the SD copy in a package called 8K.
     """
     for text in (name, category):
-        marks = [word[-3:] if word.endswith("fhd") else word for word in _raw_words(text)]
+        words = _raw_words(text)
+        if profile._ends_in_height(words):  # "BEIN SPORTS 1 1080"
+            words[-1] += "p"
+        marks = [word[-3:] if word.endswith("fhd") else word for word in words]
         stated = [_QUALITY_OF[mark] for mark in marks if mark in _QUALITY_OF]
         if stated:
             return stated[-1]

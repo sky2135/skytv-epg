@@ -34,26 +34,10 @@ POLICY_VERSION = 1
 
 # --- Letters ---------------------------------------------------------------
 _RAISED = str.maketrans("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ", "ABCDEFGHIJKLMNOPRSTUVWYZ")
-_RAISED_WORD = re.compile(r"(?<=\s)[ᴀ-ᵡʰ-ʸⱽⁿᶜᶠᶻꜰꜱ]{2,}(?!\S)")      # "EURO CINEMA 1 ⱽᴵᴾ ᴿᴬᵂ"
+_RAISED_WORD = re.compile(r"(?<=\s)[ᴀ-ᵡʰ-ʸˠ-ˤⱽⁱⁿᶜᶠᶻꜰꜱ]{2,}(?!\S)")   # "EURO CINEMA 1 ⱽᴵᴾ ᴿᴬᵂ", "ˢᵃᵗ"
 _QUOTES = {ord("’"): "'", ord("`"): "'", ord("´"): "'", ord("‘"): "'"}
 # "ƧKЧ ƧPӨЯT": letters of other alphabets drawn as Latin ones.
 _DISGUISED = str.maketrans("ƧƨЧӨөЯЄИАВЕКМНОРСТУХІЈ", "SsYOoREИABEKMHOPCTYXIJ")
-_MOJIBAKE = re.compile(r"[\u00c2-\u00f4][\u0080-\u00bf\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc"
-                       r"\u2013\u2014\u2018-\u201e\u2020-\u2022\u2026\u2030\u2039\u203a\u20ac\u2122]{1,3}")
-
-
-def _unscrambled(match: re.Match[str]) -> str:
-    """"Ã©" as "é": UTF-8 that was read as Windows-1252 on the way here."""
-    raw = bytearray()
-    for char in match.group():
-        try:
-            raw += char.encode("cp1252")
-        except UnicodeEncodeError:
-            raw += char.encode("latin-1", "ignore")
-    try:
-        return raw.decode("utf-8")
-    except UnicodeDecodeError:
-        return match.group()
 
 
 def written(name: object) -> str:
@@ -61,7 +45,7 @@ def written(name: object) -> str:
 
     Accents and other alphabets stay, unlike in the profile's own reading.
     """
-    text = _MOJIBAKE.sub(_unscrambled, str(name or ""))
+    text = profile._unscrambled(str(name or ""))
     text = profile._BALL.sub("o", text)
     text = profile._FLAG.sub(
         lambda found: "|" + "".join(chr(ord(c) - 0x1F1E6 + 65) for c in found.groups()) + "|", text)
@@ -84,7 +68,6 @@ def written(name: object) -> str:
 # --- Words -----------------------------------------------------------------
 _PICTURE = profile._QUALITY
 _PICTURE_SIZE = re.compile(r"^(?:\d{3,4}[pi]|[48]?k?g?uhd|u?hd(?:[48]k|[56]0))$")   # "3840p", "UHD8K"
-_BARE_SIZES = frozenset({"480", "576", "720", "1080", "2160"})    # "TV8 1080"
 _BEFORE_PICTURE = frozenset({"ultra", "full"})                    # "ULTRA FHD"
 _GLUED_PICTURE = re.compile(
     r"^(.*\d)(?:FHD|UHD|HD|SD)$|^([A-Z]{4,})(?:FHD|UHD|HD)$|^(.*\w)[-_](?:FHD|UHD|HD|SD|4K|HEVC)$")
@@ -875,7 +858,7 @@ class NameReader:
         name = re.sub(r"(?<=\w) \+(?= \d|$)(?<!^\d \+)", "+", name)         # "Punjabi +", "LIGUE1 + 10", not "1 + 1"
         tokens = name.split()
         while len(tokens) > 1 and (key := _key(tokens[-1])) and (
-                key in self.suffixes or key in _BARE_SIZES and not slot and "radio" not in spoken):
+                key in self.suffixes or key in profile._HEIGHTS and not slot and "radio" not in spoken):
             (dropped if key in self.suffixes else picture).append(tokens.pop().strip("()[]"))
         name = re.sub(r"(?i)\b(\w{3,}) (\1)\b",                          # "Claro CLARO SPORTS 3"
                       lambda twice: twice.group(1 if twice.group(1) != twice.group(2) else 0), " ".join(tokens))
@@ -949,8 +932,10 @@ class NameReader:
         key = _key(text)
         market = profile._COUNTRY_INDEX.get(key, ())
         if len(market) == 1 and key not in _LANGUAGES | _NATIONS and home:
-            if set(market) & (home | {near for place in home for near in _SPOKEN_NEXT_DOOR.get(place, ())}):
-                dropped.append(text)
+            if set(market) & (home | {near for place in home for near in _SPOKEN_NEXT_DOOR.get(place, ())}) or any(
+                    len(word) > 3 and profile._COUNTRY_INDEX.get(profile._OWN_SPELLING.get(word, word)) == market
+                    for word in spoken):
+                dropped.append(text)                                # "Disney Channel Português [PT]"
                 return ""
             return _COUNTRY_NAMES[market[0]] if len(key) < 4 else text  # "The Office (UK)"
         shout = _is_shouting(text) and len(words) == 1 and not _is_shouting(row.name)

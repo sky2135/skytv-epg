@@ -86,8 +86,9 @@ def write_sources(base: Path, schedules: dict[str, tuple], sections: dict[str, t
     programmes = "".join(
         f'<programme channel="{epg_id}" start="{start} +0000" stop="{stop} +0000"><title>{title}</title></programme>'
         for epg_id, items in schedules.items() for start, stop, title in items)
-    with gzip.open(base / "all.xml.gz", "wb") as handle:
-        handle.write(f'<?xml version="1.0"?><tv>{channels}{programmes}</tv>'.encode())
+    # Without the clock in its header, two runs a second apart have the same file.
+    (base / "all.xml.gz").write_bytes(gzip.compress(
+        f'<?xml version="1.0"?><tv>{channels}{programmes}</tv>'.encode(), mtime=0))
     lines = ["20260915120000"]
     for section, ids in sections.items():
         lines.extend((f"-- epg_ripper_{section} --", *ids))

@@ -385,6 +385,58 @@ class CategoryCountryTests(unittest.TestCase):
         self.assertEqual(self.learned._country_of_category("NORWAY GOLD"), "no")
 
 
+class MarksTests(unittest.TestCase):
+    """What a list writes behind a name to tell its streams apart."""
+
+    def test_small_raised_letters_are_no_part_of_the_name(self):
+        for name in ("TR: Kanal D ᴿᴬᵂ", "TR: Kanal D HD ᴿᴬᵂ ˢᵃᵗ", "TR: Kanal D ⁽ᴮᴷ⁾", "TR: Kanal Dᴴᴰ", "TR: ᴋᴀɴᴀʟ ᴅ ʜᴅ"):
+            with self.subTest(name=name):
+                self.assertEqual(guide([], name), "Kanal.D.HD.tr")
+        # A raised number is a number, and a letter in front of a mark may be the list's own.
+        for name, words in (("NL - ZIGGO SPORT HD ²", ("ziggo", "sport", "2")),
+                            ("BEIN SPORTS 4 Gᵁᴴᴰ", ("bein", "sports", "4"))):
+            self.assertEqual(profile._name_words(" ".join(profile.split_name(name).parts[-1:])), words)
+
+    def test_picture_quality_in_other_words(self):
+        for text, words in (("BEIN SPORTS 4 480", "bein sports 4"), ("Studio 1080", "studio 1080"),
+                            ("BEIN SPORTS 4 ULTRA FHD", "bein sports 4"), ("Movie Star FuLL HD", "movie star"),
+                            ("V Sport Ultra HD", "v sport ultra"), ("Full House", "full house")):
+            with self.subTest(name=text):
+                self.assertEqual(" ".join(profile._name_words(text)), words)
+
+    def test_a_word_behind_many_names_is_the_lists_own(self):
+        rows = names(TURKEY, lambda n: f"{n} -HD (Local) Vexo")
+        learned = learn([(name, "TURKEY") for name, _ in rows])
+        self.assertEqual([learned.candidates(learned.read(name, "TURKEY"))[:1] for name, _ in rows],
+                         [(f"{name}.HD.tr",) for name in TURKEY])
+        # What a word means behind one label says nothing about another label's channels.
+        rows = [*((f"TR: {name.replace('.', ' ')} Vexo", "TURKEY") for name in TURKEY), ("UK: Film4 Vexo", "UK")]
+        learned = learn(rows)
+        self.assertEqual([learned.candidates(learned.read(*row)) for row in rows[-2:]], [("A.Haber.HD.tr",), ()])
+        # Areas, languages and countries are other editions, and a few names prove nothing.
+        for word, count in (("Asia", 12), ("EU", 12), ("Português", 12), ("Georgia", 12), ("Vexo", 7)):
+            some = [(f"TR: {name.replace('.', ' ')} {word}", "TURKEY") for name in TURKEY[:count]]
+            learned = learn(some)
+            with self.subTest(word=word, names=count):
+                self.assertEqual(learned.candidates(learned.read(*some[0])), ())
+
+    def test_the_countrys_own_name_behind_a_channel(self):
+        self.assertEqual(guide([], "TR: Teve2 Türkiye HD"), "Teve2.HD.tr")
+        self.assertEqual(guide([], "TR: Teve2 Austria HD"), "")
+        # "Sky Sport 4K" is a channel of its own, not "Sky Sport" of Italy.
+        italy = profile.GuideCatalog.from_ids(("Sky.Sport.4K.it", "Comedy.Central.it", "Comedy.Central.HD.it"))
+        for name, expected in (("Sky Sport Italia", ()), ("Comedy Central Italia HD", ("Comedy.Central.HD.it", "Comedy.Central.it"))):
+            learned = profile.ListProfile([(f"IT: {name}", "ITALY")], italy)
+            self.assertEqual(learned.candidates(learned.read(f"IT: {name}", "ITALY")), expected)
+
+    def test_letters_that_were_read_with_the_wrong_table(self):
+        self.assertEqual(profile._unscrambled("CA ICI TÃ©lÃ© MontrÃ©al â€“ Ã‰vasion"), "CA ICI Télé Montréal – Évasion")
+        self.assertEqual(profile._unscrambled("São Paulo, Ã ça et là"), "São Paulo, Ã ça et là")
+        catalog = profile.GuideCatalog.from_ids(("CFTM.Montréal.ca2", "TVP.3.Rzeszów.pl", *CATALOG))
+        learned = profile.ListProfile([("PL: TVP 3 RzeszÃ³w", "Poland")], catalog)
+        self.assertEqual(learned.candidates(learned.read("PL: TVP 3 RzeszÃ³w", "Poland")), ("TVP.3.Rzeszów.pl",))
+
+
 class SyncTests(unittest.TestCase):
     def test_reserves_schedules_for_placeholders_and_wrong_country_guides(self):
         base = {"server_id": "server_2", "enabled": "TRUE"}
