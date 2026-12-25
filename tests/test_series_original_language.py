@@ -88,9 +88,9 @@ class CatalogTests(unittest.TestCase):
     """The published fields, through the step every server's list goes through."""
 
     def settle(self, rows, identified=(), movie=False):
-        pending = [({"title": title, "category": {"name": category}, "originalLanguage": original,
+        pending = [({"id": str(number), "title": title, "category": {"name": category}, "originalLanguage": original,
                      "releaseDate": None, "language": "und", "languages": ["und"]}, [], original is not None, False)
-                   for title, category, original in rows]
+                   for number, (title, category, original) in enumerate(rows)]
         app.apply_provider_languages(pending, sorted({row[1] for row in rows}), movie, identified)
         return [item for item, *_rest in pending]
 
@@ -117,6 +117,15 @@ class CatalogTests(unittest.TestCase):
         known = [("Luther", "en", "2010-05-04"), ("Paradise", "en", "2025-01-26"), ("Paradise", "tr", "2022-01-01")]
         self.assertEqual([item["language"] for item in self.settle(rows)[:2]], ["und", "und"])
         self.assertEqual([item["language"] for item in self.settle(rows, known)[:2]], ["en", "und"])
+
+    def test_english_stands_before_the_languages_of_the_subtitles(self):
+        folder = "STRANE SERIJE [EXYU]"
+        rows = [("The Rookie", folder, None), ("Crna svadba", folder, None), ("The Rookie (Hindi)", folder, None)] + [
+            (f"Show {index}", folder, original) for index, original in enumerate(["en", "en", "es"] * 10)]
+        items = self.settle(rows, [("The Rookie", "en", "2018-10-16")])
+        self.assertEqual([item["languages"] for item in items[:4]],
+                         [["en", "sr", "hr", "bs"], ["und"], ["hi"], ["en", "sr", "hr", "bs"]])
+        self.assertEqual((items[0]["language"], items[0]["languageSource"]), ("mul", "provider_multilingual"))
 
     def test_movies_are_not_guessed(self):
         movie, *_rest = self.settle([("Some Film (US)", "BBC iPlayer", None)]

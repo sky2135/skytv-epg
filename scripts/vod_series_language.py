@@ -21,7 +21,8 @@ _ISO3 = dict(zip(
     "ara ben zho ces dan nld eng fas fil fin fra deu ell guj heb hin hun ind ita jpn kan khm kor lao msa mal mar nep nor pan pol por ron rus sin slk som spa swa swe tam tel tha tur ukr urd vie".split(),
     "ar bn zh cs da nl en fa tl fi fr de el gu he hi hu id it ja kn km ko lo ms ml mr ne no pa pl pt ro ru si sk so es sw sv ta te th tr uk ur vi".split(),
 ))
-_ISO3.update(chi="zh", cze="cs", dut="nl", per="fa", fre="fr", ger="de",
+_ISO3.update(sqi="sq", alb="sq", bul="bg", srp="sr", hrv="hr", bos="bs",
+             chi="zh", cze="cs", dut="nl", per="fa", fre="fr", ger="de",
              gre="el", may="ms", rum="ro", slo="sk", tgl="tl",
              arb="ar", esp="es")  # Standard Arabic, and Spain's own code, written for español
 _CODES = LANGUAGE_CODES - {"und", "mul"}

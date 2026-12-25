@@ -74,6 +74,7 @@ _SERVER = re.compile(r"server_[1-9][0-9]?\Z")
 _HASH = re.compile(r"[a-f0-9]{64}\Z")
 _FILE = re.compile(r"[a-z0-9_.-]+\.[a-f0-9]{16}\.json(?:\.gz)?\Z")
 _LANGUAGE = re.compile(r"[a-z]{2,3}\Z")
+# Every released app refuses a bucket that names another language.
 LANGUAGE_CODES = frozenset("ar bn cs da de el en es fa fi fr gu he hi hu id it ja km kn ko lo ml mr ms mul ne nl no pa pl pt ro ru si sk so sv sw ta te th tl tr uk und ur vi zh".split())
 _ADULT_EVIDENCE = re.compile(r"(?:^|[^a-z0-9])(?:adult|xxx|18\+|porn)(?:$|[^a-z0-9])", re.I)
 
@@ -257,9 +258,8 @@ def _parent_projection(item: object, server_id: str, generated_at: str) -> dict:
     _require(row["adult"] is True or not ("adult" in genres or isinstance(category["name"], str)
              and _ADULT_EVIDENCE.search(category["name"])), "Source parent contradicts strong adult evidence.")
     language, languages = row["language"], row["languages"]
-    _require(isinstance(language, str) and language in LANGUAGE_CODES
-             and isinstance(languages, list) and 1 <= len(languages) <= 100
-             and all(isinstance(code, str) and code in LANGUAGE_CODES for code in languages)
+    _require(isinstance(language, str) and isinstance(languages, list) and 1 <= len(languages) <= 100
+             and all(isinstance(code, str) and _LANGUAGE.fullmatch(code) for code in [language, *languages])
              and len(set(languages)) == len(languages), "Invalid parent language classification.")
     _require((language == "und" and languages == ["und"])
              or (language == "mul" and len(languages) >= 2 and not {"und", "mul"}.intersection(languages))
@@ -273,6 +273,10 @@ def _parent_projection(item: object, server_id: str, generated_at: str) -> dict:
              and (language != "und" or not row["languageListComplete"])
              and (not row["isMultilingual"] or not row["languageListComplete"] or len(languages) >= 2),
              "Invalid parent language evidence.")
+    known = [code for code in languages if code in LANGUAGE_CODES]
+    if known != languages:
+        row.update(language="mul" if len(known) > 1 else known[0] if known else "und", languages=known or ["und"],
+                   isMultilingual=len(known) > 1, languageListComplete=False)
     _require(row["episodesStatus"] in {"available", "stale", "pending", "unavailable"}
              and _integer(row["availableEpisodeCount"], 50_000)
              and (row["serverEpisodeCount"] is None or _integer(row["serverEpisodeCount"], 50_000))

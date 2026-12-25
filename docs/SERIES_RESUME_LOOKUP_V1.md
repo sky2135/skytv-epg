@@ -114,7 +114,10 @@ one-item list; `mul` carries at least two actual language codes. Preserve
 `originalLanguage` separately, including null. `isMultilingual` and
 `languageListComplete` are explicit booleans; `languageSource` is one of
 `provider_audio`, `title_suffix`, `provider_multilingual`, `verified_original`,
-`unknown`. Keep existing full-parent evidence consistency checks.
+`unknown`. Keep existing full-parent evidence consistency checks. A language
+outside the list of `LANGUAGE_CODES` is left out, because every released app
+refuses a bucket that names one: `["en", "bg"]` becomes `["en"]`, `["bg"]`
+becomes `["und"]`.
 
 `episodesStatus` is `available`, `stale`, `pending` or `unavailable`.
 `availableEpisodeCount` is an integer 0..50000 describing retained published

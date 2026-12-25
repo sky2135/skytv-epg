@@ -25,7 +25,7 @@ def shows(folder, originals, votes=40):
 
 class ReadingTests(unittest.TestCase):
     def test_episodes_are_counted_by_the_language_they_name(self):
-        self.assertEqual(sound.read(reply(*["hin"] * 5, "eng", "und", "-", "jpn", "nob", "srp", "Hindi")),
+        self.assertEqual(sound.read(reply(*["hin"] * 5, "eng", "und", "-", "jpn", "nob", "slv", "Hindi")),
                          {"episodes": 12, "languages": {"en": 1, "hi": 6, "ja": 1, "no": 1}})
 
     def test_several_tracks_count_once_each_and_odd_shapes_do_not_break(self):
@@ -85,8 +85,8 @@ class SpokenLanguageTests(unittest.TestCase):
     def test_english_that_programs_write_by_themselves_is_not_believed(self):
         for folder, originals, original, expected in (
                 ("PTV HOME", ["ur"] * 12, "tr", ["tr"]), ("MX PLAYER", ["hi"] * 12 + ["en"] * 6, "ko", ["ko"]),
-                ("Small", ["en"] * 8, "ko", ["ko"]), ("SERIES [EXYU]", ["en"] * 20, "tr", ["tr"]),
-                ("SERIES [BG]", ["en"] * 20, None, ["und"]), ("SERIES [MULTISUB]", ["en"] * 20, "tr", ["tr", "en"])):
+                ("Small", ["en"] * 8, "ko", ["ko"]), ("SERIES [MK]", ["en"] * 20, "tr", ["tr"]),
+                ("SERIES [IS]", ["en"] * 20, None, ["und"]), ("SERIES [MULTISUB]", ["en"] * 20, "tr", ["tr", "en"])):
             with self.subTest(folder=folder):
                 self.assertEqual(self.languages(shows(folder, originals), ("Show", folder, original),
                                                 sound.read(reply(*["eng"] * 9))), expected)
@@ -108,7 +108,7 @@ class SpokenLanguageTests(unittest.TestCase):
         self.assertEqual(self.languages(dubs, ("Vincenzo", "DRAMA", "ko"), sound.read(reply(*["hin"] * 9))), ["ko", "hi"])
 
     def test_shows_worth_asking_have_no_language_or_may_be_dubbed(self):
-        rows = [*self.ENGLISH, *shows("HUM TV", ["ur"] * 12), *shows("SERIES [BG]", [None] * 2)]
+        rows = [*self.ENGLISH, *shows("HUM TV", ["ur"] * 12), *shows("SERIES [IS]", [None] * 2)]
         app.apply_provider_languages(rows, [], False)
         published = [dict(row[0], metadataMatch="matched_title" if row[0]["originalLanguage"] else "no_match") for row in rows]
         published += [{"id": "unknown", "title": "Unknown", "category": None, "languages": ["und"], "languageSource": "unknown"},

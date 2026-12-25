@@ -171,6 +171,23 @@ class SeriesResumeLookupTests(ResumeLookupFixture):
                 self.assertIsNone(projected["adult"])
                 self.assertEqual(projected["languages"], ["und"])
 
+    def test_languages_that_released_apps_refuse_are_left_out(self):
+        for languages, language, expected in ((["en", "bg"], "en", ["en"]), (["sq"], "und", ["und"]),
+                                              (["en", "tr", "sr"], "mul", ["en", "tr"])):
+            with self.subTest(languages=languages):
+                parents = self.parents()
+                parent = next(row for row in parents if row["id"] == "202")
+                parent.update(language="mul" if len(languages) > 1 else languages[0], languages=languages,
+                              isMultilingual=len(languages) > 1, languageListComplete=False, languageSource="provider_audio")
+                self.replace_parents(parents)
+                target = self.root / f"languages-{len(languages)}"
+                reference = resume.write_series_resume_lookup(self.source, target, "server_1", self.server["series"])
+                root = self.payload(reference, target)
+                rows = self.payload(root["seriesBuckets"][resume.series_bucket("server_1", "202")], target)["items"]
+                row = next(row for row in rows if row["providerSeriesId"] == "202")
+                self.assertEqual((row["language"], row["languages"], row["isMultilingual"]),
+                                 (language, expected, len(expected) > 1))
+
     def test_resealed_wrong_revision_server_and_incomplete_tables_fail(self):
         reference = self.build()
         original = self.payload(reference)

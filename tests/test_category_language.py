@@ -21,7 +21,7 @@ TAGGED = [
     "VOD - BULGARIA FILM [BG]", "VOD - NETFLIX [MULTISUB]", "SRS - QUEBEC SERIES [QC]",
     "VOD - LEKTOR / DUBBING / NAPISY [PL]", "VOD - أفلام عربية", "مسلسلات تركيه مدبلج",
     "مسلسلات تركيه مترجم", "VOD - SOMALIA", "VOD - GERMANY ANIME", "SRS - POLISH",
-    "VOD - INDIA",
+    "VOD - INDIA", "VOD - ICELAND [IS]", "VOD - FILMOVI [EXYU]",
 ]
 
 
@@ -60,11 +60,30 @@ class CategoryNameTests(unittest.TestCase):
         self.assertIsNone(resolver.resolve("[Kids] Cartoons"))
 
     def test_unsupported_or_regional_tags_stay_unknown_and_are_reported(self):
-        for name in ("VOD - ALBANIA [AL]", "VOD - BULGARIA FILM [BG]", "VOD - NETFLIX [MULTISUB]",
-                     "VOD - FILMOVI [EXYU]"):
+        for name in ("VOD - ICELAND [IS]", "VOD - MACEDONIA [MK]", "VOD - NETFLIX [MULTISUB]"):
             with self.subTest(name=name):
                 self.assertIsNone(self.resolver.resolve(name))
-        self.assertIn("VOD - BULGARIA FILM [BG]", unresolved_tags(TAGGED))
+        self.assertEqual(unresolved_tags(TAGGED), ["VOD - ICELAND [IS]", "VOD - NETFLIX [MULTISUB]"])
+
+    def test_bulgarian_and_albanian_folders_keep_the_original_sound(self):
+        for name, language in (("VOD - ALBANIA [AL]", "sq"), ("SRS - FILMA SERI [ALB]", "sq"), ("SHQIPERI FILMA", "sq"),
+                               ("VOD - BULGARIA FILM [BG]", "bg"), ("BG | Филми", "bg"), ("RS | FILMOVI", "sr"),
+                               ("CROATIA MOVIES", "hr"), ("FILMOVI [BIH]", None), ("BOSNIA FILMOVI", "bs")):
+            with self.subTest(name=name):
+                evidence = self.resolver.resolve(name)
+                self.assertEqual(evidence and evidence.combine("en"), language and ["en", language])
+                self.assertEqual(evidence and evidence.combine(None), language and [language])
+
+    def test_folders_of_former_yugoslavia_speak_three_languages(self):
+        for name in ("VOD - FILMOVI [EXYU]", "SRS - STRANE SERIJE [EX-YU]", "EX-YU | FILMOVI", "FILMOVI EX YU"):
+            with self.subTest(name=name):
+                evidence = self.resolver.resolve(name)
+                self.assertEqual(evidence.combine("en"), ["en", "sr", "hr", "bs"])  # with subtitles
+                self.assertEqual(evidence.combine("hr"), ["hr"])
+                self.assertEqual(evidence.combine("sl"), ["sr", "hr", "bs"])  # Slovenian: not in the lists
+                self.assertEqual(evidence.combine(None), ["sr", "hr", "bs"])
+        self.assertEqual(self.resolver.resolve("CRTANI DUBBED [EXYU]").combine("en"), ["sr", "hr", "bs"])
+        self.assertIsNone(self.resolver.resolve("EX YUPPIES"))
 
     def test_language_words_are_left_to_the_catalog_builder(self):
         self.assertIsNone(self.resolver.resolve("SRS - POLISH"))
@@ -107,6 +126,25 @@ class CombineTests(unittest.TestCase):
         self.assertEqual(self.resolve("مسلسلات تركيه مدبلج").combine("tr"), ["ar"])
         self.assertEqual(self.resolve("مسلسلات تركيه مترجم").combine("tr"), ["tr", "ar"])
         self.assertEqual(self.resolve("VOD - LEKTOR / DUBBING / NAPISY [PL]").combine("en"), ["en", "pl"])
+
+
+class NotOfferedYetTests(unittest.TestCase):
+    """Released apps hide a title whose only language nobody can choose there."""
+
+    def test_a_title_in_nothing_else_says_that_its_language_is_unknown(self):
+        for movie in (True, False):
+            rows = [({"title": title, "category": {"name": folder}, "originalLanguage": original,
+                      "language": "und", "languages": ["und"]}, (), original is not None, False)
+                    for title, folder, original in (
+                        ("Avatar", "FILM [BG]", "en"), ("Vazvishenie", "FILM [BG]", "bg"), ("Rane", "FILMOVI [EXYU]", "sr"),
+                        ("Nobody knows it", "FILMOVI [EXYU]", None), ("Love.net", "GREECE [GR]", "bg"))]
+            app.apply_provider_languages(rows, [], movie)
+            self.assertEqual([item["languages"] for item, *_rest in rows],
+                             [["en", "bg"], ["und"], ["und"], ["und"], ["bg", "el"]])
+            self.assertEqual([item["language"] for item, *_rest in rows], ["mul", "und", "und", "und", "mul"])
+            if not movie:
+                self.assertEqual([(item["languageSource"], item["isMultilingual"], item["languageListComplete"])
+                                  for item, *_rest in rows[1:4]], [("unknown", False, False)] * 3)
 
 
 def observations(prefix, category, originals, count=40):
@@ -163,16 +201,17 @@ class TitleCodeTests(unittest.TestCase):
                  + observations("MA", "VOD - INDIA", ["ml", "ml", "ta", "en"])
                  + observations("IN", "VOD - INDIA", ["hi"] * 8 + ["en", "ta"])
                  + observations("BG", "VOD - BULGARIA FILM [BG]", ["en"])
+                 + observations("IS", "VOD - ICELAND [IS]", ["en"])
                  + observations("NF", "VOD - NETFLIX [MULTISUB]", ["en", "ko", "es"]))
         return ProviderLanguageProfile(TAGGED, items)
 
     def test_codes_are_learned_from_the_providers_own_evidence(self):
         profile = self.profile()
         self.assertTrue(profile.uses_title_codes)
-        self.assertEqual({code: profile.title_codes[code] for code in ("de", "gr", "ar", "tm", "ma", "in", "bg", "nf")},
+        self.assertEqual({code: profile.title_codes[code] for code in ("de", "gr", "ar", "tm", "ma", "in", "bg", "is", "nf")},
                          {"de": "de", "gr": "el", "ar": "ar", "tm": "ta", "ma": "ml", "in": "hi",
-                          "bg": None, "nf": None})
-        self.assertEqual(profile.unresolved()["titleCodes"], [("BG", 40), ("NF", 40)])
+                          "bg": "bg", "is": None, "nf": None})
+        self.assertEqual(profile.unresolved()["titleCodes"], [("IS", 40), ("NF", 40)])
 
     def test_a_title_code_beats_its_category(self):
         profile = self.profile()
@@ -180,6 +219,15 @@ class TitleCodeTests(unittest.TestCase):
         self.assertEqual((evidence.codes, evidence.source), (("ar",), "title_tag"))
         self.assertEqual(profile.resolve("TM - Jailer", "VOD - INDIA").combine("en"), ["ta"])
         self.assertEqual(profile.resolve("NF - Squid Game", "VOD - NETFLIX [MULTISUB]"), None)
+
+    def test_a_folder_with_subtitles_says_what_its_unidentified_shows_speak(self):
+        folder = "SRS - TURKISH ALBANIAN SUB [ALB]"
+        profile = ProviderLanguageProfile([folder], observations("AL", "SRS - ALBANIAN SERIES [ALB]", ["en"], 60)
+                                          + observations("AL", folder, [None], 10))
+        evidence = profile.resolve("AL - Ayni Yagmur Altinda (2026)", folder)
+        self.assertEqual(evidence.combine(None), ["tr", "sq"])
+        self.assertEqual(evidence.combine("ar"), ["ar", "sq"])  # identified: made in Arabic
+        self.assertEqual(profile.resolve("AL - Avatar", "SRS - ALBANIAN SERIES [ALB]").combine(None), ["sq"])
 
     def test_a_code_can_mean_another_language_in_one_folder(self):
         def learned(originals, folder="VOD - INDIA"):
@@ -196,7 +244,7 @@ class TitleCodeTests(unittest.TestCase):
                 ("BG - House of Gucci", "VOD - INDIA", "en", ["bn"]), ("GR - Poor Things", "VOD - GREECE [GR]", None, ["el"])):
             with self.subTest(title=title):
                 self.assertEqual(profile.resolve(title, folder).combine(original), expected)
-        self.assertIsNone(profile.resolve("BG - Avatar", "VOD - BULGARIA FILM [BG]"))
+        self.assertEqual(profile.resolve("BG - Avatar", "VOD - BULGARIA FILM [BG]").combine("en"), ["en", "bg"])
         # Too few, no majority, or a folder that names its language itself: the general meaning stays.
         self.assertEqual(learned({"gr": ["gu", None], "bg": ["bn", None]}).folder_codes, {})
         self.assertEqual(learned({"gr": ["gu", "hi"], "bg": ["bn", "en"]}).folder_codes, {})

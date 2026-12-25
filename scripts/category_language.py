@@ -97,7 +97,7 @@ _COUNTRY_LANGUAGE = {
     "gr": "el", "ro": "ro", "hu": "hu", "pl": "pl", "cz": "cs", "sk": "sk", "ru": "ru",
     "ua": "uk", "tr": "tr", "ir": "fa", "il": "he", "th": "th", "vn": "vi", "kr": "ko",
     "jp": "ja", "id": "id", "my": "ms", "bn": "ms", "kh": "km", "la": "lo", "so": "so",
-    "bd": "bn", "np": "ne",
+    "bd": "bn", "np": "ne", "bg": "bg", "al": "sq", "rs": "sr", "hr": "hr", "ba": "bs",
 }
 
 # Three-letter language codes (ISO 639-2/3, both bibliographic and terminology).
@@ -111,9 +111,9 @@ _ISO639_3 = {
     "nep": "ne", "nor": "no", "pan": "pa", "pol": "pl", "por": "pt", "ron": "ro",
     "rum": "ro", "rus": "ru", "sin": "si", "slk": "sk", "slo": "sk", "som": "so",
     "spa": "es", "swa": "sw", "swe": "sv", "tam": "ta", "tel": "te", "tha": "th",
-    "tur": "tr", "ukr": "uk", "urd": "ur", "vie": "vi",
+    "tur": "tr", "ukr": "uk", "urd": "ur", "vie": "vi", "alb": "sq", "sqi": "sq",
+    "bul": "bg", "hrv": "hr", "srp": "sr", "bos": "bs",
     # Unsupported languages still count as language tags (reported, not guessed).
-    "alb": None, "sqi": None, "bul": None, "hrv": None, "srp": None, "bos": None,
     "mkd": None, "slv": None, "isl": None, "ice": None, "afr": None, "cat": None,
 }
 
@@ -123,6 +123,10 @@ _MARKET_TAGS = {
     "ksa": "ar", "uae": "ar", "gcc": "ar", "mena": "ar", "exyu": None, "ex-yu": None,
     "afr": None, "nordic": None, "scandi": None, "asia": None,
 }
+
+# "EX-YU | FILMOVI", "SERIJE [EXYU]": one audience, whose languages everybody there understands.
+_EX_YUGOSLAVIA = re.compile(r"(?<![^\W\d_])ex[ -]?yu(?:goslavia)?(?![^\W\d_])")
+_EX_YUGOSLAV_LANGUAGES = ("sr", "hr", "bs")
 
 # Tags that say how a category carries languages rather than which one.
 _SUBTITLE_TAGS = {"multisub", "multi-sub", "msub", "mu", "subs", "sub", "vostfr", "vost", "vose", "vo"}
@@ -170,6 +174,11 @@ _MARKET_WORDS = {
     "bn": "bangladesh",
     "ne": "nepal",
     "ar": "egypt morocco tunisia algeria lebanon syria iraq saudi khaleeji",
+    "bg": "bulgaria българия",
+    "sq": "albania shqiperi shqiperia shqipëri shqipëria kosovo kosova",
+    "sr": "serbia srbija",
+    "hr": "croatia hrvatska",
+    "bs": "bosnia bosna",
 }
 _MARKET_WORD_RE = [
     (code, re.compile(r"(?<![^\W\d_])(?:" + "|".join(map(re.escape, words.split())) + r")(?![^\W\d_])", re.I))
@@ -217,9 +226,12 @@ class CategoryLanguage:
     """Language evidence one category name carries."""
 
     codes: tuple[str, ...]
-    mode: str  # "dub", "sub", "mixed", "market" or "fallback" (a work keeps its own language)
+    # "dub", "sub", "mixed", "market", "shared" (a market of several languages) or "fallback"
+    # (a work keeps its own language).
+    mode: str
     source: str  # "tag", "title_tag", "word", "field", "market", "script" or "learned"
     keeps: frozenset[str] = SUPPORTED  # with "fallback": the originals that count
+    spoken: str | None = None  # with "sub": the original of a work nobody identified, "TURKISH ALBANIAN SUB"
 
     def gives_way_to(self, original: str | None) -> bool:
         return self.mode == "fallback" and original in self.keeps
@@ -227,10 +239,13 @@ class CategoryLanguage:
     def combine(self, original: str | None) -> list[str]:
         """Published languages for an item whose verified original is known or not."""
         codes = list(self.codes)
+        original = original or self.spoken
         if self.gives_way_to(original):
             return [original]
         if self.mode == "fallback":
             return codes
+        if self.mode == "shared":  # Foreign works carry subtitles there, a work from there is in its own language.
+            return [original] if original in codes else [original, *codes] if original in SUPPORTED else codes
         if len(codes) > 1:
             return codes
         local = codes[0]
@@ -427,6 +442,9 @@ class CategoryLanguageResolver:
                 codes.append(code)
         if codes:
             return CategoryLanguage(tuple(codes), _mode(folded, tag_mode), "tag")
+        if _EX_YUGOSLAVIA.search(folded):
+            return CategoryLanguage(_EX_YUGOSLAV_LANGUAGES,
+                                    "dub" if _mode(folded, tag_mode) == "dub" else "shared", "market")
         for code, pattern in _MARKET_WORD_RE:
             if pattern.search(folded) and code not in codes:
                 codes.append(code)
@@ -466,9 +484,13 @@ def _abbreviation_languages(token: str) -> set[str]:
     return found
 
 
+def _language_words(folded: str) -> set[str]:
+    return {code for name, code in LANGUAGE_NAMES.items()
+            if re.search(rf"(?<![a-z]){re.escape(name)}(?![a-z])", folded)}
+
+
 def _language_word(folded: str) -> str | None:
-    found = {code for name, code in LANGUAGE_NAMES.items()
-             if re.search(rf"(?<![a-z]){re.escape(name)}(?![a-z])", folded)}
+    found = _language_words(folded)
     return found.pop() if len(found) == 1 else None
 
 
@@ -488,7 +510,7 @@ class ProviderLanguageProfile:
        language clearly dominates ("IN" titles are mostly Hindi films).
 
     A code that is the provider's own tag for a language the catalogue cannot
-    publish ("BG" in "BULGARIA FILM [BG]") stays unknown rather than guessed.
+    publish ("IS" in "ICELAND [IS]") stays unknown rather than guessed.
 
     A code can mean something else in one folder: "BG" is Bengali and "GR"
     Gujarati in "VOD - INDIA". Such a folder has to show it (``_learn_in_folder``).
@@ -640,7 +662,9 @@ class ProviderLanguageProfile:
         code = (self.folder_codes.get((token, category_name or "")) or self.title_codes.get(token)) if token else None
         if code:
             folded = _fold(category_name or "")
-            return CategoryLanguage((code,), _mode(folded, None), "title_tag")
+            mode = _mode(folded, None)
+            others = _language_words(folded) - {code} if mode == "sub" else ()
+            return CategoryLanguage((code,), mode, "title_tag", spoken=next(iter(others)) if len(others) == 1 else None)
         return self.categories.resolve(category_name)
 
     def _country_mark(self, title: str | None) -> str | None:
@@ -711,5 +735,5 @@ def unresolved_tags(category_names: Iterable[str]) -> list[str]:
 
 
 def unpublished_folders(category_names: Iterable[str]) -> set[str]:
-    """Folders whose tag stands for a language the lists cannot show: "BULGARIA SERIES [BG]"."""
+    """Folders whose tag stands for a language the lists cannot show: "ICELAND SERIES [IS]"."""
     return {name for name in unresolved_tags(category_names) if not _SEVERAL_WORDS.search(_fold(name))}
