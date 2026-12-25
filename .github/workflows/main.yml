@@ -17,6 +17,10 @@ on:
         options:
           - normal
           - existing-mappings
+      moves:
+        description: "Leave at 0. Counts how often this refresh moved to another machine"
+        type: string
+        default: "0"
 
 # Share this group with the manual inventory workflow. This prevents concurrent
 # Sheet appends. VOD builds have their own group; final publication is serialized.
@@ -74,6 +78,9 @@ jobs:
     runs-on: ubuntu-latest
     # Live schedules and channel metadata never wait for a VOD refresh.
     timeout-minutes: 240
+    permissions:
+      contents: read
+      actions: write  # Only for "Move the refresh to another machine".
     outputs:
       artifact_id: ${{ steps.component_snapshot.outputs.artifact-id }}
 
@@ -177,6 +184,45 @@ jobs:
           python -m pip install --only-binary=:all: \
             -r requirements.txt -r requirements-sync.txt
           python -m pip check
+
+      # A provider that turns this machine away does so for the whole run, and
+      # usually lets the next machine in: docs/PROVIDER_RECOVERY.md. Neither
+      # step can stop a refresh that has nowhere to go.
+      - name: See whether every provider lets this machine in
+        id: providers
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          SERVER_1_BASE_URL: ${{ secrets.SERVER_1_BASE_URL }}
+          SERVER_1_USERNAME: ${{ secrets.SERVER_1_USERNAME }}
+          SERVER_1_PASSWORD: ${{ secrets.SERVER_1_PASSWORD }}
+          SERVER_2_BASE_URL: ${{ secrets.SERVER_2_BASE_URL }}
+          SERVER_2_USERNAME: ${{ secrets.SERVER_2_USERNAME }}
+          SERVER_2_PASSWORD: ${{ secrets.SERVER_2_PASSWORD }}
+          SERVER_3_BASE_URL: ${{ secrets.SERVER_3_BASE_URL }}
+          SERVER_3_USERNAME: ${{ secrets.SERVER_3_USERNAME }}
+          SERVER_3_PASSWORD: ${{ secrets.SERVER_3_PASSWORD }}
+        run: python scripts/provider_access.py
+
+      - name: Move the refresh to another machine
+        if: ${{ steps.providers.outputs.refused != '' && (inputs.moves || '0') < 2 }}
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SAME_MODE: ${{ inputs.inventory_mode || 'normal' }}
+          MOVES: ${{ inputs.moves || '0' }}
+          REFUSED: ${{ steps.providers.outputs.refused }}
+        run: |
+          set -euo pipefail
+          actions="repos/$GITHUB_REPOSITORY/actions"
+          gh api -X POST "$actions/workflows/main.yml/dispatches" -f ref=main \
+            -f "inputs[inventory_mode]=$SAME_MODE" -f "inputs[moves]=$((MOVES + 1))"
+          echo "::notice::Turned away by $REFUSED. The refresh starts again on another machine."
+          gh api -X POST "$actions/runs/$GITHUB_RUN_ID/cancel"
+          # The cancellation takes a few seconds. If it never comes, this
+          # refresh goes on here and the other one follows it.
+          sleep 90
 
       - name: Run regression tests
         env:
