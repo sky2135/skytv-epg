@@ -13,10 +13,11 @@ import sys
 import time
 import threading
 import traceback
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Collection, Iterator, Mapping, Sequence
 from urllib.parse import urlsplit
 
 import requests
@@ -24,6 +25,7 @@ import requests
 import build_vod_catalogs as vod
 import folder_networks
 import vod_copies
+import vod_last_publish
 from vod_official_aliases import exact_display_key
 from vod_tmdb import (TmdbClient, _date as tmdb_date, _effective_title_and_year, _enrichment_identity,
                       _provider_query_constraints, _title_and_year, earlier_release, poster_identity,
@@ -358,10 +360,41 @@ def _names(groups, kind, keys):
             yield content_id, folder, base, exact_display_key(title), year
 
 
-def _settle_by_folder(groups, results, keys) -> dict[str, dict[str, Any]]:
+def _keep_last_publish(groups, results, keys, never_looked_up, app_dir) -> dict[str, dict[str, Any]]:
+    """Titles that wait for a lookup keep what the last publish knew of them (see vod_last_publish)."""
+    if app_dir is None or not (app_dir / "index.json").is_file():
+        return {}
+    waiting, pictures = {}, {}
+    for group in groups:
+        corrections = group["prepared"].get("corrections") or {}
+        for base in group["prepared"]["normalized"]:
+            content_id = f"{group['serverId']}:{group['kind']}:{base['id']}"
+            if content_id not in keys or corrections.get(base["id"]):
+                continue
+            result, picture = results[keys[content_id]], poster_identity(base)
+            status, refused = result.get("matchStatus", ""), result.get("rejectedIdentity")
+            title = vod_last_publish.Waiting(base["title"], base.get("tmdbId"), picture, looked_up=status == "no_match")
+            if status == "unavailable" and (keys[content_id] in never_looked_up or not refused):
+                waiting[content_id] = title
+            elif status == "no_match" and not refused and picture is None:
+                waiting[content_id] = title
+            elif status.startswith("matched_") and picture:
+                pictures.setdefault(picture, set()).add(result["tmdbId"])
+    kept = vod_last_publish.keep(
+        waiting, published_titles(app_dir, {group["serverId"] for group in groups}), pictures)
+    counts = Counter(content_id.rsplit(":", 1)[0] for content_id in kept)
+    for group in groups:
+        name = f"{group['serverId']}:{group['kind']}"
+        print(f"{name.replace(':', ' ')}: {counts[name]:,} titles wait for a new lookup and keep what the last "
+              "publish knew of them.")
+    return kept
+
+
+def _settle_by_folder(groups, results, keys, settled) -> dict[str, dict[str, Any]]:
     """Shows whose folder names their network (see folder_networks)."""
     return folder_networks.settle([
-        folder_networks.Show(content_id, folder, base["title"], name, year, results[keys[content_id]])
+        folder_networks.Show(content_id, folder, base["title"], name, year,
+                             settled.get(content_id) or results[keys[content_id]])
         for content_id, folder, base, name, year in _names(groups, "series", keys)])
 
 
@@ -373,7 +406,7 @@ def _settle_copies(groups, results, keys, settled, kind) -> dict[str, dict[str, 
         for content_id, folder, base, name, year in _names(groups, kind, keys))
 
 
-def _prefetch_metadata(groups, client, workers, evidence, resolution_queue,
+def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last_publish=None,
                        *, client_factory=None, session_factory=None):
     """Resolve each physical cache key on one owner, with fixed fair quotas."""
     if type(workers) is not int or not 1 <= workers <= 3:
@@ -435,11 +468,13 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue,
             work = sorted(ranked[position], key=lambda entry:
                 (_poster_retry_priority(child, entry[1], entry[2], entry[3]),
                  vod._sort_item_id(entry[1]), entry[0]))
-            results = {}
+            results, never_looked_up = {}, set()
             for key, item, kind, _priority in work:
                 server_id = item["contentId"].split(":", 1)[0]
                 results[key] = _resolve_metadata(child, server_id, kind, item, resolution_queue)
-            return results, dict(child.stats)
+                if results[key].get("matchStatus") == "unavailable" and getattr(child, "never_looked_up", False):
+                    never_looked_up.add(key)
+            return results, dict(child.stats), never_looked_up
 
         with ThreadPoolExecutor(max_workers=workers) as executor:
             futures = [executor.submit(resolve, position) for position in range(len(groups))]
@@ -449,9 +484,10 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue,
             if context["client"] is not None:
                 context["client"].close()
             context["session"].close()
-    results = {}
-    for values, stats in completed:
+    results, never_looked_up = {}, set()
+    for values, stats, unseen in completed:
         results.update(values)
+        never_looked_up |= unseen
         for key, value in stats.items():
             if type(value) is int and value >= 0:
                 client.stats[key] = client.stats.get(key, 0) + value
@@ -460,9 +496,12 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue,
     client.stats.update(parallelWorkers=workers, parallelGroups=len(groups),
         parallelUniqueIdentities=len(results), parallelResultReuse=record_count - len(results),
         parallelUnusedRequests=max(0, client.max_requests - client.stats.get("requests", 0)))
-    settled = _settle_by_folder(groups, results, keys)
-    replaced = sum(results[keys[content_id]].get("matchStatus", "").startswith("matched_") for content_id in settled)
-    print(f"series: the folder's network settled {len(settled):,} shows, {replaced:,} of them from a namesake.")
+    settled = _keep_last_publish(groups, results, keys, never_looked_up, last_publish)
+    by_folder = _settle_by_folder(groups, results, keys, settled)
+    replaced = sum((settled.get(content_id) or results[keys[content_id]]).get("matchStatus", "").startswith("matched_")
+                   for content_id in by_folder)
+    settled.update(by_folder)
+    print(f"series: the folder's network settled {len(by_folder):,} shows, {replaced:,} of them from a namesake.")
     for kind in ("movie", "series"):
         copies = _settle_copies(groups, results, keys, settled, kind)
         settled.update(copies)
@@ -615,7 +654,8 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
                               episodesInitialized=old.get("episodesInitialized", False) or item["episodesStatus"] == "available",
                               episodeDetectedAt=detected)
         if verified_external and item["tmdbId"] == evidence_tmdb_id:
-            service = title_service(kind, item.get("originalPlatforms"), metadata.get("serviceEvidence"))
+            service = metadata.get("service") or title_service(
+                kind, item.get("originalPlatforms"), metadata.get("serviceEvidence"))
             if service:
                 item["service"] = service
         state["items"][content_id] = next_state
@@ -1227,7 +1267,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
           max_episode_requests=600, timings: dict | None = None,
           tmdb_workers: int = 1, series_facts_limit: int = 0,
           episode_workers: int = 1, episode_time_budget: float = 90,
-          release_date_limit: int = 0) -> dict:
+          release_date_limit: int = 0, last_publish: Path | None = None) -> dict:
     build_started = time.monotonic()
     if type(tmdb_workers) is not int or not 1 <= tmdb_workers <= 3:
         raise vod.CatalogBuildError("Metadata worker count must be between 1 and 3.")
@@ -1337,7 +1377,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
             # The ordinary metadata pass now consumes only verified caches.
             client.max_requests = client.stats.get("requests", 0)
         if tmdb_workers > 1:
-            prefetched = _prefetch_metadata(groups, client, tmdb_workers, evidence, resolution_queue)
+            prefetched = _prefetch_metadata(groups, client, tmdb_workers, evidence, resolution_queue, last_publish)
         else:
             _warm_serial_priorities(groups, client, evidence)
         del groups
@@ -1484,6 +1524,15 @@ def read_artifact(output: Path, ref: Mapping[str, Any]) -> dict:
     if not isinstance(payload, dict):
         raise vod.CatalogBuildError("App artifact must be an object.")
     return payload
+
+
+def published_titles(app_dir: Path, server_ids: Collection[str]) -> Iterator[dict[str, Any]]:
+    """Every movie and show that an app folder lists for these servers."""
+    index = vod._read_bounded_json(app_dir / "index.json", vod.MAX_INDEX_BYTES, "App index")
+    for server in index["servers"]:
+        for kind in ("movies", "series") if server["serverId"] in server_ids else ():
+            for shard in read_artifact(app_dir, server[kind])["shards"]:
+                yield from read_artifact(app_dir, shard)["items"]
 
 
 def validate_series_metadata(item: Mapping[str, Any], generated_at: str | None = None) -> None:
@@ -1720,6 +1769,8 @@ def main(argv=None):
     parser.add_argument("--output-dir", type=Path, default=Path("public/skytvplayer"))
     parser.add_argument("--cache-dir", type=Path, default=Path(".build/vod-cache"))
     parser.add_argument("--epg-dir", type=Path)
+    parser.add_argument("--last-publish-dir", type=Path,
+                        help="App folder of the last publish: titles that wait for a new lookup keep its details.")
     parser.add_argument("--server", action="append")
     parser.add_argument("--now-utc", default="")
     parser.add_argument("--fetch-series-details", action="store_true")
@@ -1843,7 +1894,7 @@ def main(argv=None):
                       args.fetch_series_details, args.max_series_requests, timings=timings,
                       tmdb_workers=args.tmdb_workers, series_facts_limit=args.series_facts_limit,
                       episode_workers=args.series_workers, episode_time_budget=args.series_seconds,
-                      release_date_limit=args.release_date_limit)
+                      release_date_limit=args.release_date_limit, last_publish=args.last_publish_dir)
     finally:
         client.close()
     print(f"SkyTVPlayer: published catalogs and Home feeds for {index['serverCount']} servers.")

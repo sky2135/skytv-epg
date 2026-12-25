@@ -196,6 +196,21 @@ name (one word, or under 9 letters) also needs a work with 50 votes; a name of
 15 letters or more needs no category. The work's own picture settles it alone.
 The copy's own lookup, when it comes, takes precedence.
 
+### Titles that wait for a new lookup
+
+A title's details are stored under its name, year, ID and picture. When a
+provider sends another picture or none, nothing is stored under what it sends
+now, and a build looks up only a few hundred titles. On 25 December 2026 that
+would have emptied 11,610 movies of server 1 at once.
+
+A record with the same number and name as in the last publish keeps those
+details until its own lookup comes (`scripts/vod_last_publish.py`), unless the
+ID or the picture it has now belongs to another work, a reviewed correction
+applies, or what is stored for exactly this title doesn't hold any more. The
+lookup then decides. Only a title that its picture alone had identified keeps
+its details after a failed lookup, while it comes without a picture. The build
+log says how many titles of each server keep them.
+
 ### Provider language conventions
 
 `scripts/category_language.py` reads each provider's own conventions in one
