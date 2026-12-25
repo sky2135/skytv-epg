@@ -11,7 +11,8 @@ naming any one provider:
 * the writing system of the name (``أفلام عربية`` is Arabic, ``ภาพยนตร์``
   is Thai) when nothing else in the name says more;
 * a short code in front of each title (``DE - Avatar``, ``TM - Jailer``),
-  learned per provider by ``ProviderLanguageProfile``.
+  learned per provider by ``ProviderLanguageProfile``, and once more per folder:
+  ``GR`` is Greek in ``GREECE [GR]`` and Gujarati in a folder of Indian films.
 
 Category language names ("HINDI", "ENGLISH | NETFLIX") are already read by
 ``build_vod_catalogs.normalize_languages``; this module stays silent for those
@@ -188,6 +189,8 @@ _TAG_IN_BRACKETS = re.compile(r"[\[({]\s*([^\[\](){}]{2,24}?)\s*[\])}]")
 _PREFIX_TAG = re.compile(r"^\s*([A-Za-z]{2,6})(?:\s*[|:]|\s+[-–—]\s)")
 _SUFFIX_TAG = re.compile(r"(?:[|:]|\s[-–—]\s)\s*([A-Za-z]{2,6})\s*$")
 _WORD_SEPARATORS = re.compile(r"\s*[/,+&]\s*")
+# "(ES)" at the very end of "FR - Elite (2018) (ES)".
+_COUNTRY_MARK = re.compile(r"\s*\(([A-Z]{2})\)\s*$")
 
 # Scripts used by a single published language, and the Arabic-script family.
 _SCRIPTS = (
@@ -223,10 +226,8 @@ class CategoryLanguage:
             return [local]
         if self.mode in {"sub", "mixed"}:
             return [original, local]
-        # A plain market: English-market catalogues keep original audio;
-        # dubbing markets replace it; subtitling markets may carry either.
-        if local == "en":
-            return [original]
+        # A plain market: dubbing markets replace the original audio; the others
+        # (English, Nordic, Dutch, Greek, Arabic, ...) may carry either.
         if local in DUBBING_LANGUAGES:
             return [local]
         return [original, local]
@@ -457,6 +458,13 @@ class ProviderLanguageProfile:
     A code that is the provider's own tag for a language the catalogue cannot
     publish ("BG" in "BULGARIA FILM [BG]") stays unknown rather than guessed.
 
+    A code can mean something else in one folder: "BG" is Bengali and "GR"
+    Gujarati in "VOD - INDIA". Such a folder has to show it (``_learn_in_folder``).
+
+    A provider with title codes can also write behind a title where the work was
+    made: "FR - Elite (2018) (ES)" is the French copy of a Spanish show. Its
+    identified titles prove that (``made_in``); else "(ES)" stays the language.
+
     Codes it cannot resolve are reported for the second, assisted stage.
     """
 
@@ -474,9 +482,11 @@ class ProviderLanguageProfile:
         self.categories = CategoryLanguageResolver(names)
         self.title_codes: dict[str, str | None] = {}
         self.code_counts: Counter[str] = Counter()
+        self.folder_codes: dict[tuple[str, str], str] = {}
+        self.marks_countries = False
         coded = 0
         by_category: dict[str, Counter[str]] = {}
-        by_original: dict[str, Counter[str]] = {}
+        by_original: dict[tuple[str, str], Counter[str]] = {}
         self.folder_originals: dict[str, Counter[str]] = {}
         for title, category, original in observations:
             if original in SUPPORTED:
@@ -488,17 +498,29 @@ class ProviderLanguageProfile:
             self.code_counts[token] += 1
             by_category.setdefault(token, Counter())[category or ""] += 1
             if original in SUPPORTED:
-                by_original.setdefault(token, Counter())[original] += 1
+                by_original.setdefault((token, category or ""), Counter())[original] += 1
         self.uses_title_codes = bool(observations) and coded / len(observations) >= self.MIN_PREFIX_SHARE
         if not self.uses_title_codes:
             return
-        for token, count in self.code_counts.items():
-            if count >= self.MIN_CODE_ITEMS:
-                self.title_codes[token] = self._learn(token, count, by_category[token],
-                                                      by_original.get(token, Counter()))
+        in_folder = {key: code for key, originals in by_original.items()
+                     if (code := self._learn_in_folder(*key, originals))}
+        for token, folders in by_category.items():
+            if folders.total() < self.MIN_CODE_ITEMS:
+                continue
+            # A folder with its own meaning says nothing about the code elsewhere.
+            others = Counter({name: seen for name, seen in folders.items() if (token, name) not in in_folder})
+            if others.total() >= self.MIN_CODE_ITEMS:
+                folders = others
+            originals = sum((by_original.get((token, name), Counter()) for name in folders), Counter())
+            self.title_codes[token] = self._learn(token, folders.total(), folders, originals)
         for token, code in self.title_codes.items():  # "FR-HDR" without evidence of its own: "FR"
             if code is None and "-" in token:
                 self.title_codes[token] = self.title_codes.get(token.split("-")[0])
+        self.folder_codes.update((key, code) for key, code in in_folder.items() if code != self.title_codes.get(key[0]))
+        marked = [_COUNTRY_LANGUAGE[country] == original for title, _category, original in observations
+                  if original in SUPPORTED and (country := self._country_mark(title)) in _COUNTRY_LANGUAGE]
+        self.marks_countries = (len(marked) >= self.MIN_LEARNED_ITEMS
+                                and sum(marked) >= self.DOMINANT_SHARE * len(marked))
 
     @staticmethod
     def _prefix(title: str | None) -> str | None:
@@ -549,13 +571,42 @@ class ProviderLanguageProfile:
                 return code
         return None
 
+    def _learn_in_folder(self, token: str, folder: str, originals: Counter[str]) -> str | None:
+        """The language a code stands for in one folder, whatever it means elsewhere.
+
+        Only a folder that names no language itself can say so. The code has to
+        abbreviate the language's name, and most of the folder's identified
+        titles with that code must have been made in it. English never counts:
+        films made in English stand in the folders of every language.
+        """
+        candidates = _abbreviation_languages(token) - {"en"}
+        if (not candidates or originals.total() < self.MIN_LEARNED_ITEMS
+                or self.categories.resolve(folder) is not None or _named_language(_fold(folder))
+                or any(tag == token for tag, _where in _tokens(folder))):
+            return None
+        code = max(sorted(candidates), key=lambda language: originals[language])
+        return code if 2 * originals[code] > originals.total() else None
+
     def resolve(self, title: str | None, category_name: str | None) -> CategoryLanguage | None:
         token = self._prefix(title) if self.uses_title_codes else None
-        code = self.title_codes.get(token) if token else None
+        code = (self.folder_codes.get((token, category_name or "")) or self.title_codes.get(token)) if token else None
         if code:
             folded = _fold(category_name or "")
             return CategoryLanguage((code,), _mode(folded, None), "title_tag")
         return self.categories.resolve(category_name)
+
+    def _country_mark(self, title: str | None) -> str | None:
+        """The country behind a title that carries one of the provider's codes in front."""
+        match = _COUNTRY_MARK.search(title or "")
+        if match is None or self._prefix(title) not in self.title_codes:
+            return None
+        country = match.group(1).casefold()
+        return "gb" if country == "uk" else country if country in _ISO3166 else None
+
+    def made_in(self, title: str | None) -> tuple[str, str | None] | None:
+        """A title without the country behind it, and that country's language if it has one."""
+        country = self._country_mark(title) if self.marks_countries else None
+        return (_COUNTRY_MARK.sub("", title), _COUNTRY_LANGUAGE.get(country)) if country else None
 
     def show_folder(self, category_name: str | None) -> CategoryLanguage | None:
         """What a folder of shows says when neither a tag nor the title does."""
