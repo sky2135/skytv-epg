@@ -7,9 +7,15 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+ROOT = Path(__file__).resolve().parents[1]
+for source in (ROOT / "scripts", ROOT / "tests"):
+    if str(source) not in sys.path:
+        sys.path.insert(0, str(source))
+
+import app_catalog_closure as closure
 import build_skytvplayer_catalog as catalog
 import library_files as library
+from test_skytvplayer_catalog import FakeTmdbClient, LATER, NOW, app_source
 
 FIRST, SECOND, THIRD = "2026-12-24T10:00:00Z", "2026-12-25T10:00:00Z", "2026-12-26T10:00:00Z"
 
@@ -190,6 +196,19 @@ class LibraryFilesTests(unittest.TestCase):
                 marked / "library", f"server_1_{kind}_manifest", manifest, count=len(manifest["shards"]))
         with self.assertRaisesRegex(library.LibraryError, "differs from the catalogue"):
             library.validate(marked, index)
+
+    def test_the_publish_after_one_with_a_library_still_keeps_and_checks_both_catalogues(self):
+        old, new = self.root / "old/skytvplayer", self.root / "new/skytvplayer"
+        for output, now in ((old, NOW), (new, LATER)):
+            catalog.build(output, output.parent / "private", [("server_1", app_source(), None)], FakeTmdbClient(), now)
+        library.publish(old)
+        kept = closure.retain_app_closures(new, old, expected_servers=("server_1",))
+        self.assertGreater(kept["copiedFiles"], 0)
+        library.publish(new, old)
+        library.validate(new)
+        self.assertIn("previous", self.entry(new)["library"])
+        closure.collect_app_closure(new, expected_servers=("server_1",))
+        catalog.validate(new, expected_servers=("server_1",))
 
     def test_a_publish_that_fails_leaves_the_index_and_no_files(self):
         directory, limit = self.app("a", FIRST), library.MAX_COMPONENT_BYTES
