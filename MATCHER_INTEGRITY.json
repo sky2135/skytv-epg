@@ -12,7 +12,7 @@
   "iconLayerSha256": "c42f1e651603d4cf57fbb5520995bb01f55d2139bc174d311abfbb52052bc285",
   "productionRunnerSha256": "56dbadde8360bd177adfebcbcbe4fecd80044b8c9d6dded3bb06ef9da4a49ea3",
   "legacyProductionRunnerSha256": "56dbadde8360bd177adfebcbcbe4fecd80044b8c9d6dded3bb06ef9da4a49ea3",
-  "streamingRunnerSha256": "3676a37c2fb8ed684fe3ea111492525240cbed0f9dc5e2e733c1aac30a271002",
+  "streamingRunnerSha256": "d37892b01cc1eb3c0d9d3725ea1c1db8ada7f96ee83534004594ac95233e8bcb",
   "providerEventSlotsSha256": "bfe8716f5a103ed77d08d0f4b0597c0b22217e6c62d66760abf8400bd421f5c8",
   "iconOverrideGeneratorSha256": "b5265cdf2e289ff4561ae10a49437702ad9469e1096a565d7f95810eed9e27cf",
   "brandLogoCatalogSha256": "6db26647eb234a13795a6432c6ec36605f60441c8c203b2de6d53a920c1ea833",
@@ -122,7 +122,7 @@
   "liveGenreEvidenceSha256": "bb29bb2131ab2c1b291f282ca4e88d5a119d572efc5a3db047ee9dbbbb0ee874",
   "vodServicesSha256": "3ee4a676c44d7f20f3cffba777ede10048401850951bb4df97fcc78255c17f5a",
   "categoryLanguageSha256": "59dd8f6c4a64dada7b583030d9a0fec26bcc553c8057315f244cd474c6c8c18f",
-  "providerListProfileSha256": "ea3249b2a0c039b004d2b2d45b1478470ff798f810eb505685568e216007b891",
+  "providerListProfileSha256": "7565f60d2d46df1b81663723c921fb398a7ca9af44f6b3c90fac097e58c4a4f6",
   "sourceClockSha256": "721d275ef7b1f80d7e3cb5a1a709aeda43f95650071daeea9f44195200ee6b1d",
   "eventNameClockSha256": "5c5e3a40be78aa1a4893a66b3d4d671fd3fcae62a0b217f7b38576cd279aeb03",
   "eventNameHistorySha256": "e8f3be9604fa8118d5cfd1e4df8c1c816318698e7c84754e6f77f7e4bf251332",
@@ -131,5 +131,7 @@
   "guideRepairSha256": "5407514ad639bd792b4b5e57904488d195f0d832ea6a142db3428032f093e8a9",
   "guideLengtheningSha256": "5517ce709fbc919f41206dde64eef0e0b5b5de1c35f8b599100166eb8fdbbd0e",
   "doubledProgrammesSha256": "fef10672930dc4375a9406dd1af1e7e3f15ceabaf4cd1e09b3947595e0faece2",
+  "providerGuideOwnerSha256": "0e5b1a9ba809569d8e553c76fbb455e6315ae458ecb20ee7093d0040299e7223",
+  "broadcasterListingSha256": "669a79f0891e26fdba5bf2539900ea53b609e204227813960365e582b90fbefe",
   "vodCopiesSha256": "4342faa8b377c6171add17d6b92b0a746874800ee01625f4caa360bd6fc2908f"
 }

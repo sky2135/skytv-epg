@@ -65,6 +65,7 @@ if __package__:
     from . import guide_lengthening
     from . import guide_repair
     from . import listing_clocks
+    from . import provider_guide_owner
 else:
     from channel_metadata_enrichment import ChannelRegistry, RegistryError, enrich_metadata
     from logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
@@ -92,6 +93,7 @@ else:
     import guide_lengthening
     import guide_repair
     import listing_clocks
+    import provider_guide_owner
 
 
 PIPELINE_VERSION = "1.0"
@@ -121,6 +123,10 @@ RENAMED_CHANNEL_REASON = (
 GROUP_HEADER_RUNTIME_REASON = "providerGroupHeader"
 SOURCE_CLOCK_RUNTIME_REASON = "sourceClockUnproven"
 SISTER_GUIDE_RUNTIME_REASON = "stationsOtherChannel"
+FOREIGN_GUIDE_RUNTIME_REASON = "providerGuideOfAnotherChannel"
+# A real guide was there, and was taken off because it told the viewer something wrong.
+WITHHELD_GUIDE_REASONS = frozenset({
+    SOURCE_CLOCK_RUNTIME_REASON, SISTER_GUIDE_RUNTIME_REASON, FOREIGN_GUIDE_RUNTIME_REASON})
 # The app keeps the whole guide in memory, and up to beta 23 two of them while it
 # reads a new one: with more programmes than this, devices that give an app
 # 128 MB close it. From beta 24 on 480,000 fit; no app takes more than 500,000.
@@ -2527,8 +2533,12 @@ _SYNTHETIC_PROGRAMME_CLASSES = (
 SyntheticEventTitle = provider_event_guide.ProviderEventGuide
 
 
-def _synthetic_event_like(row: MappingRow) -> bool:
-    """Return whether approved metadata identifies an event-style stream."""
+def _synthetic_event_like(row: MappingRow, *, live_event_category: bool = True) -> bool:
+    """Return whether approved metadata identifies an event-style stream.
+
+    ``live_event_category`` counts a category such as "CANADA (LIVE EVENT ONLY)"
+    even when nothing else about the row speaks of an event.
+    """
 
     epg_id = row.epg_id.casefold()
     evidence = f"{row.category_name} {row.channel_name}"
@@ -2547,7 +2557,8 @@ def _synthetic_event_like(row: MappingRow) -> bool:
         or row.metadata.channel_role in {"event", "ppv"}
         or "ppv.events" in epg_id
         or "flo.events" in epg_id
-        or bool(re.search(r"\b(?:PPV|LIVE\s+EVENTS?)\b", row.category_name, re.I))
+        or bool(re.search(r"\bPPV\b", row.category_name, re.I))
+        or live_event_category and bool(re.search(r"\bLIVE\s+EVENTS?\b", row.category_name, re.I))
         or bool(re.search(r"\bESPN\+\s*\d+\b", row.channel_name, re.I))
         or bool(
             re.search(
@@ -4687,14 +4698,14 @@ def apply_same_name_guide_reuse(
     return output, stats
 
 
-def _placeholder_guide_recipient(row: MappingRow) -> bool:
+def _placeholder_guide_recipient(row: MappingRow, *, live_event_category: bool = True) -> bool:
     """A machine-chosen linear placeholder that a real schedule may replace."""
     return not (
         not row.enabled or row.action.upper() != "AUTO_DUMMY"
         or row.requested_source != "dummy" or row.runtime_synthetic_reason
         or row.reason in RESERVED_EFFECTIVE_QUARANTINE_REASONS
         or row.metadata.channel_role not in _REUSE_ROLES
-        or _synthetic_event_like(row)
+        or _synthetic_event_like(row, live_event_category=live_event_category)
         or provider_presentation.decorated_heading_label(row.channel_name)
     )
 
@@ -4765,13 +4776,14 @@ def _channel_placeholder(row: MappingRow) -> bool:
     """A machine placeholder whose own name shows a channel, whatever was guessed.
 
     "NFL | New York Jets" or "Eleven Sports 1" was guessed to be an event. A
-    guide with that whole name shows it is a channel; rows whose own name or
-    category is an event slot still stay out.
+    guide with that whole name shows it is a channel, also in a category such as
+    "CANADA (LIVE EVENT ONLY)", which holds ordinary channels too. Rows whose
+    own name or pay-per-view category is an event slot still stay out.
     """
     return _placeholder_guide_recipient(replace(
         row, epg_id="Synthetic.Channel.local",
         metadata=replace(row.metadata, channel_role="linear", genre="unknown"),
-    ))
+    ), live_event_category=False)
 
 
 def _guide_country_correctable(row: MappingRow) -> bool:
@@ -4910,6 +4922,44 @@ def apply_channel_groups(
     }
 
 
+def withhold_foreign_provider_guides(
+    rows: Sequence[MappingRow], *, catalog_ids: Iterable[str],
+) -> tuple[list[MappingRow], dict[str, dict[str, int]]]:
+    """Take the provider's own guide off a channel when it is another channel's.
+
+    See ``provider_guide_owner`` for the proof it needs. The channel keeps a
+    placeholder until ``apply_guide_repairs`` finds its own guide. Reviewers'
+    choices stay, and the private Sheet mapping is not changed; this is a
+    build-time projection.
+    """
+    catalog_ids = frozenset(catalog_ids)
+    listed: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    for row in rows:
+        listed[row.server_id].add((row.channel_name, row.category_name))
+    provided = {
+        (row.server_id, row.stream_id): row for row in rows
+        if row.runtime_eligible and row.action.upper() == "KEEP_PANEL" and row.effective_source == "panel"
+        and not row.runtime_synthetic_reason and row.reason not in RESERVED_EFFECTIVE_QUARANTINE_REASONS
+    }
+    servers = {server_id for server_id, _ in provided}
+    foreign = provider_guide_owner.foreign_guides(
+        (provider_guide_owner.ProviderGuideRow(key, row.channel_name, row.category_name, row.epg_id)
+         for key, row in provided.items()),
+        listed,
+        provider_list_profile.profiles_by_server(
+            ((server_id, name, category) for server_id in servers for name, category in sorted(listed[server_id])),
+            provider_list_profile.GuideCatalog.from_ids(catalog_ids)),
+        catalog_ids,
+    )
+    counts: dict[str, Counter[str]] = defaultdict(Counter)
+    for (server_id, _), proof in foreign.items():
+        counts[server_id][proof] += 1
+    return [
+        replace(row, runtime_synthetic_reason=FOREIGN_GUIDE_RUNTIME_REASON)
+        if (row.server_id, row.stream_id) in foreign else row for row in rows
+    ], {server_id: dict(sorted(found.items())) for server_id, found in sorted(counts.items())}
+
+
 def upcoming_title_counts(
     connection: sqlite3.Connection, source_key: str, *, now_epoch: int,
 ) -> dict[str, int]:
@@ -4945,7 +4995,8 @@ def _replaceable_guide(row: MappingRow) -> bool:
     """A real guide that a machine chose, also when it could not be loaded."""
     return (
         row.runtime_eligible and row.action.upper() in {"KEEP_PANEL", "AUTO_EPGSHARE"}
-        and row.runtime_synthetic_reason in {"", "nativePanelUnavailable", SOURCE_CLOCK_RUNTIME_REASON}
+        and row.runtime_synthetic_reason in {
+            "", "nativePanelUnavailable", SOURCE_CLOCK_RUNTIME_REASON, FOREIGN_GUIDE_RUNTIME_REASON}
         and row.reason not in RESERVED_EFFECTIVE_QUARANTINE_REASONS
         and not provider_presentation.decorated_heading_label(row.channel_name)
     )
@@ -6998,16 +7049,16 @@ def build_server(
         for row in mapped_rows
         if row.runtime_synthetic_reason == PROVIDER_EVENT_RUNTIME_REASON
     )
-    source_clock_synthetic_streams = sum(
+    withheld_guide_streams = sum(
         1
         for row in mapped_rows
-        if row.runtime_synthetic_reason == SOURCE_CLOCK_RUNTIME_REASON
+        if row.runtime_synthetic_reason in WITHHELD_GUIDE_REASONS
     )
     synthetic_guide_streams = (
         dummy_guide_streams
         + panel_outage_synthetic_streams
         + provider_event_synthetic_streams
-        + source_clock_synthetic_streams
+        + withheld_guide_streams
     )
     source_policy = (
         (
@@ -8145,6 +8196,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         source_provenance["genreEvidence"] = genre_evidence
         print("Filled unknown channel genres from agreeing evidence: " + json_compact(genre_evidence), flush=True)
         if args.all_source_catalog_file:
+            rows, foreign_guides = withhold_foreign_provider_guides(
+                rows, catalog_ids=read_guide_catalog_ids(args.all_source_catalog_file))
+            source_provenance["foreignProviderGuides"] = foreign_guides
+            print("Withheld provider guides that belong to another channel: "
+                  + json_compact(foreign_guides), flush=True)
             rows, channel_group_stats = apply_channel_groups(
                 rows, connection, catalog_ids=read_guide_catalog_ids(args.all_source_catalog_file),
                 now_epoch=generated_at,
