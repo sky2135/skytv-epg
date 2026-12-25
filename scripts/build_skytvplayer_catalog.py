@@ -32,6 +32,7 @@ from vod_tmdb import (TmdbClient, _date as tmdb_date, _effective_title_and_year,
                       poster_identity, unmatched_passthrough_fingerprint)
 from vod_series import enrich_series
 from vod_series_language import classify_series_language
+from vod_versions import copy_order, each_work_once
 from category_language import CategoryLanguage, ProviderLanguageProfile
 from series_original_language import EnglishOriginals
 from shared_pictures import SharedPictures, share_artwork
@@ -50,7 +51,10 @@ SERIES_METADATA_FIELDS = {
 MAX_SHARD_RECORDS = 500
 MAX_SHARD_BYTES = 512 * 1024
 MAX_JSON_BYTES = 64 * 1024 * 1024
+# Apps refuse a Home row that holds more than this.
 HOME_ROW_LIMIT = 20
+HOME_FEATURED_ITEMS = 12
+HOME_LANGUAGE_ITEMS = 12
 HOME_SERVICE_ROWS = 10
 HOME_SERVICE_ITEMS = 12
 NEW_SERIES_WINDOW_DAYS = 30
@@ -610,6 +614,8 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
             item["genre"], item["genres"] = genre, genres
         item["adult"] = True if item["adult"] is True or metadata.get("adult") is True else (
             item["adult"] if item["adult"] is not None else metadata.get("adult"))
+        if item["adult"] is False and not (verified_external or correction or item["category"]["name"]):
+            item["adult"] = None  # In no category and never identified: a provider's "not adult" on everything proves nothing.
         for name in ("posterUrl", "backdropUrl"):
             item["artwork"][name] = metadata.get(name) or item["artwork"][name]
         next_state = {"firstSeenAt": item["firstSeenAt"], "addedAt": item["addedAt"]}
@@ -998,29 +1004,33 @@ def make_home(server_id: str, movies: list[dict], series: list[dict],
         return [item for item in items if item["adult"] is False
                 and ("providerSeriesId" not in item or is_home_series(item))]
     def recent(items, key):
-        return sorted([item for item in proven(items) if item.get(key) and recent_cutoff <= item[key] <= now],
-                      key=lambda item: (item[key], item["contentId"]), reverse=True)
-    def updated(items):
-        """Shows whose provider entry changed lately: new episodes were added."""
-        return sorted([item for item in safe(items) if item.get("providerLastModified")
-                       and recent_cutoff <= item["providerLastModified"] <= now],
-                      key=lambda item: (item["providerLastModified"], item["contentId"]), reverse=True)
+        """Newest first. The copy that is new stands for its work."""
+        return each_work_once(sorted([item for item in items if item.get(key) and recent_cutoff <= item[key] <= now],
+                                     key=lambda item: (item[key], item["contentId"]), reverse=True))
+    def popular(items):
+        return sorted(items, key=lambda item: (-(item.get("popularity") or 0), item["contentId"]))
     def trending(items, kind):
         ranks = trends.get(kind, {})
         return sorted([item for item in safe(items) if item.get("tmdbId") in ranks],
                       key=lambda item: (ranks[item["tmdbId"]], item["contentId"]))
     selected: dict[str, dict] = {}
-    def row(row_id, title, items=(), source="catalog", **extra):
-        items = list(items)[:HOME_ROW_LIMIT]
+    def row(row_id, title, items=(), source="catalog", limit=HOME_ROW_LIMIT, **extra):
+        items = each_work_once(items, lambda item: copy_order(item, extra.get("language")))[:limit]
         for item in items:
             selected[item["contentId"]] = home_preview(item)
         return {"id": row_id, "title": title, "source": source,
                 "itemIds": [item["contentId"] for item in items], **extra}
-    def by_language(items, prefix):
-        languages = sorted({code for item in safe(items) for code in item["languages"] if code not in {"und", "mul"}})
-        return {code: row(f"{prefix}_{code}", code,
-                          [item for item in items if code in item["languages"]][:12], language=code)
-                for code in languages}
+    def by_language(items, prefix, dubbed_last=False):
+        members: dict[str, list] = {}
+        for item in items:
+            for code in item["languages"]:
+                if code not in {"und", "mul"}:
+                    members.setdefault(code, []).append(item)
+        if dubbed_last:  # The order of the apps' own language rows.
+            for code, titles in members.items():
+                titles.sort(key=lambda item: item.get("originalLanguage") not in (None, code))
+        return {code: row(f"{prefix}_{code}", code, members[code], limit=HOME_LANGUAGE_ITEMS, language=code)
+                for code in sorted(members)}
     def by_service(items, prefix):
         """Most-stocked services first; each shelf is ordered by TMDB popularity."""
         members: dict[str, list] = {}
@@ -1029,34 +1039,35 @@ def make_home(server_id: str, movies: list[dict], series: list[dict],
                 members.setdefault(service, []).append(item)
         ranked = sorted(members, key=lambda service: (-len(members[service]), service))[:HOME_SERVICE_ROWS]
         return [row(f"{prefix}_{service}", SERVICES[service][0],
-                    sorted(members[service], key=lambda item: (-(item.get("popularity") or 0), item["contentId"]))[:HOME_SERVICE_ITEMS],
+                    popular(members[service]), limit=HOME_SERVICE_ITEMS,
                     service=service, serviceKind=SERVICES[service][1], titleCount=len(members[service]))
                 for service in ranked]
     movie_trending = trending(movies, "movie")
     tv_trending = trending(series, "series")
     featured = sorted([item for item in safe(movies) if item["artwork"].get("backdropUrl")],
-                      key=lambda item: (-(item.get("popularity") or 0), -(item.get("rating") or 0), item["contentId"]))[:12]
-    movie_rows = [row("featured", "Featured", featured),
+                      key=lambda item: (-(item.get("popularity") or 0), -(item.get("rating") or 0), item["contentId"]))
+    movie_rows = [row("featured", "Featured", featured, limit=HOME_FEATURED_ITEMS),
                   row("continueWatching", "Continue Watching", source="local"),
                   row("trendingInYourLanguages", "Trending in Your Languages", movie_trending,
                       byLanguage=by_language(movie_trending, "trending")),
-                  row("newlyAdded", "Newly Added", recent(movies, "addedAt")),
-                  row("languages", "Languages", rows=list(by_language(safe(movies), "language").values())),
+                  row("newlyAdded", "Newly Added", recent(proven(movies), "addedAt")),
+                  row("languages", "Languages", rows=list(by_language(popular(safe(movies)), "language", dubbed_last=True).values())),
                   # Inserted after the existing rows so earlier positions are unchanged.
                   row("services", "Streaming Services", rows=by_service(movies, "service")),
                   row("browseAll", "Browse All", dataset="vod-movies")]
     series_rows = [row("upNext", "Up Next", source="local"),
-                   row("newEpisodes", "New Episodes", recent(series, "latestEpisodeAddedAt")),
+                   row("newEpisodes", "New Episodes", recent(proven(series), "latestEpisodeAddedAt")),
                    row("newSeries", "New Series",
                        sorted([item for item in proven(series) if recent_series_release(item, now)],
                               key=lambda item: (item["releaseDate"], item["contentId"]), reverse=True),
                        dateField="releaseDate", windowDays=NEW_SERIES_WINDOW_DAYS,
                        availabilityEvidence="provider_episode_inventory"),
                    row("trendingTv", "Trending TV", tv_trending),
-                   row("languages", "Languages", rows=list(by_language(safe(series), "language").values())),
+                   row("languages", "Languages", rows=list(by_language(popular(safe(series)), "language", dubbed_last=True).values())),
                    row("services", "Streaming Services", rows=by_service(series, "service")),
                    # Inserted after the existing rows so earlier positions are unchanged.
-                   row("recentlyUpdated", "Recently Added", updated(series), dateField="providerLastModified"),
+                   # Shows whose provider entry changed lately: new episodes were added.
+                   row("recentlyUpdated", "Recently Added", recent(safe(series), "providerLastModified"), dateField="providerLastModified"),
                    row("browseAll", "Browse All", dataset="vod-series")]
     return {"schemaVersion": 1, "serverId": server_id, "generatedAt": now,
             "movieRows": movie_rows, "seriesRows": series_rows, "items": selected,

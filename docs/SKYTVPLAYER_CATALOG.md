@@ -103,7 +103,9 @@ playback URL with the prefixed `contentId`.
 ## Metadata and episode coverage
 
 Provider facts remain available when external enrichment has no confident
-match. Unknown adult status stays `null`. Unknown language stays `und`.
+match. Unknown adult status stays `null`. A title in no category that nobody
+could identify is unknown too: some providers mark everything as not adult.
+Unknown language stays `und`.
 Original language and provider edition classification remain separate facts.
 A market tag or market name in a category, or a title code a provider uses on
 most titles, is language evidence (see "Provider language conventions" below).
@@ -489,7 +491,15 @@ The `home` artifact contains `movieRows`, `seriesRows`, and preview records in
 other large detail fields. Fetch full shards lazily for browsing, search, and
 selected-show details. The compressed home artifact is bounded to 512 KiB;
 each shelf keeps up to 20 candidates. Every known safe language has a group,
-with up to 12 candidates per language group. Featured has up to 12 candidates.
+with up to 12 candidates per language group: the best known works made in it,
+then dubbed ones. Featured has up to 12 candidates.
+
+A shelf names every work once (same `tmdbId`), so 4K, dubbed and cinema copies
+don't fill it with one film. In a shelf by date the newest copy stands for the
+work. Elsewhere it is the copy in the shelf's language, or in the work's own
+language, with the best picture, and a cinema recording only when there is
+nothing else (`scripts/vod_versions.py`).
+
 These are previews: a missing title or language in Home does not mean it is
 absent from the full catalog. Load additional verified catalog data when a
 selected language or Browse All needs it.
