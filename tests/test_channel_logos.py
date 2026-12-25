@@ -82,8 +82,8 @@ class RegistryBrandTests(unittest.TestCase):
         return logos.RegistryLogoIndex(registry, [
             {"channel": channel[0], "feed": None, "in_use": True, "url": f"https://logos.test/{channel[0]}.png"} for channel in channels])
 
-    def brand(self, index, name, countries):
-        found = index.brand(name, countries)
+    def brand(self, index, name, countries, *home):
+        found = index.brand(name, countries, home)
         return found and found[0]
 
     def test_one_company_in_two_countries_makes_a_brand(self):
@@ -106,6 +106,20 @@ class RegistryBrandTests(unittest.TestCase):
                            ("ATV.de", "ATV", ["ProSieben"], None, []), ("ATV.ru", "ATV", ["ATV Media"], None, []))
         self.assertIsNone(self.brand(index, "utv", 7))
         self.assertIsNone(self.brand(index, "atv", 12))
+
+    def test_a_numbered_channel_is_a_brand_only_if_its_brand_is_one(self):
+        index = self.index(
+            ("FoxSports.br", "Fox Sports", ["Disney"], None, []), ("FoxSports.nl", "Fox Sports", ["Eredivisie"], None, []),
+            ("FoxSports2.us", "Fox Sports 2", ["Fox Sports Media"], None, []),
+            ("HBO.us", "HBO", ["Warner"], None, []), ("HBO.pl", "HBO", ["Warner"], None, []), ("HBO3.pl", "HBO 3", ["Warner"], None, []))
+        self.assertIsNone(self.brand(index, "fox sports 2", 6))
+        self.assertEqual(self.brand(index, "hbo 3", 6), "HBO3.pl")
+
+    def test_a_logo_from_the_same_part_of_the_world_comes_first(self):
+        index = self.index(*((f"TravelChannel.{country}", "Travel Channel", ["Warner"], None, []) for country in ("us", "pl", "in")))
+        self.assertEqual(self.brand(index, "travel channel", 9, "DE"), "TravelChannel.pl")
+        self.assertEqual(self.brand(index, "travel channel", 9, "CA"), "TravelChannel.us")
+        self.assertEqual(self.brand(index, "travel channel", 9, "BR"), "TravelChannel.us")
 
     def test_the_only_known_owner_or_a_name_that_very_many_countries_have(self):
         index = self.index(

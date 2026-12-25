@@ -231,7 +231,7 @@ class RegistryLogoIndex:
         url = self.by_channel.get(record.channel_id) if record else None
         return (record.channel_id, url) if url else None
 
-    def brand(self, name: str, countries: int) -> tuple[str, str] | None:
+    def brand(self, name: str, countries: int, home: Iterable[str] = ()) -> tuple[str, str] | None:
         """The logo of a channel that this many countries have under one name, such as Animal Planet.
 
         The name alone proves nothing: UTV is another company's channel in every
@@ -239,10 +239,14 @@ class RegistryLogoIndex:
         countries, and others no more of them, or no second company may be known.
         Where the owners differ, as with National Geographic, and at least eight
         countries have the name, the American or British channel's logo is the
-        brand's.
+        brand's. ``home`` is the channel's own country: a logo from its part of
+        the world comes first.
         """
-        from channel_metadata_enrichment import normalize_name
+        from channel_metadata_enrichment import COUNTRY_REGIONS, normalize_name
         wanted = normalize_name(name)
+        plain = re.sub(r"\s+\d+$", "", name)
+        if plain != name and self.registry.by_name.get(normalize_name(plain)) and not self.brand(plain, countries):
+            return None  # Fox Sports belongs to several companies, so Fox Sports 2 does too
         records = [self.registry.records[channel] for channel in self.registry.by_name.get(wanted, ())
                    if channel in self.by_channel]
         named = [record for record in records if normalize_name(record.name) == wanted] or records
@@ -260,7 +264,9 @@ class RegistryLogoIndex:
                 family = named if owners or countries >= 8 else []
         if not family:
             return None
-        best = min(family, key=lambda record: (("US", "GB", record.country).index(record.country), record.channel_id))
+        near = {COUNTRY_REGIONS.get(country) for country in home}
+        best = min(family, key=lambda record: (
+            COUNTRY_REGIONS.get(record.country) not in near, ("US", "GB", record.country).index(record.country), record.channel_id))
         return best.channel_id, self.by_channel[best.channel_id]
 
 

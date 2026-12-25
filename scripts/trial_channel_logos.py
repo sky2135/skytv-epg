@@ -45,6 +45,13 @@ def main():
         and (hit := own_name_logo(names[key], {}, {}, registry, many.get(names[key].name, 0))) and "the same name in" in hit[0])
     for (name, countries, note), rows in brands.most_common():
         print("WIDE", json.dumps([name, countries, rows, note], ensure_ascii=False))
+    random.seed(23)
+    chosen = sorted(key for key in missing if key in names and names[key].name in many)
+    for key in random.sample(chosen, min(500, len(chosen))):
+        hit = own_name_logo(names[key], {}, {}, registry, many[names[key].name])
+        if hit and "the same name in" in hit[0]:
+            print("BRANDROW", json.dumps([key[0], missing[key]["channelName"], missing[key]["providerCategory"], names[key].name,
+                                           hit[0].split("iptv-org: ")[1].split(",")[0]], ensure_ascii=False))
     left = collections.Counter(names[key].name for key in missing if key in names and names[key].name in many
                                and not own_name_logo(names[key], {}, {}, registry, many[names[key].name]))
     print("LEFT", json.dumps(left.most_common(80), ensure_ascii=False))
