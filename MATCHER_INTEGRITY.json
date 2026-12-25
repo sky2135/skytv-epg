@@ -12,7 +12,7 @@
   "iconLayerSha256": "c42f1e651603d4cf57fbb5520995bb01f55d2139bc174d311abfbb52052bc285",
   "productionRunnerSha256": "56dbadde8360bd177adfebcbcbe4fecd80044b8c9d6dded3bb06ef9da4a49ea3",
   "legacyProductionRunnerSha256": "56dbadde8360bd177adfebcbcbe4fecd80044b8c9d6dded3bb06ef9da4a49ea3",
-  "streamingRunnerSha256": "ffbe490ced76049ebc2be887899e119fc0a2ed98764ebc3a7c524ee1333f028b",
+  "streamingRunnerSha256": "c13ad072875a78ac97eb810a4452e7096636fc9deeae8f61223098e518cbd3e2",
   "providerEventSlotsSha256": "bfe8716f5a103ed77d08d0f4b0597c0b22217e6c62d66760abf8400bd421f5c8",
   "iconOverrideGeneratorSha256": "b5265cdf2e289ff4561ae10a49437702ad9469e1096a565d7f95810eed9e27cf",
   "brandLogoCatalogSha256": "6db26647eb234a13795a6432c6ec36605f60441c8c203b2de6d53a920c1ea833",
@@ -66,7 +66,7 @@
   "tvmazeProgrammeFillSha256": "138347fde69d7aff5a19b974384987df0725051b09567af8f781796b273a2fc1",
   "liveEnrichmentAuditSha256": "57679d496c58470729d081b43ad77e8d66a2b8712212c839070ad1d347fae6fe",
   "vodCatalogBuilderSha256": "6fb9e696f50578b973aadae79aa20328338045dbf2b5a43aaba9198d0a00d9fd",
-  "appCatalogBuilderSha256": "2b867581463de7ad6386fd05f5603a12d7b96877f3041c27bc1b7755fc088aae",
+  "appCatalogBuilderSha256": "f6963e38f0822007e3fadd34f6ea646ecccb6c041270ae02d4cf30cbed375005",
   "vodTmdbSha256": "5de15dee77f58edf554b44ab5256973b1d0eca91fce656a72ab474022980c137",
   "vodReviewedCorrectionsSha256": "ac77c54fff1893a35cc1744ff6b3f44bf6bb786d348f54cb488f707663f57234",
   "vodReviewedFactsSha256": "a7359507a5c0767997b5a00a3945bb3bf24e44d8524f7ddbb3b44f11d4f52def",
@@ -88,8 +88,8 @@
   "publicationSnapshotsSha256": "4c60084accb1441a81cd9acba0b680b5b18e9965c5aa3740bb5791a52fdafdb5",
   "componentArtifactsSha256": "6363807ce396ac6981fa56bb7bfe9edd47df3587e3eace6ada60c3d3c8c03b34",
   "publicSecretScannerSha256": "1f7edf7aeca61475072f5e4860abf2d18f6f3d5be72b98cac852de42d317331d",
-  "publicationChecksSha256": "1c641ce6d42d7b76d61f4561da470484d03a260392e73fe18e5348f72bcbf9c5",
-  "vodWorkflowSha256": "f5ca681cad653a2f2581bffdb76da5d732fdddb826625ed9778603bf10f252f0",
+  "publicationChecksSha256": "e15fd7b053be76a43992e18922da6a993e915febeceb94a5ac1f8bd383f1209a",
+  "vodWorkflowSha256": "3d664eb8c33c7c8d973c051dda171748cf783d74304951ea4ab32602a7c3ee08",
   "componentPublisherWorkflowSha256": "6cdf2e3512ef1353052f55d1606bec04916926f31598417fcb3da9a6a21f927b",
   "vodPosterIndexSha256": "ff83ee6219a1683422027f385f39e0985af6ebc4a6806c11861b308bb7c54040",
   "vodIdentityCoverageAuditSha256": "d858304d8d83256153abe49a3b9cbbb7708e3dffc1752c3c40e54e54a57ad825",
@@ -122,5 +122,6 @@
   "liveGenreEvidenceSha256": "bb29bb2131ab2c1b291f282ca4e88d5a119d572efc5a3db047ee9dbbbb0ee874",
   "vodServicesSha256": "3ee4a676c44d7f20f3cffba777ede10048401850951bb4df97fcc78255c17f5a",
   "categoryLanguageSha256": "1739d8e93b5b44ce604ec1c57e7f345b3ce01bad5828cec6b141cc8d5b117b9d",
-  "providerListProfileSha256": "42f9b8fb86e0b5b4f4a4874fbdf025939d1645002e1efc1589aa5117d511ca1a"
+  "providerListProfileSha256": "42f9b8fb86e0b5b4f4a4874fbdf025939d1645002e1efc1589aa5117d511ca1a",
+  "sourceClockSha256": "dba46749fda04d49b1e236f8ed5bac30960c43b6758f5fb3a06eb52543fd73d9"
 }

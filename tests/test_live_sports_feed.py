@@ -95,6 +95,36 @@ class MatchupParsingTests(unittest.TestCase):
             feed.parse_matchup("Finais - Dushanbe, Tajiquistão", allow_dash=True)
         )
 
+    def test_brackets_inside_brackets_are_left_out(self) -> None:
+        self.assertEqual(
+            feed.parse_matchup("Basketball: Spurs vs. Knicks (Spurs vs. Knicks (Main Feed))")[:2],
+            ("Spurs", "Knicks"),
+        )
+
+    def test_same_teams(self) -> None:
+        for first, second in (
+            (("San Antonio", "New York"), ("Spurs", "Knicks")),
+            (("Philadelphia", "LA Lakers"), ("Lakers", "76ers")),
+        ):
+            self.assertFalse(feed.same_teams(first, second))
+        for first, second in (
+            (("San Antonio", "New York"), ("New York Knicks", "San Antonio Spurs")),
+            (("Spurs", "Knicks"), ("New York Knicks", "San Antonio Spurs")),
+            (("Spurs", "Everton"), ("Everton", "Tottenham Hotspur")),
+            (("Philadelphia", "LA Lakers"), ("Los Angeles Lakers", "Philadelphia 76ers")),
+            (("NY Knicks", "Miami"), ("New York Knicks", "Miami Heat")),
+        ):
+            with self.subTest(first=first, second=second):
+                self.assertTrue(feed.same_teams(first, second))
+                self.assertTrue(feed.team_words(*first) & feed.team_words(*second))
+
+    def test_listed_teams_leaves_shows_out(self) -> None:
+        self.assertEqual(feed.listed_teams("Live EFL Cup", "Fleetwood v Everton"), ("Fleetwood", "Everton"))
+        self.assertEqual(feed.listed_teams("Denver Broncos @ Las Vegas Raiders", "NFL"),
+                         ("Denver Broncos", "Las Vegas Raiders"))
+        self.assertIsNone(feed.listed_teams("Arsenal v Chelsea Highlights"))
+        self.assertIsNone(feed.listed_teams("Al Hassad"))
+
     def test_multi_game_hub_needs_a_featured_game(self) -> None:
         self.assertIsNone(feed.parse_matchup("NHL: DET vs. PHI • SEA vs. PIT"))
         home, away, context = feed.parse_matchup("NHL: ANA vs. MIN • CAR vs. COL (ANA vs. MIN )")
@@ -285,6 +315,75 @@ class FeedBuildTests(unittest.TestCase):
         first = self._feed([one])["events"][0]["id"]
         self.assertEqual(first, self._feed([two])["events"][0]["id"])
         self.assertRegex(first, r"^ev_[0-9a-f]{20}$")
+
+
+    def test_same_title_at_another_time_is_another_game(self) -> None:
+        candidates = [
+            classify(programme("Live: NBA Basketball", start=NOW + hours * HOUR, minutes=150,
+                               categories=["Basketball"]), ESPN)
+            for hours in (0, 3, 6)
+        ]
+        events = self._feed(candidates)["events"]
+        self.assertEqual([event["start"] for event in events], [NOW, NOW + 3 * HOUR, NOW + 6 * HOUR])
+        self.assertEqual(len({event["id"] for event in events}), 3)
+
+    def test_best_supported_of_two_times_is_the_game(self) -> None:
+        def listing(start: int, stream: str) -> feed.Candidate:
+            channel = feed.FeedChannel(stream, f"Sport {stream}", "SPORTS", "sports", ("basketball",), "linear")
+            return classify(programme("New York Knicks vs San Antonio Spurs", start=start, minutes=150), channel)
+
+        # One channel lists the game at a wrong time, before two others.
+        events = self._feed([
+            listing(NOW, "1"), listing(NOW + 3 * HOUR, "2"), listing(NOW + 3 * HOUR, "3"),
+        ])["events"]
+        self.assertEqual([(event["start"], len(event["channels"])) for event in events],
+                         [(NOW + 3 * HOUR, 2)])
+
+
+class SportOfTeamsTests(unittest.TestCase):
+    """Names of two teams say nothing about the sport; another listing may."""
+
+    BEIN_TENNIS = feed.FeedChannel("701", "beIN Sport English 1 4k", "SPORTS | TENNIS", "sports", ("tennis",), "linear")
+    BEIN = feed.FeedChannel("702", "beIN SPORTS 1", "SPORTS | BEIN", "sports", (), "linear")
+
+    def _sports(self, *listings) -> list[str]:
+        return [candidate.sport for candidate in feed.settle_sports(listings)]
+
+    def _named(self, title: str, category: str, start: int = NOW) -> feed.Candidate:
+        return classify(programme(title, start=start, minutes=150, categories=[category]), ESPN)
+
+    def test_listing_at_the_same_time_names_the_sport(self) -> None:
+        game = programme("Oklahoma City vs Minnesota", minutes=150, start=NOW)
+        named = self._named("Oklahoma City Thunder vs Minnesota Timberwolves", "Basketball")
+        self.assertEqual(
+            self._sports(classify(game, self.BEIN_TENNIS), classify(game, self.BEIN), named),
+            ["basketball"] * 3,
+        )
+        # Without that listing only the channel is left.
+        self.assertEqual(
+            self._sports(classify(game, self.BEIN_TENNIS), classify(game, self.BEIN)),
+            ["tennis", "other"],
+        )
+
+    def test_listing_at_another_time_only_removes_a_wrong_sport(self) -> None:
+        repeat = programme("Oklahoma City vs Minnesota", minutes=150, start=NOW + 9 * HOUR)
+        named = self._named("Oklahoma City Thunder vs Minnesota Timberwolves", "Basketball")
+        self.assertEqual(
+            self._sports(classify(repeat, self.BEIN_TENNIS), classify(repeat, self.BEIN), named)[:2],
+            ["other", "other"],
+        )
+
+    def test_disagreeing_listings_leave_the_sport_open(self) -> None:
+        game = programme("Arsenal vs Chelsea", minutes=120, start=NOW)
+        soccer = self._named("Arsenal vs Chelsea", "Soccer")
+        cricket = self._named("Arsenal vs Chelsea", "Cricket")
+        self.assertEqual(self._sports(classify(game, self.BEIN_TENNIS), soccer, cricket)[0], "other")
+
+    def test_named_sport_is_never_changed(self) -> None:
+        self.assertEqual(
+            self._sports(self._named("Arsenal vs Chelsea", "Basketball"), self._named("Arsenal vs Chelsea", "Soccer")),
+            ["basketball", "soccer"],
+        )
 
 
 class PublicationTests(unittest.TestCase):
