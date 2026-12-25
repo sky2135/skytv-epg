@@ -236,30 +236,31 @@ class RegistryLogoIndex:
 
         The name alone proves nothing: UTV is another company's channel in every
         country. So one company must own the channels of that name in two
-        countries, or no second company may be known. Where the owners differ,
-        as with National Geographic, and at least eight countries have the name,
-        the American or British channel's logo is the brand's.
+        countries, and others no more of them, or no second company may be known.
+        Where the owners differ, as with National Geographic, and at least eight
+        countries have the name, the American or British channel's logo is the
+        brand's.
         """
         from channel_metadata_enrichment import normalize_name
         wanted = normalize_name(name)
         records = [self.registry.records[channel] for channel in self.registry.by_name.get(wanted, ())
                    if channel in self.by_channel]
+        named = [record for record in records if normalize_name(record.name) == wanted] or records
         homes: dict[str, set[str]] = defaultdict(set)
         for record in records:
             for company in record.companies:
                 homes[company].add(record.country)
-        family = [record for record in records if any(len(homes[company]) > 1 for company in record.companies)]
-        if not family:
-            family = [record for record in records if normalize_name(record.name) == wanted] or records
-            owners = {record.companies for record in family if record.companies}
-            if len(owners) > 1:
-                family = [record for record in family if countries >= 8 and record.country in {"US", "GB"}]
-            elif not owners and countries < 8:
-                return None
+        family = [record for record in named if any(len(homes[company]) > 1 for company in record.companies)]
+        others = [record for record in named if record.companies and record not in family]
+        if len(family) < max(1, len(others)):
+            owners = {record.companies for record in others}
+            if len(family) + len(owners) > 1:
+                family = [record for record in named if countries >= 8 and record.country in {"US", "GB"}]
+            else:
+                family = named if owners or countries >= 8 else []
         if not family:
             return None
-        best = min(family, key=lambda record: (
-            normalize_name(record.name) != wanted, ("US", "GB", record.country).index(record.country), record.channel_id))
+        best = min(family, key=lambda record: (("US", "GB", record.country).index(record.country), record.channel_id))
         return best.channel_id, self.by_channel[best.channel_id]
 
 
