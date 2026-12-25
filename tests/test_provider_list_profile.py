@@ -173,10 +173,12 @@ class BuilderLaneTests(unittest.TestCase):
             ("IN: NDTV 24x7", "INDIAN NEWS", "AUTO_DUMMY", "24.7.Dummy.us"),
             ("24/7: Friends", "INDIA 24X7", "AUTO_DUMMY", "24.7.Dummy.us"),
             ("PL: Eleven Sports 1", "PL | PPV EVENTS", *placeholder),
+            ("PL: Eleven Sports 1", "POLAND (LIVE EVENT ONLY)", *placeholder),
         ))
         self.assertEqual([row.epg_id for row in output], [
-            "NFL-NewYorkJets.us", "Eleven.Sports.1.pl", "NDTV.24x7.in", "24.7.Dummy.us", "PPV.EVENTS.Dummy.us"])
-        self.assertEqual(stats["connectedRows"], 3)
+            "NFL-NewYorkJets.us", "Eleven.Sports.1.pl", "NDTV.24x7.in", "24.7.Dummy.us", "PPV.EVENTS.Dummy.us",
+            "Eleven.Sports.1.pl"])
+        self.assertEqual(stats["connectedRows"], 4)
 
 
 class NewProviderTests(unittest.TestCase):

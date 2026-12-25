@@ -26,8 +26,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 try:
-    from . import shortened_names
+    from . import broadcaster_listing, shortened_names
 except ImportError:  # run as a script
+    import broadcaster_listing
     import shortened_names
 
 METHOD = "learned-list-same-country-whole-name"
@@ -283,12 +284,17 @@ class GuideCatalog:
     sizes: Counter[str] = field(default_factory=Counter)
     # Every name, short and general ones too, word by word: see shortened().
     spelled: dict[str, dict[tuple[str, ...], set[str]]] = field(default_factory=dict)
+    # beIN's own listing, and the countries in which it has other channels.
+    broadcaster: dict[broadcaster_listing.Channel, tuple[str, ...]] = field(default_factory=dict)
+    broadcaster_elsewhere: frozenset[str] = frozenset()
     _shortened: dict[tuple[str, tuple[str, ...], int], frozenset[str]] = field(default_factory=dict, repr=False)
     _brands: dict[str, frozenset[str]] = field(default_factory=dict, repr=False)
 
     @classmethod
     def from_ids(cls, epg_ids: Iterable[str]) -> "GuideCatalog":
         catalog = cls()
+        epg_ids = tuple(epg_ids)
+        catalog.broadcaster = broadcaster_listing.index(epg_ids)
         parsed_ids = []
         spelled = []
         for epg_id in epg_ids:
@@ -323,6 +329,9 @@ class GuideCatalog:
             for name in names:
                 catalog.exact.setdefault("".join(name), {}).setdefault(market, set()).add(epg_id)
                 catalog.loose.setdefault(_loose(name), {}).setdefault(market, set()).add(epg_id)
+        catalog.broadcaster_elsewhere = frozenset(
+            market for _, market, words in parsed_ids
+            if words[0].startswith(broadcaster_listing.BRAND) and market != broadcaster_listing.HOME)
         for epg_id, market, words in spelled:
             names = catalog.spelled.setdefault(market, {})
             names.setdefault(shortened_names.tokens(words), set()).add(epg_id)
@@ -894,7 +903,9 @@ class ListProfile:
             for words in dict.fromkeys((reading.joined, reading.words)):
                 if found := self.catalog.shortened(markets[0], words):
                     return tuple(sorted(found, key=lambda epg_id: _variant_order(epg_id, reading)))
-        return ()
+        return broadcaster_listing.guides(
+            reading.joined or reading.words, reading.markets, self.catalog.broadcaster,
+            elsewhere=self.catalog.broadcaster_elsewhere)
 
 
 def profiles_by_server(
