@@ -296,6 +296,20 @@ class GitHubTests(unittest.TestCase):
         rows.clear()
         self.assertIsNone(self.github(answer).newest_site())
 
+    def test_the_release_waits_for_the_refresh_that_asked_for_it(self):
+        asked, states = [], ["in_progress", "in_progress", "completed"]
+
+        def answer(method, url, _options):
+            asked.append(f"{method} {url}")
+            return Answer(200, {"status": states.pop(0) if len(states) > 1 else states[0]})
+        self.github(answer).wait_for(42)
+        self.assertEqual(asked, ["GET https://api/actions/runs/42"] * 3)
+        states[:] = ["in_progress"]
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            self.github(answer).wait_for(42)
+        self.assertEqual(len(asked), 33)
+        self.assertIn("::warning::", said.getvalue())
+
     def test_an_upload_that_broke_off_is_removed_and_sent_again(self):
         with tempfile.TemporaryDirectory() as temporary:
             file = Path(temporary) / "a.pack"
@@ -337,6 +351,19 @@ class WorkflowTests(unittest.TestCase):
                   for name in ("main.yml", "vod.yml")]
         self.assertEqual(json.loads(f"[{follows}]"), titles)
         self.assertEqual(release.PUBLISHERS, {".github/workflows/main.yml", ".github/workflows/vod.yml"})
+
+    def test_a_refresh_that_github_itself_started_asks_for_the_release(self):
+        """No workflow follows such a run. On 25 Dec 2026 the apps kept an older guide for 38 minutes that way."""
+        folder = ROOT / ".github/workflows"
+        job = (folder / "main.yml").read_text(encoding="utf-8").split("\n  release:\n")[1]
+        for line in ("needs: publish", "if: github.actor == 'github-actions[bot]'", "continue-on-error: true"):
+            self.assertIn(f"\n    {line}\n", job)
+        self.assertIn("/workflows/app-release.yml/dispatches", job)
+        self.assertIn('-f "inputs[after]=$GITHUB_RUN_ID"', job)
+        copy = (folder / "app-release.yml").read_text(encoding="utf-8")
+        self.assertIn("\n    inputs:\n      after:\n", copy)
+        self.assertIn("AFTER: ${{ inputs.after }}", copy)
+        self.assertIn('${AFTER:+--after "$AFTER"}', copy)
 
 
 if __name__ == "__main__":

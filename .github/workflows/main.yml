@@ -1195,3 +1195,25 @@ jobs:
       component: live
       artifact-id: ${{ needs.build.outputs.artifact_id }}
     secrets: inherit
+
+  # GitHub lets no workflow follow a run that its own token started. The move to
+  # another machine and native-epg-recovery.yml start a refresh that way, so such
+  # a refresh asks for the apps' copy itself: docs/APP_RELEASE_FILES.md.
+  release:
+    name: Ask for the apps' copy of the website
+    needs: publish
+    if: github.actor == 'github-actions[bot]'
+    # The guide is online by now. The apps' copy also looks by itself every four hours.
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start app-release.yml
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/app-release.yml/dispatches" \
+            -f ref=main -f "inputs[after]=$GITHUB_RUN_ID"

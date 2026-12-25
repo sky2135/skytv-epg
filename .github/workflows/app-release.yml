@@ -13,6 +13,11 @@ on:
   schedule:
     - cron: "53 */4 * * *"
   workflow_dispatch:
+    inputs:
+      after:
+        description: "Leave empty. The guide refresh that asked for this and is about to end"
+        type: string
+        default: ""
 
 # One run at a time. Each takes the newest website, so only the last one has to wait.
 concurrency:
@@ -57,7 +62,10 @@ jobs:
       - name: Bring the release up to the newest website
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python scripts/app_release.py publish --work "$RUNNER_TEMP/app-release" | tee -a "$GITHUB_STEP_SUMMARY"
+          AFTER: ${{ inputs.after }}
+        run: |
+          python scripts/app_release.py publish --work "$RUNNER_TEMP/app-release" ${AFTER:+--after "$AFTER"} \
+            | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
 
       - name: Read the release as an app does and compare it with the website
