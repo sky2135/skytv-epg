@@ -472,6 +472,32 @@ history to GitHub or TMDB. The current Android progress store retains resumable
 items and removes completed entries; true Up Next also needs a bounded
 per-series completion cursor so finishing an episode can advance the series.
 
+## Small title files (`library/`)
+
+Every ordinary list file carries the time of its publish and is cut by position,
+so each publish renames all of them. Released apps check that time, so the files
+stay as they are. `skytvplayer/library/` holds the same titles a second time in a
+form that changes only with the titles:
+
+- Files of at most 200 titles, without a time, with only the facts that the app
+  saves on the device (no episodes). Titles are grouped by category and then by
+  the SHA-256 of their ID, so a new title changes one file.
+- One manifest per server and kind, in the form of the ordinary manifest.
+  `catalogueSha256` is the checksum of the ordinary manifest of the same publish.
+  The app keeps using that checksum as the revision of the catalogue, and still
+  opens episodes from the ordinary files.
+- `index.json` with up to two `generations`, newest first. The files of the
+  publish before stay for a device that is still fetching them.
+
+`scripts/library_files.py` writes them after the closures are retained
+(`vod.yml`) and `check_publication.sh` compares every title with the ordinary
+lists. The feed is optional: snapshots without it stay valid, and an app that
+finds no `library/index.json` reads the ordinary files. Counted on the publishes
+of 23 and 24 December 2026, server 2 changed 33 to 750 titles from one publish
+to the next, which is 2 to 5 MB of these files instead of 42 MB. The full set is
+about 110 MB for three servers. If the movie and show part of the site would grow
+over 540 MiB with it, it is left out.
+
 ## Android loading and cache rules
 
 1. Show the last verified local index and home data immediately. Home must have
