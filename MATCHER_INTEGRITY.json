@@ -66,8 +66,8 @@
   "tvmazeProgrammeFillSha256": "138347fde69d7aff5a19b974384987df0725051b09567af8f781796b273a2fc1",
   "liveEnrichmentAuditSha256": "57679d496c58470729d081b43ad77e8d66a2b8712212c839070ad1d347fae6fe",
   "vodCatalogBuilderSha256": "6fb9e696f50578b973aadae79aa20328338045dbf2b5a43aaba9198d0a00d9fd",
-  "appCatalogBuilderSha256": "fa422b19e7c16cf345a37cfcb78dc47f41b8f4f4e906c430bbf2d596c9956ac4",
-  "vodTmdbSha256": "db25cf5df2df84c9ef857556f1e3300e3eab4cb224bbb23cddc64cac460d0da4",
+  "appCatalogBuilderSha256": "44658dcb7af360735657930ec73a5d148c4d919cd10f6620229b8ea5055f86c6",
+  "vodTmdbSha256": "18d4cfe0daa3e6a4d1fed39abcd38cd9471fe8d8a6c53c1d6dbcade7ef63dfa0",
   "vodReviewedCorrectionsSha256": "ac77c54fff1893a35cc1744ff6b3f44bf6bb786d348f54cb488f707663f57234",
   "vodReviewedFactsSha256": "a7359507a5c0767997b5a00a3945bb3bf24e44d8524f7ddbb3b44f11d4f52def",
   "channelMetadataFactsSha256": "09762eb11b2973dd33c3d5367dbcf25a632b9f7c0e87ff664f108da3586b576e",
@@ -89,7 +89,7 @@
   "componentArtifactsSha256": "6363807ce396ac6981fa56bb7bfe9edd47df3587e3eace6ada60c3d3c8c03b34",
   "publicSecretScannerSha256": "1f7edf7aeca61475072f5e4860abf2d18f6f3d5be72b98cac852de42d317331d",
   "publicationChecksSha256": "f14df675eaf14bb6afb675b2c040bb9925539ed3d537d202a166f4ccf11cabd1",
-  "vodWorkflowSha256": "8e944e9833d0842cfd4fe8e22686a6ae18e7d2ed8a85d3247850b424b4e52d72",
+  "vodWorkflowSha256": "e94a4eec8793c0f90110e06637a55115a4816eb43253925f0779b2c9bc01db1f",
   "componentPublisherWorkflowSha256": "6cdf2e3512ef1353052f55d1606bec04916926f31598417fcb3da9a6a21f927b",
   "vodPosterIndexSha256": "ff83ee6219a1683422027f385f39e0985af6ebc4a6806c11861b308bb7c54040",
   "vodIdentityCoverageAuditSha256": "d858304d8d83256153abe49a3b9cbbb7708e3dffc1752c3c40e54e54a57ad825",
@@ -134,5 +134,6 @@
   "providerGuideOwnerSha256": "0e5b1a9ba809569d8e553c76fbb455e6315ae458ecb20ee7093d0040299e7223",
   "broadcasterListingSha256": "669a79f0891e26fdba5bf2539900ea53b609e204227813960365e582b90fbefe",
   "vodCopiesSha256": "4342faa8b377c6171add17d6b92b0a746874800ee01625f4caa360bd6fc2908f",
+  "vodLastPublishSha256": "810438faec68dd91d00e3763f43143f03e854ef64914a66436ef0bf011016fea",
   "appGuideCheckSha256": "6437d3bd51ac8b20bdc11521b3777b0d3d518206cb3c98e1f48ae6d22f536b8c"
 }

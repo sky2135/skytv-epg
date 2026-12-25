@@ -997,6 +997,7 @@ class TmdbClient:
         self._now = now
         self.stats = {key: 0 for key in ("requests", "cacheHits", "cacheMisses", "staleFallbacks", "matches", "noMatches", "errors", "budgetExhausted", "elapsedBudgetExhausted", "retries", "cacheWriteErrors", "ignoredWithoutArtwork")}
         self.last_match_diagnostic = _match_diagnostic()
+        self.never_looked_up = False  # The last title asked for waits, and nothing is stored under what it is now.
         self.poster_index = shared_index(self.cache_dir)
         seed_collision_file(self.poster_index, self.cache_dir.parent.parent / "enrichment-collisions.json")
         self._poster_cache_state = {}
@@ -1704,6 +1705,7 @@ class TmdbClient:
     def enrich(self, item: Mapping[str, Any], kind: str) -> dict[str, Any]:
         api_kind = self._kind(kind)
         self.last_match_diagnostic = _match_diagnostic()
+        self.never_looked_up = False
         key, identifier, title, year = _enrichment_identity(item, kind)
         provider_identifier = identifier
         source_title, source_year = title, year
@@ -1755,6 +1757,9 @@ class TmdbClient:
                              "originalTitle": _normalized_title(cached["originalTitle"]),
                              "year": (cached["releaseDate"] or "")[:4], "tmdbId": cached["tmdbId"]}
                 self._write_identity_cache(cache_key, result, MISS_TTL, proof)
+            else:
+                # What refuses it here, if anything, was stored for another ID, picture or reading of the name.
+                self.never_looked_up = cached is None and self._read_cache(cache_key)[0] is None
             return result
 
         def no_match(reason: str = "title_mismatch") -> dict[str, Any]:
