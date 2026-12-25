@@ -321,6 +321,7 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('componentArtifactsSha256', 'scripts/component_artifacts.py'),
             ('publicSecretScannerSha256', 'scripts/scan_public_secrets.py'),
             ('publicationChecksSha256', 'scripts/check_publication.sh'),
+            ('appGuideCheckSha256', 'scripts/app_guide_check.py'),
             ('vodWorkflowSha256', '.github/workflows/vod.yml'),
             ('vodEnrichmentWorkflowSha256', '.github/workflows/enrich-vod.yml'),
             ('vodEnrichmentWorkerSha256', 'scripts/enrich_vod_catalog.py'),
