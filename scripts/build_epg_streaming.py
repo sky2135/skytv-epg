@@ -35,7 +35,7 @@ from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
-from functools import lru_cache
+from functools import lru_cache, partial
 from itertools import chain
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Iterator, Mapping, NamedTuple, Sequence
@@ -67,6 +67,7 @@ if __package__:
     from . import guide_repair
     from . import listing_clocks
     from . import provider_guide_owner
+    from . import same_programmes
     from . import borrowed_listings
     from . import west_feeds
 else:
@@ -100,6 +101,7 @@ else:
     import guide_repair
     import listing_clocks
     import provider_guide_owner
+    import same_programmes
     import borrowed_listings
     import west_feeds
 
@@ -5305,6 +5307,34 @@ def apply_guide_repairs(
     return output, dict(result)
 
 
+def _schedule(connection: sqlite3.Connection, source_key: str, channel: str) -> tuple[tuple[Any, ...], ...]:
+    """A stored guide, without its two keys."""
+    return tuple(connection.execute(
+        "SELECT start_epoch, stop_epoch, title, subtitle, description, categories_json, "
+        "quality, details_json FROM programmes WHERE source_key=? AND channel_key=? "
+        "ORDER BY start_epoch, stop_epoch, title", (source_key, channel),
+    ))
+
+
+def _add_programmes(
+    connection: sqlite3.Connection, source_key: str, channel: str, programmes: Iterable[Sequence[Any]],
+) -> None:
+    connection.executemany(
+        "INSERT OR IGNORE INTO programmes VALUES (?,?,?,?,?,?,?,?,?,?)",
+        ((source_key, channel, *programme) for programme in programmes),
+    )
+
+
+def _named_listings(
+    channels: Iterable[tuple[str, str, str]], guide: tuple[str, str], finders: Mapping[str, guide_repair.GuideFinder],
+) -> tuple[str, ...]:
+    """The EPGShare listings that the (server, name, category) of a guide's channels point at."""
+    source_key, channel = guide
+    return tuple(dict.fromkeys(
+        epg_id for server_id, name, category in channels
+        for epg_id in finders[server_id].candidates(name, category, channel, native=source_key != "epgshare01")))
+
+
 def lengthen_short_guides(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
     finders: Mapping[str, guide_repair.GuideFinder], now_epoch: int,
@@ -5329,24 +5359,15 @@ def lengthen_short_guides(
             guides[row.source_key, row.schedule_channel_key][
                 row.server_id, row.channel_name, row.category_name] = None
 
-    @lru_cache(maxsize=None)
-    def schedule(source_key: str, channel: str) -> tuple[tuple[Any, ...], ...]:
-        return tuple(connection.execute(
-            "SELECT start_epoch, stop_epoch, title, subtitle, description, categories_json, "
-            "quality, details_json FROM programmes WHERE source_key=? AND channel_key=? "
-            "ORDER BY start_epoch, stop_epoch, title", (source_key, channel),
-        ))
-
+    schedule = lru_cache(maxsize=None)(partial(_schedule, connection))
     result: dict[str, Counter[str]] = defaultdict(Counter)
     for (source_key, channel), found in guides.items():
         own = schedule(source_key, channel)
         if not own:
             continue
         native = source_key != "epgshare01"
-        candidates = dict.fromkeys(
-            epg_id for server_id, name, category in found
-            for epg_id in finders[server_id].candidates(name, category, channel, native=native))
-        others = [other for epg_id in candidates if (other := schedule("epgshare01", epg_id))]
+        others = [other for epg_id in _named_listings(found, (source_key, channel), finders)
+                  if (other := schedule("epgshare01", epg_id))]
         if not others:
             continue
         counts = result[next(iter(found))[0]]
@@ -5373,12 +5394,80 @@ def lengthen_short_guides(
         later = [programme for programme in guide_lengthening.later_programmes(own, other)
                  if programme[0] < filled]
         if later:
-            connection.executemany(
-                "INSERT OR IGNORE INTO programmes VALUES (?,?,?,?,?,?,?,?,?,?)",
-                ((source_key, channel, *programme) for programme in later),
-            )
+            _add_programmes(connection, source_key, channel, later)
             counts["lengthenedGuides"] += 1
             counts["addedProgrammes"] += len(later)
+    connection.commit()
+    return {server_id: dict(counts) for server_id, counts in result.items()}
+
+
+def lengthen_by_programmes(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
+    finders: Mapping[str, guide_repair.GuideFinder], source_path: Path, listings_path: Path,
+    catalog_ids: Iterable[str], window_start: int, now_epoch: int,
+    maximum_expanded_bytes: int = MAX_SOURCE_EXPANDED_BYTES,
+) -> dict[str, Any]:
+    """Let guides that still end soon go on with a listing under another name.
+
+    ``lengthen_short_guides`` looks where the channel's name points.
+    ``same_programmes`` reads the whole source once more and finds the listings
+    that show the same programmes; the ones this build didn't have yet are
+    written to ``listings_path`` and loaded like the source itself.
+    ``guide_lengthening.twin`` decides. A guide that shows other programmes than
+    the listing with the channel's own name may be another channel's ("WGN" on
+    Wild Earth), so it stays as short as it is.
+    """
+    filled = now_epoch + FILLED_GUIDE_SECONDS
+    channels: dict[tuple[str, str], list[tuple[str, str, str]]] = defaultdict(list)
+    for row in rows:
+        if row.runtime_eligible and not row.uses_local_synthetic:
+            channels[row.source_key, row.schedule_channel_key].append(
+                (row.server_id, row.channel_name, row.category_name))
+    short = {guide: programmes for guide in channels if (programmes := _schedule(connection, *guide))
+             and max(stop for _, stop, *_ in programmes) < filled}
+    if not short:
+        return {}
+    with open_limited_xml(source_path, maximum_expanded_bytes) as stream:
+        found, xmltv = same_programmes.find(short, stream, parse_xmltv_time)
+    wanted = {clean_identifier(epg_id) for epg_ids in found.values() for epg_id in epg_ids}
+    known = {channel for (channel,) in connection.execute(
+        "SELECT channel_key FROM channels WHERE source_key='epgshare01'")}
+    if new := wanted - known:
+        listings_path.parent.mkdir(parents=True, exist_ok=True)
+        listings_path.write_bytes(xmltv)
+        try:
+            ingest_xmltv_source(
+                connection=connection, path=listings_path, source_key="epgshare01", wanted_ids=new,
+                window_start=window_start, maximum_expanded_bytes=maximum_expanded_bytes)
+        except BuildError as exc:  # the guides simply stay as short as they are
+            print(f"WARNING: The listings under another name could not be read: {exc}", flush=True)
+            return {}
+        finally:
+            listings_path.unlink()
+        close_repeated_days(connection, catalog_ids)
+        correct_late_parts(connection)
+
+    result: dict[str, Counter[str]] = defaultdict(Counter)
+    for guide, epg_ids in found.items():
+        own, counts = _schedule(connection, *guide), result[channels[guide][0][0]]
+        listings = {epg_id: _schedule(connection, "epgshare01", epg_id)
+                    for epg_id in map(clean_identifier, epg_ids) if guide != ("epgshare01", epg_id)}
+        counts["comparedGuides"] += 1
+        twin = guide_lengthening.twin(own, listings)
+        if not twin:
+            continue
+        named = [other for epg_id in _named_listings(channels[guide], guide, finders)
+                 if (other := _schedule(connection, "epgshare01", epg_id))]
+        if guide_lengthening.another_channel(own, named):
+            counts["otherProgrammesUnderOwnName"] += 1
+            continue
+        later = guide_lengthening.before_a_break(
+            (programme for programme in guide_lengthening.later_programmes(own, listings[twin])
+             if programme[0] < filled), listing_clocks.BREAK)
+        if later:
+            _add_programmes(connection, *guide, later)
+            counts.update(
+                lengthenedGuides=1, lengthenedChannels=len(channels[guide]), addedProgrammes=len(later))
     connection.commit()
     return {server_id: dict(counts) for server_id, counts in result.items()}
 
@@ -8688,6 +8777,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             lengthened = lengthen_short_guides(rows, connection, finders=finders, now_epoch=generated_at)
             source_provenance["lengthenedGuides"] = lengthened
             print("Made short guides longer: " + json_compact(lengthened), flush=True)
+            by_programmes = lengthen_by_programmes(
+                rows, connection, finders=finders, source_path=all_source_path,
+                listings_path=work_dir / "downloads" / "same_programmes.xml",
+                catalog_ids=read_guide_catalog_ids(args.all_source_catalog_file),
+                window_start=xml_window_start, now_epoch=generated_at,
+                maximum_expanded_bytes=args.max_expanded_bytes,
+            )
+            source_provenance["guidesByProgrammes"] = by_programmes
+            print("Made guides longer with a listing under another name: " + json_compact(by_programmes), flush=True)
             rows, west = connect_west_feeds(rows, connection, finders=finders, now_epoch=generated_at)
             source_provenance["westFeeds"] = west
             print("Gave American West feeds the guide of their hours: " + json_compact(west), flush=True)

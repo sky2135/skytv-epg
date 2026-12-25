@@ -16,12 +16,13 @@ The order in `main()` of `scripts/build_epg_streaming.py`:
 | `drop_borrowed_listings` | takes the programmes off EPGShare listings that show another channel's | [whose programmes a guide shows](PROVIDER_GUIDE_OWNERS.md) |
 | `apply_guide_repairs` | gives a channel its own guide where the present one is empty or another's | `scripts/guide_repair.py` |
 | `lengthen_short_guides` | fills a guide that ends soon up to 36 hours, and moves a provider's guide that stands hours off | `scripts/guide_lengthening.py` |
+| `lengthen_by_programmes` | lets a guide that still ends soon go on with a listing under another name | `scripts/same_programmes.py`, `scripts/guide_lengthening.py` |
 | `connect_west_feeds` | gives an American channel's West feed the guide of its own hours | `scripts/west_feeds.py` |
 | `drop_doubled_programmes` | takes out programmes a guide lists twice | `scripts/doubled_programmes.py` |
 
 The counts stand in the build's source provenance under `listingClocks`,
 `repeatedDays`, `lateListings`, `borrowedListings`, `guideRepairs`,
-`lengthenedGuides`, `westFeeds` and `doubledProgrammes`.
+`lengthenedGuides`, `guidesByProgrammes`, `westFeeds` and `doubledProgrammes`.
 
 ## A guide that is empty
 
@@ -102,6 +103,32 @@ its programmes stand the same number of half hours away, and no other
 difference comes close. That guide is moved first.
 
 If the programmes are different, nothing is added.
+
+### When the listing has another name
+
+A search by name can't know that Canvas is `VRT.CANVAS` in the source, or that
+the channel still sold as Animal Planet is `CTV.Wild`. For the guides that still
+end soon the source is read a second time, as text (`same_programmes`, about a
+quarter of a minute for two gigabytes), and every listing is compared with all
+of them at once. A listing is the same channel (`guide_lengthening.twin`) when
+
+* the two show at least 80% of each other's programmes in the hours both cover,
+  at least five, with at least three different titles. A region shows most of
+  its network's day, so most is not enough;
+* listings that fit equally well also go on alike.
+
+Two things keep a wrong guide from growing. When a listing carries the channel's
+own name and shows something else, the present guide may be another channel's
+(`WGN` on Wild Earth), and it stays short (`otherProgrammesUnderOwnName`). And
+nothing is taken from after a break of half a day, because a listing may go on
+with the wrong day there.
+
+The rule was tried on the providers' guides of 24 December 2026. They were cut
+at 1 AM, and the listing it chose was compared with what the provider itself
+sent for the next twelve hours. Of 1,324 guides with a listing, 1,197 went on
+with the same programmes, 90 with more than half of them and 37 with fewer.
+Those 37 were the same channels too, except for two or three sister stations:
+the listing already had the Christmas programmes.
 
 ## Programmes listed twice
 
