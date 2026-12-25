@@ -65,6 +65,7 @@ if __package__:
     from . import doubled_programmes
     from . import guide_lengthening
     from . import guide_repair
+    from . import harmandir_sahib
     from . import kept_listings
     from . import listing_clocks
     from . import provider_guide_owner
@@ -101,6 +102,7 @@ else:
     import doubled_programmes
     import guide_lengthening
     import guide_repair
+    import harmandir_sahib
     import kept_listings
     import listing_clocks
     import provider_guide_owner
@@ -5755,6 +5757,34 @@ def connect_west_feeds(
     return output, {server_id: dict(sorted(count.items())) for server_id, count in sorted(counts.items())}
 
 
+def connect_harmandir_sahib(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *, window_start: int, window_end: int,
+) -> tuple[list[MappingRow], dict[str, int]]:
+    """Give the channels that show Sri Harmandir Sahib its daily routine, see ``harmandir_sahib``.
+
+    Only a placeholder is replaced. The private Sheet mapping is not changed; this
+    is a build-time projection.
+    """
+    output, counts = list(rows), Counter()
+    for position, row in enumerate(rows):
+        if not (row.uses_local_synthetic and harmandir_sahib.shown_on(shown_channel_name(row))
+                and (_channel_placeholder(row) or _replaceable_guide(row))):
+            continue
+        if row.metadata.genre == "unknown" and not row.metadata.locked:
+            row = live_genre_evidence.with_genre(
+                row, "religion", ["public_timetable"], {}, lambda *_: [], lambda *_: ["sikhism"])
+        output[position] = _on_listing(row, harmandir_sahib.GUIDE_ID, "ALL_SOURCES1", "public-timetable")
+        counts[row.server_id] += 1
+    if counts:
+        connection.execute("INSERT OR REPLACE INTO channels VALUES ('epgshare01', ?, ?, ?, '')",
+                           (harmandir_sahib.GUIDE_ID, harmandir_sahib.GUIDE_ID, harmandir_sahib.NAME))
+        _add_programmes(connection, "epgshare01", harmandir_sahib.GUIDE_ID, (
+            (start, stop, title, "", description, '["Religion"]', 0, "{}")
+            for start, stop, title, description in harmandir_sahib.programmes(window_start, window_end)))
+        connection.commit()
+    return output, dict(sorted(counts.items()))
+
+
 def drop_doubled_programmes(
     rows: Sequence[MappingRow], connection: sqlite3.Connection,
 ) -> dict[str, int]:
@@ -8942,6 +8972,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             rows, shared_link_rows = provider_guide_links.apply_shared_playlist_aliases(rows, provider_links)
             if "providerPlaylistLinks" in source_provenance:
                 source_provenance["providerPlaylistLinks"]["sharedIdRowsBoundToSameSchedule"] += shared_link_rows
+        guide_end = max(app_window_end, generated_at + int(args.synthetic_future_days) * 86400)
+        rows, timetables = connect_harmandir_sahib(
+            rows, connection, window_start=xml_window_start, window_end=guide_end)
+        source_provenance["harmandirSahib"] = timetables
+        print("Gave channels the daily routine of Sri Harmandir Sahib: " + json_compact(timetables), flush=True)
         doubled = drop_doubled_programmes(rows, connection)
         source_provenance["doubledProgrammes"] = doubled
         print("Dropped programmes listed twice: " + json_compact(doubled), flush=True)
@@ -8953,10 +8988,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             connection=connection,
             rows=rows,
             window_start=xml_window_start,
-            window_end=max(
-                app_window_end,
-                generated_at + int(args.synthetic_future_days) * 86400,
-            ),
+            window_end=guide_end,
             block_hours=args.synthetic_block_hours,
             event_window_hours=args.synthetic_event_window_hours,
             reference_epoch=generated_at,
