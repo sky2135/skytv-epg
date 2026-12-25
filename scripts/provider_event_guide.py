@@ -9,7 +9,7 @@ from __future__ import annotations
 import html
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -275,6 +275,7 @@ def _australian_play(text: str, family: str) -> bool:
     return family == "au_espn_play" or bool(re.match(r"^\(\s*AU\s*\)\s+ESPN\s+PLAY\s*\d", text, re.I))
 
 
+_TWO_SIDES = re.compile(r"\w\W*\s(?:vs?\.?|@)\s+\W*\w", re.I)
 # What the exact stamps below leave open and the words of the name may settle.
 _READ_THE_WORDS = frozenset({"missing_datetime", "unknown_timezone", "year_unresolved", "date_outside_window"})
 
@@ -301,6 +302,12 @@ def parse_provider_event(
     text = _normalize(value)
     times = event_name_clock.read_name_times(text)
     if not times:
+        # "WHL 00: Calgary @ Portland - #202" has its slot in front, and all that
+        # "UK: NETFLIX PPV 1 - | 8K EXCLUSIVE" says is which channel it is.
+        name = _clean_name(event_name_clock.event_title(text, []))
+        if exact.timing_status == "unscheduled" and name and (
+                _TWO_SIDES.search(name) or event_name_clock.is_noise(exact.name)):
+            return replace(exact, name=name)
         return exact
     eastern = not _australian_play(text, family) and is_eastern_market(text, category=category, family=family)
     event = event_name_clock.event_time(

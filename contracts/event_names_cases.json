@@ -406,6 +406,22 @@
    "start": "2026-12-27T03:00:00Z",
    "words": "Dec 26 10 PM ET",
    "title": "UFC 310: Pantoja vs Asakura"
+  },
+  {
+   "name": "TH | MonoMax PL 01: Brentford vs Newcastle United (Sat 12:30 UK)",
+   "age": "new",
+   "status": "scheduled",
+   "start": "2026-12-26T12:30:00Z",
+   "words": "Sat 12:30 UK",
+   "title": "Brentford vs Newcastle United"
+  },
+  {
+   "name": "OKTAGON 99: Aras vs. Flores (Sat 18:00 UK)",
+   "age": "new",
+   "status": "scheduled",
+   "start": "2026-12-26T18:00:00Z",
+   "words": "Sat 18:00 UK",
+   "title": "OKTAGON 99: Aras vs. Flores"
   }
  ]
 }
