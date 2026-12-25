@@ -5455,6 +5455,26 @@ def close_repeated_days(
     return counts
 
 
+def correct_late_parts(connection: sqlite3.Connection) -> list[dict[str, object]]:
+    """Move the channels back a day that came out of their listing a day late.
+
+    ``listing_clocks.late_parts`` finds and proves them in every build. Runs
+    after the corrections above, because it takes the other listings at their word.
+    """
+    programmes: dict[str, set[tuple[int, str]]] = defaultdict(set)
+    for channel, start, title in connection.execute(
+        "SELECT channel_key, start_epoch, title FROM programmes WHERE source_key='epgshare01'"
+    ):
+        programmes[channel].add((start, " ".join(title.casefold().split())))
+    for channel in [name for name in programmes if source_clock.source_of(name) in source_clock.WATCHED_SOURCES]:
+        del programmes[channel]
+    late, counts = listing_clocks.late_parts(programmes, dict(connection.execute(
+        "SELECT channel_key, icon_url FROM channels WHERE source_key='epgshare01'")))
+    if late:
+        source_clock.move_programmes(connection, late, -listing_clocks.DAY)
+    return counts
+
+
 def connect_west_feeds(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
     finders: Mapping[str, guide_repair.GuideFinder], now_epoch: int,
@@ -8568,6 +8588,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             repeated_days = close_repeated_days(connection, read_guide_catalog_ids(args.all_source_catalog_file))
             source_provenance["repeatedDays"] = repeated_days
             print("Checked guide listings that print an evening twice: " + json_compact(repeated_days), flush=True)
+            late_parts = correct_late_parts(connection)
+            source_provenance["lateListings"] = late_parts
+            print("Checked guide listings for channels that are a day late: " + json_compact(late_parts), flush=True)
         source_clocks = apply_source_clock_corrections(rows, connection)
         source_provenance["sourceClocks"] = source_clocks
         print("Checked guide source clocks: " + json_compact(source_clocks), flush=True)

@@ -12,6 +12,7 @@ The order in `main()` of `scripts/build_epg_streaming.py`:
 | --- | --- | --- |
 | `correct_listing_clocks` | moves EPGShare listings that stand a fixed number of hours off | [sources at the wrong time](SOURCE_CLOCKS.md) |
 | `close_repeated_days` | takes out an evening that a listing prints twice and moves the rest back a day | [sources at the wrong time](SOURCE_CLOCKS.md) |
+| `correct_late_parts` | moves channels back a day that came out of their listing a day late | the same document |
 | `drop_borrowed_listings` | takes the programmes off EPGShare listings that show another channel's | [whose programmes a guide shows](PROVIDER_GUIDE_OWNERS.md) |
 | `apply_guide_repairs` | gives a channel its own guide where the present one is empty or another's | `scripts/guide_repair.py` |
 | `lengthen_short_guides` | fills a guide that ends soon up to 36 hours, and moves a provider's guide that stands hours off | `scripts/guide_lengthening.py` |
@@ -19,8 +20,8 @@ The order in `main()` of `scripts/build_epg_streaming.py`:
 | `drop_doubled_programmes` | takes out programmes a guide lists twice | `scripts/doubled_programmes.py` |
 
 The counts stand in the build's source provenance under `listingClocks`,
-`borrowedListings`, `guideRepairs`, `lengthenedGuides`, `westFeeds` and
-`doubledProgrammes`.
+`repeatedDays`, `lateListings`, `borrowedListings`, `guideRepairs`,
+`lengthenedGuides`, `westFeeds` and `doubledProgrammes`.
 
 ## A guide that is empty
 
