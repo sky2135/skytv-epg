@@ -24,7 +24,8 @@ stands in its `channelGroup.name`.
   channels go by stream ID and the provider's own name.
 - **Search finds both**, the shown name and the provider's.
 
-TiviMate reads the provider's names and is unchanged.
+TiviMate reads the provider's names and is unchanged. Behind channels of one name
+the app writes their country: [CHANNEL_COUNTRIES.md](CHANNEL_COUNTRIES.md).
 
 ## Rules
 
