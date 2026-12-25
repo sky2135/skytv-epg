@@ -94,6 +94,36 @@ class LibraryFilesTests(unittest.TestCase):
         self.assertEqual({**before, "index.json": None}, {**after, "index.json": None})
         self.assertEqual(json.loads(before["index.json"]), index)
 
+    def test_top_rated_begins_with_what_many_people_like(self):
+        movies = [movie(1, tmdbId="278", rating=8.7, voteCount=30_000),  # An older look at the same film as the next one.
+                  movie(2, tmdbId="278", rating=8.737, voteCount=32_176),
+                  movie(3, tmdbId="77", rating=10.0, voteCount=12),
+                  movie(4, tmdbId="980431", rating=8.901, voteCount=1_525),
+                  movie(5, tmdbId="12", rating=8.0, voteCount=100), movie(6, tmdbId="9", rating=8.0, voteCount=100),
+                  movie(7, tmdbId="5", rating=5.9, voteCount=900),  # These three follow after the list.
+                  movie(8, tmdbId="6", rating=None, voteCount=3), movie(9, rating=9.0, voteCount=500)]
+        self.assertEqual("873:278;872:980431;700:9,3;643:77", library.top_rated(movies))
+        first = self.app("a", FIRST, movies)
+        library.publish(first)
+        self.assertEqual(library.top_rated(movies), self.manifest(first)["topRated"])
+        self.assertEqual("", self.manifest(first, "series")["topRated"])
+        self.assertNotIn("voteCount", self.files(first)[0]["items"][0])
+        # More votes for a film are no reason to fetch its file again.
+        more = copy.deepcopy(movies)
+        more[4]["voteCount"] = 900
+        second = self.app("b", SECOND, more)
+        library.publish(second, first)
+        self.assertEqual(self.names(first), self.names(second))
+        self.assertEqual("873:278;872:980431;780:12;700:9;643:77", self.manifest(second)["topRated"])
+
+    def test_an_order_that_the_catalogue_does_not_give_is_refused_only_in_the_build_that_makes_it(self):
+        directory = self.app("a", FIRST, [movie(1, tmdbId="278", rating=8.737, voteCount=32_176)])
+        library.publish(directory)
+        with mock.patch.object(library, "MIDDLE_VOTES", 500):  # A rule that came after the files.
+            with self.assertRaisesRegex(library.LibraryError, "order of the best rated"):
+                library.validate(directory)
+            library.validate(directory, published=True)
+
     def test_a_later_publish_with_the_same_titles_changes_no_file(self):
         first, second = self.app("a", FIRST), self.app("b", SECOND)
         library.publish(first)

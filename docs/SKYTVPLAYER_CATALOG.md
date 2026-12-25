@@ -718,6 +718,17 @@ the lists on the device:
   `catalogueSha256` is the checksum of the ordinary manifest of the same publish.
   An app keeps using that checksum as the revision of the catalogue, and still
   opens episodes from the ordinary files.
+- `topRated` in that manifest is what the list "Top rated" begins with, best
+  first, as one text: `873:278;872:9,3` stands for 8.73 for the TMDB number 278
+  and 8.72 for 9 and 12 (a number is the step from the one before it). It is a
+  weighted rating, (votes x rating + 100 x 6.0) / (votes + 100), because by the
+  rating alone a film that twelve people gave a 10 stands before all others.
+  Titles rated below 6.0 are not named: they follow by their own `rating`, and
+  titles without one come last. It decides only the order; the stars an app
+  shows are the `rating`. The weights can change without a new app. The numbers
+  are in the manifest because they change every day, and a changed title file is
+  fetched again: they cost a device at most 60 KB a day. Apps up to beta 2.0
+  don't read them.
 
 `index.json` names both manifests in `library` of each server, as `movies` and
 `series`. `library.previous` names those of the publish before; its files stay
