@@ -41,6 +41,8 @@ list: a label is what many different names of the list stand behind.
 | `US (ESPN+ 154) \| NHL: OTT vs. BOS (OTT vs. BOS) (2026-10-05 19:30:40)` | ESPN+ 154: NHL: OTT vs. BOS | a slot, then its event without time stamp and repeats |
 | `##### UK - UNITED KINGDOM #####` | — United Kingdom — | a heading in the list |
 | `TR: TRT BELGESEL HD` | TRT Belgesel | capitals as other names and the guide catalogue write them |
+| `PK \| Ary Digital HD` | ARY Digital | the lists and the guide catalogue vote on one way to write a channel |
+| `PUNJABI-SINGER JAZ DHAMI HD` | Jaz Dhami | in 24/7 categories "Singer" and the like go, and a short word is a word; elsewhere it is an abbreviation |
 
 **Two channels never lose what tells them apart.** Where two channels of one
 category would read the same, each gets back what its provider tells them apart

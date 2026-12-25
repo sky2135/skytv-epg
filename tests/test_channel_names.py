@@ -69,6 +69,26 @@ ONE_LIST = (
     ("24/7: M*A*S*H", "US : 24X7", "M*A*S*H"),
     ("TR: 24 TV HD", "EUROPE | TURKEY", "24 TV"),
     ("GUJ: Gujarat First SD", "GUJARATI | TV", "Gujarat First"),
+    ("HINDI-KADER KHAN MOVIES HD", "Bollywood Movies/Actors HINDI", "Kader Khan Movies"),
+    ("BIGG BOSS 24X7 HINDI HD", "BIGG BOSS 24X7", "Bigg Boss 24x7 Hindi"),
+    ("US: INSP HD", "US | General", "INSP"),
+    ("UK: EURO CINEMA 1 ⱽᴵᴾ ᴿᴬᵂ", "UK | MOVIES", "Euro Cinema 1"),
+    ("US TELEMUNDO (KDEN) PARKER", "US | TELEMUNDO", "Telemundo Parker"),
+    # a short word in a person's or a show's name is a word, in a channel's name an abbreviation
+    ("HINDI-RAJKUMAAR RAO MOVIES HD", "Bollywood Movies/Actors 24/7", "Rajkumaar Rao Movies"),
+    ("24/7: SINGER JAZ DHAMI", "US : 24X7", "Jaz Dhami"),
+    ("24/7: SINGER GURI", "US : 24X7", "Guri"),
+    ("24/7: WEBSERIES THE TEST CASE", "US : 24X7", "The Test Case"),
+    ("24/7: Two Pints Of Lager And A Packet Of Crisps", "US : 24X7", "Two Pints of Lager and a Packet of Crisps"),
+    ("24/7: Narcos: Mexico", "US : 24X7", "Narcos: Mexico"),
+    ("24/7: James Bond - 007", "US : 24X7", "James Bond - 007"),
+    ("24/7: Sex And The City", "US : 24X7", "Sex and the City"),
+    # one odd writing is evened
+    ("IN: Mnx HD", "INDIA | MOVIES", "MNX"),
+    ("TR: 9xm", "INDIA | MUSIC", "9XM"),
+    ("IN: B4u Kadak", "INDIA | MUSIC", "B4U Kadak"),
+    # a free channel's source is not part of its name
+    ("UK: YT Bangla Sahib", "PUNJABI | RELIGIOUS", "Bangla Sahib"),
     # what tells channels apart stays
     ("OSN - KIDS UHD", "|AR| OSN", "OSN Kids"),
     ("OSN - DISNEY CHANNEL HD", "|AR| OSN", "Disney Channel"),
@@ -132,6 +152,24 @@ def shown(rows: list[tuple[str, str]], catalog: tuple[str, ...] = CATALOG) -> li
 
 class ChannelNameTests(unittest.TestCase):
     maxDiff = None
+
+    def test_lists_and_guide_agree_on_capitals(self) -> None:
+        lists = {
+            "server_1": [("IN: Zee Zindagi", "INDIA"), ("UK: Mad Dog TV", "UK"), ("BG: bTV", "BULGARIA")],
+            "server_2": [("IN | ZEE ZINDAGI", "INDIA"), ("UK | MAD Dog TV", "UK"), ("BD | BTV", "BANGLADESH")],
+            "server_3": [("IN - Zee ZINdagi", "INDIA"), ("UK - MAD Dog TV", "UK"), ("BG - BTV", "BULGARIA")],
+        }
+        known = profile.GuideCatalog.from_ids(CATALOG)
+        rows = {server: [groups.SourceRow(stream_id=str(number), name=name, category=category)
+                         for number, (name, category) in enumerate(found)] for server, found in lists.items()}
+        learned = {server: profile.ListProfile([(row.name, row.category) for row in found], known)
+                   for server, found in rows.items()}
+        result = names.names_by_server(rows, learned, {}, (*CATALOG, "Zee.Zindagi.in"))
+        self.assertEqual({server: list(found.values()) for server, found in result.items()}, {
+            "server_1": ["Zee Zindagi", "MAD Dog TV", "bTV"],
+            "server_2": ["Zee Zindagi", "MAD Dog TV", "BTV"],           # Bangladesh's BTV is another channel
+            "server_3": ["Zee Zindagi", "MAD Dog TV", "bTV"],
+        })
 
     def test_examples(self) -> None:
         found = shown([(name, category) for name, category, _ in ONE_LIST])
