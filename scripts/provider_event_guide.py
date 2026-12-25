@@ -243,8 +243,9 @@ def parse_provider_event(
     A yearless date must be within 31 days of the build. Legacy parenthesized
     ISO/numeric formats retain their documented Eastern clock assumption;
     other naive formats require a North American family/category/route.
-    A configured ISO source zone overrides those defaults after explicit and
-    corroborated zones; configured calls display the instant in Eastern time.
+    A configured ISO source zone overrides the other defaults after explicit and
+    corroborated zones, but never the clock of a lone parenthesized stamp;
+    configured calls display the instant in Eastern time.
     """
     if type(reference_epoch) is not int:
         raise ValueError("reference_epoch must be an integer")
@@ -327,8 +328,11 @@ def parse_provider_event(
             inherited_zone = next((other.groupdict().get("zone") for other, _ in matches if other.groupdict().get("zone")), "")
         elif clock_end is not None:
             inherited_zone = clock_end.groupdict().get("zone") or ""
+        # A lone stamp in parentheses belongs to the event's own name and keeps
+        # the Eastern clock, whatever clock the panel uses for its start labels.
         if (
             naive_iso_timezone and kind == "iso"
+            and not (legacy_parenthesized and len(matches) == 1)
             and not match.groupdict().get("zone") and not inherited_zone
         ):
             inherited_zone = (

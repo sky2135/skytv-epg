@@ -236,11 +236,12 @@ class DatedSlotGuideTests(unittest.TestCase):
         self.assertEqual(self.title(name, "2026-10-04T00:00:00"), upcoming.name)
         self.assertEqual(self.title(name, "2026-10-07T00:00:00"), "No upcoming event announced")
 
-    def test_existing_slot_families_keep_their_configured_clock(self) -> None:
+    def test_dated_slot_clock_is_eastern_on_server_3_too(self) -> None:
+        # The puck dropped at 7 PM in Denver, 9 PM Eastern.
         name = "US (ESPN+ 500) | Hockey: Islanders vs. Avalanche (Islanders Broadcast) (2026-12-16 21:00:45)"
         row = dummy_row(name, category="ESPN+", server="server_3")
         decoded = runner.decode_synthetic_event_title(row, reference_epoch=epoch("2026-12-15T12:00:00"))
-        self.assertEqual(decoded.start_epoch, epoch("2026-12-16T20:00:45"))
+        self.assertEqual(decoded.start_epoch, epoch("2026-12-17T02:00:45"))
 
     def test_existing_sentinel_slots_now_say_no_event(self) -> None:
         row = dummy_row("(FLSP 999) |  (2098-12-31 08:09:32)", category="FLOSPORTS", server="server_3")
