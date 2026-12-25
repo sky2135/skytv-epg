@@ -42,6 +42,7 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import borrowed_listings  # noqa: E402
 import build_epg_streaming as streaming  # noqa: E402
+import programme_text  # noqa: E402
 
 
 CATALOG_STREAM_VERSION = "1.0"
@@ -1392,15 +1393,22 @@ def stream_catalog_and_programmes_once(
                             if stop_epoch <= int(window_start):
                                 stats.outside_window += 1
                             else:
-                                subtitle = streaming.preferred_child_text(
-                                    element, "sub-title"
-                                )
-                                description = streaming.preferred_child_text(
-                                    element, "desc"
+                                title, subtitle, description, episode = programme_text.words(
+                                    title,
+                                    streaming.preferred_child_text(element, "sub-title"),
+                                    streaming.preferred_child_text(element, "desc"),
                                 )
                                 categories = tuple(
                                     streaming.child_texts(element, "category")
                                 )
+                                details = streaming.xmltv_programme_details(
+                                    element,
+                                    source_base_url=source_base_url,
+                                    stop_inferred=not original_stop_is_valid,
+                                )
+                                if episode:
+                                    details.setdefault(
+                                        "episode", [{"system": "onscreen", "value": episode}])
                                 record = ProgrammeRecord(
                                     channel_key=channel_key,
                                     source_channel_id=source_channel_id,
@@ -1413,13 +1421,7 @@ def stream_catalog_and_programmes_once(
                                     quality=streaming.programme_quality(
                                         title, subtitle, description, categories
                                     ),
-                                    details_json=streaming.details_json(
-                                        streaming.xmltv_programme_details(
-                                            element,
-                                            source_base_url=source_base_url,
-                                            stop_inferred=not original_stop_is_valid,
-                                        )
-                                    ),
+                                    details_json=streaming.details_json(details),
                                 )
                                 if programme_sink is not None:
                                     programme_sink(record)
