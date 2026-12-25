@@ -32,6 +32,7 @@ MAXIMUM_CLOCK_ERROR = 14 * HOUR
 # So many shared programmes prove the same clock, and so many a wrong one.
 SAME_CLOCK_PROGRAMMES = 3
 WRONG_CLOCK_PROGRAMMES = 6
+_LATIN = re.compile("[a-z]{2}", re.I)
 # A remainder shorter than this is the same programme, listed a little longer.
 SHORT_REMAINDER = 15 * 60
 
@@ -108,6 +109,33 @@ def compare(own: Iterable[Programme], other: Iterable[Programme]) -> Agreement:
                 and votes[error] >= 2 * result.agreeing and 2 * votes[error] >= 3 * runner_up):
             return Agreement(len(own), result.agreeing, error)
     return result
+
+
+def in_latin_letters(programmes: Iterable[Programme]) -> bool:
+    """Whether most titles are; India's listings come in Latin letters and in the language's own."""
+    titles = [bool(_LATIN.search(str(item[2]))) for item in programmes]
+    return 2 * sum(titles) > len(titles)
+
+
+def same_broadcast(own: Iterable[Programme], other: Iterable[Programme]) -> bool:
+    """Whether two listings are one channel's, though one may be written in another script.
+
+    India's listings for Discovery and for Discovery Telugu start every
+    programme at the same minute, those of Colors and Colors Marathi don't.
+    Titles count where both have the same letters.
+    """
+    own, other = sorted(own, key=lambda item: item[:2]), sorted(other, key=lambda item: item[:2])
+    if not own or not other:
+        return False
+    first = max(own[0][0], other[0][0])
+    last = min(max(item[1] for item in own), max(item[1] for item in other))
+    shown, listed = ({item[0]: str(item[2]) for item in found if first <= item[0] < last} for found in (own, other))
+    together = shown.keys() & listed.keys()
+    if len(together) < WRONG_CLOCK_PROGRAMMES or 10 * len(together) < 9 * max(len(shown), len(listed)):
+        return False
+    titles = [(shown[start], listed[start]) for start in together]
+    comparable = [pair for pair in titles if len({bool(_LATIN.search(title)) for title in pair}) == 1]
+    return 3 * sum(same_title(*pair) for pair in comparable) >= 2 * len(comparable)
 
 
 def later_programmes(own: Iterable[Programme], other: Iterable[Programme]) -> list[tuple[Any, ...]]:

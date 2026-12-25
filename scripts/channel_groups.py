@@ -287,6 +287,8 @@ def _identity(
         marks = station.services | {"adult"} if row.adult else station.services
         return _Identity("us", letters, tuple(sorted(marks)), (), station=True)
     markets = reading.preferred or reading.markets
+    if len(markets) == len(reading.home) == 1 and profile.states_language(reading.home[0], markets[0]):
+        markets = reading.home  # "CA (FR) RDS" is Canada's in French, like "CA RDS (FR)"
     category = profile.label_key(row.category)
     market = markets[0] if len(markets) == 1 else ""
     place = market or f"?{category}"

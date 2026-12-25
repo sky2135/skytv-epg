@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Probe only unavailable native guides; request one refresh after recovery."""
+"""Request a live refresh when a missing native guide is back, or when the guide
+source has written a newer file than the one the published guide was built from."""
 from __future__ import annotations
 
 import argparse
 import hashlib
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import json
 import os
 from pathlib import Path
@@ -17,6 +19,10 @@ import requests
 import diagnose_provider_transport as diagnostic
 
 NATIVE_SERVERS = frozenset({"server_2", "server_3"})
+GUIDE_SOURCE = "https://epgshare01.online/epgshare01/epg_ripper_ALL_SOURCES1.xml.gz"  # as in main.yml
+# The source publishes its files one after the other; a build should find them all.
+SOURCE_SETTLES_SECONDS = 900
+RENEWAL_ATTEMPTS = 2
 
 
 def targets(health: dict) -> list[str]:
@@ -74,6 +80,49 @@ def dispatch_allowed(report: dict, health: dict, runs: list[dict], now: int) -> 
     if [item.get("serverId") for item in checks] != report["targets"]:
         return False
     return any(item.get("usable") is True and item.get("status") == "ok" for item in checks)
+
+
+def source_modified_at() -> int | None:
+    """When the guide source last wrote its file; None when it doesn't tell."""
+    try:
+        with requests.Session() as public:
+            public.trust_env = False
+            response = public.head(GUIDE_SOURCE, timeout=(10, 30), allow_redirects=False)
+        if response.status_code != 200:
+            return None
+        return int(parsedate_to_datetime(response.headers["Last-Modified"]).timestamp())
+    except (requests.RequestException, KeyError, TypeError, ValueError):
+        return None
+
+
+def renewal(health: dict, runs: list[dict], modified: int | None, now: int) -> dict:
+    """Whether the guide source has a newer file than the published guide.
+
+    The source holds only the next 24 hours of most Indian channels and is
+    written about twice a day. A guide that waits for the daily build leaves
+    those channels empty for hours.
+    """
+    targets(health)  # Validates the report.
+    used = health.get("guideSourceModifiedAt")
+    if type(used) is not int:  # Built before the report named its source file.
+        used = health["generatedAt"] - SOURCE_SETTLES_SECONDS
+    tried = 0 if modified is None else sum(
+        datetime.fromisoformat(run["created_at"].replace("Z", "+00:00")).timestamp() > modified
+        for run in runs if run.get("created_at"))
+    if modified is None:
+        outcome = "source_date_unknown"
+    elif modified <= used:
+        outcome = "guide_is_current"
+    elif now - modified < SOURCE_SETTLES_SECONDS:
+        outcome = "source_just_written"
+    elif active_or_recent(runs, now):
+        outcome = "refresh_already_active_or_recent"
+    elif tried >= RENEWAL_ATTEMPTS:
+        outcome = "refresh_already_tried"
+    else:
+        outcome = "source_has_newer_file"
+    return {"checkedAt": now, "sourceModifiedAt": modified, "publishedSourceModifiedAt": used,
+            "outcome": outcome, "refreshNeeded": outcome == "source_has_newer_file"}
 
 
 def cache_signature() -> str | None:
@@ -136,16 +185,16 @@ class Controller:
             raise ValueError("Invalid live workflow state")
         return health, runs
 
-    def dispatch(self):
+    def dispatch(self, **inputs):
         response = self.github.post(self.base + "/actions/workflows/main.yml/dispatches",
-                                    json={"ref": "main"}, timeout=(10, 30), allow_redirects=False)
+                                    json={"ref": "main", "inputs": inputs}, timeout=(10, 30), allow_redirects=False)
         if response.status_code != 204:
             raise ValueError("Live recovery refresh was not accepted")
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("plan", "probe", "dispatch"))
+    parser.add_argument("mode", choices=("plan", "probe", "dispatch", "renew"))
     parser.add_argument("--report", type=Path, required=True)
     args = parser.parse_args(argv)
     controller = Controller()
@@ -167,6 +216,14 @@ def main(argv=None):
             report["checkedAt"] = int(time.time())
             report['cacheChanged'] = before is not None and before != cache_signature()
             output['cache_changed'] = report['cacheChanged']
+        elif args.mode == "renew":
+            report = json.loads(args.report.read_text(encoding="utf-8")) if args.report.is_file() else {}
+            report["sourceRenewal"] = renewal(health, runs, source_modified_at(), now)
+            allowed = report["sourceRenewal"]["refreshNeeded"] and report.get("refreshDispatched") is not True
+            if allowed:
+                # The channels were checked by the daily build; only the programmes are due.
+                controller.dispatch(inventory_mode="existing-mappings")
+            report["sourceRenewal"]["refreshDispatched"] = allowed
         else:
             if args.report.stat().st_size > 64 * 1024:
                 raise ValueError("Oversized recovery report")

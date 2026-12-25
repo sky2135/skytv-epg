@@ -22,16 +22,20 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 try:
-    from . import broadcaster_listing, shortened_names
+    from . import broadcaster_listing, shortened_names, station_names, worldwide_channels
 except ImportError:  # run as a script
     import broadcaster_listing
     import shortened_names
+    import station_names
+    import worldwide_channels
 
 METHOD = "learned-list-same-country-whole-name"
+# How many other countries' listings of a worldwide channel are worth loading.
+_GUIDES_FROM_ABROAD = 6
 POLICY_VERSION = 1
 
 # --- Countries -------------------------------------------------------------
@@ -140,6 +144,25 @@ _NEIGHBOUR_OF: Mapping[str, tuple[str, ...]] = {
     "sk": ("cz",), "cy": ("gr",), "mt": ("it", "uk"), "ng": ("za",), "ke": ("za",),
     "ba": ("rs", "hr"), "sg": ("my",),
 }
+# Notes behind a name that state the language there, not another country:
+# "CA Addik TV (FR)" is Canadian.
+_LANGUAGE_NOTES: Mapping[str, frozenset[str]] = {
+    "ca": frozenset("fr fre fra french francais en eng english".split()),
+    "be": frozenset("fr fre fra french nl dutch".split()),
+    "ch": frozenset("de ger deu german fr fre fra french it ita italian".split()),
+    "us": frozenset("es esp spa spanish en eng english".split()),
+    "in": frozenset("en eng english".split()),
+}
+# India's networks have a channel for each language. A list that sorts them by
+# language leaves it out of the name: "IN-KN | Colors" is Colors Kannada.
+_EDITIONS: Mapping[str, Mapping[str, tuple[str, ...]]] = {"in": {
+    **{language: (language,) for language in "tamil telugu malayalam kannada marathi punjabi odia".split()},
+    **dict.fromkeys(("gujarati", "gujrati"), ("gujarati", "gujarat")),
+    **dict.fromkeys(("bangla", "bengali"), ("bangla", "bengali")),
+    "oriya": ("odia",), "assamese": ("assam",),
+}}
+# Channels sold in both have one schedule: "US (IN) Star Plus" is Canada's too.
+_NORTH_AMERICA = frozenset({"us", "ca"})
 # The same broadcast is also listed next door; used only when the channel's
 # own country has no guide of that name.
 _SHARED_BROADCAST: Mapping[str, str] = {"uk": "ie", "ie": "uk"}
@@ -162,6 +185,7 @@ _GENERIC = frozenset({
     "adult", "adults", "classic", "classics", "english", "backup", "ppv", "one", "plus", "max", "extra",
 })
 GENERIC_WORDS = _GENERIC | {"canal", "kanal"}
+_SUBTITLES = re.compile(r"(?:multi )?(?:subs?|subtitles?|subtitled)(?: [a-z]{2,3})*")  # "[SUB NO]", "[SUB FI - SE]"
 _SMALL_CAPS = str.maketrans(
     dict(zip("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ", "ABCDEFGHIJKLMNOPRSTUVWYZ"))
     | {"ı": "i", "ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "đ": "d", "Đ": "D", "ß": "ss", "æ": "ae",
@@ -172,12 +196,17 @@ _BALL = re.compile("(?<=[A-Za-z])[\u26bd\U0001f3c0](?=[A-Za-z])")  # "SP\u26bdRT
 _BEIN_TECHNICAL = re.compile(r"_(?:digital_mono|\d+_bein\.com)\S*\Z", re.I)
 _FLAG = re.compile("([\U0001f1e6-\U0001f1ff])([\U0001f1e6-\U0001f1ff])")
 _BRACKET = re.compile(r"\(([^()]*)\)|\[([^\[\]]*)\]|\{([^{}]*)\}")
+_QUALITY_PLUS = re.compile(r"\b(4k|u?hd|fhd)\+(?!\w)", re.I)  # "TV 2 Sport 1 HD+"
+# Nothing but labels before a bracket: "(MX) (IZ) Canal 5", "CA (Asian) ARY News".
+_OPENING = re.compile(r"[\s\x00]*(?:\|[^|]*\|[\s\x00]*)*(?:[A-Z][A-Z+]{1,3}[\s\x00]*)?")
+_CODE_PAIR = re.compile(r"^([A-Z]{2,3})-([A-Z]{2,3})(?=\s*\||\s+\S)")  # "CA-FR RDS 2"
 _DOTTED = re.compile(r"^([a-z]{2,3})\.(?=[^\s.]{2,})", re.I)
 _INDEX = re.compile(r"^\W*\d{1,4}\s*[.)#]\s+(?=\S)")
 _SPACE_LABEL = re.compile(r"^([A-Z][A-Z+]{1,3})\s+(?=\S)")
 _TIGHT_DASH = re.compile(r"^([A-Z]{2,4})-(?=[A-Z][A-Za-z0-9])")
 _SUFFIX = re.compile(r"\.([a-z]{2})\d*\Z", re.I)
 _ID_CODE = re.compile(r"^\[[^\]]{1,16}\]\.?")
+_LAST_NUMBER = re.compile(r"(?<=[^\W\d_])(?=\d+\Z)")
 
 LEAD, NOTE = "lead", "note"
 
@@ -194,6 +223,8 @@ def _plain(value: object) -> str:
 def _words(text: str) -> list[str]:
     text = text.casefold().replace("&", " and ").replace("+", " plus ")
     text = re.sub(r"['\"]", "", text)
+    text = re.sub(r"(?<=\d)(?=(?:[uf]?hd|sd)\b)", " ", text)  # "Nova Sport 4HD"
+    text = re.sub(r"\bbein ?sports?\b", "bein sports", text)  # one brand, written in four ways
     return re.findall(r"[^\W_]+", text)
 
 
@@ -212,6 +243,7 @@ def _separator(char: str) -> bool:
 class ParsedName:
     parts: tuple[str, ...]                # text between separators, in order
     notes: tuple[str, ...]                # bracketed text after the first part
+    opening: tuple[str, ...] = ()         # those with nothing but labels before them
 
 
 def split_name(name: object) -> ParsedName:
@@ -220,7 +252,12 @@ def split_name(name: object) -> ParsedName:
         text = _DOTTED.sub(r"\1|", text)
         text = text.replace("_", " ") if "_" in text else text
     text = _INDEX.sub("", text, count=1)
+    pair = _CODE_PAIR.match(text)
+    codes = [known_markets(code.casefold()) for code in pair.groups()] if pair else []
+    if pair and all(codes) and codes[0] != codes[1]:  # unlike "UK-GB News"
+        text = f"{pair.group(1)} ({pair.group(2)}){text[pair.end():]}"
     notes: list[str] = []
+    opening: list[str] = []
 
     def bracket(match: re.Match[str]) -> str:
         inner = next(value for value in match.groups() if value is not None).strip()
@@ -228,6 +265,8 @@ def split_name(name: object) -> ParsedName:
             return " "
         if not _words(text[:match.start()]):
             return "|" + inner + "|"  # a bracket that opens the name is a label
+        if _OPENING.fullmatch(text[:match.start()]) and _words(_BRACKET.sub(" ", text[match.end():])):
+            opening.append(inner)
         notes.append(inner)
         return " \x00 "
 
@@ -242,13 +281,12 @@ def split_name(name: object) -> ParsedName:
     text = re.sub(r"\s+-+\s+|\s+-+(?=\S)(?!-)|(?<=\S)-+\s+", "|", text)
     parts = []
     for part in text.split("|"):
-        # Brackets inside a leading run "(MX) (IZ) Canal 5" are labels too.
         while part.lstrip().startswith("\x00"):
             part = part.lstrip()[1:]
         part = re.sub(r"\s+", " ", part.replace("\x00", " ")).strip(" .,-/_")
         if _words(part):
             parts.append(part)
-    return ParsedName(tuple(parts), tuple(notes))
+    return ParsedName(tuple(parts), tuple(notes), tuple(opening))
 
 
 def _name_words(text: str) -> tuple[str, ...]:
@@ -274,12 +312,36 @@ def _usable_key(words: Sequence[str]) -> bool:
     return not all(word in _GENERIC or word.isdigit() for word in words)
 
 
+def _initials(words: Sequence[str]) -> str:
+    return "".join(word if word.isdigit() else word[0] for word in words)
+
+
+def _short_form(epg_id: str) -> tuple[tuple[str, ...], ...]:
+    """Both names of an ID that also gives the initials: "Country.Music.Television.(CMT)"."""
+    base = _plain(epg_id[:_SUFFIX.search(epg_id).start()]).replace(".", " ")
+    for note in _BRACKET.finditer(base):
+        short = _words("".join(filter(None, note.groups())))
+        name = _name_words(f"{base[:note.start()]} {base[note.end():]}")
+        if len(short) == 1 and len(short[0]) >= 3 and _initials(name) == short[0]:
+            return (short[0],), name
+    return ()
+
+
+def _spelling(epg_id: str) -> tuple[str, str]:
+    """(name as the feed spells it, feed) without picture quality: "Super.Écran.2", ".ca2"."""
+    cut = _SUFFIX.search(epg_id).start()
+    name = _LAST_NUMBER.sub(".", epg_id[:cut])  # "ESPN2" is "ESPN.2"
+    return ".".join(w for w in name.split(".") if w.casefold() not in _QUALITY), epg_id[cut:].casefold()
+
+
 @dataclass
 class GuideCatalog:
     """EPGShare IDs by whole channel name and country."""
 
     exact: dict[str, dict[str, set[str]]] = field(default_factory=dict)
     loose: dict[str, dict[str, set[str]]] = field(default_factory=dict)
+    # Further names of an ID, which say nothing about where a name is at home: see ``also_named``.
+    also: dict[str, dict[str, set[str]]] = field(default_factory=dict)
     ids: dict[str, tuple[str, tuple[str, ...]]] = field(default_factory=dict)
     sizes: Counter[str] = field(default_factory=Counter)
     # Every name, short and general ones too, word by word: see shortened().
@@ -299,7 +361,7 @@ class GuideCatalog:
         spelled = []
         for epg_id in epg_ids:
             parsed = parse_guide_id(epg_id)
-            if parsed is not None and not _other_edition(epg_id, parsed[0]):
+            if parsed is not None and not _other_edition(epg_id, parsed[0]) and not station_names.misleading(*parsed):
                 spelled.append((str(epg_id), parsed[0], parse_guide_id(epg_id, by_capitals=True)[1]))
             if parsed is not None and _usable_key(parsed[1]):
                 parsed_ids.append((str(epg_id), *parsed))
@@ -326,6 +388,8 @@ class GuideCatalog:
                 names.append(words[1:])
             if (market, words[-1]) in endings and single[market] == 1 and _usable_key(words[:-1]):
                 names.append(words[:-1])
+            if station_names.misleading(market, words):
+                names = []
             for name in names:
                 catalog.exact.setdefault("".join(name), {}).setdefault(market, set()).add(epg_id)
                 catalog.loose.setdefault(_loose(name), {}).setdefault(market, set()).add(epg_id)
@@ -337,7 +401,51 @@ class GuideCatalog:
             names.setdefault(shortened_names.tokens(words), set()).add(epg_id)
             if len(words) > 1 and (market, words[-1]) in endings and single[market] == 1:
                 names.setdefault(shortened_names.tokens(words[:-1]), set()).add(epg_id)
+        catalog._learn_other_names(parsed_ids)
         return catalog
+
+    def _learn_other_names(self, parsed_ids: Sequence[tuple[str, str, tuple[str, ...]]]) -> None:
+        """Fill ``also``: what else a channel is called besides the name in its ID."""
+        parsed_ids = [item for item in parsed_ids if not item[0].casefold().endswith(".bein")]
+        written = {_spelling(epg_id) for epg_id, _, _ in parsed_ids}
+        # One of a country's two feeds may put a word before nearly every name: "ATN.Gujarati.ca".
+        feeds = Counter(_spelling(epg_id)[1] for epg_id, _, _ in parsed_ids)
+        openings = Counter((_spelling(epg_id)[1], words[0]) for epg_id, _, words in parsed_ids if len(words) > 1)
+        habits = {opening for opening, count in openings.items()
+                  if count >= 20 and 10 * count >= 7 * feeds[opening[0]]}
+
+        def derived(epg_id: str, market: str, words: tuple[str, ...]) -> Iterable[tuple[str, ...]]:
+            name, feed = _spelling(epg_id)
+            yield from _short_form(epg_id)
+            # "Canal.HISTORIA.es", but "Canal+ Sport" and "Canal 5 de México" are whole names.
+            if ((feed, words[0]) in habits or words[0] == "canal") and _usable_key(words[1:]) and not (
+                    words[1] == "plus" or words[1].isdigit() and "de" in words[2:3]):
+                yield words[1:]
+            # "CNN.International.se" is the CNN that Sweden has. "TVR.International.ro"
+            # stands beside TVR 1 and is a channel of its own.
+            plain = "".join(words[:-1])
+            if words[-1] == "international" and _usable_key(words[:-1]) and not (
+                    worldwide_channels.has_own_edition(plain, market)
+                    or any(market in self.exact.get(plain + number, ()) for number in "12")):
+                yield words[:-1]
+            if (short := _without_feed_note(market, words)) and _usable_key(short):
+                yield short
+            # A feed with "Super.Écran", "Super.Écran.2" and no "Super.Écran.1"
+            # lists the first one without its number.
+            if (f"{name}.2", feed) in written and (f"{name}.1", feed) not in written:
+                yield (*words, "1")
+
+        for epg_id, market, words in parsed_ids:
+            names = [*station_names.other_names(market, words)]
+            if not station_names.misleading(market, words):
+                names.extend(derived(epg_id, market, words))
+                # "CNN.Türk.tr", "MTV.España.es": what the plain name means at home.
+                names.extend(
+                    form[:-1] for form in (words, *names)
+                    if len(form) > 1 and _COUNTRY_INDEX.get(form[-1]) == (market,)
+                    and worldwide_channels.has_editions("".join(form[:-1])))
+            for other in names:
+                self.also.setdefault("".join(other), {}).setdefault(market, set()).add(epg_id)
 
     def family(self, market: str, words: Sequence[str]) -> frozenset[str]:
         if not _usable_key(words):
@@ -346,6 +454,27 @@ class GuideCatalog:
         if not found and len(_loose(words)) >= 4:
             found = self.loose.get(_loose(words), {}).get(market)
         return frozenset(found or ())
+
+    def also_named(self, market: str, words: Sequence[str]) -> frozenset[str]:
+        """IDs that carry this name besides their own: "CTV Ottawa", "CMT", "Super Écran 1"."""
+        return frozenset(self.also.get("".join(words), {}).get(market, ())) - self.family(market, words)
+
+    def worldwide(self, words: Sequence[str], markets: Collection[str]) -> tuple[str, ...]:
+        """Every country's listing of a channel that is the same everywhere.
+
+        The own country's comes first, then those with English titles; () for
+        any other channel's name.
+        """
+        channel = worldwide_channels.find("".join(words), markets)
+        if channel is None:
+            return ()
+        first = worldwide_channels.ENGLISH_FEEDS
+        listings = {
+            (market, epg_id) for names in (self.exact, self.also) for name in channel.names
+            for market, ids in names.get(name, {}).items() if channel.means(name, (market,)) for epg_id in ids}
+        return tuple(epg_id for *_, epg_id in sorted(
+            (market not in markets, first.index(market) if market in first else len(first),
+             -self.sizes[market], len(epg_id), epg_id) for market, epg_id in listings))
 
     def same_name(self, guide_id: str) -> frozenset[str]:
         """Every EPGShare ID with this ID's country and whole name, however it is written."""
@@ -392,6 +521,16 @@ class GuideCatalog:
     def markets_like(self, words: Sequence[str]) -> frozenset[str]:
         """Countries whose feed ``family`` would find this name in."""
         return frozenset(m for m in self.sizes if self.family(m, words))
+
+
+def _without_feed_note(market: str, words: tuple[str, ...]) -> tuple[str, ...]:
+    """"BBC News (North America)", "CNBC Canadian Feed": the name without whom it is made for."""
+    if market in _NORTH_AMERICA and words[-2:] == ("north", "america"):
+        return words[:-2]
+    if words[-1] == "feed" and _COUNTRY_INDEX.get("".join(words[-2:-1])) == (market,):
+        short = words[:-2]
+        return short[:-1] if short[-1:] == ("alt",) else short
+    return ()
 
 
 def parse_guide_id(epg_id: object, *, by_capitals: bool = False) -> tuple[str, tuple[str, ...]] | None:
@@ -467,6 +606,25 @@ def _country_index() -> tuple[dict[str, tuple[str, ...]], dict[str, frozenset[st
 
 
 _COUNTRY_INDEX, _LABELS_BY_MARKET = _country_index()
+
+
+def states_language(country: str, market: str) -> bool:
+    """Whether a note that names ``market`` on a row of ``country`` means the language there."""
+    return any(known_markets(note) == (market,) for note in _LANGUAGE_NOTES.get(country, ()))
+
+
+def _editions(markets: Iterable[str], about: Collection[str], words: Collection[str]) -> tuple[str, ...]:
+    """How the country's networks write the one language that a row's labels name."""
+    for market in markets:
+        written = {_EDITIONS[market][word] for word in about if word in _EDITIONS.get(market, ())}
+        if len(written) == 1 and not any(form in word for form in (*written,)[0] for word in words):
+            return written.pop()
+    return ()
+
+
+def ambiguous_code(label: str) -> bool:
+    """Whether providers use this code for different countries: "SW", "AR"."""
+    return label.casefold() in _AMBIGUOUS_CODES
 
 
 def near(markets: Iterable[str], market: str) -> bool:
@@ -593,6 +751,10 @@ class ChannelReading:
     shared_initials: bool = False  # several of the list's countries use this short name
     no_guide: bool = False         # a radio station or a heading, never a television channel
     elsewhere: tuple[str, ...] = ()  # the label's usual country, when the category names another
+    home: tuple[str, ...] = ()       # "US (Arabic) MBC", "CA-FR RDS": the country in front
+    without_plus: tuple[str, ...] = ()  # "V Sport Golf HD+": the words with that sign ignored
+    resold: bool = False             # "IN (TO) Zee Cinema" in "US": which country's edition is open
+    editions: tuple[str, ...] = ()   # "IN-KN | Colors" in "INR | Kannada": the language its name leaves out
 
 
 class ListProfile:
@@ -610,6 +772,16 @@ class ListProfile:
                 rest = "|".join(parts[:index] + parts[index + 1:])
                 if rest:
                     remainders[label_key(part)].add(rest.casefold())
+            for note in item.opening:
+                remainders[label_key(note)].add("|".join(parts).casefold())
+        # A label behind the codes of many countries is a reseller, not a place.
+        behind: dict[str, set[tuple[str, ...]]] = defaultdict(set)
+        for item in parsed:
+            front = known_markets(label_key(self._parts(item)[0])) if item.opening and item.parts else ()
+            for note in item.opening if front else ():
+                behind[label_key(note)].add(front)
+        self._resellers = frozenset(
+            label for label, fronts in behind.items() if len(fronts) >= 4 and not known_markets(label))
         self._defined = self._codes_named_by_categories(category for _, category in rows)
         self._repeated = frozenset(label for label, rest in remainders.items() if len(rest) >= 5)
         self.labels: dict[str, LabelEvidence] = {}
@@ -729,18 +901,28 @@ class ListProfile:
         while len(parts) > 1 and _COUNTRY_INDEX.get(label_key(parts[-1])):
             tail.append(parts.pop())
         words = list(_name_words(" ".join(parts)))
+        opening = {note for note in item.opening if labels and self._is_label(note)}
+        behind: list[str] = []
         for note in item.notes:
             key = label_key(note)
             note_words = _name_words(note)
-            if key in _IGNORED_NOTES or not note_words or len(key) == 1:
+            if key in _IGNORED_NOTES or not note_words or len(key) == 1 or _SUBTITLES.fullmatch(key):
                 continue
             if _COUNTRY_INDEX.get(key):
                 tail.append(note)
+            elif note in opening:  # "(MX) (IZ) Canal 5", "CA (Asian) ARY News"
+                behind.append(note)
             else:  # "(West)", "(Phoenix)": part of which channel it is
                 words.extend(note_words)
-        brand = [part for part in labels if label_key(part) != "tv" and not known_markets(label_key(part))][-1:]
+        brand = [part for part in (*labels, *behind)
+                 if label_key(part) != "tv" and not known_markets(label_key(part))][-1:]
         joined = tuple(_name_words(" ".join(brand))) + tuple(words) if brand else ()
-        return tuple(label_key(part) for part in (*tail, *reversed(labels))), tuple(words), joined
+        front = next(filter(None, (known_markets(label_key(part)) for part in reversed(labels))), ())
+        languages = _LANGUAGE_NOTES.get(front[0], ()) if len(front) == 1 else ()
+        spoken = [part for part in tail if label_key(part) in languages and part not in item.opening]
+        places = [part for part in tail if part not in spoken]
+        return (tuple(label_key(part) for part in (*places, *reversed(labels), *spoken, *behind)),
+                tuple(words), joined)
 
     # -- reading -----------------------------------------------------------
     def _settle(self, label: str, evidence: LabelEvidence) -> tuple[str, ...]:
@@ -750,6 +932,8 @@ class ListProfile:
     def _label_markets(self, labels: Sequence[str], category: str) -> tuple[tuple[str, ...], str]:
         for label in labels:  # nearest to the channel name first
             found = self._settle(label, self.labels.get(label, LabelEvidence()))
+            if category in _COUNTRY_INDEX and _COUNTRY_INDEX[category] == known_markets(label):
+                return known_markets(label), "label"  # "MY" in "MALAYSIA", whatever it is elsewhere
             if not found or found != (self._defined.get(label) or known_markets(label)):
                 # A private code may mean different things in different categories.
                 pair = self.pairs.get((label, category), LabelEvidence())
@@ -784,6 +968,17 @@ class ListProfile:
             if own and markets != (own,) and _settle_known(
                 (own,), label, pair, self.catalog.sizes) == (own,):
                 markets, elsewhere = (own,), () if own in markets else markets
+        home: tuple[str, ...] = ()
+        beside = [label for label in map(label_key, item.opening) if _COUNTRY_INDEX.get(label)]
+        front = [label for label in labels if label not in beside and known_markets(label)]
+        if beside and front:
+            home = self._label_markets(front[-1:], category_label)[0]
+            home = home if len(home) == 1 and home != markets else ()
+        sold_in = self._category_markets(category) if self._resellers & set(labels) else ()
+        # "HD+" is mostly picture quality, but "Nick HD+" is also a channel of its own.
+        unsigned = _QUALITY_PLUS.sub(r"\1", _plain(name))
+        without_plus = (
+            self._labels_and_words(split_name(unsigned))[1] if unsigned != _plain(name) else ())
         quality = frozenset(_words(_plain(name))) & (_HIGH_QUALITY | {"east"})
         preferred = ()
         if len(markets) > 1:  # "LAT - CARACOL" in "|AM| COLOMBIA"
@@ -802,7 +997,9 @@ class ListProfile:
             shared_initials=(
                 evidence.endswith("category") and not named and "".join(words) in self._shared_initials),
             no_guide="radio" in about or bool(_HEADING.match(str(name or ""))),
-            elsewhere=elsewhere)
+            elsewhere=elsewhere, home=home, without_plus=without_plus if without_plus != words else (),
+            resold=bool(sold_in) and not any(_close(mine, theirs) for mine in markets for theirs in sold_in),
+            editions=_editions((*home, *markets), about, words))
 
     def _country_of_category(self, category: str) -> str:
         """The one country a category states: "DE| JOYN", "LAT| MEXICO", "NORWAY GOLD".
@@ -839,70 +1036,169 @@ class ListProfile:
         return found
 
     def wrong_country(self, name: str, category: str, epg_id: str) -> tuple[str, ...]:
-        """Better guides for a channel whose guide is another country's.
+        """Better guides for a channel whose guide is another country's."""
+        return self.foreign_guide(name, category, epg_id)[0]
 
-        Empty unless the channel's label names its country, its category does
-        not disagree, nothing in the row names the current guide's country,
-        and its own country has a guide with this whole name.
+    def foreign_guide(self, name: str, category: str, epg_id: str) -> tuple[tuple[str, ...], bool]:
+        """(better guides, whether the present one may stay) for a machine's choice.
+
+        Nothing changes unless the row's label or category names its country
+        and neither of them names the present guide's. The row's own country's
+        guide is always better. Without one, another country's stays when it is
+        the same channel: in a neighbour's feed, in North America, for a
+        worldwide channel, or when no other country knows the name.
         """
         current = guide_market(epg_id)
         reading = self.read(name, category)
-        if not current or reading.evidence not in {"label", "category"}:
-            return ()
-        named = set(reading.markets)
-        named.update(_SHARED_BROADCAST[m] for m in reading.markets if m in _SHARED_BROADCAST)
-        if current in named:
-            return ()
-        from_category = self._category_markets(category)
-        if from_category and not any(
-            _close(mine, theirs) for mine in reading.markets for theirs in from_category
-        ):
-            return ()
-        if any(
+        if not current or reading.evidence not in {"label", "category"} or reading.resold:
+            return (), True
+        mine = {*reading.markets, *reading.home}
+        mine.update(_SHARED_BROADCAST[m] for m in reading.markets if m in _SHARED_BROADCAST)
+        if current in mine or any(
             current in known_markets(word) and word != "america"  # "America TV" is in Argentina
             for word in (*_words(_plain(name)), *_words(_plain(category)))
         ):
-            return ()
-        return tuple(epg_id for epg_id in self.candidates(reading)
-                     if guide_market(epg_id) in named)
+            return (), True
+        from_category = self._category_markets(category)
+        agree = not from_category or any(
+            _close(own, other) for own in reading.markets for other in from_category)
+        if not agree:  # two countries fit; it is a third one's guide
+            mine.update(from_category)
+        stays = (
+            not (reading.named or reading.home)
+            or any(_close(current, own) for own in mine)
+            or current in _NORTH_AMERICA and any(
+                _NORTH_AMERICA & set(known_markets(word)) for word in (*mine, *_words(_plain(name))))
+            or epg_id in self.catalog.worldwide(reading.words, reading.markets)
+            or self._known_there_only(reading.words, mine, epg_id)
+        )
+        better = self.candidates(reading) if agree else ()
+        if stays:
+            better = tuple(found for found in better if guide_market(found) in mine)
+        return better, stays
+
+    def _known_there_only(self, words: Sequence[str], mine: Collection[str], epg_id: str) -> bool:
+        """Whether this guide's country is the only one with a channel of this name.
+
+        "NL: Zee Cinema" is India's channel wherever it is sold. "Family HD" or
+        "TV 4" is too general a name to prove that, and "beIN SPORTS 7" isn't
+        America's, which has a beIN SPORTS of its own.
+        """
+        current = guide_market(epg_id)
+        name = "".join(words)
+        if epg_id not in self.catalog.exact.get(name, {}).get(current, ()):
+            return False
+        distinctive = len("".join(
+            word for word in words if word not in _GENERIC and not any(map(str.isdigit, word))))
+        plain = [word for word in words if not word.isdigit()]
+        return (
+            (distinctive >= 4 or distinctive == 3 and len(name) >= 8)
+            and all(_close(current, market) for market in self.catalog.markets_like(words))
+            and (len(plain) == len(words) or not any(
+                self.catalog.family(market, plain) or self.catalog.also_named(market, plain) for market in mine))
+        )
 
     def candidates(self, reading: ChannelReading) -> tuple[str, ...]:
-        """Same-country guides with this whole name, best variant first."""
-        markets = reading.markets
+        """Guides with this whole name, best first: the own country's, and for
+        a channel that is the same everywhere also a few other countries'."""
         if reading.no_guide or reading.shared_initials:
             return ()
+        markets = () if reading.resold else reading.markets
+        own = () if reading.resold else (*self._language_editions(reading), *self._own_candidates(reading))
+        abroad = next(filter(None, (
+            self.catalog.worldwide(words, markets)
+            for words in (reading.joined, reading.words, reading.without_plus))), ())
+        return tuple(dict.fromkeys((*own, *abroad[:_GUIDES_FROM_ABROAD])))
+
+    def _shortened(self, reading: ChannelReading) -> frozenset[str]:
+        """"SKY SPORTS PL" is "SkySp.PL.HD" in the guides.
+
+        Only when the row itself names its country, because a short name fits
+        something in most countries.
+        """
+        if len(reading.markets) != 1 or not reading.named or reading.unique_only:
+            return frozenset()
+        return next(filter(None, (
+            self.catalog.shortened(reading.markets[0], words)
+            for words in dict.fromkeys((reading.joined, reading.words)))), frozenset())
+
+    def _language_editions(self, reading: ChannelReading) -> tuple[str, ...]:
+        """The network's channels in the row's language: "COLORS.KANNADA.HD.in"."""
+        found = {
+            epg_id for market in (*reading.home, *reading.markets) for form in reading.editions
+            for end in range(1, len(reading.words) + 1)
+            for epg_id in self.catalog.family(market, (*reading.words[:end], form, *reading.words[end:]))}
+        return tuple(sorted(found, key=lambda epg_id: _variant_order(epg_id, reading)))
+
+    def own_listing(self, name: str, category: str, epg_id: str) -> tuple[str, ...]:
+        """Better guides for a machine's choice from the row's country that is a neighbour's.
+
+        "UK: Discovery Turbo" on Discovery's, or "IN-KN | Colors" on the Hindi
+        channel's although there is a Colors Kannada. Names can't tell whether
+        a language has its own programmes (Colors) or not (Nick); that is for
+        the caller to compare.
+        """
+        reading = self.read(name, category)
+        mine, current = {*reading.markets, *reading.home}, guide_market(epg_id)
+        parsed = parse_guide_id(epg_id, by_capitals=True)
+        if (reading.evidence not in {"label", "category"} or reading.resold or reading.no_guide
+                or current and (current not in mine or parsed is None)):
+            return ()
+        same = self.catalog.same_name(epg_id) | {epg_id}
+        if editions := self._language_editions(reading):
+            return () if same & {*editions} else editions
+        own = self._own_candidates(reading)
+        row, guide = (shortened_names.tokens(words) for words in (reading.words, parsed[1] if parsed else ()))
+        if same & {*own} or shortened_names.same_channel(
+                row, guide, generic=(), spare={"tv", "channel"}, slack=2):
+            return ()
+        letters = "".join(guide)
+        lacks = any(
+            len(word) > 1 and word not in GENERIC_WORDS and word not in letters
+            and not any(shortened_names.may_stand_for(other, word, generic=GENERIC_WORDS) for other in guide)
+            for word in row)
+        return own if lacks else ()
+
+    def _own_candidates(self, reading: ChannelReading) -> tuple[str, ...]:
+        """Same-country guides with this whole name, best variant first."""
+        markets = reading.markets
         if reading.unique_only and self.catalog.markets_like(reading.words) != frozenset(markets):
             return ()
-        if " ".join(reading.words) in _COUNTRY_INDEX:
+        about = _COUNTRY_INDEX.get(" ".join(reading.words), ())
+        if about and set(about) & {*markets, *reading.home} or about and not markets:
             return ()  # "##### SY - SYRIA #####" is a heading, not Syria TV
         # Half a continent has a "Canal 7"; the row must name its country.
         numbered = all(w.isdigit() or w in _GENERIC | {"canal", "kanal"} for w in reading.words)
         if numbered and len(markets) > 1:
             markets = ()
-        for words in (reading.joined, reading.words):
+        names = [reading.joined, reading.words, reading.without_plus]
+        if len(reading.words) > 2 and reading.words[-1] == _initials(reading.words[:-1]):
+            names.append(reading.words[:-1])  # "Turner Classic Movies TCM"
+        for words in names:
             shared = [_SHARED_BROADCAST[m] for m in markets
                       if m in _SHARED_BROADCAST and reading.named]
-            for tier in (reading.preferred, markets, shared):
-                families = [f for f in (self.catalog.family(m, words) for m in tier) if f]
-                if len(families) > 1:
+            for tier in (reading.home, reading.preferred, markets, shared):
+                own = {m: self.catalog.family(m, words) for m in tier}
+                also = {m: self.catalog.also_named(m, words) for m in tier}
+                found = [m for m in tier if own[m]] or [m for m in tier if also[m]]
+                if len(found) > 1:
                     return ()  # the same name in two of the area's countries
-                if len(tier) > 1 and any(_own_edition(epg_id) for f in families for epg_id in f):
+                if len(tier) > 1 and any(_own_edition(epg_id) for m in found for epg_id in own[m] | also[m]):
                     return ()  # "Multimedios (Costa Rica)" is that country's edition
-                if families:
-                    return tuple(sorted(
-                        families[0], key=lambda epg_id: _variant_order(epg_id, reading)))
+                if found:
+                    # The own country may write the name shorter: "Discovery.Turbo.ie", "Disc.Turbo.uk".
+                    return tuple(dict.fromkeys(
+                        epg_id for ids in (
+                            own[found[0]], also[found[0]], self._shortened(reading) if tier is shared else ())
+                        for epg_id in sorted(ids, key=lambda epg_id: _variant_order(epg_id, reading))))
         # Belgium's feed is the only one with "WDR Köln": same channel, so its
         # guide is right in a German category too.
         if len(reading.elsewhere) == 1 and self.catalog.markets_like(reading.words) == {*reading.elsewhere}:
             return tuple(sorted(
                 self.catalog.family(reading.elsewhere[0], reading.words),
                 key=lambda epg_id: _variant_order(epg_id, reading)))
-        # "SKY SPORTS PL" is "SkySp.PL.HD" there. Only when the row itself names
-        # its country, because a short name fits something in most countries.
-        if len(markets) == 1 and reading.named and not reading.unique_only:
-            for words in dict.fromkeys((reading.joined, reading.words)):
-                if found := self.catalog.shortened(markets[0], words):
-                    return tuple(sorted(found, key=lambda epg_id: _variant_order(epg_id, reading)))
+        if found := self._shortened(reading):
+            return tuple(sorted(found, key=lambda epg_id: _variant_order(epg_id, reading)))
         return broadcaster_listing.guides(
             reading.joined or reading.words, reading.markets, self.catalog.broadcaster,
             elsewhere=self.catalog.broadcaster_elsewhere)

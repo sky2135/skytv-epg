@@ -1,0 +1,80 @@
+# Which guide a channel gets by its name
+
+`scripts/provider_list_profile.py` learns what the codes and categories of a
+provider's list mean, and connects a channel with the guide of the same whole
+name in its own country. This page holds what goes beyond that. All of it
+applies to every list; a provider's private code never stands in a table.
+
+## Names the guide source writes differently
+
+| Case | Example | Where |
+| --- | --- | --- |
+| Canada's stations stand under their call sign | `CA CTV Ottawa` is `CJOH-DT.ca2` | `scripts/station_names.py` |
+| Australia's free channels exist only per city | `AU 7 MATE` is `7mateSydney.au`; `9 Life` and `9 Rush` differ by city and need one | `scripts/station_names.py` |
+| A channel was renamed | `10 Shake` is `NickelodeonSydney.au` | `scripts/station_names.py` |
+| The short form stands in brackets | `CMT` is `Country.Music.Television.(CMT).ca2` | learned |
+| A word stands before nearly every name | `Punjabi` is `ATN.Punjabi.ca`, `HISTORIA` is `Canal.HISTORIA.es` | learned |
+| The first of several has no number | `Super Écran 1` is `Super.Écran.ca2`, beside `Super.Écran.2` | learned |
+| A note says for whom a feed is made | `BBC News` is `BBC.News.(North.America).ca2` in Canada | learned |
+| The country stands in the name | `CNN` in Turkey is `CNN.Türk.tr` | learned, for the brands in `worldwide_channels.py` |
+
+Two listings carry another channel than their name says, and are only used for
+the channel they carry: `ICI.Tele.ca2` is Montréal's ICI Télévision, not
+Radio-Canada's ICI Télé, and `CNN.International.ae` shows France 24.
+
+`CA Addik TV (FR)` is a Canadian channel in French. A note behind a name that
+says which language is spoken there doesn't move the channel to another country.
+
+## Channels that are the same everywhere
+
+Euronews, CGTN, NHK World or BBC News show the same programmes at the same
+moment in every country. `scripts/worldwide_channels.py` lists them. When a
+channel's own country has no listing of them, another country's is used, those
+with English titles first.
+
+The table was measured: on 25 December 2026 the listings with one name in at
+least three countries were compared over 36 hours, and nearly all of them agree.
+CNBC, Fashion TV, Love Nature or Baby TV don't, and are left out. Some brands
+have an edition of their own in a few countries. There the plain name means
+that edition: `CNN` in Turkey, `Euronews` in Albania, `Sky News` in Australia.
+
+## A guide of another country
+
+An automatic guide from another country is mostly the wrong one: `AL: Cartoon
+Network` showed America's programmes, `|AU| SEVEN HD` those of a British
+channel. Such a row gets its own country's guide. Without one it shows a
+placeholder, because a wrong guide is worse than none. The other country's
+guide stays only when
+
+* the row's country is not named by its label or category, only learned,
+* it is a neighbour's feed (France's in Belgium) or North America's shared one,
+* the channel is in the table above, or
+* no other country has a channel of that name (`NL: Zee Cinema`).
+
+## A neighbour's guide
+
+In the right country, too, an automatic guide may be another channel's:
+`UK SD : Discovery Turbo` showed Discovery's. It gives way when the channel's
+own listing exists and the present guide's name lacks a word of the channel's.
+
+India's networks have a channel for each language, and a list that sorts its
+channels by language leaves it out of the name. `IN-KN | Colors FHD` in `INR |
+Kannada` is Colors Kannada, not the Hindi channel. So the language that a
+channel's label or category names counts as part of its name wherever the source
+has such a listing. Nick or Discovery are one channel in all languages; that
+shows in the programmes, which start at the same minute in both listings, and
+then the present guide stays.
+
+## What is counted
+
+Guides a reviewer chose are never changed. The build's source provenance counts
+the rows under `learnedGuideConnections`: `correctedCountryRows`,
+`otherCountryPlaceholderRows` and `ownListingRows`. The metadata of each row
+says which guide was taken off (`guideWithheld`, `replacedOtherCountryGuide` or
+`replacedNeighbourGuide`).
+
+## Trying a change
+
+Run the benchmark in `scripts/read_provider_list.py`, compare the real lists,
+and have changed rows checked without telling the reviewer the rule. `CLAUDE.md`
+holds the steps.

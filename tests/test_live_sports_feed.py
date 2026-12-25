@@ -340,6 +340,70 @@ class FeedBuildTests(unittest.TestCase):
                          [(NOW + 3 * HOUR, 2)])
 
 
+class RepeatTests(unittest.TestCase):
+    """Christmas Day 2026: a game was on again the next morning as a new game."""
+
+    TIP_OFF = NOW + HOUR
+
+    @staticmethod
+    def _channel(number: int, name: str, schedule: str) -> feed.FeedChannel:
+        return feed.FeedChannel(str(number), name, "SPORTS", "sports", (), "linear", schedule)
+
+    def _times(self, *listings: tuple[str, str, float]) -> list[tuple[str, int, float]]:
+        """[(title, channels, hours after the tip-off)] of the published events."""
+        candidates = [
+            classify(programme(title, start=int(self.TIP_OFF + hours * HOUR), minutes=150),
+                     self._channel(number, f"Sport {number}", schedule))
+            for number, (title, schedule, hours) in enumerate(listings)
+        ]
+        self.assertNotIn(None, candidates)
+        payload = feed.build_feed(server_id="server_1", generated_at=NOW, candidates=candidates)
+        feed.validate_feed(payload)
+        return [(event["title"], len(event["channels"]), (event["start"] - self.TIP_OFF) / HOUR)
+                for event in payload["events"]]
+
+    def test_next_mornings_repeat_is_not_a_new_game(self) -> None:
+        self.assertEqual(self._times(
+            ("Live: NBA: San Antonio Spurs @ New York Knicks", "NBA.TV.HD.us2", 0),
+            ("NBA Basketball: San Antonio Spurs vs New York Knicks", "ESPN.us2", 0),
+            ("NBA: New York Knicks x San Antonio Spurs", "SPORT.TV2.HD.pt", 14.5),
+            ("NBA: San Antonio vs New York", "ESPN2.au", 19),
+        ), [("San Antonio Spurs vs New York Knicks", 2, 0)])
+
+    def test_next_game_of_a_series_stays(self) -> None:
+        series = (("MLB: Mets vs Braves", "SNY.us2", 0), ("MLB: Mets vs Braves", "SNY.us2", 24))
+        self.assertEqual([hours for *_, hours in self._times(*series)], [0, 24])
+        # ... and other sports only have one the next day when a guide calls it live.
+        soccer = [("Soccer: Real Sociedad vs Getafe", f"{name}.uk", 0) for name in ("A", "B", "C")]
+        self.assertEqual(self._times(*soccer, ("Soccer: Getafe vs Real Sociedad", "D.pt", 24)),
+                         [("Real Sociedad vs Getafe", 3, 0)])
+        self.assertEqual(len(self._times(*soccer, ("Live: Soccer: Getafe vs Real Sociedad", "D.pt", 24))), 2)
+
+    def test_a_game_that_is_only_repeated_is_left_out(self) -> None:
+        often = [("LaLiga: Celta vs Atletico de Madrid", schedule, hours)
+                 for schedule, hours in (("Premier.uk", 0), ("Now.hk", 3), ("beIN.ae", 23.5))]
+        self.assertEqual(self._times(*often), [])
+        self.assertEqual(len(self._times(*often[:2])), 1)
+        # Two streams, or two lists of one channel, are still one guide ...
+        twins = [("LaLiga: Celta vs Atletico de Madrid", schedule, 0)
+                 for schedule in ("Premier.uk", "Premier.HD.uk")]
+        self.assertEqual(self._times(*often, *twins), [])
+        # ... but two broadcasters at once show a real game.
+        self.assertEqual([hours for *_, hours in self._times(*often, ("LaLiga: Celta vs Atletico de Madrid", "DAZN.es", 3))], [3])
+
+    def test_football_is_one_family(self) -> None:
+        """Dubai's list says "football", which its category took for Australia's."""
+        self.assertEqual(self._times(
+            ("Live: Soccer: Western Sydney Wanderers vs Newcastle Jets", "FoxSports.au", 0),
+            ("AFL: Western Sydney Wanderers vs Newcastle Jets", "Dubai.Sports.ae", 0.2),
+        ), [("Western Sydney Wanderers vs Newcastle Jets", 2, 0)])
+
+    def test_away_team_first_is_a_repeat_too(self) -> None:
+        airings = [programme(title, start=NOW + hours * HOUR, categories=["NHL"])
+                   for title, hours in (("Toronto at Detroit", 0), ("Toronto at Detroit", 12))]
+        self.assertEqual(feed.repeated_airings(airings), {1})
+
+
 class SportOfTeamsTests(unittest.TestCase):
     """Names of two teams say nothing about the sport; another listing may."""
 

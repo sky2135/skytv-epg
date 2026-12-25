@@ -1407,8 +1407,6 @@ def learned_list_connection_ids(
         category = str(row.get("category_name", "") or "")
         epg_id = str(row.get("epg_id", "") or "")
         channels[index] = west_feeds.ListedChannel(finder.profile, name, category, epg_id)
-        if action == "AUTO_EPGSHARE":
-            wanted.update(finder.profile.wrong_country(name, category, epg_id))
         if action in {"", "AUTO_DUMMY", "REVIEW", "AUTO_EPGSHARE", "KEEP_PANEL"}:
             wanted.update(finder.reserve(name, category, epg_id, native=action == "KEEP_PANEL"))
     for feed in west_feeds.find(channels, frozenset(catalog_ids)).values():

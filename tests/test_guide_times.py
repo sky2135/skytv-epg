@@ -58,6 +58,15 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual((found.same_clock, found.clock_error), (False, 0))
         self.assertEqual(guide_lengthening.compare(guide(), []), guide_lengthening.Agreement(0, 0))
 
+    def test_one_channel_in_two_scripts_is_told_by_its_times(self):
+        telugu = [(start, stop, "వార్తలు") for start, stop, _ in guide()]
+        self.assertTrue(guide_lengthening.same_broadcast(guide(), telugu))
+        self.assertFalse(guide_lengthening.same_broadcast(guide(), guide(titles=("Boxing", "Chess", "Golf"))))
+        half_past = [(start + HOUR // 2, stop + HOUR // 2, title) for start, stop, title in telugu]
+        self.assertFalse(guide_lengthening.same_broadcast(guide(), half_past))
+        self.assertFalse(guide_lengthening.same_broadcast(guide(count=4), telugu))
+        self.assertFalse(guide_lengthening.same_broadcast([], telugu))
+
     def test_lengthening_goes_on_where_the_own_guide_stops(self):
         own = guide(count=8)
         longer = guide_lengthening.lengthen(own, guide())
@@ -164,7 +173,7 @@ class BuilderTests(unittest.TestCase):
         self.schedule("Rai.1.HD.it", guide(count=80))
         rows = self.rows(("IT: Rai 1", "Rai1.it", "panel"), ("IT: Rai 2", "Rai.2.it", "epgshare01"),
                          ("IT: Canale 5", "Canale.5.it", "epgshare01"), ("IT: Italia 1", "Italia.1.it", "epgshare01"))
-        counts = builder.lengthen_provider_guides(
+        counts = builder.lengthen_short_guides(
             rows, self.db, finders=builder.guide_finders(rows, self.CATALOG), now_epoch=NOW)
         return counts, self.published("Rai1.it", "panel:server_2")
 
@@ -190,6 +199,17 @@ class BuilderTests(unittest.TestCase):
     def test_a_long_provider_guide_keeps_its_end(self):
         counts, programmes = self.lengthen(guide(count=40))
         self.assertEqual((programmes, counts["server_2"]), (guide(count=40), {"comparedGuides": 1}))
+
+    def test_a_short_listing_goes_on_with_the_channels_other_listing(self):
+        self.schedule("Zee.News.in", guide(count=14))
+        self.schedule("ZEE.NEWS.in", guide(count=80))
+        self.schedule("Rai.2.it", guide(count=14))
+        rows = self.rows(("IN: Zee News", "Zee.News.in", "epgshare01"), ("IT: Rai 2", "Rai.2.it", "epgshare01"))
+        counts = builder.lengthen_short_guides(
+            rows, self.db, finders=builder.guide_finders(rows, self.CATALOG), now_epoch=NOW)
+        self.assertEqual(self.published("Zee.News.in"), self.FILLED)
+        self.assertEqual(self.published("Rai.2.it"), guide(count=14))
+        self.assertEqual(counts["server_2"]["lengthenedGuides"], 1)
 
     def test_a_listing_that_runs_hours_early_is_moved(self):
         for name in ("Zee.News.in", "Zee.Bangla.HD.in"):
