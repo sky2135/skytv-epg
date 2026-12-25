@@ -5925,13 +5925,17 @@ def build_shared_mapping_logos(
 def app_window_that_fits(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *, window_start: int, window_end: int,
 ) -> int:
-    """How far the app's guide can look ahead with the programmes it can hold."""
-    guides = sorted({(row.source_key, row.schedule_channel_key) for row in rows if row.runtime_eligible})
+    """How far the app's guide can look ahead with the programmes it can hold.
+
+    The file holds one listing once for every feed it is connected through
+    ("US2::HGTV.us2" and "ALL_SOURCES1::HGTV.us2"), so it counts as often here.
+    """
+    guides = {row.schedule_key: (row.source_key, row.schedule_channel_key) for row in rows if row.runtime_eligible}
     while window_end > window_start + 24 * 3600 and sum(
         connection.execute(
             "SELECT COUNT(*) FROM programmes WHERE source_key=? AND channel_key=? "
             "AND stop_epoch>? AND start_epoch<?", (*guide, window_start, window_end),
-        ).fetchone()[0] for guide in guides
+        ).fetchone()[0] for guide in guides.values()
     ) > MAX_APP_PROGRAMMES:
         window_end -= 6 * 3600
     return window_end

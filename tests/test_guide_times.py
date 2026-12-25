@@ -1,6 +1,7 @@
 """Short guides, guides by a wrong clock, and programmes listed twice."""
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import sys
 import tempfile
@@ -216,6 +217,9 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(builder.app_window_that_fits(rows, self.db, **window), NOW + 72 * HOUR)
         with mock.patch.object(builder, "MAX_APP_PROGRAMMES", 60):
             self.assertEqual(builder.app_window_that_fits(rows, self.db, **window), NOW + 54 * HOUR)
+            # The file holds a listing once for every feed it is connected through.
+            rows += [dataclasses.replace(rows[0], stream_id="9", epg_feed="IT1")]
+            self.assertEqual(builder.app_window_that_fits(rows, self.db, **window), NOW + 24 * HOUR)
 
 
 class ChannelRoleTests(unittest.TestCase):
