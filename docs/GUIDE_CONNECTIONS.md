@@ -54,6 +54,35 @@ Tijuana gets Azteca Uno's feed "-2 Horas", Ciudad Juárez none.
 Letters that were read with the wrong table on the way (`TÃ©lÃ©`) are put right
 before a name is read.
 
+## Names in Cyrillic letters
+
+Russia, Belarus and Ukraine stand together in EPGShare's list for Ukraine, most
+of them in Cyrillic letters. The end of an ID says whose channel it is:
+
+| End | Whose | Example |
+| --- | --- | --- |
+| `.[RU].ua` | Russia's | `Дом.кино.[RU].ua` |
+| `.[CIS].ua` | a neighbour's of Russia, mostly Belarus's | `Беларусь.1.[CIS].ua` |
+| `.[EU].ua` | from elsewhere, for all of them; with a country behind the name it is made for that one | `viju.History.[EU].ua`, `TiJi.Россия.[EU].ua` |
+| `.ua` | Ukraine's | `Новий.канал.ua` |
+| `.[UA-RU].ua` | Ukraine's with Russian titles, used where the other one is missing | |
+
+Provider lists write these names in Latin letters, each in its own way:
+`PERVIY KANAL`, `KINOSERIJA`, `HTB` for НТВ. `scripts/cyrillic_names.py` reduces
+both sides to how they sound. Two names are the same channel when
+
+* they sound alike and no other channel of that country does,
+* they differ by one letter and have at least nine (`PYATIT KANAL`), never by a
+  number, or
+* the list uses the channel's former or second name: TV1000, ViP and Viasat are
+  called viju in Russia since March 2023. The table is in the same file.
+
+A channel from elsewhere (`[EU]`) is only taken when no other country has the
+name. `Animal Planet` in Russia is another edition than Britain's.
+
+A genre in front of a name, `RU: Kids,Мульт HD`, is no part of it. It is learned:
+at least three known channels must stand behind the word.
+
 ## Channels that are the same everywhere
 
 Euronews, CGTN, NHK World or BBC News show the same programmes at the same

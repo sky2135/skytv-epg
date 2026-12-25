@@ -63,6 +63,8 @@ ONE_LIST = (
     ("24/7: Diff'rent Strokes", "US : 24X7", "Diff'rent Strokes"),
     ("24/7: 20/20", "US : 24X7", "20/20"),
     ("24/7: The Office (UK)", "US : 24X7", "The Office UK"),
+    ("UK: Survivor (RU)", "UK | GENERAL", "Survivor Russia"),
+    ("CA RTN (RU)", "CA | Canada", "RTN"),
     ("24/7: FRIDAY THE 13TH", "US : 24X7", "Friday the 13th"),
     ("TR: NO EVENT STREAMING - 8K EXCLUSIVE", "TURKEY", "No Event Streaming - Exclusive"),
     ("TR - NOW HD", "TURKEY", "Now"),
