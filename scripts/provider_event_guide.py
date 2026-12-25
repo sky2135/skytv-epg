@@ -13,6 +13,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
+try:
+    from . import event_name_clock
+except ImportError:  # Direct execution from scripts/.
+    import event_name_clock
+
 
 MAX_EVENT_LABEL_CHARACTERS = 2_048
 YEARLESS_NEARBY_DAYS = 31
@@ -63,8 +68,19 @@ _PREFIXES = (
     re.compile(r"^BTN\+\s*\d{1,3}\s+(?:4K|UHD|FHD|HD|SD)\s*(?:\(D\))?\s*:\s*(?:B1G\+\s*\|\s*)?", re.I),
     re.compile(r"^(?:FLO\s+\d{1,4}|(?:PPV\s+)?(?:LIVE\s+)?EVENT(?:\s*(?:NO\.?|#)?\s*\d+)?)\s*[|:\-–—]*\s*", re.I),
 )
+# Which clock a service uses in "(2026-10-17 13:50:00)", read off games whose
+# start is known (docs/EVENT_CHANNEL_NAMES.md). US and Canadian channels write
+# Eastern time. The stamps of any other service say nothing.
+_SERVICE_CLOCKS = (
+    (re.compile(r"^(?:AU\s*\(\s*STAN|\(\s*AU\s*\)\s*\(\s*K\+)", re.I), "Australia/Sydney"),
+    (re.compile(r"^(?:PL\+|UK\s*\(\s*MAX|\(\s*UEFA\s+TV)", re.I), "UTC"),
+    (re.compile(
+        r"^(?:\(\s*MX\s*\)\s*)?\(\s*(?:VIX|PDC|TC\+|F1TV|FANATIZ|VICTORY\+|APPLE)(?!\w)", re.I
+    ), "America/New_York"),
+)
 _KNOWN_EASTERN_FAMILIES = frozenset({
     "us_espn_plus", "us_espn_numbered", "us_espn_play", "us_flo", "usa_flo", "flosports", "btn_plus",
+    "ppv_event",
 })
 
 
@@ -110,10 +126,12 @@ def _clean_name(text: str, *, had_date: bool = False) -> str:
     return " ".join(text.split())[:180].strip()
 
 
-def _zone(hint: str, allow_eastern: bool):
+def _zone(hint: str, default_zone: str = ""):
     hint = hint.upper()
-    if hint in {"ET", "EST", "EDT"} or (not hint and allow_eastern):
+    if hint in {"ET", "EST", "EDT"}:
         return _EASTERN, "America/New_York", hint
+    if not hint and default_zone:
+        return ZoneInfo(default_zone), default_zone, ""
     if hint in {"Z", "UTC", "GMT"}:
         return timezone.utc, "UTC", ""
     if re.fullmatch(r"[+-]\d{2}:?\d{2}", hint):
@@ -141,11 +159,11 @@ def _wall_clock(naive: datetime, zone, hint: str):
     return candidates[0], ""
 
 
-def _decode(match: re.Match[str], *, reference_epoch: int, allow_eastern: bool, inherited_zone: str = ""):
+def _decode(match: re.Match[str], *, reference_epoch: int, default_zone: str = "", inherited_zone: str = ""):
     parts = match.groupdict()
     if parts.get("month_name") and str(parts.get("zone") or "").startswith(("+", "-")):
         return None, None, "unknown_timezone"
-    zone, zone_name, hint = _zone(parts.get("zone") or inherited_zone, allow_eastern)
+    zone, zone_name, hint = _zone(parts.get("zone") or inherited_zone, default_zone)
     if zone is None:
         return None, zone_name, hint
     try:
@@ -197,11 +215,10 @@ def _corroborating_explicit_zone(match, matches, *, reference_epoch: int) -> str
         if sibling is match or not zone:
             continue
         candidate, _zone_name, _evidence = _decode(
-            match, reference_epoch=reference_epoch, allow_eastern=False,
-            inherited_zone=zone,
+            match, reference_epoch=reference_epoch, inherited_zone=zone,
         )
         explicit, _zone_name, _evidence = _decode(
-            sibling, reference_epoch=reference_epoch, allow_eastern=False,
+            sibling, reference_epoch=reference_epoch,
         )
         precision = 1 if all(
             value.groupdict().get("second") is not None
@@ -234,9 +251,78 @@ def _unknown_zone_after(tail: str) -> bool:
     )
 
 
+def is_eastern_market(text: str, *, category: str = "", family: str = "", league_name: str = "") -> bool:
+    """Whether a clock without a zone is Eastern time by the name's own market."""
+    route_eastern = bool(re.match(r"^(?:(?:US|USA|CA|CAN|CANADA)\b|\(\s*(?:US|USA|CA|CAN|CANADA)\s*\))", text, re.I))
+    category_eastern = bool(re.search(r"\b(?:US|USA|CANADA)\b", str(category), re.I))
+    league_eastern = family == "league_event" and bool(
+        re.match(r"^(?:NFL|NBA|WNBA|NHL|MLB|MLS|CFL|CHL)\b", league_name or text, re.I)
+    )
+    return route_eastern or category_eastern or league_eastern or family in _KNOWN_EASTERN_FAMILIES
+
+
+def stamp_zone(text: str, *, category: str = "", family: str = "", league_name: str = "") -> str:
+    """The time zone of a lone stamp in parentheses, or "" when it is not known."""
+    for service, zone in _SERVICE_CLOCKS:
+        if service.match(text):
+            return zone
+    eastern = is_eastern_market(text, category=category, family=family, league_name=league_name)
+    return "America/New_York" if eastern else ""
+
+
+def _australian_play(text: str, family: str) -> bool:
+    return family == "au_espn_play" or bool(re.match(r"^\(\s*AU\s*\)\s+ESPN\s+PLAY\s*\d", text, re.I))
+
+
+# What the exact stamps below leave open and the words of the name may settle.
+_READ_THE_WORDS = frozenset({"missing_datetime", "unknown_timezone", "year_unresolved", "date_outside_window"})
+
+
 def parse_provider_event(
     value: object, *, reference_epoch: int, family: str = "", category: str = "",
-    naive_iso_timezone: str = "",
+    naive_iso_timezone: str = "", stamp_timezone: str = "",
+    seen_epoch: int | None = None, absent_epoch: int | None = None,
+) -> ProviderEventGuide:
+    """Return the event of one channel name and, where it is certain, its time.
+
+    Exact stamps come first.  A name without one is read by its words
+    (event_name_clock): a weekday, a date in any order, a clock and its zone.
+    ``seen_epoch`` and ``absent_epoch`` say how old the name is; without them a
+    weekday alone gives no start. ``stamp_timezone`` is the clock of a stamp in
+    parentheses when the caller has cut off the service that writes it.
+    """
+    exact = _parse_exact_stamp(
+        value, reference_epoch=reference_epoch, family=family, category=category,
+        naive_iso_timezone=naive_iso_timezone, stamp_timezone=stamp_timezone,
+    )
+    if exact.timing_status not in {"unscheduled", "invalid"} or exact.timing_evidence not in _READ_THE_WORDS:
+        return exact
+    text = _normalize(value)
+    times = event_name_clock.read_name_times(text)
+    if not times:
+        return exact
+    eastern = not _australian_play(text, family) and is_eastern_market(text, category=category, family=family)
+    event = event_name_clock.event_time(
+        times, now=reference_epoch, seen=seen_epoch, absent=absent_epoch,
+        default_zone="America/New_York" if eastern else "",
+        month_first=True if eastern else None,
+    )
+    name = _clean_name(event_name_clock.event_title(text, times), had_date=True) or exact.name
+    if event is None:
+        return exact
+    if event.status == "scheduled":
+        return ProviderEventGuide(
+            name, event.start_epoch, _label(datetime.fromtimestamp(event.start_epoch, _EASTERN)),
+            event.end_epoch, "scheduled", "read_from_name", event.zone,
+        )
+    if event.status == "past":
+        return ProviderEventGuide(name, time_label=event.words, timing_status="past", timing_evidence="day_has_passed")
+    return ProviderEventGuide(name, time_label=event.words, timing_evidence=exact.timing_evidence, timezone=exact.timezone)
+
+
+def _parse_exact_stamp(
+    value: object, *, reference_epoch: int, family: str = "", category: str = "",
+    naive_iso_timezone: str = "", stamp_timezone: str = "",
 ) -> ProviderEventGuide:
     """Return source-derived name/time, failing closed on uncertain clocks.
 
@@ -250,7 +336,7 @@ def parse_provider_event(
     if type(reference_epoch) is not int:
         raise ValueError("reference_epoch must be an integer")
     if not isinstance(naive_iso_timezone, str) or (
-        naive_iso_timezone and _zone(naive_iso_timezone, False)[0] is None
+        naive_iso_timezone and _zone(naive_iso_timezone)[0] is None
     ):
         raise ValueError("naive_iso_timezone must be a supported explicit timezone")
     has_control = any(
@@ -313,23 +399,30 @@ def parse_provider_event(
         return ProviderEventGuide(name, timing_evidence="unknown_timezone")
     if len(matches) > 4:
         return ProviderEventGuide(name, timing_status="ambiguous", timing_evidence="conflicting_datetimes")
-    route_eastern = bool(re.match(r"^(?:(?:US|USA|CA|CAN|CANADA)\b|\(\s*(?:US|USA|CA|CAN|CANADA)\s*\))", text, re.I))
-    australian_play = family == "au_espn_play" or bool(re.match(r"^\(\s*AU\s*\)\s+ESPN\s+PLAY\s*\d", text, re.I))
-    category_eastern = bool(re.search(r"\b(?:US|USA|CANADA)\b", str(category), re.I))
-    league_eastern = family == "league_event" and bool(re.match(r"^(?:NFL|NBA|WNBA|NHL|MLB|MLS|CFL|CHL)\b", name_text, re.I))
+    australian_play = _australian_play(text, family)
+    eastern_market = is_eastern_market(text, category=category, family=family, league_name=name_text)
     decoded = []
     for match, kind in matches:
         if not (labeled_range and match is matches[0][0]) and _unknown_zone_after(text[match.end():]):
             return ProviderEventGuide(name, timing_evidence="unknown_timezone")
         legacy_parenthesized = kind == "short" or (kind == "iso" and text[:match.start()].rstrip().endswith("(") and text[match.end():].lstrip().startswith(")"))
-        allow_eastern = not australian_play and (legacy_parenthesized or route_eastern or category_eastern or league_eastern or family in _KNOWN_EASTERN_FAMILIES)
+        # "(10.18 4:00 PM)" is how US pay-per-view banks write it. A full stamp in
+        # parentheses has the clock of the service that writes it.
+        if australian_play:
+            default_zone = ""
+        elif legacy_parenthesized and kind == "iso":
+            default_zone = stamp_timezone or stamp_zone(
+                text, category=category, family=family, league_name=name_text
+            )
+        else:
+            default_zone = "America/New_York" if kind == "short" or eastern_market else ""
         inherited_zone = ""
         if is_range:
             inherited_zone = next((other.groupdict().get("zone") for other, _ in matches if other.groupdict().get("zone")), "")
         elif clock_end is not None:
             inherited_zone = clock_end.groupdict().get("zone") or ""
         # A lone stamp in parentheses belongs to the event's own name and keeps
-        # the Eastern clock, whatever clock the panel uses for its start labels.
+        # its service's clock, whatever clock the panel uses for its start labels.
         if (
             naive_iso_timezone and kind == "iso"
             and not (legacy_parenthesized and len(matches) == 1)
@@ -341,7 +434,7 @@ def parse_provider_event(
                 )
                 if not is_range and clock_end is None else ""
             ) or naive_iso_timezone
-        start, zone_name, evidence = _decode(match, reference_epoch=reference_epoch, allow_eastern=allow_eastern, inherited_zone=inherited_zone)
+        start, zone_name, evidence = _decode(match, reference_epoch=reference_epoch, default_zone=default_zone, inherited_zone=inherited_zone)
         if start is None:
             status = "ambiguous" if evidence == "ambiguous_local_time" else "invalid" if evidence in {"invalid_datetime", "invalid_local_time", "invalid_timezone", "date_outside_window"} else "unscheduled"
             return ProviderEventGuide(name, timing_status=status, timing_evidence=evidence, timezone=zone_name)
@@ -375,7 +468,7 @@ def parse_provider_event(
                 if not 1 <= hour <= 12:
                     raise ValueError("invalid end hour")
                 hour = hour % 12 + (12 if parts["meridiem"].upper() == "PM" else 0)
-            end_zone, _zone_name, hint = _zone(parts.get("zone") or "", False)
+            end_zone, _zone_name, hint = _zone(parts.get("zone") or "")
             if end_zone is None:
                 if parts.get("zone"):
                     raise ValueError("invalid end zone")
@@ -390,8 +483,9 @@ def parse_provider_event(
             end_epoch = int(end.timestamp())
         except (ValueError, KeyError, OverflowError):
             return ProviderEventGuide(name, timing_status="invalid", timing_evidence="invalid_event_range", timezone=zone_name)
-    display_start = start.astimezone(_EASTERN) if naive_iso_timezone else start
+    service_clock = isinstance(start.tzinfo, ZoneInfo) and start.tzinfo != _EASTERN
+    display_start = start.astimezone(_EASTERN) if naive_iso_timezone or service_clock else start
     return ProviderEventGuide(name, int(start.timestamp()), _label(display_start), end_epoch, "scheduled", evidence, zone_name)
 
 
-__all__ = ["ProviderEventGuide", "parse_provider_event"]
+__all__ = ["ProviderEventGuide", "is_eastern_market", "parse_provider_event", "stamp_zone"]

@@ -227,14 +227,21 @@ class DatedSlotGuideTests(unittest.TestCase):
         )
         self.assertIn("De Minaur, Alex - Rublev, Andrey", title)
 
-    def test_australian_slot_clock_fails_closed_until_certainly_past(self) -> None:
-        name = "AU (STAN 02) | Manchester United v Liverpool  WSL 2026/27 (2026-10-03 22:20:29)"
+    def test_slot_of_an_unknown_service_gets_no_start_until_certainly_past(self) -> None:
+        name = "(CR) (TDMAX+ 02) | Barrileras Eliminatoria _ San Carlos (2026-10-03 22:20:29)"
         upcoming = runner.decode_synthetic_event_title(dummy_row(name), reference_epoch=epoch("2026-10-02T12:00:00"))
         self.assertIsNone(upcoming.start_epoch)
         self.assertEqual(upcoming.timing_evidence, "unknown_timezone")
-        self.assertIn("Manchester United v Liverpool", upcoming.name)
-        self.assertEqual(self.title(name, "2026-10-04T00:00:00"), upcoming.name)
+        self.assertIn("Barrileras Eliminatoria - San Carlos", upcoming.name)
+        self.assertEqual(self.title(name, "2026-10-04T00:00:00"), f"{upcoming.name} (2026-10-03 22:20)")
         self.assertEqual(self.title(name, "2026-10-07T00:00:00"), "No upcoming event announced")
+
+    def test_australian_slot_clock_is_sydney_time(self) -> None:
+        # Kick-off was 13:30 in England, ten minutes after the stamp.
+        name = "AU (STAN 02) | Manchester United v Liverpool  WSL 2026/27 (2026-10-03 22:20:29)"
+        decoded = runner.decode_synthetic_event_title(dummy_row(name), reference_epoch=epoch("2026-10-02T12:00:00"))
+        self.assertEqual(decoded.start_epoch, epoch("2026-10-03T12:20:29"))
+        self.assertIn("Oct 3, 2026 8:20 AM EDT", self.title(name, "2026-10-02T12:00:00"))
 
     def test_dated_slot_clock_is_eastern_on_server_3_too(self) -> None:
         # The puck dropped at 7 PM in Denver, 9 PM Eastern.
