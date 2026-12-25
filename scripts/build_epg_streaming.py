@@ -56,7 +56,7 @@ if __package__:
     from . import provider_guide_links, verified_guide_connections, tivimate_guide_health
     from . import market_name_guide_connections
     from . import channel_countries, channel_groups, channel_names
-    from . import provider_list_profile
+    from . import programme_text, provider_list_profile
     from . import tvmaze_programme_fill
     from . import provider_logo_policy
     from . import live_genre_evidence
@@ -88,6 +88,7 @@ else:
     import channel_countries
     import channel_groups
     import channel_names
+    import programme_text
     import provider_list_profile
     import tivimate_guide_health
     import provider_logo_policy
@@ -3145,7 +3146,7 @@ def preferred_child_text(element: etree._Element, name: str) -> str:
     for child in element:
         if local_name(child.tag) != name:
             continue
-        value = clean_text("".join(child.itertext()), 2_000)
+        value = clean_text(programme_text.plain("".join(child.itertext())), 2_000)
         if not value:
             continue
         language = (child.get("lang") or "").casefold()
@@ -3686,8 +3687,11 @@ def ingest_xmltv_source(
                             if stop_epoch <= window_start:
                                 stats.outside_window += 1
                             else:
-                                subtitle = preferred_child_text(element, "sub-title")
-                                description = preferred_child_text(element, "desc")
+                                title, subtitle, description, episode = programme_text.words(
+                                    title,
+                                    preferred_child_text(element, "sub-title"),
+                                    preferred_child_text(element, "desc"),
+                                )
                                 categories = child_texts(element, "category")
                                 programme_details = xmltv_programme_details(
                                     element,
@@ -3695,6 +3699,9 @@ def ingest_xmltv_source(
                                     source_base_url=source_base_url,
                                     stop_inferred=stop_inferred,
                                 )
+                                if episode:
+                                    programme_details.setdefault(
+                                        "episode", [{"system": "onscreen", "value": episode}])
                                 programme_batch.append(
                                     (
                                         source_key,
