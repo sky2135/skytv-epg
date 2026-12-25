@@ -13,7 +13,7 @@ import sys
 import time
 import threading
 import traceback
-from collections import Counter
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -62,6 +62,16 @@ NEW_SERIES_WINDOW_DAYS = 30
 NEW_RELEASE_DAYS = 365
 # Time for asking TMDB when movies first came out, for all servers together.
 RELEASE_DATE_SECONDS = 60
+# A folder is clean when this many of its titles were looked up, and at most one in so many of those is for adults.
+CLEAN_FOLDER_LOOKED_UP = 20
+CLEAN_FOLDER_ADULT_SHARE = 200
+_EXPLICIT = r"erotic\w*|porn\w*|xxx|18\s*\+|\+\s*18|hentai|onlyfans|bdsm|fetish\w*|softcore"
+_EXPLICIT_TEXT = re.compile(rf"(?<![a-z0-9])(?:{_EXPLICIT})(?![a-z0-9])", re.IGNORECASE)
+# Words that say little in a description, but enough in a name to leave the title to a person.
+_DOUBTFUL_NAME = re.compile(
+    rf"(?<![a-z0-9])(?:{_EXPLICIT}|adults?|sex\w*|nud(?:e|es|ity|ist\w*)|naked|uncut|uncensored|hardcore|hot|lust\w*|milfs?"
+    r"|playboy|hustler|strip(?:pers?|tease|ping|club)|org(?:y|ies)|escorts?|prostitut\w*|seduc\w*|mistress(?:es)?|swingers?"
+    r"|virgins?|sensual\w*|kama\s?sutra|bhabhi\w*|desi|ullu|kooku)(?![a-z0-9])", re.IGNORECASE)
 MAX_INLINE_EPISODE_BYTES = 256 * 1024
 SAFE_EXTENSION = re.compile(r"[A-Za-z0-9]{1,8}\Z")
 ARTIFACT_NAME = re.compile(r"[a-z0-9_.-]+\.[0-9a-f]{16}\.json(?:\.gz)?\Z")
@@ -675,8 +685,35 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
         print(f"{server_id} {kind}: language not found for title codes "
               f"{unresolved['titleCodes'][:20]} and categories {unresolved['categories'][:20]}",
               file=sys.stderr)
+    settled = settle_by_clean_folder(result)
+    if settled:
+        print(f"{server_id} {kind}: {settled} titles nobody could look up count as not adult by their folder")
     result.sort(key=vod._sort_item_id)
     return result
+
+
+def settle_by_clean_folder(items: Sequence[dict[str, Any]]) -> int:
+    """Count titles nobody could look up as not adult, where nearly all others of their folder are.
+
+    `adult: null` hides a title from everybody who keeps adult titles hidden. TMDB does not know many
+    Pakistani dramas and Indian soaps, so half of their folders was missing. Now the folder decides.
+    A title in no folder, in one that is not clean, or with a doubtful name stays unknown.
+    """
+    folders: dict[tuple, Counter] = defaultdict(Counter)
+    for item in items:
+        if item["adult"] is True or item["metadataMatch"].startswith(("matched_", "reviewed_")):
+            folders[item["category"]["id"], item["category"]["name"]][item["adult"]] += 1
+    clean = {folder for folder, seen in folders.items()
+             if folder[1] and seen[True] + seen[False] >= CLEAN_FOLDER_LOOKED_UP
+             and seen[True] * CLEAN_FOLDER_ADULT_SHARE <= seen[True] + seen[False]}
+    settled = 0
+    for item in items:
+        if item["adult"] is None and (item["category"]["id"], item["category"]["name"]) in clean and not (
+                _DOUBTFUL_NAME.search(f'{item["title"]} | {item["originalTitle"] or ""}')
+                or _EXPLICIT_TEXT.search(item["overview"] or "")):
+            item["adult"] = False
+            settled += 1
+    return settled
 
 
 def settle_release_dates(movies: Sequence[dict[str, Any]], client: TmdbClient, now: str, *,

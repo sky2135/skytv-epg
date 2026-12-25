@@ -103,12 +103,21 @@ playback URL with the prefixed `contentId`.
 ## Metadata and episode coverage
 
 Provider facts remain available when external enrichment has no confident
-match. Unknown adult status stays `null`. A title in no category that nobody
-could identify is unknown too: some providers mark everything as not adult.
+match. A title in no category that nobody could identify has an unknown adult
+status, `null`: some providers mark everything as not adult.
 Unknown language stays `und`.
 Original language and provider edition classification remain separate facts.
 A market tag or market name in a category, or a title code a provider uses on
 most titles, is language evidence (see "Provider language conventions" below).
+
+An unknown adult status becomes `false` where the category vouches for it
+(`settle_by_clean_folder`): the category has a name, at least 20 of its titles
+were looked up, and at most one in 200 of those is for adults. A title whose
+name raises a doubt stays `null`, and so does everything outside such a
+category. On 25 December 2026 this settled 11,299 of 13,463 unknown titles on
+three servers. Of the 186,675 looked-up titles in their categories 15 are for
+adults. Before, half of a category of Pakistani dramas was missing for viewers
+who hide adult titles.
 
 A provider's own marks around the year are taken off before the lookup:
 `Leo (2023)'`, `Turbo (2024) ( TELUGU)`, `Ayngaran 2022),`,
@@ -546,8 +555,9 @@ the viewer has no viewing history.
 | Browse All | Complete server TV library, subject to parental and visibility controls |
 
 Automatic discovery shelves require `adult: false`. Unclassified titles remain
-browsable under the app's parental policy. Do not convert missing classification
-into a safe default or replace publisher fields with title-name guesses.
+browsable under the app's parental policy. An app never converts a missing
+classification into a safe default or replaces publisher fields with title-name
+guesses; what a clean category vouches for is already `false` here.
 New Episodes and New Series also require `episodesStatus: available` or `stale`
 and a positive `availableEpisodeCount` in the full catalog. This works for both
 inline and sharded episode inventories. The other automatic TV shelves also take
