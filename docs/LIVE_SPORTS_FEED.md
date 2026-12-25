@@ -99,13 +99,23 @@ were decoded by the existing provider event parser. When the provider gives
 no end time, a sport-specific default duration is used.
 
 Airings of the same game on different channels are merged when the sport is
-compatible, the times overlap and both sides match (allowing short forms such
+compatible (`other` fits every sport, and the three kinds of football fit each
+other), the times overlap and both sides match (allowing short forms such
 as `West Brom`/`West Bromwich Albion` and cricket codes such as `SA`/`ENG`).
 
-When the same two teams are listed at two times that don't overlap on one UTC
-day, only one of them is published: the one with the best evidence, then the
-one on the most channels, then the earliest. The other is a repeat or a
-listing at a wrong time.
+Two teams that are listed at several times play once. The game is the listing
+with the best evidence, then the one in the most guides, then the earliest.
+The others are left out as repeats or wrong times: Portugal's Sport TV 2 shows
+last night's NBA game in the morning. Streams that show the same guide count
+once. A listing at least 18 hours away, on another UTC day, is a second game
+when
+
+* a guide calls it live, or
+* more guides have it than have the game, or half as many in a sport that is
+  played in series (baseball, basketball, cricket, ice hockey).
+
+A game that is listed three times or more, never as live and never by two
+guides at once, is only being repeated and is left out altogether.
 
 A listing like `Oklahoma City vs Minnesota` names no sport. Its channel then
 suggests one, which goes wrong when the same channel stands in a football and

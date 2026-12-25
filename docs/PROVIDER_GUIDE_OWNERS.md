@@ -1,7 +1,7 @@
-# Provider guides that belong to another channel, and beIN's own listing
+# Whose programmes a guide shows, and beIN's own listing
 
-Two rules decide which guide a channel gets when its provider's link or its
-country is no help.
+Three rules decide which guide a channel gets when a provider's link, a listing's
+name or the country is no help.
 
 ## A provider's guide of another channel
 
@@ -35,6 +35,45 @@ provenance holds the counts.
 
 A guide with a similar name stays, even when it is wrong: "UK-Disney Channel" on
 `DisneyChannel.ca` can't be told from a rename by its name.
+
+## Listings that carry another channel's programmes
+
+EPGShare's own listings can be wrong inside, with the right name. The website
+behind its Arabic channels (IDs ending in `.ae`) has programmes for a third of
+them. Each of the others gets those of the next channel in the website's list
+that has some. On 25 December 2026 the children's channel Sat-7 Kids showed Zad
+TV's Koran lessons, Rotana Clip the BBC's news, and four sports channels the
+fishing trips of Outdoor Channel.
+
+The source keeps the website's order, so it shows this by itself. The reader
+(`epg_catalog_stream.py`) notes a mark of every listing's programmes, and
+`scripts/borrowed_listings.py` looks at them:
+
+* Neighbours with names that have nothing in common normally never show the same
+  programmes at the same minutes. A few sister stations do. In the Arabic feed
+  it was 494 of 802 listings, 62%; the next feed, Indonesia's, had 4%. A feed
+  borrows when it is at least a quarter and at least twelve listings.
+* A run of neighbours with the same programmes ends with the channel they belong
+  to. That one keeps them, also when only its neighbours are in a provider's list.
+* The feed has to prove that itself. Other feeds list the programmes of some runs
+  too, under the name of one of the channels (BBC World News, France 24, Al
+  Jazeera). At least two such runs, and four of five, must end with that channel.
+  Otherwise the website works differently now, and only the channels that another
+  feed proves are believed.
+
+A name the feed has twice is doubtful when one of the two borrows: `One.TV.ae` is
+Lebanon's and `One.Tv.ae` Dubai's, so both are dropped.
+
+The other channels show a placeholder with `guideFallbackReason`
+`listingOfAnotherChannel`, also where a reviewer had chosen the listing, unless
+`apply_guide_repairs` finds them another guide. When the website learns a
+channel's own programmes, the next build uses them. The runs travel in the sealed
+selection (`repeated_listings_json`), and `borrowedListings` in the source
+provenance holds the counts.
+
+Known limit: a channel the website has programmes for, but doesn't list, can't be
+seen. The channel before it is then taken for the owner. Of 44 runs that was the
+case for four: Iraq Al Hadath, Zagros, Arirang World and ERI Radio 4.
 
 ## beIN's Arabic channels
 

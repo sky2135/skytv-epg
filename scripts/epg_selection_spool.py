@@ -35,8 +35,8 @@ else:
     from epg_programme_details import parse_details_json
 
 
-SPOOL_SCHEMA_VERSION = "3"
-SPOOL_WRITER_VERSION = "3.0"
+SPOOL_SCHEMA_VERSION = "4"
+SPOOL_WRITER_VERSION = "4.0"
 SPOOL_SOURCE_KEY = "epgshare01"
 MAX_SPOOL_BYTES = 6 * 1024 * 1024 * 1024
 MINIMUM_FREE_BYTES_AFTER_COPY = 512 * 1024 * 1024
@@ -133,6 +133,7 @@ class VerifiedSpool:
     stats: Mapping[str, int]
     requested_ids: frozenset[str]
     requested_id_aliases: Mapping[str, str]
+    repeated_listings: Mapping[str, list[list[str]]]
 
 
 def _schema_sql() -> str:
@@ -461,6 +462,7 @@ class EpgSelectionSpoolWriter:
         resolved_source_ids: Mapping[object, object],
         stats: object,
         requested_id_aliases: Mapping[object, object] | None = None,
+        repeated_listings: Mapping[str, Sequence[Sequence[str]]] | None = None,
     ) -> Path:
         if self._sealed:
             raise SpoolError("The selection spool is already sealed.")
@@ -586,6 +588,8 @@ class EpgSelectionSpoolWriter:
             "provisional_requested_count": str(len(provisional)),
             "requested_count": str(len(requested)),
             "stats_json": stats_json,
+            "repeated_listings_json": json.dumps(
+                repeated_listings or {}, ensure_ascii=False, separators=(",", ":"), sort_keys=True),
         }
         logical_hash = _logical_sha256(self._connection, seal_fields)
         manifest = {**seal_fields, "logical_sha256": logical_hash}
@@ -717,6 +721,7 @@ def _load_manifest(connection: sqlite3.Connection) -> dict[str, str]:
         "provisional_requested_count",
         "requested_count",
         "stats_json",
+        "repeated_listings_json",
         "logical_sha256",
     }
     if set(manifest) != required:
@@ -731,7 +736,7 @@ def _reject_invalid_cell_shapes(connection: sqlite3.Connection) -> None:
         SELECT COUNT(*) FROM epg_spool_manifest
         WHERE typeof(key) != 'text' OR typeof(value) != 'text'
            OR length(CAST(key AS BLOB)) NOT BETWEEN 1 AND 64
-           OR length(CAST(value AS BLOB)) > 65536
+           OR length(CAST(value AS BLOB)) > 524288
         """,
         """
         SELECT COUNT(*) FROM epg_spool_requests
@@ -781,6 +786,17 @@ def _reject_invalid_cell_shapes(connection: sqlite3.Connection) -> None:
     for query in checks:
         if int(connection.execute(query).fetchone()[0]):
             raise SpoolError("The selection spool contains invalid cell types or sizes.")
+
+
+def _repeated_listings(value: str) -> dict[str, list[list[str]]]:
+    """Runs of source IDs for each feed, see ``borrowed_listings.repeating_feeds``."""
+    try:
+        feeds = json.loads(value)
+        return {
+            str(feed): [[_clean_identifier(epg_id, label="repeated listings") for epg_id in run] for run in runs]
+            for feed, runs in feeds.items()}
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise SpoolError("The selection spool has invalid repeated listings.") from exc
 
 
 def _bounded_int(value: object, *, label: str, minimum: int, maximum: int) -> int:
@@ -1126,6 +1142,7 @@ def copy_and_open_verified_spool(
             stats=MappingProxyType(dict(stats)),
             requested_ids=requested,
             requested_id_aliases=aliases,
+            repeated_listings=MappingProxyType(_repeated_listings(manifest["repeated_listings_json"])),
         )
     except (sqlite3.DatabaseError, OSError) as exc:
         if connection is not None:

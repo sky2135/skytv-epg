@@ -1228,6 +1228,17 @@ class MappingContractTests(unittest.TestCase):
         self.assertEqual(session.get.call_count, 3)
         session.close.assert_called_once()
 
+    def test_download_keeps_the_date_of_its_source_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "source.xml.gz"
+            path.write_bytes(b"x")
+            with mock.patch.object(runner.time, "time", return_value=1_798_200_000):
+                runner._keep_source_date(path, "Fri, 25 Dec 2026 05:38:24 GMT")
+                self.assertEqual(int(path.stat().st_mtime), 1_798_177_104)
+                for unknown in (None, "", "yesterday", "Fri, 25 Dec 2099 05:38:24 GMT"):
+                    runner._keep_source_date(path, unknown)
+                    self.assertEqual(int(path.stat().st_mtime), 1_798_177_104)
+
     def test_transient_panel_outage_builds_truthful_runtime_synthetic_guide(
         self,
     ) -> None:
@@ -4573,6 +4584,7 @@ class StreamingBuildIntegrationTests(unittest.TestCase):
         app = json.loads((public / "EPG/index.json").read_text(encoding="utf-8"))
         health = json.loads((public / "health.json").read_text(encoding="utf-8"))
 
+        self.assertEqual(health["guideSourceModifiedAt"], int(self.all_source_path.stat().st_mtime))
         self.assertEqual(tivimate["schemaVersion"], 1)
         self.assertIn("generatedAtUtc", tivimate)
         self.assertEqual(tivimate["targetApp"], "TVMeta / TiviMate")

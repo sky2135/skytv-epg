@@ -90,6 +90,11 @@ def _short_for(short: str, long: str, generic: Collection[str]) -> bool:
             and bool(_VOWELS & set(short)) and short not in generic)
 
 
+def may_stand_for(short: str, long: str, *, generic: Collection[str]) -> bool:
+    """Whether one word may be another, written shorter or slightly differently."""
+    return _same_word(short, long) or _spelled_alike(short, long) or _short_for(short, long, generic)
+
+
 def same_channel(
     name: Sequence[str], guide: Sequence[str], *, generic: Collection[str],
     brands: Collection[str] = (), spare: Collection[str] = (), slack: int = 0,

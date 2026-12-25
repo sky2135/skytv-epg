@@ -37,8 +37,8 @@ def stamp(offset: int) -> str:
     )
 
 
-def write_source(path: Path, source_ids: tuple[str, ...] = ("Alpha.in",)) -> None:
-    xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+def write_source(path: Path, source_ids: tuple[str, ...] = ("Alpha.in",), document: str = "") -> None:
+    xml = document or f"""<?xml version="1.0" encoding="UTF-8"?>
 <tv>
   <channel id="Alpha.in">
     <display-name>Alpha</display-name>
@@ -52,7 +52,7 @@ def write_source(path: Path, source_ids: tuple[str, ...] = ("Alpha.in",)) -> Non
   </programme>
 </tv>
 """
-    if source_ids != ("Alpha.in",):
+    if source_ids != ("Alpha.in",) and not document:
         channels = ''.join(f'<channel id="{epg_id}"><display-name>{epg_id}</display-name></channel>' for epg_id in source_ids)
         programmes = ''.join(
             f'<programme channel="{epg_id}" start="{stamp(start)}" stop="{stamp(stop)}"><title>{epg_id} Programme {start}</title></programme>'
@@ -68,10 +68,11 @@ def create_spool(
     root: Path, fixed_ids: tuple[str, ...] = ("Alpha.in",),
     source_ids: tuple[str, ...] = ("Alpha.in",),
     alias_override: dict[str, str] | None = None,
+    document: str = "",
 ) -> tuple[Path, Path]:
     source = root / "all.xml.gz"
     spool_path = root / "selected.sqlite3"
-    write_source(source, source_ids)
+    write_source(source, source_ids, document)
     with EpgSelectionSpoolWriter(spool_path) as spool:
         result = stream_catalog_and_programmes_once(
             path=source,
@@ -94,6 +95,7 @@ def create_spool(
             resolved_source_ids=result.resolved_source_ids,
             stats=result.stats,
             requested_id_aliases=result.requested_id_aliases if alias_override is None else alias_override,
+            repeated_listings=result.repeated_listings,
         )
     return source, spool_path
 
@@ -586,7 +588,7 @@ class SelectionSpoolTests(unittest.TestCase):
             )
             provenance = manifest["sourceProvenance"]["epgshare01"]
             self.assertTrue(provenance["selectionSpoolReused"])
-            self.assertEqual(provenance["selectionSpoolSchemaVersion"], "3")
+            self.assertEqual(provenance["selectionSpoolSchemaVersion"], "4")
             self.assertEqual(provenance["url"], "local-fixture")
             self.assertEqual(provenance["inputMode"], "local-fixture")
             self.assertEqual(provenance["originEvidence"], "none")

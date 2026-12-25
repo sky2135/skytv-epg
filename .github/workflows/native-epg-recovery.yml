@@ -2,8 +2,11 @@ name: Recover unavailable native EPG
 run-name: Native guide recovery (${{ github.event_name }})
 
 on:
+  # GitHub skips most of these runs when it is busy, so more are asked for than
+  # the two or three a day that find a newer source file.
   schedule:
     - cron: "17 */2 * * *"
+    - cron: "47 1-23/2 * * *"
   workflow_dispatch:
 
 # Shares the live writer lock and preserves queued refresh/inventory runs.
@@ -102,6 +105,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EPG_PUBLIC_BASE_URL: ${{ vars.EPG_PUBLIC_BASE_URL }}
         run: python scripts/recover_native_epg.py dispatch --report .build/native-recovery-report.json
+      - name: Request a refresh when the guide source has a newer file
+        if: ${{ !cancelled() && steps.recovery_plan.outcome != 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EPG_PUBLIC_BASE_URL: ${{ vars.EPG_PUBLIC_BASE_URL }}
+        run: python scripts/recover_native_epg.py renew --report .build/native-recovery-report.json
       - name: Retain aggregate recovery report
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

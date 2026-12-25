@@ -67,6 +67,8 @@ if __package__:
     from . import guide_repair
     from . import listing_clocks
     from . import provider_guide_owner
+    from . import borrowed_listings
+    from . import west_feeds
 else:
     from app_guide_check import app_keeps
     from channel_metadata_enrichment import ChannelRegistry, RegistryError, enrich_metadata
@@ -96,6 +98,8 @@ else:
     import guide_repair
     import listing_clocks
     import provider_guide_owner
+    import borrowed_listings
+    import west_feeds
 
 
 PIPELINE_VERSION = "1.0"
@@ -126,9 +130,11 @@ GROUP_HEADER_RUNTIME_REASON = "providerGroupHeader"
 SOURCE_CLOCK_RUNTIME_REASON = "sourceClockUnproven"
 SISTER_GUIDE_RUNTIME_REASON = "stationsOtherChannel"
 FOREIGN_GUIDE_RUNTIME_REASON = "providerGuideOfAnotherChannel"
+BORROWED_LISTING_RUNTIME_REASON = "listingOfAnotherChannel"
 # A real guide was there, and was taken off because it told the viewer something wrong.
 WITHHELD_GUIDE_REASONS = frozenset({
-    SOURCE_CLOCK_RUNTIME_REASON, SISTER_GUIDE_RUNTIME_REASON, FOREIGN_GUIDE_RUNTIME_REASON})
+    SOURCE_CLOCK_RUNTIME_REASON, SISTER_GUIDE_RUNTIME_REASON, FOREIGN_GUIDE_RUNTIME_REASON,
+    BORROWED_LISTING_RUNTIME_REASON})
 # The app keeps the whole guide in memory, and up to beta 23 two of them while it
 # reads a new one: with more programmes than this, devices that give an app
 # 128 MB close it. From beta 24 on 480,000 fit; no app takes more than 500,000.
@@ -2022,6 +2028,16 @@ def declared_epgshare_file_origin(value: object) -> tuple[str, str]:
     return parsed.geturl(), host
 
 
+def _keep_source_date(path: Path, last_modified: str | None) -> None:
+    """Give a download the date of its source file, for the build that reads it later."""
+    try:
+        modified = parsedate_to_datetime(last_modified or "").timestamp()
+    except (TypeError, ValueError):
+        return  # Without a date the time of the download stands.
+    if 0 < modified <= time.time():
+        os.utime(path, (modified, modified))
+
+
 def safe_download(
     url: str,
     destination: Path,
@@ -2128,6 +2144,7 @@ def safe_download(
                 if lowered.startswith(b"<!doctype html") or lowered.startswith(b"<html"):
                     raise BuildError("Remote input returned HTML instead of data.")
                 os.replace(temporary, destination)
+                _keep_source_date(destination, response.headers.get("Last-Modified"))
                 return destination, {
                     "sha256": digest.hexdigest(),
                     "bytes": total,
@@ -4645,12 +4662,19 @@ def apply_same_name_guide_reuse(
         linear or unknown role, not an event slot, group header, runtime
         fallback or quarantined row;
       * its (market, name) key matches enabled real EPGShare mappings that
-        all agree on exactly one schedule;
+        all agree on exactly one schedule; a code that means different
+        countries on different servers ("SW") only matches within its server;
       * that schedule passes the same current-and-upcoming programme gate used
         for reviewed connections.
     The private Sheet mapping is not changed; this is a build-time projection.
     """
-    donors: dict[tuple[str, str], set[tuple[str, str, str]]] = {}
+    def reuse_key(row: MappingRow) -> tuple[str, ...] | None:
+        key = same_name_reuse_key(row.channel_name)
+        if key is not None and provider_list_profile.ambiguous_code(key[0]):
+            return row.server_id, *key  # one server's "SW" is Sweden, another's Switzerland
+        return key
+
+    donors: dict[tuple[str, ...], set[tuple[str, str, str]]] = {}
     for row in rows:
         if (not row.runtime_eligible or row.uses_local_synthetic
                 or row.source_key != "epgshare01"
@@ -4658,7 +4682,7 @@ def apply_same_name_guide_reuse(
                 or row.metadata.channel_role not in _REUSE_ROLES
                 or row.reason in RESERVED_EFFECTIVE_QUARANTINE_REASONS):
             continue
-        key = same_name_reuse_key(row.channel_name)
+        key = reuse_key(row)
         if key is not None:
             donors.setdefault(key, set()).add((row.epg_feed, row.epg_id, row.runtime_epg_id))
     unique = {key: next(iter(values)) for key, values in donors.items() if len(values) == 1}
@@ -4668,7 +4692,7 @@ def apply_same_name_guide_reuse(
     for index, row in enumerate(rows):
         if not _placeholder_guide_recipient(row):
             continue
-        key = same_name_reuse_key(row.channel_name)
+        key = reuse_key(row)
         if key is None or key not in donors:
             continue
         stats["consideredRows"] += 1
@@ -4806,28 +4830,35 @@ def apply_learned_guide_connections(
     """Use each provider list's own labels to find its channels' guides.
 
     The list's codes and categories are learned from the list itself (see
-    provider_list_profile). Two kinds of row change, and only when the
-    schedule passes the same current-and-upcoming gate as every connection:
+    provider_list_profile). A schedule must pass the same current-and-upcoming
+    gate as every connection. Three kinds of row change:
       * a machine placeholder gets its own country's same-name schedule;
       * an automatic guide from another country ("TR: Disney Channel" on
-        India's schedule) is replaced by its own country's same-name one.
+        India's schedule) is replaced by its own country's same-name one, or
+        by a placeholder, unless it is the same channel there
+        (``ListProfile.foreign_guide``);
+      * an automatic guide of a neighbour in the same country is replaced by
+        the channel's own (``ListProfile.own_listing``), unless both show the
+        same programmes.
     The private Sheet mapping is not changed; this is a build-time projection.
     """
     stats: dict[str, Any] = {
         "consideredRows": 0, "connectedRows": 0, "correctedCountryRows": 0,
-        "noCurrentScheduleRows": 0,
+        "otherCountryPlaceholderRows": 0, "ownListingRows": 0, "noCurrentScheduleRows": 0,
     }
     catalog = provider_list_profile.GuideCatalog.from_ids(catalog_ids)
     profiles = provider_list_profile.profiles_by_server(
         ((row.server_id, row.channel_name, row.category_name) for row in rows), catalog,
     )
-    candidates: list[tuple[int, bool, tuple[str, ...]]] = []
+    candidates: list[tuple[int, str, bool, tuple[str, ...]]] = []
     for position, row in enumerate(rows):
         profile = profiles[row.server_id]
-        correction = _guide_country_correctable(row)
-        if correction:
-            found = profile.wrong_country(
-                row.channel_name, row.category_name, row.schedule_channel_key)
+        kind, stays = "connectedRows", True
+        if _guide_country_correctable(row):
+            machine_choice = row.channel_name, row.category_name, row.schedule_channel_key
+            kind, (found, stays) = "correctedCountryRows", profile.foreign_guide(*machine_choice)
+            if not found and stays:
+                kind, found = "ownListingRows", profile.own_listing(*machine_choice)
         else:
             reading = profile.read(row.channel_name, row.category_name)
             if row.metadata.channel_role == "virtual" and "24x7" not in reading.words:
@@ -4835,20 +4866,53 @@ def apply_learned_guide_connections(
             found = profile.candidates(reading)
             if not found or not _channel_placeholder(row):
                 continue
-        if found:
+        if found or not stays:
             stats["consideredRows"] += 1
-            candidates.append((position, correction, found))
+            candidates.append((position, kind, stays, found))
     usable = usable_epgshare_schedule_ids(
-        connection, {epg_id for _, _, found in candidates for epg_id in found},
+        connection, {epg_id for *_, found in candidates for epg_id in found},
         now_epoch=now_epoch,
     )
+
+    @lru_cache(maxsize=None)
+    def schedule(channel: str) -> tuple[tuple[int, int, str], ...]:
+        return tuple(connection.execute(
+            "SELECT start_epoch, stop_epoch, title FROM programmes "
+            "WHERE source_key='epgshare01' AND channel_key=? AND stop_epoch > ?", (channel, now_epoch)))
+
+    def readable(guides: Sequence[str]) -> str | None:
+        """The first guide. India's channels are listed twice; then the one with titles in Latin letters."""
+        if not guides or provider_list_profile.guide_market(guides[0]) != "in" or (
+                guide_lengthening.in_latin_letters(schedule(guides[0]))):
+            return next(iter(guides), None)
+        return next((
+            epg_id for epg_id in guides[1:] if guide_lengthening.in_latin_letters(schedule(epg_id))
+            and guide_lengthening.same_broadcast(schedule(epg_id), schedule(guides[0]))), guides[0])
+
     output = list(rows)
-    for position, correction, found in candidates:
-        selected = next((epg_id for epg_id in found if epg_id in usable), None)
-        if selected is None:
+    for position, kind, stays, found in candidates:
+        selected = readable([epg_id for epg_id in found if epg_id in usable])
+        if kind == "ownListingRows" and selected:
+            present = output[position].schedule_channel_key
+            if readable((present, selected)) == present and guide_lengthening.same_broadcast(
+                    schedule(present), schedule(selected)):
+                continue  # Nick is one channel in every language
+        if selected is None and stays:
             stats["noCurrentScheduleRows"] += 1
             continue
         row = output[position]
+        if selected is None:  # "AL: Cartoon Network" on America's; no guide is better
+            output[position] = replace(
+                row, action="AUTO_DUMMY", requested_source="dummy", effective_source="dummy",
+                epg_feed="DUMMY_CHANNELS", epg_id=f"provider.othercountry.{row.synthetic_identity}.local",
+                runtime_epg_id="", runtime_synthetic_reason="",
+                metadata_evidence={**row.metadata_evidence, "guideWithheld": {
+                    "method": provider_list_profile.METHOD,
+                    "otherCountryGuide": row.schedule_channel_key,
+                }},
+            )
+            stats["otherCountryPlaceholderRows"] += 1
+            continue
         output[position] = replace(
             row, action="AUTO_EPGSHARE", requested_source="epgshare01",
             effective_source="epgshare01", epg_feed="ALL_SOURCES1", epg_id=selected,
@@ -4858,10 +4922,11 @@ def apply_learned_guide_connections(
                 "programmeGate": "CURRENT_OR_UPCOMING_WITHIN_6H",
                 "minimumInformativeIntervals": 2, "minimumDistinctTitles": 2,
                 "minimumFutureCoverageHours": 6,
-                **({"replacedOtherCountryGuide": row.schedule_channel_key} if correction else {}),
+                **({"correctedCountryRows": {"replacedOtherCountryGuide": row.schedule_channel_key},
+                    "ownListingRows": {"replacedNeighbourGuide": row.schedule_channel_key}}.get(kind, {})),
             }},
         )
-        stats["correctedCountryRows" if correction else "connectedRows"] += 1
+        stats[kind] += 1
     return output, stats
 
 
@@ -4999,7 +5064,8 @@ def _replaceable_guide(row: MappingRow) -> bool:
     return (
         row.runtime_eligible and row.action.upper() in {"KEEP_PANEL", "AUTO_EPGSHARE"}
         and row.runtime_synthetic_reason in {
-            "", "nativePanelUnavailable", SOURCE_CLOCK_RUNTIME_REASON, FOREIGN_GUIDE_RUNTIME_REASON}
+            "", "nativePanelUnavailable", SOURCE_CLOCK_RUNTIME_REASON, FOREIGN_GUIDE_RUNTIME_REASON,
+            BORROWED_LISTING_RUNTIME_REASON}
         and row.reason not in RESERVED_EFFECTIVE_QUARANTINE_REASONS
         and not provider_presentation.decorated_heading_label(row.channel_name)
     )
@@ -5156,23 +5222,29 @@ def apply_guide_repairs(
     return output, dict(result)
 
 
-def lengthen_provider_guides(
+def lengthen_short_guides(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
     finders: Mapping[str, guide_repair.GuideFinder], now_epoch: int,
 ) -> dict[str, Any]:
-    """Add what EPGShare lists later to the providers' own short guides.
+    """Add what another EPGShare listing has later to guides that end soon.
 
     Some providers send only the next 12 to 18 hours, so their channels were
-    empty in the evening until the next build. ``guide_lengthening`` tells
-    whether both guides are the same channel by the same clock; it also finds a
+    empty in the evening until the next build. EPGShare's own Indian listings
+    stop every night too, while the same channel's other listing goes on
+    ("STAR.PLUS.in", "Star.Plus.HD.in"). ``guide_lengthening`` tells whether
+    both guides are the same channel by the same clock; it also finds a
     provider's guide that stands a fixed time too late or too early, which is
     moved first.
     """
-    names: dict[tuple[str, str, str], dict[tuple[str, str], None]] = defaultdict(dict)
+    filled = now_epoch + FILLED_GUIDE_SECONDS
+    ends = dict(connection.execute(
+        "SELECT channel_key, MAX(stop_epoch) FROM programmes WHERE source_key='epgshare01' GROUP BY channel_key"))
+    guides: dict[tuple[str, str], dict[tuple[str, str, str], None]] = defaultdict(dict)
     for row in rows:
-        if row.runtime_eligible and row.effective_source == "panel" and not row.uses_local_synthetic:
-            names[row.server_id, row.source_key, row.schedule_channel_key][
-                row.channel_name, row.category_name] = None
+        if row.runtime_eligible and not row.uses_local_synthetic and (
+                row.effective_source == "panel" or ends.get(row.schedule_channel_key, filled) < filled):
+            guides[row.source_key, row.schedule_channel_key][
+                row.server_id, row.channel_name, row.category_name] = None
 
     @lru_cache(maxsize=None)
     def schedule(source_key: str, channel: str) -> tuple[tuple[Any, ...], ...]:
@@ -5183,35 +5255,40 @@ def lengthen_provider_guides(
         ))
 
     result: dict[str, Counter[str]] = defaultdict(Counter)
-    for (server_id, source_key, channel), found in names.items():
+    for (source_key, channel), found in guides.items():
         own = schedule(source_key, channel)
         if not own:
             continue
+        native = source_key != "epgshare01"
         candidates = dict.fromkeys(
-            epg_id for name, category in found
-            for epg_id in finders[server_id].candidates(name, category, channel, native=True))
+            epg_id for server_id, name, category in found
+            for epg_id in finders[server_id].candidates(name, category, channel, native=native))
         others = [other for epg_id in candidates if (other := schedule("epgshare01", epg_id))]
         if not others:
             continue
-        counts = result[server_id]
+        counts = result[next(iter(found))[0]]
         counts["comparedGuides"] += 1
         agreement, other = max(
             ((guide_lengthening.compare(own, other), other) for other in others),
             key=lambda item: (item[0].same_clock, bool(item[0].clock_error), item[0].agreeing, item[1][-1][1]),
         )
-        if agreement.clock_error:
+        if agreement.clock_error and native:
             source_clock.move_programmes(
                 connection, (channel,), agreement.clock_error, source_key=source_key)
             own = tuple((start + agreement.clock_error, stop + agreement.clock_error, *rest)
                         for start, stop, *rest in own)
             counts["correctedClocks"] += 1
-        elif not agreement.same_clock:
-            counts["differentProgrammes"] += 1
-            continue
-        if max(stop for _, stop, *_ in own) >= now_epoch + FILLED_GUIDE_SECONDS:
+        elif not agreement.same_clock:  # or only written in another script, as India's second listings are
+            other = max((other for other in others if guide_lengthening.same_broadcast(own, other)),
+                        key=lambda other: other[-1][1], default=())
+            if not other:
+                counts["differentProgrammes"] += 1
+                continue
+            counts["otherScripts"] += 1
+        if max(stop for _, stop, *_ in own) >= filled:
             continue
         later = [programme for programme in guide_lengthening.later_programmes(own, other)
-                 if programme[0] < now_epoch + FILLED_GUIDE_SECONDS]
+                 if programme[0] < filled]
         if later:
             connection.executemany(
                 "INSERT OR IGNORE INTO programmes VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -5252,6 +5329,88 @@ def correct_listing_clocks(
     return {name: counts for name, (_, _, counts) in found.items()}
 
 
+def connect_west_feeds(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
+    finders: Mapping[str, guide_repair.GuideFinder], now_epoch: int,
+) -> tuple[list[MappingRow], dict[str, dict[str, int]]]:
+    """Give American West feeds the guide of their own hours, see ``west_feeds``.
+
+    Only a placeholder, an empty guide or one that shows the East feed's hours
+    is replaced. A moved copy of the East listing gets an ID of its own, so the
+    East feed keeps its hours. Reviewers' choices stay, and the private Sheet
+    mapping is not changed; this is a build-time projection.
+    """
+    found = west_feeds.find({
+        position: west_feeds.ListedChannel(
+            finders[row.server_id].profile, row.channel_name, row.category_name,
+            "" if row.uses_local_synthetic else row.schedule_channel_key)
+        for position, row in enumerate(rows) if row.runtime_eligible
+    }, {channel for (channel,) in connection.execute(
+        "SELECT channel_key FROM channels WHERE source_key='epgshare01'")})
+    usable = usable_epgshare_schedule_ids(
+        connection, {epg_id for feed in found.values() for epg_id in (*feed.own, *feed.east)},
+        now_epoch=now_epoch)
+    feeds = {row.epg_id: row.epg_feed for row in rows if row.source_key == "epgshare01" and row.epg_feed}
+
+    @lru_cache(maxsize=None)
+    def schedule(source_key: str, channel: str) -> tuple[west_feeds.Programme, ...]:
+        return tuple(
+            west_feeds.Programme(start, stop, title, tuple(map(str, json.loads(categories))),
+                                 "live" in parse_details_json(details).get("broadcastType", ()))
+            for start, stop, title, categories, details in connection.execute(
+                "SELECT start_epoch, stop_epoch, title, categories_json, details_json FROM programmes "
+                "WHERE source_key=? AND channel_key=? AND stop_epoch>? ORDER BY start_epoch, stop_epoch, title",
+                (source_key, channel, now_epoch - west_feeds.DELAY)))
+
+    output = list(rows)
+    moved: dict[str, str] = {}
+    counts: dict[str, Counter[str]] = defaultdict(Counter)
+    for position, feed in found.items():
+        row = rows[position]
+        own = next((epg_id for epg_id in feed.own if epg_id in usable), "")
+        east = next((epg_id for epg_id in feed.east if epg_id in usable), "")
+        if _replaceable_guide(row):
+            shown = () if row.uses_local_synthetic else schedule(row.source_key, row.schedule_channel_key)
+            is_east = row.source_key == "epgshare01" and row.schedule_channel_key in feed.east
+            if (len({programme.title.casefold() for programme in shown if programme.stop > now_epoch}) >= 2
+                    and not is_east and not (
+                        east and west_feeds.has_east_hours(shown, schedule("epgshare01", east)))):
+                continue
+        elif not _channel_placeholder(row):
+            continue
+        if own:
+            method, epg_id = "own-west-listing", own
+        elif (east and row.metadata.genre not in {"news", "sports"}
+                and west_feeds.runs_later(schedule("epgshare01", east))):
+            method, epg_id = "east-listing-three-hours-later", west_feeds.moved_id(east)
+            moved[epg_id] = east
+        else:
+            continue
+        output[position] = replace(
+            row, action="AUTO_EPGSHARE", requested_source="epgshare01", effective_source="epgshare01",
+            epg_feed=feeds.get(epg_id, "ALL_SOURCES1"), epg_id=epg_id, runtime_epg_id="",
+            runtime_synthetic_reason="",
+            metadata_evidence={**row.metadata_evidence, "guideConnection": {
+                "method": method,
+                "programmeGate": "CURRENT_OR_UPCOMING_WITHIN_6H",
+                **({"movedGuide": east} if epg_id in moved else {}),
+                **({} if row.uses_local_synthetic else {"replacedGuide": row.schedule_key}),
+            }},
+        )
+        counts[row.server_id][method] += 1
+    for epg_id, east in sorted(moved.items()):
+        connection.execute("DELETE FROM programmes WHERE source_key='epgshare01' AND channel_key=?", (epg_id,))
+        connection.execute(
+            "INSERT INTO programmes SELECT source_key, ?, start_epoch + ?, stop_epoch + ?, title, subtitle, "
+            "description, categories_json, quality, details_json FROM programmes "
+            "WHERE source_key='epgshare01' AND channel_key=?", (epg_id, *(west_feeds.DELAY,) * 2, east))
+        name, icon_url = source_channel_info(connection, "epgshare01", east)
+        connection.execute("INSERT OR REPLACE INTO channels VALUES ('epgshare01', ?, ?, ?, ?)",
+                           (epg_id, epg_id, west_feeds.moved_name(name or row.channel_name), icon_url))
+    connection.commit()
+    return output, {server_id: dict(sorted(count.items())) for server_id, count in sorted(counts.items())}
+
+
 def drop_doubled_programmes(
     rows: Sequence[MappingRow], connection: sqlite3.Connection,
 ) -> dict[str, int]:
@@ -5274,6 +5433,43 @@ def drop_doubled_programmes(
         result["droppedProgrammes"] += len(dropped)
     connection.commit()
     return result
+
+
+def drop_borrowed_listings(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
+    repeated: Mapping[str, Sequence[Sequence[str]]], now_epoch: int,
+) -> dict[str, Any]:
+    """Take the programmes off listings that show another channel's, see ``borrowed_listings``.
+
+    Runs before any channel is connected. The channels of such a listing keep a
+    placeholder unless a later step finds them another guide. That holds for
+    reviewers' choices too: they chose the right name, but it carries the wrong
+    programmes.
+    """
+    if not repeated:
+        return {"feeds": {}, "programmesOf": {}, "placeholderRows": 0}
+    listings: dict[str, list[tuple[Any, ...]]] = defaultdict(list)
+    for channel, *programme in connection.execute(
+        "SELECT channel_key, start_epoch, stop_epoch, title FROM programmes "
+        "WHERE source_key='epgshare01' AND stop_epoch>? ORDER BY channel_key, start_epoch, stop_epoch, title",
+        (now_epoch,),
+    ):
+        listings[channel].append(tuple(programme))
+    found = {channel: owner for runs in repeated.values()
+             for channel, owner in borrowed_listings.borrowed(runs, listings).items()}
+    connection.executemany(
+        "DELETE FROM programmes WHERE source_key='epgshare01' AND channel_key=?", ((channel,) for channel in found))
+    connection.commit()
+    placeholders = 0
+    for row in rows:
+        if row.runtime_eligible and row.source_key == "epgshare01" and row.schedule_channel_key in found:
+            row.runtime_synthetic_reason = BORROWED_LISTING_RUNTIME_REASON
+            placeholders += 1
+    return {
+        "feeds": dict(sorted(Counter(channel.rpartition(".")[2].casefold() for channel in found).items())),
+        "programmesOf": dict(sorted(Counter(owner or "unknown" for owner in found.values()).items())),
+        "placeholderRows": placeholders,
+    }
 
 
 def apply_reviewed_guide_connections(
@@ -7368,6 +7564,7 @@ def collect_live_sports_candidates(
             genre=row.metadata.genre,
             sports=tuple(row.metadata.sports),
             role=row.metadata.channel_role,
+            schedule="" if row.uses_local_synthetic else f"{row.source_key}:{row.schedule_channel_key}",
         )
         if row.uses_local_synthetic:
             event = decode_synthetic_event_title(row, reference_epoch=int(generated_at))
@@ -8098,6 +8295,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 }
             )
         spool_manifest: Mapping[str, str] = {}
+        repeated_listings: Mapping[str, Sequence[Sequence[str]]] = {}
         if args.epgshare_spool_file:
             print(
                 "Validating and reusing the one-pass ALL_SOURCES1 selection spool "
@@ -8121,6 +8319,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             connection = verified_spool.connection
             spool_manifest = verified_spool.manifest
             spool_stats = verified_spool.stats
+            repeated_listings = verified_spool.repeated_listings
             rows = apply_verified_epgshare_aliases(rows, verified_spool.requested_id_aliases)
             source_details["selectionSpoolRequestedIdAliasCount"] = len(verified_spool.requested_id_aliases)
             source_details["runtimeCanonicalizedMappingRows"] = sum(bool(row.runtime_epg_id) for row in rows)
@@ -8188,6 +8387,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         source_clocks = apply_source_clock_corrections(rows, connection)
         source_provenance["sourceClocks"] = source_clocks
         print("Checked guide source clocks: " + json_compact(source_clocks), flush=True)
+        borrowed = drop_borrowed_listings(
+            rows, connection, repeated=repeated_listings, now_epoch=generated_at)
+        source_provenance["borrowedListings"] = borrowed
+        print("Dropped listings with another channel's programmes: " + json_compact(borrowed), flush=True)
         rows, reviewed_connections = apply_reviewed_guide_connections(
             rows, connection, now_epoch=generated_at, provider_links=provider_links,
         )
@@ -8275,9 +8478,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             rows, repaired = apply_guide_repairs(rows, connection, finders=finders, now_epoch=generated_at)
             source_provenance["guideRepairs"] = repaired
             print("Replaced empty or misplaced guides: " + json_compact(repaired), flush=True)
-            lengthened = lengthen_provider_guides(rows, connection, finders=finders, now_epoch=generated_at)
+            lengthened = lengthen_short_guides(rows, connection, finders=finders, now_epoch=generated_at)
             source_provenance["lengthenedGuides"] = lengthened
-            print("Made the providers' short guides longer: " + json_compact(lengthened), flush=True)
+            print("Made short guides longer: " + json_compact(lengthened), flush=True)
+            rows, west = connect_west_feeds(rows, connection, finders=finders, now_epoch=generated_at)
+            source_provenance["westFeeds"] = west
+            print("Gave American West feeds the guide of their hours: " + json_compact(west), flush=True)
             rows, shared_link_rows = provider_guide_links.apply_shared_playlist_aliases(rows, provider_links)
             if "providerPlaylistLinks" in source_provenance:
                 source_provenance["providerPlaylistLinks"]["sharedIdRowsBoundToSameSchedule"] += shared_link_rows
@@ -8534,6 +8740,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "generatedAtUtc": utc_iso(generated_at),
                 "freshnessValidUntilUtc": utc_iso(generated_at + 36 * 3600),
                 "recommendedRefreshAt": utc_iso(generated_at + 24 * 3600),
+                # Tells recover_native_epg.py whether the source has a newer file.
+                "guideSourceModifiedAt": int(all_source_path.stat().st_mtime),
                 "statusBasis": "PROVIDER_AVAILABILITY_AT_GENERATION_RECHECK_AGE_AND_FUTURE_HORIZON",
                 "inventoryAvailability": inventory_availability,
                 "unavailableNativePanelServers": unavailable_panel_servers,

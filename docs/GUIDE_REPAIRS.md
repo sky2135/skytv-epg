@@ -11,12 +11,15 @@ The order in `main()` of `scripts/build_epg_streaming.py`:
 | Step | What it does | Rules |
 | --- | --- | --- |
 | `correct_listing_clocks` | moves EPGShare listings that stand a fixed number of hours off | [sources at the wrong time](SOURCE_CLOCKS.md) |
+| `drop_borrowed_listings` | takes the programmes off EPGShare listings that show another channel's | [whose programmes a guide shows](PROVIDER_GUIDE_OWNERS.md) |
 | `apply_guide_repairs` | gives a channel its own guide where the present one is empty or another's | `scripts/guide_repair.py` |
-| `lengthen_provider_guides` | fills a provider's short guide up to 36 hours, and moves one that stands hours off | `scripts/guide_lengthening.py` |
+| `lengthen_short_guides` | fills a guide that ends soon up to 36 hours, and moves a provider's guide that stands hours off | `scripts/guide_lengthening.py` |
+| `connect_west_feeds` | gives an American channel's West feed the guide of its own hours | `scripts/west_feeds.py` |
 | `drop_doubled_programmes` | takes out programmes a guide lists twice | `scripts/doubled_programmes.py` |
 
 The counts stand in the build's source provenance under `listingClocks`,
-`guideRepairs`, `lengthenedGuides` and `doubledProgrammes`.
+`borrowedListings`, `guideRepairs`, `lengthenedGuides`, `westFeeds` and
+`doubledProgrammes`.
 
 ## A guide that is empty
 
@@ -55,11 +58,39 @@ network's own. Affiliations change, so there is no table. With that
   guide isn't given to more channels. Existing connections stay, because it
   can't be told whether the stream followed the network or the station.
 
+## West feeds
+
+American channels are sent twice, and the West feed shows everything three
+hours later. EPGShare lists some West feeds under an ID of their own
+(`TNT.HD.(Pacific).us2`); lists name many more (`US TCM (West)`). Such a channel
+gets its own listing, else a copy of the East listing three hours later, under
+the ID that EPGShare would give it (`Turner.Classic.Movies.HD.(Pacific).us2`).
+The East listing is found by the channel's name, by the guide the West feed has
+now, or by the guide of the list's East feed.
+
+On 25 December 2026 all 43 American channels with both listings that could be
+compared stood exactly three hours apart. Four more channels had a short West
+guide of a provider: all 24 programmes in them stood three hours after the East
+listing. Canada's pairs stood zero, one or two hours apart, so nothing is
+copied there.
+
+* What is live is on at the same moment on both coasts. A listing with a
+  programme marked live, or with news, sport, weather or shopping in more than
+  a tenth of its hours, isn't copied. No list of channel names is needed.
+* A guide the West feed already has is replaced only when it is empty, is the
+  East listing itself, or proves to show the East feed's hours: at least 80% of
+  its programmes start with the East listing, and clearly more than three hours
+  later.
+
 ## A guide that is short
 
-Some providers send only the next 12 to 18 hours. When EPGShare lists the same
+Some providers send only the next 12 to 18 hours, and EPGShare's own Indian
+listings stop every night. When another EPGShare listing has the same
 channel and at least three programmes, and half of those that can be compared,
 start at the same time under the same title, its later programmes are added.
+India's second listings write the titles in other letters. There it is enough
+that nine in ten programmes start at the same minute (`otherScripts` counts
+them).
 
 The same comparison finds a provider's guide with a wrong clock: at least 70% of
 its programmes stand the same number of half hours away, and no other

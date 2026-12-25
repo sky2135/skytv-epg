@@ -55,6 +55,25 @@ failures and invalid JSON or schema remain terminal. Exhausted retries still
 fail the build and preserve the last successful publication; no old inventory
 is relabelled as a successful fresh check.
 
+## A newer file at the guide source
+
+EPGShare holds only the next 23 to 24 hours of most Indian channels and writes
+its files about twice a day. With one build a day, those channels ran out of
+programmes every night: 351 schedules on 1,029 channels in the guide of
+December 24, 2026.
+
+`health.json` therefore names the date of the source file a guide was built
+from (`guideSourceModifiedAt`), and the recovery job compares it with the
+`Last-Modified` date the source reports. A newer file starts a live refresh in
+`existing-mappings` mode: new programmes for the known channels, without the
+Google Sheet writes and reviews of the daily build. No refresh starts while the
+source is still writing (15 minutes), while a live refresh is active or started
+recently, or after two tries for the same source file. The outcome is in the
+job's report under `sourceRenewal`.
+
+GitHub starts only three to five of the 24 daily runs this job asks for. That
+is enough to pick up both files.
+
 ## A provider that turns this machine away
 
 GitHub gives every run another machine. Servers 2 and 3 turn some of those

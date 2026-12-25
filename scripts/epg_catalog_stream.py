@@ -40,6 +40,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+import borrowed_listings  # noqa: E402
 import build_epg_streaming as streaming  # noqa: E402
 
 
@@ -694,6 +695,8 @@ class OnePassCatalogResult:
     unresolved_requested_ids: tuple[str, ...]
     stats: CatalogStreamStats
     requested_id_aliases: Mapping[str, str] = field(default_factory=dict)
+    # Runs of neighbours with equal programmes, for each feed that is full of them.
+    repeated_listings: Mapping[str, list[list[str]]] = field(default_factory=dict)
 
 
 @dataclass
@@ -1022,13 +1025,14 @@ def parse_all_sources_text(
 
 
 def informative_programme_title(value: object) -> bool:
+    """Whether a title, in any script, says what is on."""
     title = streaming.clean_text(value, 2_000)
     normalized = _simple_match_key(title)
     unicode_key = " ".join(
         unicodedata.normalize("NFKC", title).casefold().split()
     )
     return bool(
-        normalized
+        any(map(str.isalnum, title))
         and normalized not in PLACEHOLDER_TITLE_KEYS
         and not normalized.endswith(" no broadcasting")
         and "ξανά κοντά σας".casefold() not in unicode_key
@@ -1190,6 +1194,7 @@ def stream_catalog_and_programmes_once(
     requested_id_aliases: dict[str, str] = {}
     unresolved: tuple[str, ...] = ()
     gates: dict[str, _GateAccumulator] = {}
+    marks: dict[str, tuple[int, int]] = {}
     selector_called = False
     root_element: etree._Element | None = None
     active_top_level: etree._Element | None = None
@@ -1231,6 +1236,7 @@ def stream_catalog_and_programmes_once(
         )
         selected_keys = set(actual_to_target.values())
         gates.update({channel_key: _GateAccumulator() for channel_key in selected_keys})
+        marks.update(dict.fromkeys(aggregates, (0, 0)))  # in the source's order
         if channel_sink is not None:
             for actual_id, channel_key in sorted(
                 actual_to_target.items(), key=lambda item: (item[1].casefold(), item[1])
@@ -1361,6 +1367,10 @@ def stream_catalog_and_programmes_once(
                     source_channel_id = _strict_xmltv_id(
                         element.get("channel") or "", label="Programme XMLTV ID"
                     )
+                    if source_channel_id in marks:
+                        count, mark = marks[source_channel_id]
+                        marks[source_channel_id] = count + 1, hash(
+                            (mark, element.get("start"), element.findtext("title")))
                     channel_key = actual_to_target.get(source_channel_id, "")
                     if channel_key:
                         start_epoch = streaming.parse_xmltv_time(element.get("start"))
@@ -1540,6 +1550,7 @@ def stream_catalog_and_programmes_once(
         unresolved_requested_ids=unresolved,
         stats=stats,
         requested_id_aliases=MappingProxyType(dict(requested_id_aliases)),
+        repeated_listings=borrowed_listings.repeating_feeds(marks),
     )
 
 

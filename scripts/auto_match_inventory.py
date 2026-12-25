@@ -46,6 +46,7 @@ import verified_guide_connections  # noqa: E402
 import market_name_guide_connections  # noqa: E402
 import guide_repair  # noqa: E402
 import provider_list_profile  # noqa: E402
+import west_feeds  # noqa: E402
 from matcher_alias_index import install_alias_index  # noqa: E402
 from epg_selection_spool import EpgSelectionSpoolWriter, SpoolError  # noqa: E402
 from skytv_epg_auto_match_v1 import (  # noqa: E402
@@ -1382,8 +1383,9 @@ def learned_list_connection_ids(
 
     Reservation only: for placeholders, for automatic guides that belong to
     another country, and for every guide a machine chose, because it may turn
-    out to be empty. The builder learns the same profile from the same rows and
-    connects a row after the programme gate.
+    out to be empty. A West feed may also need the East feed's guide. The
+    builder learns the same profile from the same rows and connects a row after
+    the programme gate.
     """
     rows = list(rows)
     catalog_ids = tuple(catalog_ids)
@@ -1397,16 +1399,18 @@ def learned_list_connection_ids(
         server_id: guide_repair.GuideFinder(profile, stations) for server_id, profile in profiles.items()
     }
     wanted: set[str] = set()
-    for row in rows:
+    channels: dict[int, west_feeds.ListedChannel] = {}
+    for index, row in enumerate(rows):
         action = streaming.clean_text(row.get("action", ""), 40).upper()
         finder = finders[str(row.get("server_id", "") or "")]
         name = str(row.get("channel_name", "") or "")
         category = str(row.get("category_name", "") or "")
         epg_id = str(row.get("epg_id", "") or "")
-        if action == "AUTO_EPGSHARE":
-            wanted.update(finder.profile.wrong_country(name, category, epg_id))
+        channels[index] = west_feeds.ListedChannel(finder.profile, name, category, epg_id)
         if action in {"", "AUTO_DUMMY", "REVIEW", "AUTO_EPGSHARE", "KEEP_PANEL"}:
             wanted.update(finder.reserve(name, category, epg_id, native=action == "KEEP_PANEL"))
+    for feed in west_feeds.find(channels, frozenset(catalog_ids)).values():
+        wanted.update((*feed.own, *feed.east))
     return frozenset(wanted)
 
 
@@ -4493,6 +4497,7 @@ def auto_match_and_spool(
                 resolved_source_ids=result.resolved_source_ids,
                 stats=result.stats,
                 requested_id_aliases=result.requested_id_aliases,
+                repeated_listings=result.repeated_listings,
             )
     except AutoMatchError:
         spool_path.unlink(missing_ok=True)
