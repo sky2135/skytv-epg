@@ -73,6 +73,7 @@ ONE_LIST = (
     ("BIGG BOSS 24X7 HINDI HD", "BIGG BOSS 24X7", "Bigg Boss 24x7 Hindi"),
     ("US: INSP HD", "US | General", "INSP"),
     ("UK: EURO CINEMA 1 ⱽᴵᴾ ᴿᴬᵂ", "UK | MOVIES", "Euro Cinema 1"),
+    ("UK: SPORTS EXTRA 4 ᴿᴬᵂ ˢᵃᵗ", "UK | SPORTS", "Sports Extra 4"),
     ("US TELEMUNDO (KDEN) PARKER", "US | TELEMUNDO", "Telemundo Parker"),
     # a short word in a person's or a show's name is a word, in a channel's name an abbreviation
     ("HINDI-RAJKUMAAR RAO MOVIES HD", "Bollywood Movies/Actors 24/7", "Rajkumaar Rao Movies"),
@@ -96,6 +97,7 @@ ONE_LIST = (
     ("UK: CHANNEL 5 +1", "UK | GENERAL", "Channel 5 +1"),
     ("US HBO (West)", "US | MOVIES", "HBO West"),
     ("US HBO (East)", "US | MOVIES", "HBO"),
+    ("DSTV: Disney Junior Português [PT]", "DSTV | KIDS", "Disney Junior Português"),
     ("CA: SPORTSNET WEST HD", "CA | SPORTS", "Sportsnet West"),
     ("UK: BBC ONE (SCOTLAND)", "UK | GENERAL", "BBC One Scotland"),
     ("US Bally Sports Sun (Alt)", "US | Sports", "Bally Sports Sun Alt"),

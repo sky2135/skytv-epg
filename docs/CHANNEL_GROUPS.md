@@ -44,7 +44,10 @@ the list. Showing a channel twice is better than joining two different ones.
 
 Joined: the same whole name in the same country, whatever the picture quality,
 spelling (`TF 1`, `TF1`; `Nova Sport 1`, `Nova Sports 1`), label style or
-category. Loops of one show (`24/7: Friends`) count as channels.
+category. Loops of one show (`24/7: Friends`) count as channels. Small raised
+letters are always a note about the stream: `NOVA SPORTS 5 ᴿᴬᵂ ˢᵃᵗ` and
+`NOVA SPORTS 5 ᴿᴬᵂ ᴱᴼᴺ` are one channel. A height behind a channel's number is
+its picture quality: `BEIN SPORTS 4 1080`.
 
 Joined only inside one category:
 

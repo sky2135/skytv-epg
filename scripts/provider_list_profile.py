@@ -124,6 +124,16 @@ _AREA_WORDS: Mapping[str, tuple[str, ...]] = {
     "latam": ("mx", "ar", "co", "cl", "pe", "ec", "uy", "cr", "pa", "sv", "do"),
     "caribbean": ("jm", "bb", "do"),
 }
+# Languages as their speakers write them, where the table above has only the English word.
+_OWN_SPELLING: Mapping[str, str] = {"portugues": "portuguese", "espanol": "spanish", "turkce": "turkish"}
+# Words behind a channel's name that make it another edition: "COLORS EU", "Nickelodeon Português".
+_ELSEWHERE = frozenset({
+    *_AREA_WORDS, *_OWN_SPELLING, "eu", "na", "europe", "asia", "apac", "africa", "america", "usa", "int", "intl", "world", "global", "mena"})
+# A country's own name behind a channel's: "Sat 1 Austria", "Nick Jr Polska".
+_LANDS = frozenset(
+    "austria osterreich deutschland germany polska poland romania france italia espana spain portugal "
+    "sverige sweden norge norway danmark denmark suomi finland nederland belgium belgique turkiye turkey "
+    "hrvatska croatia srbija serbia bosna bulgaria hungary magyar slovensko cesko canada brasil".split())
 # Settled by learning, or else by the category the channel is in.
 _AMBIGUOUS_CODES: Mapping[str, tuple[str, ...]] = {"ar": ("ae", "ar"), "sw": ("se", "ch")}
 # Countries EPGShare has no feed for. A list's Pakistani channels may still
@@ -169,6 +179,8 @@ _SHARED_BROADCAST: Mapping[str, str] = {"uk": "ie", "ie": "uk"}
 
 # --- Words -----------------------------------------------------------------
 _HIGH_QUALITY = frozenset({"hd", "fhd", "uhd", "4k", "8k", "hdr", "1080p", "2160p", "720p", "1080i"})
+_HEIGHTS = frozenset({"480", "576", "720", "1080", "2160"})  # behind the channel's number: "BEIN SPORTS 4 480"
+_SPELLED_OUT = frozenset({("full", "hd"), ("full", "uhd"), ("ultra", "fhd")})  # but "V Sport Ultra HD" is a channel
 _QUALITY = _HIGH_QUALITY | {
     "sd", "hevc", "h264", "h265", "x264", "x265", "raw", "lq", "hq", "50fps", "60fps", "fps", "576p", "480p",
 }
@@ -186,8 +198,9 @@ _GENERIC = frozenset({
 })
 GENERIC_WORDS = _GENERIC | {"canal", "kanal"}
 _SUBTITLES = re.compile(r"(?:multi )?(?:subs?|subtitles?|subtitled)(?: [a-z]{2,3})*")  # "[SUB NO]", "[SUB FI - SE]"
+_SMALL_LETTERS = "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ"
 _SMALL_CAPS = str.maketrans(
-    dict(zip("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ", "ABCDEFGHIJKLMNOPRSTUVWYZ"))
+    dict(zip(_SMALL_LETTERS, "ABCDEFGHIJKLMNOPRSTUVWYZ"))
     | {"ı": "i", "ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "đ": "d", "Đ": "D", "ß": "ss", "æ": "ae",
        "Æ": "AE", "œ": "oe", "Œ": "OE", "ð": "d", "þ": "th", "’": "'", "`": "'", "–": "-", "—": "-"}
 )
@@ -208,16 +221,63 @@ _SUFFIX = re.compile(r"\.([a-z]{2})\d*\Z", re.I)
 _ID_CODE = re.compile(r"^\[[^\]]{1,16}\]\.?")
 _LAST_NUMBER = re.compile(r"(?<=[^\W\d_])(?=\d+\Z)")
 
+# "\u00c3\u00a9": the bytes of an UTF-8 letter, read as Windows-1252 on the way here.
+_SCRAMBLED = re.compile(r"[\u00c2-\u00f4][\u0080-\u00bf\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc"
+                        r"\u2013\u2014\u2018-\u201e\u2020-\u2022\u2026\u2030\u2039\u203a\u20ac\u2122]{1,3}")
+
 LEAD, NOTE = "lead", "note"
+
+
+def _unscrambled(text: str) -> str:
+    """"Ã©" as "é"; anything that isn't such a pair stays."""
+    def letter(match: re.Match[str]) -> str:
+        raw = bytearray()
+        for char in match.group():
+            try:
+                raw += char.encode("cp1252")
+            except UnicodeEncodeError:
+                raw += char.encode("latin-1", "ignore")
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return match.group()
+    return text if text.isascii() else _SCRAMBLED.sub(letter, text)
 
 
 def _plain(value: object) -> str:
     """Undo styled letters and accents; turn flags into ordinary labels."""
-    text = _BALL.sub("o", str(value or "").translate(_SMALL_CAPS))
+    text = _BALL.sub("o", _unscrambled(str(value or "")).translate(_SMALL_CAPS))
     text = _FLAG.sub(
         lambda m: "|" + "".join(chr(ord(c) - 0x1F1E6 + 65) for c in m.groups()) + "|", text)
     text = unicodedata.normalize("NFKD", text)
     return "".join(c for c in text if not unicodedata.combining(c))
+
+
+def _raised(char: str) -> bool:
+    """A small raised letter or digit, or a small capital: "ᴿᴬᵂ", "ˢᵃᵗ", "ʜᴅ"."""
+    return char in _SMALL_LETTERS or (
+        unicodedata.decomposition(char).startswith("<super>")
+        and unicodedata.category(char)[0] in "LN" and char not in "ªº")
+
+
+def _without_raised_marks(text: str) -> str:
+    """The name without the marks a list writes small: "NOVA SPORTS 5 ᴿᴬᵂ ˢᵃᵗ".
+
+    They tell how a stream is made, never which channel it is. A name that is
+    itself written that way stays, and so does what stands in front of it.
+    """
+    if text.isascii() or 2 * sum(map(_raised, text)) >= sum(char.isalnum() for char in text):
+        return text
+    kept: list[str] = []
+    for token in text.split():
+        bare = "".join(char for char in token if not _raised(char))
+        own = sum(map(str.isalnum, bare))
+        # A raised digit is a number like any other: "ZIGGO SPORT HD ²".
+        if not kept or not any(_raised(char) and not char.isdigit() for char in token):
+            kept.append(token)
+        elif own > 1 or own and not kept[-1][-1].isdigit():  # "CNNᴴᴰ", "KANAL Dᴴᴰ", not "BEIN SPORTS 4 Gᵁᴴᴰ"
+            kept.append(bare)
+    return " ".join(kept)
 
 
 def _words(text: str) -> list[str]:
@@ -247,7 +307,7 @@ class ParsedName:
 
 
 def split_name(name: object) -> ParsedName:
-    text = _plain(name).strip()
+    text = _plain(_without_raised_marks(_unscrambled(str(name or "")))).strip()
     if " " not in text:
         text = _DOTTED.sub(r"\1|", text)
         text = text.replace("_", " ") if "_" in text else text
@@ -292,11 +352,16 @@ def split_name(name: object) -> ParsedName:
 def _name_words(text: str) -> tuple[str, ...]:
     """The channel's own words: picture quality dropped, west coast unified."""
     words = []
-    for word in _words(text):
-        if word in _QUALITY or word == "east":
+    said = _words(text)
+    for word, following in zip(said, [*said[1:], ""]):
+        if word in _QUALITY or word == "east" or (word, following) in _SPELLED_OUT:
             continue
         words.append("pacific" if word == "west" else word)
-    return tuple(words)
+    return tuple(words[:-1] if _ends_in_height(words) else words)
+
+
+def _ends_in_height(words: Sequence[str]) -> bool:
+    return len(words) > 2 and words[-1] in _HEIGHTS and words[-2][-1].isdigit()
 
 
 def _loose(words: Sequence[str]) -> str:
@@ -777,6 +842,7 @@ class ListProfile:
                 remainders[label_key(note)].add("|".join(parts).casefold())
         self._defined = self._codes_named_by_categories(category for _, category in rows)
         self._repeated = frozenset(label for label, rest in remainders.items() if len(rest) >= 5)
+        self._endings = self._learn_endings(parsed)
         self.labels: dict[str, LabelEvidence] = {}
         self.pairs: dict[tuple[str, str], LabelEvidence] = {}
         self.categories: dict[str, LabelEvidence] = {}
@@ -867,6 +933,35 @@ class ListProfile:
             and len(names) > 3 * len(with_code.get(code, ()))
         )
 
+    def _learn_endings(self, parsed: Sequence[ParsedName]) -> frozenset[tuple[str, str]]:
+        """(label, word) where the list puts the word behind many channels' names: "CA TSN 1 (FL)".
+
+        Without the word the names are known channels, with it none is. It
+        stands behind many different names: "BEIN SPORTS 1 XTRA" is one
+        network's own word. Behind another label it may mean something:
+        "US PBS Miami FL".
+        """
+        bare: dict[tuple[str, str], set[tuple[str, ...]]] = defaultdict(set)
+        whole: Counter[tuple[str, str]] = Counter()
+        for item in set(parsed):
+            labels, _, words, _ = self._apart(item)
+            if (len(words) < 2 or not words[-1].isalpha() or len(words[-1]) < 2 or words[-1] == "pacific"
+                    or any(words[-1] in known for known in (_COUNTRY_INDEX, _NO_FEED_WORDS, _ELSEWHERE, _GENERIC))):
+                continue
+            ending = self._ending(labels, words)
+            if self.catalog.markets(words):
+                whole[ending] += 1
+            elif self.catalog.markets(words[:-1]):
+                bare[ending].add(tuple(words[:-1]))
+        return frozenset(
+            ending for ending, names in bare.items()
+            if len(names) >= 8 and 2 * len({name[-1] for name in names}) >= len(names)
+            and len(names) > 10 * whole[ending])
+
+    @staticmethod
+    def _ending(labels: Sequence[str], words: Sequence[str]) -> tuple[str, str]:
+        return label_key(labels[0]) if labels else "", words[-1]
+
     def _parts(self, item: ParsedName) -> list[str]:
         parts: list[str] = []
         for part in item.parts:
@@ -883,9 +978,8 @@ class ListProfile:
         key = label_key(part)
         return key in self._repeated or key in _COUNTRY_INDEX or key in _AMBIGUOUS_CODES
 
-    def _labels_and_words(
-        self, item: ParsedName,
-    ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    def _apart(self, item: ParsedName) -> tuple[list[str], list[str], list[str], list[str]]:
+        """(labels in front, countries behind, the channel's words, notes that are no part of them)."""
         parts = [part for part in self._parts(item) if _name_words(part) or part is item.parts[-1]]
         labels: list[str] = []
         while len(parts) > 1 and self._is_label(parts[0]):
@@ -907,6 +1001,14 @@ class ListProfile:
                 behind.append(note)
             else:  # "(West)", "(Phoenix)": part of which channel it is
                 words.extend(note_words)
+        return labels, tail, words, behind
+
+    def _labels_and_words(
+        self, item: ParsedName,
+    ) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+        labels, tail, words, behind = self._apart(item)
+        if len(words) > 1 and self._ending(labels, words) in self._endings and not self.catalog.markets(words):
+            words.pop()
         brand = [part for part in (*labels, *behind)
                  if label_key(part) != "tv" and not known_markets(label_key(part))][-1:]
         joined = tuple(_name_words(" ".join(brand))) + tuple(words) if brand else ()
@@ -1199,6 +1301,13 @@ class ListProfile:
                         epg_id for ids in (
                             own[found[0]], also[found[0]], self._shortened(reading) if tier is shared else ())
                         for epg_id in sorted(ids, key=lambda epg_id: _variant_order(epg_id, reading))))
+        # "Sat 1 Austria" is "SAT.1.at" there. "Sky Sport Italia" isn't "Sky.Sport.4K.it".
+        own = reading.words[-1:] and _COUNTRY_INDEX.get(reading.words[-1])
+        if len(markets) == 1 and own == tuple(markets) and reading.words[-1] in _LANDS:
+            family = [epg_id for epg_id in self.catalog.family(markets[0], reading.words[:-1])
+                      if reading.quality & {"4k", "uhd"} or not {"4k", "uhd"} & {*_words(epg_id.replace(".", " "))}]
+            if len({tuple(word for word in _words(epg_id.replace(".", " ")) if word not in _QUALITY) for epg_id in family}) == 1:
+                return tuple(sorted(family, key=lambda epg_id: _variant_order(epg_id, reading)))
         # Belgium's feed is the only one with "WDR Köln": same channel, so its
         # guide is right in a German category too.
         if len(reading.elsewhere) == 1 and self.catalog.markets_like(reading.words) == {*reading.elsewhere}:

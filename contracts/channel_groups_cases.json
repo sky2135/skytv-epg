@@ -444,6 +444,36 @@
    "streamId": "236",
    "name": "US ABC (WABC) Shreveport",
    "category": "US | ABC"
+  },
+  {
+   "streamId": "240",
+   "name": "GR: NOVA SPORTS 5 ᴿᴬᵂ ˢᵃᵗ",
+   "category": "GREECE"
+  },
+  {
+   "streamId": "241",
+   "name": "GR: NOVA SPORTS 5 ᴿᴬᵂ ᴱᴼᴺ",
+   "category": "GREECE"
+  },
+  {
+   "streamId": "242",
+   "name": "GR: NOVA SPORTS 5 HD",
+   "category": "GREECE"
+  },
+  {
+   "streamId": "250",
+   "name": "TR: BEIN SPORTS 4 480",
+   "category": "TURKEY"
+  },
+  {
+   "streamId": "251",
+   "name": "TR: BEIN SPORTS 4 1080",
+   "category": "TURKEY"
+  },
+  {
+   "streamId": "252",
+   "name": "TR: BEIN SPORTS 4 HD",
+   "category": "TURKEY"
   }
  ],
  "expected": [
@@ -518,6 +548,16 @@
    "230",
    "231",
    "232"
+  ],
+  [
+   "242",
+   "240",
+   "241"
+  ],
+  [
+   "251",
+   "252",
+   "250"
   ]
  ]
 }
