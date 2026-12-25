@@ -4945,26 +4945,27 @@ def apply_learned_guide_connections(
         (``ListProfile.foreign_guide``);
       * an automatic guide of a neighbour in the same country is replaced by
         the channel's own (``ListProfile.own_listing``), unless both show the
-        same programmes.
+        same programmes, or by a placeholder where the name proves that it is
+        another channel's: "Bangla Vision" is not Channel Vision.
     The private Sheet mapping is not changed; this is a build-time projection.
     """
     stats: dict[str, Any] = {
-        "consideredRows": 0, "connectedRows": 0, "correctedCountryRows": 0,
-        "otherCountryPlaceholderRows": 0, "ownListingRows": 0, "noCurrentScheduleRows": 0,
+        "consideredRows": 0, "connectedRows": 0, "correctedCountryRows": 0, "otherCountryPlaceholderRows": 0,
+        "ownListingRows": 0, "otherChannelPlaceholderRows": 0, "noCurrentScheduleRows": 0,
     }
     catalog = provider_list_profile.GuideCatalog.from_ids(catalog_ids)
     profiles = provider_list_profile.profiles_by_server(
         ((row.server_id, row.channel_name, row.category_name) for row in rows), catalog,
     )
-    candidates: list[tuple[int, str, bool, tuple[str, ...]]] = []
+    candidates: list[tuple[int, str, provider_list_profile.OwnListing]] = []
     for position, row in enumerate(rows):
         profile = profiles[row.server_id]
-        kind, stays = "connectedRows", True
+        kind, stays, siblings = "connectedRows", True, ()
         if _guide_country_correctable(row):
             machine_choice = row.channel_name, row.category_name, row.schedule_channel_key
             kind, (found, stays) = "correctedCountryRows", profile.foreign_guide(*machine_choice)
             if not found and stays:
-                kind, found = "ownListingRows", profile.own_listing(*machine_choice)
+                kind, (found, stays, siblings) = "ownListingRows", profile.own_listing(*machine_choice)
         else:
             reading = profile.read(row.channel_name, row.category_name)
             if row.metadata.channel_role == "virtual" and "24x7" not in reading.words:
@@ -4972,11 +4973,11 @@ def apply_learned_guide_connections(
             found = profile.candidates(reading)
             if not found or not _channel_placeholder(row):
                 continue
-        if found or not stays:
+        if found or not stays or siblings:
             stats["consideredRows"] += 1
-            candidates.append((position, kind, stays, found))
+            candidates.append((position, kind, provider_list_profile.OwnListing(found, stays, siblings)))
     usable = usable_epgshare_schedule_ids(
-        connection, {epg_id for *_, found in candidates for epg_id in found},
+        connection, {epg_id for *_, found in candidates for epg_id in (*found.better, *found.siblings)},
         now_epoch=now_epoch,
     )
 
@@ -4996,28 +4997,35 @@ def apply_learned_guide_connections(
             and guide_lengthening.same_broadcast(schedule(epg_id), schedule(guides[0]))), guides[0])
 
     output = list(rows)
-    for position, kind, stays, found in candidates:
+    for position, kind, (found, stays, siblings) in candidates:
         selected = readable([epg_id for epg_id in found if epg_id in usable])
         if kind == "ownListingRows" and selected:
             present = output[position].schedule_channel_key
             if readable((present, selected)) == present and guide_lengthening.same_broadcast(
                     schedule(present), schedule(selected)):
                 continue  # Nick is one channel in every language
-        if selected is None and stays:
-            stats["noCurrentScheduleRows"] += 1
-            continue
         row = output[position]
-        if selected is None:  # "AL: Cartoon Network" on America's; no guide is better
+        if selected is None and (listed := [epg_id for epg_id in siblings if epg_id in usable]):
+            # Zee News has other programmes in every language, Discovery Kids the same. Two
+            # news channels can start at the same minutes by chance, so most must agree.
+            present = schedule(row.schedule_channel_key)
+            stays = 2 * sum(guide_lengthening.same_broadcast(present, schedule(epg_id)) for epg_id in listed) > len(listed)
+        if selected is None and stays:
+            stats["noCurrentScheduleRows"] += bool(found)
+            continue
+        if selected is None:  # "AL: Cartoon Network" on America's, "Bangla Vision" on Channel Vision's
+            prefix, evidence, counted = {
+                "ownListingRows": ("otherchannel", "otherChannelGuide", "otherChannelPlaceholderRows"),
+            }.get(kind, ("othercountry", "otherCountryGuide", "otherCountryPlaceholderRows"))
             output[position] = replace(
                 row, action="AUTO_DUMMY", requested_source="dummy", effective_source="dummy",
-                epg_feed="DUMMY_CHANNELS", epg_id=f"provider.othercountry.{row.synthetic_identity}.local",
+                epg_feed="DUMMY_CHANNELS", epg_id=f"provider.{prefix}.{row.synthetic_identity}.local",
                 runtime_epg_id="", runtime_synthetic_reason="",
                 metadata_evidence={**row.metadata_evidence, "guideWithheld": {
-                    "method": provider_list_profile.METHOD,
-                    "otherCountryGuide": row.schedule_channel_key,
+                    "method": provider_list_profile.METHOD, evidence: row.schedule_channel_key,
                 }},
             )
-            stats["otherCountryPlaceholderRows"] += 1
+            stats[counted] += 1
             continue
         output[position] = replace(
             row, action="AUTO_EPGSHARE", requested_source="epgshare01",

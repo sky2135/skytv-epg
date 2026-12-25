@@ -140,6 +140,35 @@ has such a listing. Nick or Discovery are one channel in all languages; that
 shows in the programmes, which start at the same minute in both listings, and
 then the present guide stays.
 
+A channel can also say its language itself, and then a guide without that
+language is only right for a network with one channel for all of them
+(`scripts/named_language.py`):
+
+| Channel | Had the guide of | Now |
+| --- | --- | --- |
+| `BD: Republic Bangla` | Republic TV, in English | its own, `R.Bangla.in` |
+| `MARATHI: SHEMAROO MARATHI` | Shemaroo TV, in Hindi | its own, `Shemaroo.Marathibana.in` |
+| `IN-TM \| Zee News Tamil` | Zee News, in Hindi | none: Zee's news channels in other languages show other programmes |
+| `IN \| Discovery Kids Hindi` | Discovery Kids | the same: the Tamil listing shows the same programmes |
+| `PB: Vision Punjab` | Channel Vision | none: apart from the language the names differ, too |
+
+English is left out, because a network's channel without a language in its name
+is often the English one.
+
+Bangladesh's stations stand among the Bengali channels of India, and no guide
+source lists them. Several have a namesake in India: NTV is a Telugu channel
+there, ETV too, News 24 a Hindi one. The module knows the names of
+Bangladesh's stations, and in a folder of Bengali channels they take no Indian
+guide that isn't Bengali.
+
+Two more connections prove nothing and are taken off:
+
+* only a number in common, while the name says what the channel shows:
+  `CZ - SPORT 1` on `1TV.cz`, Russia's First Channel;
+* for a row whose country isn't known, only a number or a word that is a channel
+  in several countries, behind a word that nobody can read: `CRI: Star 4K` on
+  Canada's Star.
+
 ## A channel sold in another country
 
 Some lists put a mark behind the country code that tells who sells the channel:
@@ -161,8 +190,9 @@ the one in Latin letters.
 
 Guides a reviewer chose are never changed. The build's source provenance counts
 the rows under `learnedGuideConnections`: `correctedCountryRows`,
-`otherCountryPlaceholderRows` and `ownListingRows`. The metadata of each row
-says which guide was taken off (`guideWithheld`, `replacedOtherCountryGuide` or
+`otherCountryPlaceholderRows`, `ownListingRows` and
+`otherChannelPlaceholderRows`. The metadata of each row says which guide was
+taken off (`guideWithheld`, `replacedOtherCountryGuide` or
 `replacedNeighbourGuide`).
 
 ## Trying a change

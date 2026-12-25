@@ -223,6 +223,31 @@ class BuilderLaneTests(unittest.TestCase):
         self.assertEqual(output[0].metadata_evidence["guideConnection"]["replacedNeighbourGuide"], "COLORS.HD.in")
         self.assertEqual((stats["ownListingRows"], stats["correctedCountryRows"]), (2, 0))
 
+    def test_the_programmes_tell_whether_a_language_has_its_own_channel(self):
+        kids = ("Titoo", "Fukrey Boyzzz", "Oggy", "Rudra", "Kicko", "Pinaki", "Motu Patlu", "Shinchan")
+        self.schedule("Zee.News.in", titles=("Aaj Ki Baat", "Desh Videsh"))
+        self.schedule("Zee.Kannada.News.in", "ZEE.TELUGU.NEWS.in", titles=("Suddi", "Varthe"))
+        self.schedule("DISCOVERY.KIDS.in", titles=kids)
+        self.schedule("Discovery.Kids.Tamil.in", titles=("டிட்டூ",) * len(kids))
+        self.schedule("REPUBLIC.TV.in", "Channel.Vision.in")
+        self.schedule("R.Bangla.in", titles=("Agnibaan", "Shojashoji"))
+        choice = "AUTO_EPGSHARE"
+        rows = self.rows(
+            ("IN | Zee News Tamil", "INDIA", choice, "Zee.News.in"),
+            ("IN | Discovery Kids Hindi", "INDIA", choice, "DISCOVERY.KIDS.in"),
+            ("IN | Republic Bangla", "INDIA", choice, "REPUBLIC.TV.in"),
+            ("IN | Bangla Vision", "INDIA", choice, "Channel.Vision.in"),
+            ("IN | Bangla Vision", "INDIA", "MANUAL", "Channel.Vision.in"))
+        output, stats = self.connect(rows, [
+            *CATALOG, "Zee.News.in", "Zee.Kannada.News.in", "ZEE.TELUGU.NEWS.in", "DISCOVERY.KIDS.in",
+            "Discovery.Kids.Tamil.in", "REPUBLIC.TV.in", "R.Bangla.in", "Channel.Vision.in"])
+        self.assertEqual([row.uses_local_synthetic for row in output], [True, False, False, True, False])
+        self.assertEqual([row.epg_id for row in output[1:3]], ["DISCOVERY.KIDS.in", "R.Bangla.in"])
+        self.assertEqual(output[3].metadata_evidence["guideWithheld"]["otherChannelGuide"], "Channel.Vision.in")
+        self.assertEqual(output[4], rows[4])
+        self.assertEqual((stats["ownListingRows"], stats["otherChannelPlaceholderRows"],
+                          stats["otherCountryPlaceholderRows"], stats["noCurrentScheduleRows"]), (1, 2, 0, 0))
+
     def test_of_two_listings_of_one_channel_the_one_in_latin_letters_is_taken(self):
         news = ("Morning News", "Debate", "Headlines", "Weather", "Sports News", "Evening News", "Late News")
         hindi = ("सुबह की खबरें", "बहस", "सुर्खियां", "मौसम", "खेल समाचार", "शाम की खबरें", "रात की खबरें")
