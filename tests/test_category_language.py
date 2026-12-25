@@ -224,5 +224,46 @@ class OtherProviderCodeTests(unittest.TestCase):
         self.assertIsNone(profile._prefix("[REC]"))
 
 
+class ShowFolderTests(unittest.TestCase):
+    """The language of a show's folder, for shows whose title names none."""
+
+    def test_a_folder_that_names_one_language_gives_it_to_its_shows(self):
+        resolver = CategoryLanguageResolver()
+        for name, code in (("SUN TAMIL", "ta"), ("ZEE KANNADA", "kn"), ("Hotstar Series - Malayalam", "ml"),
+                           ("Zee5 Series - Hindi", "hi"), ("TURKISH", "tr"), ("Chorki/Bangla", "bn")):
+            with self.subTest(name=name):
+                self.assertEqual(resolver.named(name).codes, (code,))
+
+    def test_folders_of_every_country_or_of_several_languages_say_nothing(self):
+        resolver = CategoryLanguageResolver()
+        for name in ("ENGLISH | NETFLIX", "KOREAN (MULTI LANGUAGE)", "Netflix Series - Tamil, Telugu", "TURKISH IN URDU",
+                     "Hindi / Gujrati Shemaroo",
+                     "SRS - SOMALIA TURKISH SERIES [SO]", "Pakistani Dramas", "STAR JALSHA", "Netflix Series", "", None):
+            with self.subTest(name=name):
+                self.assertIsNone(resolver.named(name))
+
+    def test_the_copy_in_a_language_folder_is_not_the_original(self):
+        rows = [({"title": "Loki", "category": {"name": "TURKISH"}, "originalLanguage": "en"}, [], True, False),
+                ({"title": "Loki", "category": {"name": "DISNEY PLUS"}, "originalLanguage": "en"}, [], True, False),
+                ({"title": "Loki (Hindi)", "category": {"name": "TURKISH"}, "originalLanguage": "en"}, [], True, False),
+                ({"title": "Kayal", "category": {"name": "SUN TAMIL"}, "originalLanguage": None}, [], False, False)]
+        app.apply_provider_languages(rows, [], False)
+        self.assertEqual([row[0]["languages"] for row in rows], [["tr"], ["en"], ["hi"], ["ta"]])
+
+    def test_a_channel_folder_speaks_the_language_of_its_identified_shows(self):
+        def rows(folder, languages, unknown="Unknown Show"):
+            return [({"title": f"{folder} {number}", "category": {"name": folder}, "originalLanguage": code}, [], True, False)
+                    for number, code in enumerate(languages)] + [
+                    ({"title": unknown, "category": {"name": folder}, "originalLanguage": None}, [], False, False)]
+        lists = (rows("STAR JALSHA", ["bn"] * 16 + ["ur", "en"]) + rows("GEMINI", ["te"] * 4)
+                 + rows("MIXED", ["hi"] * 12 + ["en"] * 6) + rows("SKY ONE", ["en"] * 30, unknown="Another Show"))
+        app.apply_provider_languages(lists, [], False)
+        unknown = {row[0]["category"]["name"]: row[0]["languages"] for row in lists if row[0]["originalLanguage"] is None}
+        self.assertEqual(unknown["STAR JALSHA"], ["bn"])
+        self.assertEqual((unknown["GEMINI"], unknown["MIXED"]), (["und"], ["und"]))
+        # The one Urdu show of the folder keeps its own language.
+        self.assertIn(["ur"], [row[0]["languages"] for row in lists if row[0]["category"]["name"] == "STAR JALSHA"])
+
+
 if __name__ == "__main__":
     unittest.main()

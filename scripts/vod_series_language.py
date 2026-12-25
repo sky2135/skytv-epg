@@ -73,6 +73,11 @@ def _one_slip(word: str, name: str) -> bool:
     return len(name) > 5 and (rest[1:] == right[1:] or rest[:2] == right[1::-1] and rest[2:] == right[2:])
 
 
+def language_word(word: str) -> str | None:
+    """The language a single word or code names, also with one typing slip."""
+    return _code(word) or _misspelt(word.casefold())
+
+
 def _label(value: str, *, misspelt: bool = False) -> tuple[list[str], bool] | None:
     """Accept a complete language label, never a language word in a title."""
     value = unicodedata.normalize("NFKC", value).casefold().strip()

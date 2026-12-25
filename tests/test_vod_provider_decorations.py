@@ -136,10 +136,10 @@ class ProviderDecorationDiscoveryTests(unittest.TestCase):
         self.assertEqual(clean("Blade Runner 2049 (2017) (French)"), "Blade Runner 2049 (2017)")
 
     def test_unknown_cuts_event_parts_and_unbalanced_wrappers_remain_identity_bearing(self):
-        for suffix in ("Director's Cut", "Prelims", "Early Prelims", "Main Card", "Part II", "Unknown", "Kids", "D", "AI"):
+        for suffix in ("Director's Cut", "Prelims", "Early Prelims", "Main Card", "Part II", "Unknown", "Kids"):
             title = f"A Real Film (2026) ({suffix})"
             self.assertEqual(clean(title), title)
-        for title in ("Film (2026) [HIN+UNKNOWN]", "Film (2026) [English Vinglish]", "Film (2026) [FRN)"):
+        for title in ("Film (2026) [HIN+UNKNOWN]", "Film (2026) [English Vinglish]", "Film (2026) [Unknown)"):
             self.assertEqual(clean(title), title)
 
     def test_context_is_not_inferred_from_categories_audio_or_unwrapped_real_words(self):

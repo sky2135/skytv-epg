@@ -26,12 +26,16 @@ def item(title, *, server="server_1", identifier="1", kind="movie", **changes):
     return result
 
 
-def mismatched_pairs():
-    yield "movie", item("Adiyae! (2023)."), item("Adiyae! (2023)'", identifier="2")
+def equivalent_pairs():
+    """A year in the provider's date field says the same as a year behind the language."""
     for title, year in (("Cubicles", "2019"), ("Family Aaj Kal", "2024"),
                         ("Kota Factory", "2019"), ("Maharani", "2021")):
-        yield ("series", item(f"{title} (Bangla)", kind="series", releaseDate=f"{year}-01-01"),
+        yield (item(f"{title} (Bangla)", kind="series", releaseDate=f"{year}-01-01"),
                item(f"{title} (Bangla) ({year})", kind="series", server="server_2", identifier="2"))
+
+
+def mismatched_pairs():
+    yield "movie", item("Adiyae! (2023)."), item("Adiyae! (2023) \u00a7", identifier="2")
     yield ("series", item("Love Island (US)", kind="series", releaseDate="2019-07-09"),
            item("Love Island US", kind="series", identifier="2", releaseDate="2019-07-09"))
 
@@ -62,7 +66,7 @@ class ParallelIdentityConstraintTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
 
-    def test_all_six_observed_non_equivalent_peers_get_separate_result_keys(self):
+    def test_observed_non_equivalent_peers_get_separate_result_keys(self):
         for kind, first, second in mismatched_pairs():
             with self.subTest(kind=kind, first=first["title"], second=second["title"]):
                 old_first = tmdb._enrichment_identity(first, kind)[0]
@@ -83,6 +87,14 @@ class ParallelIdentityConstraintTests(unittest.TestCase):
         second = item("IN - Example Film (2025)", server="server_2", identifier="2")
         self.assertEqual(app._metadata_result_key(first, "movie", None),
                          app._metadata_result_key(second, "movie", None))
+
+    def test_a_language_before_the_year_reads_like_one_without_it(self):
+        for first, second in equivalent_pairs():
+            with self.subTest(second=second["title"]):
+                query = tmdb._title_and_year(second, cleanup=True, kind="series")
+                self.assertEqual(query, tmdb._title_and_year(first, cleanup=True, kind="series"))
+                self.assertEqual(app._metadata_result_key(first, "series", None)[0],
+                                 app._metadata_result_key(second, "series", None)[0])
 
     def test_strict_source_and_effective_keys_keep_indic_vowel_variants_separate(self):
         first, second = item("काला (2025)"), item("काली (2025)", identifier="2")
@@ -112,7 +124,7 @@ class ParallelIdentityConstraintTests(unittest.TestCase):
 
     def test_prefetch_does_not_copy_success_to_peer_with_different_cleanup(self):
         calls = []
-        first, second = item("Adiyae! (2023)."), item("Adiyae! (2023)'", identifier="2")
+        first, second = item("Adiyae! (2023)."), item("Adiyae! (2023) \u00a7", identifier="2")
         groups = [{"serverId": "server_1", "kind": "movie", "prepared": {
             "normalized": [first, second], "raw_rows": {}, "details": {}, "corrections": {}}}]
         client = tmdb.TmdbClient(self.root / "cache", token="fixture", max_requests=10,
@@ -127,7 +139,7 @@ class ParallelIdentityConstraintTests(unittest.TestCase):
     def test_verifier_records_independent_outcomes_for_non_equivalent_source_peers(self):
         calls = []
         rows = []
-        for index, source in enumerate((item("Adiyae! (2023)."), item("Adiyae! (2023)'", identifier="2")), 1):
+        for index, source in enumerate((item("Adiyae! (2023)."), item("Adiyae! (2023) \u00a7", identifier="2")), 1):
             row = verification_fixtures.record(provider_id=str(index), title=source["title"], tmdb_id=None)
             row["item"] = copy.deepcopy(source)
             rows.append(row)

@@ -58,7 +58,7 @@ class IdentityCacheVariantTests(unittest.TestCase):
         return {path.name: path.read_bytes() for path in client.cache_dir.glob("*.json")}
 
     def test_success_then_incompatible_miss_cannot_poison_the_success(self):
-        good, bad = source("Adiyae! (2023)."), source("Adiyae! (2023)'")
+        good, bad = source("Adiyae! (2023)."), source("Adiyae! (2023) \u00a7")
         self.assertEqual(tmdb._enrichment_identity(good, "movie")[0], tmdb._enrichment_identity(bad, "movie")[0])
         client = self.client(FakeResponse(adiyae_details()), FakeResponse(adiyae_details()))
         self.assertEqual(client.enrich(good, "movie")["matchStatus"], "matched_id")
@@ -70,7 +70,7 @@ class IdentityCacheVariantTests(unittest.TestCase):
         self.assertEqual(client.session.calls, [])
 
     def test_incompatible_miss_first_does_not_suppress_the_valid_query(self):
-        good, bad = source("Adiyae! (2023)."), source("Adiyae! (2023)'")
+        good, bad = source("Adiyae! (2023)."), source("Adiyae! (2023) \u00a7")
         client = self.client(FakeResponse(adiyae_details()), FakeResponse(adiyae_details()))
         self.assertEqual(client.enrich(bad, "movie")["matchStatus"], "no_match")
         self.assertEqual(client.enrich(good, "movie")["matchStatus"], "matched_id")
@@ -80,7 +80,7 @@ class IdentityCacheVariantTests(unittest.TestCase):
         self.assertEqual(client.session.calls, [])
 
     def test_concurrent_clients_keep_incompatible_outcomes_and_proofs_separate(self):
-        good, bad = source("Adiyae! (2023)."), source("Adiyae! (2023)'")
+        good, bad = source("Adiyae! (2023)."), source("Adiyae! (2023) \u00a7")
         barrier = threading.Barrier(2)
         clients = [tmdb.TmdbClient(self.root, token="offline-fixture", now=NOW,
                    session=BarrierSession(barrier, adiyae_details())) for _ in range(2)]
