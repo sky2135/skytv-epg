@@ -353,6 +353,7 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('worldwideChannelsSha256', 'scripts/worldwide_channels.py'),
             ('westFeedsSha256', 'scripts/west_feeds.py'),
             ('borrowedListingsSha256', 'scripts/borrowed_listings.py'),
+            ('eventReplaysSha256', 'scripts/event_replays.py'),
         ):
             with self.subTest(protected_file=relative_path):
                 self.assertEqual(

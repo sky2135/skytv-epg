@@ -55,7 +55,8 @@ fields; readers must then fall back to their own guide scan.
   names and the UTC start date. It is stable across builds and, when the
   guides name the teams the same way, across servers. Without two teams the
   title and the exact start take their place, because "NBA Basketball" at
-  2:30 PM and at 5:00 PM are two games.
+  2:30 PM and at 5:00 PM are two games. A second game of the same teams on one
+  UTC date (8 PM in New York and noon the next day) has the exact start in it.
 * `sport` is one of `cricket`, `soccer`, `american_football`,
   `australian_football`, `basketball`, `baseball`, `ice_hockey`,
   `field_hockey`, `rugby`, `tennis`, `golf`, `motorsport`, `mma`, `boxing`,
@@ -86,8 +87,15 @@ earlier season, and either:
 
 * carries a live marker and names two sides, or a competition or sport, and
   lasts at least 20 minutes (45 minutes without named sides); or
-* names two sides on a sports channel, lasts at least 90 minutes and is not a
-  repeat of an earlier airing of the same matchup on that schedule.
+* names two sides on a sports channel, lasts at least 90 minutes, is not a
+  repeat of an earlier airing of the same matchup on that schedule, and other
+  listings show that the game is played then (next section).
+
+Live markers are the words of many languages, `(L)`, `(Direto)`, `ᴸᶦᵛᵉ` and a
+`LIVE` beside two sides. A title with codes takes the names from the subtitle:
+`BBL 26/27: ADS v SYT` is Adelaide Strikers vs Sydney Thunder. "2026" can be
+the season that began in 2026, so it is over in July 2027, and "2026/27" in
+September 2027.
 
 Titles and subtitles mentioning highlights, replays, classics, retro,
 magazines, previews, studio, news, talk, pre/post-game, documentaries or
@@ -101,21 +109,55 @@ no end time, a sport-specific default duration is used.
 Airings of the same game on different channels are merged when the sport is
 compatible (`other` fits every sport, and the three kinds of football fit each
 other), the times overlap and both sides match (allowing short forms such
-as `West Brom`/`West Bromwich Albion` and cricket codes such as `SA`/`ENG`).
+as `West Brom`/`West Bromwich Albion`, cricket codes such as `SA`/`ENG` and
+`TOT vs BOU` for Tottenham and Bournemouth). A stream that lists a day of Test
+cricket in three live parts has one airing.
 
-Two teams that are listed at several times play once. The game is the listing
-with the best evidence, then the one in the most guides, then the earliest.
-The others are left out as repeats or wrong times: Portugal's Sport TV 2 shows
-last night's NBA game in the morning. Streams that show the same guide count
-once. A listing at least 18 hours away, on another UTC day, is a second game
-when
+## Played, or only shown again
 
-* a guide calls it live, or
+Broadcasters fill the day with old games and seldom say that they are old. Of
+the listings on 25 and 26 December 2026 that only one broadcaster had, without
+a live marker, nine in ten were repeats. So a listing without a marker needs
+one of these at the same time (`proof_of_play`):
+
+* another broadcaster says live;
+* a team's own channel has it (`NBA-ChicagoBulls.us`), which lists nothing but
+  the team's games;
+* a provider's event channel announces it;
+* broadcasters of two countries have it. By chance two of them can show the same
+  old game at the same hour, so this counts only when fewer broadcasters had
+  the game before.
+
+A broadcaster is the first word of the guide's name: `Sky.Sport.4.nz` and
+`SkySpMainEvHD.uk` are one, and beIN is one in every country, because its
+channels there show the same programme.
+
+The guides of all servers decide together, and each list names its own
+channels. On Boxing Day 2026 only beIN had Ipswich vs Brentford on server 1.
+
+**The time.** Guides don't agree on the start: beIN's listing stood an hour
+early, others begin with the build-up. The start is the one that most
+broadcasters have (within 20 minutes), and of two that equally many have
+within 90 minutes, the later one. The end is the middle one of those
+broadcasters, and no later than the longest game of the sport. A guide decides
+before the time in a provider's channel name.
+
+**Two teams that are listed at several times play once.** The game is the
+listing with the best evidence, then the one in the most guides, then the
+earliest. The others are left out as repeats or wrong times: Portugal's Sport
+TV 2 shows last night's NBA game in the morning. The build also reads the day
+before the feed's window, which shows what is a repeat when the game itself is
+no longer listed. Streams that show the same guide count once. A listing at
+least 16 hours away is a second game when
+
+* a guide calls it live, or a team's own channel or an event channel has it, or
 * more guides have it than have the game, or half as many in a sport that is
   played in series (baseball, basketball, cricket, ice hockey).
 
-A game that is listed three times or more, never as live and never by two
-guides at once, is only being repeated and is left out altogether.
+An event channel that shows a game again isn't listed either, see
+[channels named after an event](EVENT_CHANNEL_NAMES.md#a-game-that-is-shown-again).
+
+## The sport
 
 A listing like `Oklahoma City vs Minnesota` names no sport. Its channel then
 suggests one, which goes wrong when the same channel stands in a football and

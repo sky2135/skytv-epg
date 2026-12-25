@@ -13,8 +13,9 @@ itself looks like a live sports event:
   prefix in a supported language) plus event structure (a matchup, or a
   competition/sport word), or
 * a two-sided matchup on a sports channel lasting at least 90 minutes that
-  the guide does not flag as previously shown and that is not a repeat of an
-  earlier airing on the same schedule; or
+  the guide does not flag as previously shown, that is not a repeat of an
+  earlier airing on the same schedule, and that other listings show to be
+  played then (``proof_of_play``); or
 * a provider event channel whose name announces a dated, timed game.
 
 Highlights, replays, classics, magazines, news/talk shows, studio and
@@ -28,7 +29,7 @@ import hashlib
 import json
 import re
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from functools import lru_cache
@@ -41,8 +42,9 @@ PAST_WINDOW_SECONDS = 3 * 3600
 FUTURE_WINDOW_SECONDS = 30 * 3600
 # Repeats are detected against earlier airings this far before the window.
 REPEAT_LOOKBACK_SECONDS = 24 * 3600
-# Two teams that play again on another day don't start sooner than this.
-NEXT_GAME_SECONDS = 18 * 3600
+# Two teams that play again on the next day don't start sooner than this: a
+# game on Saturday evening, the next one on Sunday at noon.
+NEXT_GAME_SECONDS = 16 * 3600
 MIN_LIVE_MARKED_SECONDS = 20 * 60
 MIN_INFERRED_SECONDS = 90 * 60
 # A live title without two named sides must fill a real event slot.
@@ -68,6 +70,7 @@ EVIDENCE_ORDER = (
     "provider_schedule",
 )
 _EVIDENCE_RANK = {value: index for index, value in enumerate(EVIDENCE_ORDER)}
+_LIVE_EVIDENCE = frozenset({"guide_live_flag", "guide_live_title"})
 
 # Default durations when a provider announces only a start time.
 _DEFAULT_PROVIDER_SECONDS = {
@@ -81,6 +84,25 @@ _DEFAULT_PROVIDER_SECONDS = {
     "boxing": 4 * 3600,
 }
 _DEFAULT_PROVIDER_FALLBACK_SECONDS = 3 * 3600
+# No game of two sides takes longer, extra time and build-up included.
+_LONGEST_SECONDS = {
+    "soccer": 3 * 3600,
+    "rugby": 3 * 3600,
+    "basketball": 3 * 3600,
+    "handball": 3 * 3600,
+    "field_hockey": 3 * 3600,
+    "volleyball": 3 * 3600 + 30 * 60,
+    "ice_hockey": 3 * 3600 + 30 * 60,
+    "australian_football": 3 * 3600 + 30 * 60,
+    "american_football": 4 * 3600 + 30 * 60,
+    "baseball": 4 * 3600 + 30 * 60,
+}
+# Listings of one game start this close together.
+SAME_START_SECONDS = 20 * 60
+# The longest build-up that a broadcaster lists under the name of the game.
+BUILD_UP_SECONDS = 90 * 60
+# Lunch on a day of Test cricket, the longest break between two parts of a game.
+PART_BREAK_SECONDS = 3600
 
 _SPACE_RE = re.compile(r"\s+")
 _QUALITY_RULES = (
@@ -106,17 +128,21 @@ _LIVE_PREFIX_RE = re.compile(
 )
 _LIVE_SUFFIX_RE = re.compile(
     r"\s*(?:[-–—|]\s*(?:ao\s+vivo|en\s+vivo|en\s+directo|en\s+direct|diretta)"
-    r"|[(\[]\s*(?:live|ao\s+vivo|en\s+vivo|en\s+directo|directo|en\s+direct|"
+    r"|[(\[]\s*(?:live|ao\s+vivo|en\s+vivo|en\s+directo|directo|direto|en\s+direct|"
     r"direct|diretta)\s*[)\]])\s*$",
     re.I,
 )
+# "(L) PL: Tottenham vs Bournemouth" on Astro, "... (L)" on SPOTV.
+_SHORT_LIVE_RE = re.compile(r"^\s*\(L\)\s*(?=\S)|(?<=\S)\s*\(L\)\s*$")
+# "Everton v Sunderland LIVE", "PREMIER LEAGUE LIVE: ASTON VILLA v LEEDS UNITED".
+_LIVE_BESIDE_SIDES_RE = re.compile(r"(?<=\S)\s+live(?=\s*:|\W*$)", re.I)
 
 # Words that mark a programme as something other than the live event itself.
 _EXCLUDED_RE = re.compile(
     r"(?:\(\s*r\s*\)|\[\s*r\s*\]|\(\s*rpt\s*\)|\brepeat\b|\bre-?runs?\b|"
     r"\bhighlights?\b|\bhlts?\b|\bhl\b|\breplays?\b|\bclassics?\b|\bretro\b|"
     r"\brewind\b|\breload\b|\breview\b|\brecap\b|\bround-?up\b|\bmagazin[ee]?\b|"
-    r"\bpreview\b|\bbest\s+of\b|\bbest\s+moments\b|\bgreatest\b|\bgoals?\s+of\b|"
+    r"\bpreview\b|\bantevis[ãa]o\b|\bbest\s+of\b|\bbest\s+moments\b|\bgreatest\b|\bgoals?\s+of\b|"
     r"\bgoals\b|\bnetbusters\b|\bfull\s+impact\b|\bshow\b|\bstudio\b|\bestúdio\b|"
     r"\bestudio\b|\bnews\b|\bnoticias\b|\bnotícias\b|\btalk\b|\bpodcast\b|"
     r"\bdocumentary\b|\bdocumental\b|\bstor(?:y|ies)\b|\blegends?\b|\bicons?\b|"
@@ -162,6 +188,11 @@ _EVENT_WORD_RE = re.compile(
 
 # "NFL Live", "College Football Live": studio shows named after a league.
 _SHOW_NAMED_LIVE_RE = re.compile(r"\w\s+live\s*$", re.I)
+_NAMELESS_SHOW_RE = re.compile(
+    r"\b(?:nba\s+tip-?off|layup\s+lines|game\s?day|nfl\s+(?:live|matchup)|football\s+life|trophy\s+presentation|"
+    r"mornings|numbers\s+game|espn\s+fc|analyse|b4)\b|\bkick-?off$",
+    re.I,
+)
 _NEWS_CHANNEL_RE = re.compile(r"\bnews\b", re.I)
 _US_LEAGUE_RE = re.compile(r"\b(?:nfl|nba|wnba|nhl|mlb|mls|ncaa|college|cfl)\b", re.I)
 _EXPLICIT_SEPARATOR_RE = re.compile(
@@ -172,9 +203,29 @@ _DASH_SEPARATOR_RE = re.compile(r"\s+[-–—]\s+")
 _SEGMENT_SPLIT_RE = re.compile(r"\s*[:;|•]\s*")
 _PARENTHETICAL_RE = re.compile(r"\s*[(\[][^()\[\]]*[)\]]")
 _RANK_RE = re.compile(r"(?:^|\s)#\s*\d{1,2}\s+")
+_ORDINAL = r"(?:\d+(?:st|nd|rd|th)|first|second|third|fourth|fifth)"
+# Which game it is, not who plays: "RSA v ENG 2nd Test D1", "Sharks v Saints Final Coverage",
+# "Aston Villa v Leeds United Premier League Matchweek 17 2026/2027".
+_BEHIND_SIDE_RE = re.compile(
+    rf"(?<=\S)\s+(?:(?:{_ORDINAL}\s+)?(?:test|t20i?|odi)(?:\s+match)?(?:\s+\d+)?|"
+    rf"{_ORDINAL}(?:\s+(?:leg|match|game|day))?|"
+    r"(?:day|game|match|round|week|matchweek|matchday|session)\s+\d+|(?:mw|md|r|d|s|g)\d+|"
+    r"(?:quarter|semi)[-\s]?finals?|(?:grand\s+)?final|(?-i:[EGPQS]F)|(?:19|20)?\d{2}\s*/\s*(?:20)?\d{2}|"
+    r"(?:premier|champions|europa|conference)\s+league|la\s?liga|serie\s+a|bundesliga|ligue\s+1|fa\s+cup|"
+    r"prem\s+rugby|coverage|goal\s+rush)$",
+    re.I,
+)
+_BEFORE_SIDE_RE = re.compile(
+    rf"^(?:(?:19|20)\d{{2}}\s+)?(?:(?:week|matchweek|matchday|round|game|match|day)\s+\d+|(?:mw|md|r)\d+|"
+    rf"{_ORDINAL}\s+(?:test|t20i?|odi)|final)\)?[\s:–-]+(?=\S)",
+    re.I,
+)
+# Some guides run the description on: "v Birmingham City in the Championship", "v Sunderland From Stadio Giuseppe",
+# "v Faisalabad. The Women Tape".
+_RUN_ON_RE = re.compile(r"(?:\s+(?:(?:from|watch|in\s+the)\b.*|the|in)|(?<=[^\W\d_]{4})\.\s.*)$", re.I)
 _LISTING_QUALITY_RE = re.compile(r"\b(?:sd|hd|fhd|uhd|4k)\b", re.I)
 _YEAR_RE = re.compile(r"(?<![\d/])((?:19|20)\d{2})(?:\s*[-/]\s*((?:19|20)?\d{2}))?(?![\d])")
-_SHORT_YEAR_RE = re.compile(r"['’](\d{2})\b")
+_SHORT_YEAR_RE = re.compile(r"['’](\d{2})(?:\s*[-/]\s*['’]?(\d{2}))?\b")
 _NEXT_GAME_RE = re.compile(r"^\s*next\s+(?:game|event|match)\s*:", re.I)
 _SCHEDULED_PREFIX_RE = re.compile(r"^\s*live\s*\(scheduled\)\s*:\s*", re.I)
 
@@ -247,6 +298,8 @@ _METADATA_SPORT_MAP = {
     "cycling": "cycling",
 }
 UNKNOWN_SPORT = "other"
+# Words in front of a broadcaster's name in a guide's ID: "Canal.ESPN.3.ar".
+_GUIDE_FILLERS = frozenset({"canal", "channel", "the", "tv", "logos"})
 # The same two teams play these on days in a row, no other sport.
 _SERIES_SPORTS = frozenset({"baseball", "basketball", "cricket", "ice_hockey"})
 # "Football" in a listing does not say which of them.
@@ -264,6 +317,8 @@ _TEAM_ALIASES = {
     "zim": "zimbabwe", "ire": "ireland", "sco": "scotland", "ned": "netherlands",
     "man utd": "manchester united", "man united": "manchester united",
     "man city": "manchester city", "spurs": "tottenham hotspur",
+    "nottm forest": "nottingham forest", "nott m forest": "nottingham forest",
+    "hearts": "heart of midlothian", "stade toulousain": "toulouse",
     **{f"la {team}": f"los angeles {team}" for team in (
         "angels", "chargers", "clippers", "dodgers", "galaxy", "kings", "lakers", "rams", "sparks",
     )},
@@ -289,12 +344,44 @@ class FeedChannel:
     role: str = ""
     # The guide this stream shows. Ten streams of one channel are one listing.
     schedule: str = ""
+    server_id: str = ""
 
     @property
     def is_sports_channel(self) -> bool:
         return self.genre in {"sports", "events"} or bool(
             set(self.sports) - {"unknown"}
         )
+
+    @property
+    def guide(self) -> tuple[str, str]:
+        """The guide's name and country: ("Sky.Sport.7", "nz")."""
+
+        guide = self.schedule.rpartition(":")[2]
+        name, dot, country = guide.rpartition(".")
+        # EPGShare splits America's guides: "us2", "us_locals1".
+        return (name, re.match(r"[a-z]*", country.casefold()).group()) if dot else (guide, "")
+
+    @property
+    def broadcaster(self) -> str:
+        """The first word of the guide's name, "sky"; beIN is one everywhere."""
+
+        letters = "".join(
+            c for c in unicodedata.normalize("NFKD", self.guide[0]) if not unicodedata.combining(c)
+        )
+        if "bein" in letters.casefold():
+            return "bein"
+        words = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", letters)
+        return next((word.casefold() for word in words if word.casefold() not in _GUIDE_FILLERS), letters)
+
+    def belongs_to(self, team: str) -> bool:
+        """Whether this is a team's own channel: "NBA-ChicagoBulls.us", "Motherwell.spfl".
+
+        It lists nothing but the team's games. A club's own programme, such as
+        "RealMadridTV.es", is mostly made of old ones.
+        """
+
+        name = re.sub(r"^[A-Z]{2,5}-", "", self.guide[0])
+        return bool(name) and _letters(name) == _letters(team)
 
 
 @dataclass(frozen=True)
@@ -322,14 +409,30 @@ class Candidate:
 @dataclass
 class _Cluster:
     members: list[Candidate] = field(default_factory=list)
+    # When the game is played, once ``settle_time`` has looked at the listings.
+    played: tuple[int, int] | None = None
 
     @property
     def lead(self) -> Candidate:
         return min(self.members, key=_candidate_preference)
 
+    @property
+    def start(self) -> int:
+        return self.played[0] if self.played else min(member.start for member in self._timing)
+
+    @property
+    def stop(self) -> int:
+        stop = self.played[1] if self.played else max(member.stop for member in self._timing)
+        return min(stop, self.start + MAX_EVENT_SECONDS)
+
+    @property
+    def _timing(self) -> list[Candidate]:
+        return [member for member in self.members if member.guide_confirmed] or self.members
+
 
 def clean_text(value: object, *, maximum: int = MAX_TEXT) -> str:
-    text = unicodedata.normalize("NFKC", str(value or ""))
+    # Small raised letters, "Fulham vs Brighton ᴸᶦᵛᵉ", would become "Lɪve".
+    text = unicodedata.normalize("NFKC", str(value or "").replace("ᴸᶦᵛᵉ", "Live"))
     text = "".join(
         " " if character.isspace() else character
         for character in text
@@ -337,6 +440,10 @@ def clean_text(value: object, *, maximum: int = MAX_TEXT) -> str:
         or character.isspace()
     )
     return _SPACE_RE.sub(" ", text).strip()[:maximum].strip()
+
+
+def _letters(value: object) -> str:
+    return re.sub(r"[\W_]+", "", fold(value))
 
 
 def fold(value: object) -> str:
@@ -371,7 +478,12 @@ def strip_live_marker(text: str) -> tuple[str, bool]:
     if suffix and suffix.start() > 0:
         cleaned = cleaned[:suffix.start()]
         marked = True
-    return cleaned.strip(" -–—:|"), marked
+    cleaned, short = _SHORT_LIVE_RE.subn("", cleaned)
+    # "NFL Live" is a show. Beside two sides the word can only mean the game.
+    beside = 0
+    if _EXPLICIT_SEPARATOR_RE.search(cleaned):
+        cleaned, beside = _LIVE_BESIDE_SIDES_RE.subn("", cleaned)
+    return cleaned.strip(" -–—:|"), marked or short + beside > 0
 
 
 def detect_sport(*texts: str) -> str:
@@ -403,22 +515,25 @@ def _channel_name_sport(channel: FeedChannel) -> str:
     return detect_sport(channel.name)
 
 
-def _dated_to_earlier_season(text: str, *, year: int) -> bool:
-    for match in _YEAR_RE.finditer(text):
-        first = int(match.group(1))
-        second = match.group(2)
-        latest = first
+def _dated_to_earlier_season(text: str, *, start: int) -> bool:
+    """Whether a listing names a season that was over when it was shown.
+
+    "2026" can be the season that began in 2026, so it is over in July 2027, and
+    "2026/27" is over in September 2027.
+    """
+
+    shown = datetime.fromtimestamp(start, timezone.utc)
+    for first, second in (*_YEAR_RE.findall(text), *_SHORT_YEAR_RE.findall(text)):
+        year = int(first) if len(first) == 4 else 2000 + int(first)
+        if year > shown.year + 1:
+            year -= 100  # "'94 Cup Final"
+        if year < 1950:
+            continue  # Como 1907 is a club.
+        over = (year + 1, 7)
         if second:
-            latest = int(second) if len(second) == 4 else (first // 100) * 100 + int(second)
-            if latest < first:
-                latest += 100
-        if latest < year - 1 or (latest < year and not second and first < year):
-            # A bare previous-year label in January can still be a current
-            # season ("2026 Masters" airing in early 2027 is not plausible).
-            return True
-    for match in _SHORT_YEAR_RE.finditer(text):
-        short = int(match.group(1))
-        if 2000 + short < year - 1:
+            last = year // 100 * 100 + int(second[-2:])
+            over = (last if last >= year else last + 100, 9)
+        if (shown.year, shown.month) >= over:
             return True
     return False
 
@@ -431,17 +546,37 @@ def _without_brackets(text: str) -> str:
     return text
 
 
+_AROUND_SIDE = " ,.;:-–—|•`'\""
+
+
 def _clean_side(value: str) -> str:
     side = _without_brackets(value)
     side = _RANK_RE.sub(" ", " " + side)
     side = _SIDE_LEAGUE_PREFIX_RE.sub("", side.strip())
     side = re.sub(r"\s+(?:\d{1,2}[.:]\d{2}\s*(?:am|pm)?|kick-?off.*)$", "", side, flags=re.I)
-    side = side.strip(" ,.;:-–—|•`'\"")
+    side = _RUN_ON_RE.sub("", _BEFORE_SIDE_RE.sub("", side.strip(_AROUND_SIDE)))
+    while (shorter := _BEHIND_SIDE_RE.sub("", side.rstrip(_AROUND_SIDE))) != side:
+        side = shorter
     side = clean_text(side.replace("`", "'"), maximum=60)
     if not side or not re.search(r"[^\W\d_]", side):
         return ""
     if len(side.split()) > 6:
         return ""
+    return side
+
+
+def _without_echo(side: str, spoken: Iterable[str]) -> str:
+    """The side alone, where a guide runs its description on behind it.
+
+    "Test Cricket: South Africa v England South Africa" goes on "... welcome
+    England to Centurion". One word is not enough: North Melbourne plays Melbourne.
+    """
+
+    words, texts = side.split(), [f"{fold(text)} " for text in spoken]
+    for number in range(1, len(words) - 1):
+        echo = fold(" ".join(words[number:]))
+        if echo and any(text.startswith(f"{echo} ") for text in texts):
+            return " ".join(words[:number])
     return side
 
 
@@ -483,7 +618,7 @@ def parse_matchup(text: str, *, allow_at: bool = False, allow_dash: bool = False
             segment for segment in _SEGMENT_SPLIT_RE.split(base) if segment.strip()
         ]
         matched = [segment for segment in segments if separator.search(segment)]
-        if len(matched) > 1 or (matched and "•" in text):
+        if len(matched) > 1:
             if len(featured) == 1:
                 matched = [featured[0]]
             else:
@@ -505,21 +640,18 @@ def parse_matchup(text: str, *, allow_at: bool = False, allow_dash: bool = False
         ]
         context_parts += [piece for piece in pieces if piece is not segment]
         context = clean_text(" ".join(context_parts), maximum=MAX_TEXT)
-        return sides[0], sides[1], context
+        return sides[0], _without_echo(sides[1], (sides[0], *context_parts)), context
     if not allow_dash:
         return None
     segments = [segment for segment in _SEGMENT_SPLIT_RE.split(base) if segment.strip()]
     for index in range(len(segments) - 1, -1, -1):
         segment = segments[index]
-        if len(_DASH_SEPARATOR_RE.findall(segment)) != 1 or "," in segment:
+        # "NZ Super Smash - Round 1 Auckland" is a competition and its round.
+        if (len(_DASH_SEPARATOR_RE.findall(segment)) != 1 or "," in segment
+                or _EVENT_WORD_RE.search(segment) or re.search(r"\d", segment)):
             continue
         sides = _split_sides(segment, _DASH_SEPARATOR_RE)
-        if sides is None:
-            continue
-        if any(
-            len(side.split()) > 4 or _EVENT_WORD_RE.search(side) or re.search(r"\d", side)
-            for side in sides
-        ):
+        if sides is None or any(len(side.split()) > 4 for side in sides):
             continue
         if not all(side[0].isupper() for side in sides):
             continue
@@ -539,6 +671,8 @@ def _team_key(name: str) -> str:
 
 
 def _ordered_prefixes(short_tokens: list[str], long_tokens: list[str]) -> bool:
+    """"West Brom" for West Bromwich Albion, "C Palace" for Crystal Palace."""
+
     if not short_tokens or len(short_tokens) > len(long_tokens):
         return False
     if not any(len(token) >= 4 for token in short_tokens):
@@ -546,7 +680,7 @@ def _ordered_prefixes(short_tokens: list[str], long_tokens: list[str]) -> bool:
     position = 0
     for token in short_tokens:
         while position < len(long_tokens) and not (
-            len(token) >= 3 and long_tokens[position].startswith(token)
+            len(token) != 2 and long_tokens[position].startswith(token)
         ):
             position += 1
         if position == len(long_tokens):
@@ -568,13 +702,20 @@ def _team_keys(name: str) -> frozenset[str]:
 def _sides_match(first: str, second: str) -> bool:
     return any(
         _keys_match(a, b) for a in _team_keys(first) for b in _team_keys(second)
-    )
+    ) or _is_code(first, second) or _is_code(second, first)
+
+
+def _is_code(code: str, name: str) -> bool:
+    """"BOU" is Bournemouth when the other side fits as well."""
+
+    return bool(re.fullmatch(r"[A-Z]{3}", code)) and _letters(name).startswith(code.casefold())
 
 
 def _keys_match(a: str, b: str) -> bool:
     if not a or not b:
         return False
-    if a == b:
+    # "Trailblazers" and "Trail Blazers" are one word and two.
+    if a.replace(" ", "") == b.replace(" ", ""):
         return True
     a_tokens, b_tokens = set(a.split()), set(b.split())
     smaller, larger = sorted((a_tokens, b_tokens), key=len)
@@ -628,6 +769,18 @@ def listed_teams(title: str, subtitle: str = "", categories: str = "") -> tuple[
         if matchup is not None:
             return matchup[0], matchup[1]
     return None
+
+
+def _only_codes(matchup: tuple[str, str, str]) -> bool:
+    return all(re.fullmatch(r"[A-Z]{2,4}", side) for side in matchup[:2])
+
+
+def _names_an_event(title: str) -> bool:
+    """Whether a title without two sides is a competition: "PDC World Darts Championship", not "NBA Tip-Off"."""
+
+    return bool(_EVENT_WORD_RE.search(title)) and not (
+        _SHOW_NAMED_LIVE_RE.search(title) or _NAMELESS_SHOW_RE.search(title)
+    )
 
 
 def _clean_league(value: str, *, sport: str) -> str:
@@ -686,8 +839,7 @@ def classify_guide_programme(
             return None
     if any(_EXCLUDED_CATEGORY_RE.search(value) for value in categories):
         return None
-    year = datetime.fromtimestamp(start, timezone.utc).year
-    if _dated_to_earlier_season(f"{raw_title} {raw_subtitle}", year=year):
+    if _dated_to_earlier_season(f"{raw_title} {raw_subtitle}", start=start):
         return None
     source_date = re.match(r"^(\d{4})(\d{2})(\d{2})", str(programme.get("date") or ""))
     if source_date:
@@ -705,19 +857,15 @@ def classify_guide_programme(
         return None
     us_context = bool(_US_LEAGUE_RE.search(f"{title} {subtitle} {' '.join(categories)}"))
     matchup = parse_matchup(title, allow_at=us_context, allow_dash=marked)
-    from_subtitle = False
-    if matchup is None and subtitle:
-        matchup = parse_matchup(subtitle, allow_at=us_context, allow_dash=marked)
-        from_subtitle = matchup is not None
+    competition = title if matchup is None else matchup[2]
+    # "BBL 26/27: ADS v SYT" stands over "Big Bash Twenty20 - Adelaide Strikers vs Sydney Thunder".
+    if subtitle and (matchup is None or _only_codes(matchup)):
+        matchup = parse_matchup(subtitle, allow_at=us_context, allow_dash=marked) or matchup
 
     if marked:
         if duration < MIN_LIVE_MARKED_SECONDS:
             return None
-        if matchup is None and (
-            not _EVENT_WORD_RE.search(title)
-            or duration < MIN_LIVE_UNNAMED_SECONDS
-            or _SHOW_NAMED_LIVE_RE.search(title)
-        ):
+        if matchup is None and (duration < MIN_LIVE_UNNAMED_SECONDS or not _names_an_event(title)):
             return None
         evidence = "guide_live_flag" if flag_live else "guide_live_title"
     else:
@@ -730,8 +878,8 @@ def classify_guide_programme(
         evidence = "guide_schedule"
 
     if matchup is not None:
-        home, away, context = matchup
-        league = _clean_league(title if from_subtitle else context, sport=sport)
+        home, away, _ = matchup
+        league = _clean_league(competition, sport=sport)
         display = f"{home} vs {away}"
     else:
         home = away = ""
@@ -769,8 +917,7 @@ def classify_provider_event(
     text = re.sub(r"^\s*en\s+espa(?:ñ|n)ol\s*[_:\-]?\s*", "", text, flags=re.I)
     if not text or _EXCLUDED_RE.search(text):
         return None
-    year = datetime.fromtimestamp(start, timezone.utc).year
-    if _dated_to_earlier_season(text, year=year):
+    if _dated_to_earlier_season(text, start=start):
         return None
     sport = detect_sport(text) or detect_sport(channel.category)
     us_context = bool(_US_LEAGUE_RE.search(f"{text} {channel.category} {channel.name}"))
@@ -778,7 +925,7 @@ def classify_provider_event(
     if matchup is None:
         # Precision: an untimed-looking label without two sides is often a
         # show or a multi-game hub.  Keep only clearly named competitions.
-        if not _EVENT_WORD_RE.search(text) or not sport or _SHOW_NAMED_LIVE_RE.search(text):
+        if not sport or not _names_an_event(text):
             return None
         home = away = ""
         display = clean_text(_without_brackets(text), maximum=MAX_TEXT)
@@ -875,16 +1022,139 @@ def settle_sports(candidates: Iterable[Candidate]) -> list[Candidate]:
     return settled
 
 
+def join_parts(candidates: Iterable[Candidate]) -> list[Candidate]:
+    """One candidate for a game that a channel lists in parts.
+
+    A day of Test cricket is three listings with lunch and tea between them. Only
+    listings that say they are live are joined: the same game once more, right
+    behind it, is a repeat.
+    """
+
+    joined: list[Candidate] = []
+    latest: dict[tuple[str, str], int] = {}
+    for candidate in sorted(candidates, key=lambda item: (item.start, item.stop)):
+        if candidate.evidence in _LIVE_EVIDENCE and candidate.has_teams:
+            stream = (candidate.channel.server_id, candidate.channel.stream_id)
+            index = latest.get(stream)
+            if index is not None:
+                before = joined[index]
+                if candidate.start - before.stop <= PART_BREAK_SECONDS and same_teams(
+                    (before.home, before.away), (candidate.home, candidate.away)
+                ):
+                    joined[index] = replace(before, stop=max(before.stop, candidate.stop))
+                    continue
+            latest[stream] = len(joined)
+        joined.append(candidate)
+    return joined
+
+
 def deduplicate(candidates: Iterable[Candidate]) -> list[_Cluster]:
     clusters: list[_Cluster] = []
+    # Forty streams may show one listing. It is compared once.
+    listings: dict[int, list[Candidate]] = {}
+    known: dict[tuple[Any, ...], _Cluster] = {}
     for candidate in sorted(candidates, key=_candidate_preference):
-        for cluster in clusters:
-            if any(_same_event(candidate, member) for member in cluster.members):
-                cluster.members.append(candidate)
-                break
-        else:
-            clusters.append(_Cluster([candidate]))
+        listing = (candidate.sport, candidate.title, candidate.home, candidate.away, candidate.start, candidate.stop)
+        cluster = known.get(listing)
+        if cluster is None:
+            cluster = next((
+                cluster for cluster in clusters
+                if any(_same_event(candidate, other) for other in listings[id(cluster)])
+            ), None)
+            if cluster is None:
+                cluster = _Cluster()
+                clusters.append(cluster)
+            known[listing] = cluster
+            listings.setdefault(id(cluster), []).append(candidate)
+        cluster.members.append(candidate)
     return clusters
+
+
+def _voice(member: Candidate) -> str:
+    """Whose word a listing is. A provider's event channels speak for the provider."""
+
+    return member.channel.broadcaster if member.guide_confirmed else ""
+
+
+def proof_of_play(together: Sequence[Candidate]) -> int:
+    """How well listings that start together show that the game is played then: 2, 1 or not at all.
+
+    2: one says so, or stands on a team's own channel or a provider's event
+    channel. 1: broadcasters of two countries have it. The same old game seldom
+    stands at the same hour in both, unless one broadcaster fills their channels.
+    Any other listing is a repeat nine times out of ten: broadcasters fill the
+    day with old games and seldom say that they are old.
+    """
+
+    if any(
+        member.evidence != "guide_schedule"
+        or member.channel.belongs_to(member.home) or member.channel.belongs_to(member.away)
+        for member in together
+    ):
+        return 2
+    broadcasters = {member.channel.broadcaster for member in together}
+    countries = {member.channel.guide[1] for member in together} - {""}
+    return int(min(len(broadcasters), len(countries)) >= 2)
+
+
+def _by_start(listings: Sequence[Candidate]) -> list[list[Candidate]]:
+    """For each start, the listings of a game that begin with it or soon after it."""
+
+    return [
+        [listing for listing in listings if 0 <= listing.start - first <= SAME_START_SECONDS]
+        for first in sorted({listing.start for listing in listings})
+    ]
+
+
+def played_together(listings: Sequence[Candidate]) -> list[list[Candidate]]:
+    """The listings of a game that start together, for each start at which they show that it is played."""
+
+    return [together for together in _by_start(listings) if proof_of_play(together)]
+
+
+def settle_time(cluster: _Cluster) -> _Cluster:
+    """The game at the time it is played. ``played`` stays open if nothing shows that it is.
+
+    Guides don't agree on it. One stands an hour early, one starts with the
+    build-up, one repeats the game right behind it under one long listing. So
+    the start is the one that most broadcasters have, and of two that equally
+    many have, the later one: the earlier is the build-up. The end is the middle
+    one of the broadcasters that start then. A broadcaster's last channel counts:
+    its main one often leaves a long game for the next.
+    """
+
+    if not cluster.lead.has_teams:
+        return _Cluster(cluster.members, (cluster.start, cluster.stop))
+
+    def voices(group: Sequence[Candidate]) -> int:
+        return len({_voice(member) for member in group if member.guide_confirmed})
+
+    def begin(group: Sequence[Candidate]) -> int:
+        return min(member.start for member in group)
+
+    played = played_together(cluster.members)
+    if not played:
+        return cluster
+    together = max(played, key=voices)
+    # The start in a provider's channel name counts where no guide has the game.
+    guides = [member for member in cluster.members if member.guide_confirmed]
+    later = [
+        group for group in _by_start(guides or cluster.members)
+        if 0 <= begin(group) - begin(together) <= BUILD_UP_SECONDS and voices(group) >= voices(together)
+    ]
+    together = later[-1] if later else together
+    timing = [member for member in together if member.guide_confirmed] or together
+    starts = Counter(start for start, _ in {(member.start, _voice(member)) for member in timing})
+    start = max(starts, key=lambda value: (starts[value], value))
+    last: dict[str, int] = {}
+    for member in timing:
+        last[_voice(member)] = max(last.get(_voice(member), 0), member.stop)
+    stop = max(sorted(last.values())[(len(last) - 1) // 2], start + MIN_LIVE_MARKED_SECONDS)
+    stop = min(stop, start + _LONGEST_SECONDS.get(cluster.lead.sport, MAX_EVENT_SECONDS))
+    return _Cluster(
+        [member for member in cluster.members if _overlaps(member.start, member.stop, start, stop)],
+        (start, stop),
+    )
 
 
 def _listing(channel: FeedChannel) -> str:
@@ -893,55 +1163,54 @@ def _listing(channel: FeedChannel) -> str:
 
 
 def without_repeats(clusters: Iterable[_Cluster]) -> list[_Cluster]:
-    """One game for two teams that are listed at several times.
+    """The games: one for two teams that are listed at several times.
 
     Two teams meet once, and the other listings are repeats or stand at a wrong
     time: "Sport TV 2" shows last night's NBA game in the morning. The game is
     the listing with the best evidence, then the one in the most guides, then
-    the earliest. A listing on another day is a second game when a guide calls
-    it live or when enough guides have it: more than have the game, or half as
-    many in a sport that is played in series.
-
-    Listed at three times or more, never as live and never by two guides at
-    once, a game is only repeated: the play itself was days ago.
+    the earliest. A listing on another day is a second game when it proves that
+    by itself (``proof_of_play``) or when enough guides have it: more than have
+    the game, or half as many in a sport that is played in series.
     """
+
+    clusters = list(clusters)
+    by_word: dict[str, list[_Cluster]] = defaultdict(list)
+    for cluster in clusters:
+        for word in team_words(cluster.lead.home, cluster.lead.away):
+            by_word[word].append(cluster)
+    games: dict[int, _Cluster] = {}
 
     def guides(cluster: _Cluster) -> int:
         return len({_listing(member.channel) for member in cluster.members})
 
-    clusters = list(clusters)
-    evidence = {
-        id(cluster): min(_EVIDENCE_RANK[member.evidence] for member in cluster.members) for cluster in clusters
-    }
-    marked = _EVIDENCE_RANK["guide_live_title"]
-    by_word: dict[str, list[_Cluster]] = defaultdict(list)
-    dropped: set[int] = set()
-    alone: list[tuple[_Cluster, list[_Cluster]]] = []
-    for cluster in sorted(clusters, key=lambda item: (evidence[id(item)], -guides(item), item.lead.start)):
-        lead = cluster.lead
-        if not lead.has_teams:
-            continue
-        words = team_words(lead.home, lead.away)
-        known = {
-            id(other): other for word in words for other in by_word[word]
+    def repeated(cluster: _Cluster) -> bool:
+        lead, proof = cluster.lead, proof_of_play(cluster.members)
+        same = {
+            id(other): other for word in team_words(lead.home, lead.away) for other in by_word[word]
             if _same_sport(lead.sport, other.lead.sport)
             and same_teams((lead.home, lead.away), (other.lead.home, other.lead.away))
-        }.values()
-        for other in known:
-            another_day = (abs(lead.start - other.lead.start) >= NEXT_GAME_SECONDS
-                           and _utc_date(lead.start) != _utc_date(other.lead.start))
-            many = (2 * guides(cluster) >= guides(other) if lead.sport in _SERIES_SPORTS
-                    else guides(cluster) > guides(other))
-            if not another_day or evidence[id(cluster)] > marked and not many:
-                dropped.add(id(cluster))
-        for word in words:
-            by_word[word].append(cluster)
-        alone.append((cluster, list(known)))
-    for cluster, others in alone:
-        times = [cluster, *others]
-        if len(times) >= 3 and all(evidence[id(item)] > marked and guides(item) == 1 for item in times):
-            dropped.update(map(id, times))
-    return [cluster for cluster in clusters if id(cluster) not in dropped]
+        }
+        known = [other for key, other in same.items() if key in games]
+        for game in known:
+            many = (2 * guides(cluster) >= guides(game) if lead.sport in _SERIES_SPORTS
+                    else guides(cluster) > guides(game))
+            if abs(cluster.start - game.start) < NEXT_GAME_SECONDS or proof < 2 and not many:
+                return True
+        # Broadcasters of two countries can have an old game at the same hour by
+        # chance. It is old when as many others had it before.
+        before = {
+            _voice(member) for other in same.values() if cluster.start - other.start > BUILD_UP_SECONDS
+            for member in other.members
+        }
+        return proof < 2 and not known and len(before) >= len({_voice(member) for member in cluster.members})
+
+    def rank(cluster: _Cluster) -> tuple[int, int, int]:
+        return (min(_EVIDENCE_RANK[member.evidence] for member in cluster.members), -guides(cluster), cluster.start)
+
+    for cluster in sorted((cluster for cluster in clusters if cluster.played), key=rank):
+        if not cluster.lead.has_teams or not repeated(cluster):
+            games[id(cluster)] = cluster
+    return [cluster for cluster in clusters if id(cluster) in games]
 
 
 def _utc_date(epoch: int) -> str:
@@ -955,8 +1224,11 @@ def _event_id(lead: Candidate, start: int) -> str:
     else:
         # "NBA Basketball" is another game two hours later.
         identity, when = fold(lead.title), str(start)
-    digest = hashlib.sha256(f"{lead.sport}\0{identity}\0{when}".encode("utf-8"))
-    return "ev_" + digest.hexdigest()[:20]
+    return _digest(f"{lead.sport}\0{identity}\0{when}")
+
+
+def _digest(identity: str) -> str:
+    return "ev_" + hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
 
 
 def _status(start: int, stop: int, now: int) -> str:
@@ -968,13 +1240,7 @@ def _status(start: int, stop: int, now: int) -> str:
 
 
 def _event_payload(cluster: _Cluster, *, generated_at: int) -> dict[str, Any]:
-    lead = cluster.lead
-    confirmed = [member for member in cluster.members if member.guide_confirmed]
-    timing = confirmed or cluster.members
-    start = min(member.start for member in timing)
-    stop = max(member.stop for member in timing)
-    if stop - start > MAX_EVENT_SECONDS:
-        stop = start + MAX_EVENT_SECONDS
+    lead, start, stop = cluster.lead, cluster.start, cluster.stop
     league = lead.league or next(
         (member.league for member in sorted(cluster.members, key=_candidate_preference) if member.league),
         "",
@@ -1004,7 +1270,7 @@ def _event_payload(cluster: _Cluster, *, generated_at: int) -> dict[str, Any]:
             "streamId": member.channel.stream_id,
             "name": clean_text(member.channel.name, maximum=MAX_TEXT),
             "guideConfirmed": member.guide_confirmed,
-            "live": member.evidence in {"guide_live_flag", "guide_live_title"},
+            "live": member.evidence in _LIVE_EVIDENCE,
             "start": member.start,
             "stop": member.stop,
         }
@@ -1020,8 +1286,8 @@ def _event_payload(cluster: _Cluster, *, generated_at: int) -> dict[str, Any]:
         "stop": stop,
         "status": _status(start, stop, generated_at),
         "liveEvidence": best_evidence,
-        "guideLive": best_evidence in {"guide_live_flag", "guide_live_title"},
-        "guideConfirmed": bool(confirmed),
+        "guideLive": best_evidence in _LIVE_EVIDENCE,
+        "guideConfirmed": any(member.guide_confirmed for member in cluster.members),
         "channels": channels,
     }
     if league:
@@ -1040,16 +1306,29 @@ def build_feed(
     past_seconds: int = PAST_WINDOW_SECONDS,
     future_seconds: int = FUTURE_WINDOW_SECONDS,
 ) -> dict[str, Any]:
+    """The list of one server.
+
+    ``candidates`` may hold the listings of all servers. Whether and when a game
+    is played shows in all their guides, and the list names the channels of this
+    server. Only beIN has Ipswich vs Brentford on one, and doesn't say "live".
+    """
     window_start = int(generated_at) - int(past_seconds)
     window_end = int(generated_at) + int(future_seconds)
-    in_window = settle_sports(
+
+    def own(candidate: Candidate) -> bool:
+        return candidate.channel.server_id in {"", server_id}
+
+    # The day before the window shows which of its games are repeats.
+    listed = settle_sports(
         candidate for candidate in candidates
-        if candidate.stop > window_start and candidate.start < window_end
+        if candidate.stop > window_start - REPEAT_LOOKBACK_SECONDS and candidate.start < window_end
+        and (candidate.has_teams or own(candidate))
     )
-    events = [
-        _event_payload(cluster, generated_at=int(generated_at))
-        for cluster in without_repeats(deduplicate(in_window))
-    ]
+    events = []
+    for game in without_repeats(map(settle_time, deduplicate(join_parts(listed)))):
+        members = list(filter(own, game.members))
+        if members and game.stop > window_start:
+            events.append(_event_payload(_Cluster(members, game.played), generated_at=int(generated_at)))
     # Live now first, then upcoming by start, then recently ended.
     order = {STATUS_LIVE: 0, STATUS_UPCOMING: 1, STATUS_ENDED: 2}
     events.sort(key=lambda event: (
@@ -1061,7 +1340,10 @@ def build_feed(
     ))
     by_id: dict[str, dict[str, Any]] = {}
     for event in events:
-        by_id.setdefault(event["id"], event)
+        if event["id"] in by_id:
+            # A game at 8 PM in New York and the next one at noon have one UTC date.
+            event["id"] = _digest(f"{event['id']}\0{event['start']}")
+        by_id[event["id"]] = event
     unique = list(by_id.values())[:MAX_EVENTS]
     counts = {status: 0 for status in order}
     for event in unique:
@@ -1157,6 +1439,10 @@ def repeated_airings(
     return repeated
 
 
+# Every listing of two teams fits one of these SQL patterns, and many others do.
+MATCHUP_PATTERNS = (
+    "% v %", "% v. %", "% vs %", "% vs. %", "% versus %", "% @ %", "% x %", "% at %",
+)
 _PREFILTER_RE = re.compile(
     r"(?:\blive\b|ao\s+vivo|en\s+vivo|en\s+direct|diretta|canl[ıi]|пряко|"
     r"\bvs?\.?\s|\sx\s|\s@\s|\sat\s|\s[-–—]\s)",
@@ -1173,6 +1459,7 @@ def may_be_sports_programme(title: str, subtitle: str = "") -> bool:
 __all__ = [
     "Candidate",
     "FeedChannel",
+    "MATCHUP_PATTERNS",
     "SCHEMA_VERSION",
     "build_feed",
     "classify_guide_programme",
@@ -1182,6 +1469,8 @@ __all__ = [
     "listed_teams",
     "may_be_sports_programme",
     "parse_matchup",
+    "played_together",
+    "proof_of_play",
     "quality_label",
     "repeated_airings",
     "same_teams",
