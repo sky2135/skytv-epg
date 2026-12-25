@@ -67,6 +67,7 @@ if __package__:
     from . import guide_repair
     from . import listing_clocks
     from . import provider_guide_owner
+    from . import west_feeds
 else:
     from app_guide_check import app_keeps
     from channel_metadata_enrichment import ChannelRegistry, RegistryError, enrich_metadata
@@ -96,6 +97,7 @@ else:
     import guide_repair
     import listing_clocks
     import provider_guide_owner
+    import west_feeds
 
 
 PIPELINE_VERSION = "1.0"
@@ -5252,6 +5254,88 @@ def correct_listing_clocks(
     return {name: counts for name, (_, _, counts) in found.items()}
 
 
+def connect_west_feeds(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
+    finders: Mapping[str, guide_repair.GuideFinder], now_epoch: int,
+) -> tuple[list[MappingRow], dict[str, dict[str, int]]]:
+    """Give American West feeds the guide of their own hours, see ``west_feeds``.
+
+    Only a placeholder, an empty guide or one that shows the East feed's hours
+    is replaced. A moved copy of the East listing gets an ID of its own, so the
+    East feed keeps its hours. Reviewers' choices stay, and the private Sheet
+    mapping is not changed; this is a build-time projection.
+    """
+    found = west_feeds.find({
+        position: west_feeds.ListedChannel(
+            finders[row.server_id].profile, row.channel_name, row.category_name,
+            "" if row.uses_local_synthetic else row.schedule_channel_key)
+        for position, row in enumerate(rows) if row.runtime_eligible
+    }, {channel for (channel,) in connection.execute(
+        "SELECT channel_key FROM channels WHERE source_key='epgshare01'")})
+    usable = usable_epgshare_schedule_ids(
+        connection, {epg_id for feed in found.values() for epg_id in (*feed.own, *feed.east)},
+        now_epoch=now_epoch)
+    feeds = {row.epg_id: row.epg_feed for row in rows if row.source_key == "epgshare01" and row.epg_feed}
+
+    @lru_cache(maxsize=None)
+    def schedule(source_key: str, channel: str) -> tuple[west_feeds.Programme, ...]:
+        return tuple(
+            west_feeds.Programme(start, stop, title, tuple(map(str, json.loads(categories))),
+                                 "live" in parse_details_json(details).get("broadcastType", ()))
+            for start, stop, title, categories, details in connection.execute(
+                "SELECT start_epoch, stop_epoch, title, categories_json, details_json FROM programmes "
+                "WHERE source_key=? AND channel_key=? AND stop_epoch>? ORDER BY start_epoch, stop_epoch, title",
+                (source_key, channel, now_epoch - west_feeds.DELAY)))
+
+    output = list(rows)
+    moved: dict[str, str] = {}
+    counts: dict[str, Counter[str]] = defaultdict(Counter)
+    for position, feed in found.items():
+        row = rows[position]
+        own = next((epg_id for epg_id in feed.own if epg_id in usable), "")
+        east = next((epg_id for epg_id in feed.east if epg_id in usable), "")
+        if _replaceable_guide(row):
+            shown = () if row.uses_local_synthetic else schedule(row.source_key, row.schedule_channel_key)
+            is_east = row.source_key == "epgshare01" and row.schedule_channel_key in feed.east
+            if (len({programme.title.casefold() for programme in shown if programme.stop > now_epoch}) >= 2
+                    and not is_east and not (
+                        east and west_feeds.has_east_hours(shown, schedule("epgshare01", east)))):
+                continue
+        elif not _channel_placeholder(row):
+            continue
+        if own:
+            method, epg_id = "own-west-listing", own
+        elif (east and row.metadata.genre not in {"news", "sports"}
+                and west_feeds.runs_later(schedule("epgshare01", east))):
+            method, epg_id = "east-listing-three-hours-later", west_feeds.moved_id(east)
+            moved[epg_id] = east
+        else:
+            continue
+        output[position] = replace(
+            row, action="AUTO_EPGSHARE", requested_source="epgshare01", effective_source="epgshare01",
+            epg_feed=feeds.get(epg_id, "ALL_SOURCES1"), epg_id=epg_id, runtime_epg_id="",
+            runtime_synthetic_reason="",
+            metadata_evidence={**row.metadata_evidence, "guideConnection": {
+                "method": method,
+                "programmeGate": "CURRENT_OR_UPCOMING_WITHIN_6H",
+                **({"movedGuide": east} if epg_id in moved else {}),
+                **({} if row.uses_local_synthetic else {"replacedGuide": row.schedule_key}),
+            }},
+        )
+        counts[row.server_id][method] += 1
+    for epg_id, east in sorted(moved.items()):
+        connection.execute("DELETE FROM programmes WHERE source_key='epgshare01' AND channel_key=?", (epg_id,))
+        connection.execute(
+            "INSERT INTO programmes SELECT source_key, ?, start_epoch + ?, stop_epoch + ?, title, subtitle, "
+            "description, categories_json, quality, details_json FROM programmes "
+            "WHERE source_key='epgshare01' AND channel_key=?", (epg_id, *(west_feeds.DELAY,) * 2, east))
+        name, icon_url = source_channel_info(connection, "epgshare01", east)
+        connection.execute("INSERT OR REPLACE INTO channels VALUES ('epgshare01', ?, ?, ?, ?)",
+                           (epg_id, epg_id, west_feeds.moved_name(name or row.channel_name), icon_url))
+    connection.commit()
+    return output, {server_id: dict(sorted(count.items())) for server_id, count in sorted(counts.items())}
+
+
 def drop_doubled_programmes(
     rows: Sequence[MappingRow], connection: sqlite3.Connection,
 ) -> dict[str, int]:
@@ -8278,6 +8362,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             lengthened = lengthen_provider_guides(rows, connection, finders=finders, now_epoch=generated_at)
             source_provenance["lengthenedGuides"] = lengthened
             print("Made the providers' short guides longer: " + json_compact(lengthened), flush=True)
+            rows, west = connect_west_feeds(rows, connection, finders=finders, now_epoch=generated_at)
+            source_provenance["westFeeds"] = west
+            print("Gave American West feeds the guide of their hours: " + json_compact(west), flush=True)
             rows, shared_link_rows = provider_guide_links.apply_shared_playlist_aliases(rows, provider_links)
             if "providerPlaylistLinks" in source_provenance:
                 source_provenance["providerPlaylistLinks"]["sharedIdRowsBoundToSameSchedule"] += shared_link_rows
