@@ -266,7 +266,7 @@ class ClientTests(unittest.TestCase):
         self.assertEqual((film["details"]["tmdbId"], film["details"]["matchStatus"]), ("101", "matched_search"))
         self.assertEqual(film["countries"], ["IN", "GB"])
         self.assertEqual(self.client()[0].film("101"), film)  # Without another request.
-        self.assertIsNone(self.client(FakeResponse({}, status=404))[0].film("102"))
+        self.assertIsNone(self.client(max_requests=0)[0].film("102"))
 
 
 class BuilderTests(unittest.TestCase):

@@ -93,6 +93,8 @@ SAME_RELEASE_DAYS = 7
 # The list of all films in one language and year: new films come every day, old ones hardly ever.
 FILM_LIST_TTL = 30 * 24 * 60 * 60
 NEW_FILM_LIST_TTL = 4 * 24 * 60 * 60
+# The films found under one name.
+FILM_SEARCH_TTL = 45 * 24 * 60 * 60
 UNMATCHED_PASSTHROUGH_POLICY = 1
 PASSTHROUGH_REASONS = frozenset({"missing_identity", "no_search_results", "title_mismatch",
                                  "year_mismatch", "ambiguous_title_year", "alias_candidate_limit"})
@@ -765,15 +767,21 @@ def earlier_release(days: Mapping[str, str], main_date: str, named_year: str) ->
     return early[0] if early else None
 
 
-def _listed_film(value: object) -> list[Any] | None:
+def _listed_film(value: object, *, undated: bool = False) -> list[Any] | None:
     """[ID, title, original title, first release, votes] of a film in a list of TMDB."""
     if isinstance(value, dict):
         value = [value.get(field) for field in ("id", "title", "original_title", "release_date", "vote_count")]
     if not isinstance(value, list) or len(value) != 5:
         return None
     identifier, title, original, released, votes = value
-    film = [_identifier(identifier), _text(title), _text(original), _date(released), _integer(votes)]
+    film = [_identifier(identifier), _text(title), _text(original), _date(released) or ("" if undated else None),
+            _integer(votes)]
     return None if None in film else film
+
+
+def _spread(lifetime: int, key: str) -> int:
+    """A lifetime a little shorter or longer: what came on one day must not all run out on another."""
+    return int(lifetime * (0.7 + 0.6 * int(hashlib.sha256(key.encode()).hexdigest()[:4], 16) / 0xFFFF))
 
 
 def _undated_poster_identity_matches(proof, item, kind, title, year):
@@ -2330,23 +2338,53 @@ class TmdbClient:
                 return known
             films.extend(film for film in map(_listed_film, results) if film)
             pages = min(_integer(payload.get("total_pages")) or 0, 500)  # TMDB serves no more.
-        lifetime = NEW_FILM_LIST_TTL if year >= self.this_year() - 1 else FILM_LIST_TTL
-        # Lists that came on one day must not all run out on another.
-        spread = int(hashlib.sha256(key.encode()).hexdigest()[:4], 16) / 0xFFFF
-        self._write_cache(key, {"films": films}, int(lifetime * (0.7 + 0.6 * spread)))
+        self._write_cache(key, {"films": films},
+                          _spread(NEW_FILM_LIST_TTL if year >= self.this_year() - 1 else FILM_LIST_TTL, key))
         return films
 
+    def films_called(self, name: str, year: str | None) -> list[list[Any]] | None:
+        """The first films that TMDB finds under a name, those of its year included, or None when it could not be asked.
+
+        A film without a date is one of them, with an empty date (see _listed_film).
+        """
+        key = f"movie:films-called-v1:{year or ''}:{name}"
+        cached, fresh = self._read_cache(key)
+        known = cached.get("films") if cached else None
+        if not isinstance(known, list) or any(_listed_film(film, undated=True) != film for film in known):
+            known = None
+        if known is not None and fresh:
+            self.stats["cacheHits"] += 1
+            return known
+        self.stats["cacheMisses"] += 1
+        films = {}
+        for only in ({"primary_release_year": year}, {}) if year else ({},):
+            state, payload = self._request("/search/movie", {"query": name, "include_adult": "false", **only})
+            results = payload.get("results") if state == "ok" else None
+            if not isinstance(results, list):
+                self.stats["staleFallbacks"] += known is not None
+                return known
+            films.update((film[0], film) for result in results if (film := _listed_film(result, undated=True)))
+        self._write_cache(key, {"films": list(films.values())}, _spread(FILM_SEARCH_TTL, key))
+        return list(films.values())
+
     def film(self, identifier: str) -> dict[str, Any] | None:
-        """A film by its ID: its "details" as a lookup returns them, and the "countries" that made it."""
+        """A film by its ID: its "details" as a lookup returns them, and the "countries" that made it.
+
+        Nothing is in it when TMDB has no such film, and it is None when TMDB could not be asked.
+        """
         key = f"movie:film-v1:{identifier}"
         cached, fresh = self._read_cache(key)
         details = _cached_metadata(cached.get("details")) if cached else None
-        known = {"details": details, "countries": _strings(cached.get("countries"))} if details else None
-        if known and fresh:
+        known = {"details": details, "countries": _strings(cached.get("countries"))} if details else (
+            {} if cached == {"gone": True} else None)
+        if known is not None and fresh:
             self.stats["cacheHits"] += 1
             return known
         self.stats["cacheMisses"] += 1
         state, payload = self._request(f"/movie/{identifier}", {"append_to_response": "credits,videos"})
+        if state == "not_found":
+            self._write_cache(key, {"gone": True}, DETAIL_TTL)
+            return {}
         if state != "ok" or _identifier(payload.get("id")) != identifier:
             self.stats["staleFallbacks"] += known is not None
             return known
