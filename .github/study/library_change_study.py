@@ -89,4 +89,5 @@ def main():
                         fa, fb = res[2*n], res[2*n+1]; diff = [s for s in fb if fa.get(s, ("",))[0] != fb[s][0]]
                         print(f"   at most {cap}: {len(fb)} files {sum(x[1] for x in fb.values())/1e6:.1f} MB; to fetch {len(diff)} files {sum(fb[s][1] for s in diff)/1e6:.1f} MB")
         previous = (when, now)
-main()
+if __name__ == "__main__":
+    main()
