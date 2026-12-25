@@ -497,6 +497,24 @@ class ProviderEventGuideTests(unittest.TestCase):
                 result = self.parse(name, category=category)
                 self.assertEqual((result.name, result.timing_status), (title, "scheduled"))
 
+    def test_a_game_without_a_time_leaves_out_its_slot_too(self):
+        for name, title in (
+            ("WHL 00: Calgary @ Portland - #202", "Calgary @ Portland - #202"),
+            ("AFL TV 00 | Collingwood vs Carlton 10.30", "Collingwood vs Carlton 10.30"),
+            ("TH | MonoMax PL 01: Brentford vs Newcastle United", "Brentford vs Newcastle United"),
+            ("US-DAZN 3 HD (D): MICHIGAN @ IOWA", "MICHIGAN @ IOWA"),
+            ("UK: DAZN PPV 20 - Anderlecht vs. Malines | Jupiler Pro League - | 8K EXCLUSIVE",
+             "Anderlecht vs. Malines | Jupiler Pro League"),
+            ("UK: NETFLIX PPV 1 - | 8K EXCLUSIVE", "NETFLIX PPV 1"),
+            # The number of a card, and a league beside the channel's own name, stay.
+            ("DE - OKTAGON 99: Aras vs. Flores", "OKTAGON 99: Aras vs. Flores"),
+            ("NCAAF 01: ESPN", "NCAAF 01: ESPN"),
+            ("EFL L1 | Leicester City (Stream 1)", "EFL L1 | Leicester City (Stream 1)"),
+        ):
+            with self.subTest(name=name):
+                result = self.parse(name)
+                self.assertEqual((result.name, result.timing_status), (title, "unscheduled"))
+
     def test_flsp_without_pipe_keeps_source_event_name_and_explicit_date(self):
         result = self.parse(
             "(FLSP 001) bikes: Tour of Example (2026-10-15 12:00:00)",
