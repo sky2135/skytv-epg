@@ -62,7 +62,10 @@ fields; readers must then fall back to their own guide scan.
   `field_hockey`, `rugby`, `tennis`, `golf`, `motorsport`, `mma`, `boxing`,
   `wrestling`, `volleyball`, `handball`, `darts`, `snooker`, `cycling`,
   `winter_sports`, `athletics`, `horse_racing` or `other`.
-* `league`, `home` and `away` are present only when known.
+* `league`, `home` and `away` are present only when known. The two teams have the
+  names that the game's sources use, on every server the same. Of the names that
+  two sources use, the longest says most: `South Africa vs England`, not `SA vs
+  ENG` as one channel has it.
 * `status` is `live`, `upcoming` or `ended` at `generatedAt`. Readers should
   recompute it from `start`/`stop` and the current time.
 * `liveEvidence` is the strongest evidence among the channels:
@@ -77,7 +80,11 @@ fields; readers must then fall back to their own guide scan.
   `SD` when the channel name says so.
 
 Events are ordered live first, then upcoming by start, then recently ended.
-At most 1,000 events and 32 channels per event are published.
+At most 1,000 events and 32 channels per event are published. A big game runs on
+700. Each of the provider's categories gives its best channel first, then one for
+each other description in it, which is another broadcast, often in another
+language. So the French channel and the team's own one are not lost behind 300
+local stations of ABC.
 
 ## What becomes an event
 
@@ -97,6 +104,8 @@ Live markers are the words of many languages, `(L)`, `(Direto)`, `ᴸᶦᵛᵉ` 
 the season that began in 2026, so it is over in July 2027, and "2026/27" in
 September 2027.
 
+A title that names several games ("NHL: TB vs. FLA • DET vs. NSH") is none of them.
+
 Titles and subtitles mentioning highlights, replays, classics, retro,
 magazines, previews, studio, news, talk, pre/post-game, documentaries or
 similar are rejected, as are news channels and categories such as talk,
@@ -112,6 +121,45 @@ other), the times overlap and both sides match (allowing short forms such
 as `West Brom`/`West Bromwich Albion`, cricket codes such as `SA`/`ENG` and
 `TOT vs BOU` for Tottenham and Bournemouth). A stream that lists a day of Test
 cricket in three live parts has one airing.
+
+## What only the description says
+
+Many guides write "Premier League" or "Live: NBA Basketball" as the title and
+keep the rest in the description. The app's guide carries titles only, so the
+build adds to the title what the app needs (`sports_title_with_matchup`). This
+list reads the same titles.
+
+* **Who plays** (`described_teams`), only for sports titles without two sides:
+  `PL: Everton v Sunderland Coverage of Match Week 17` or
+  `The Boston Celtics host the Miami Heat in NBA regular-season play`. Most
+  descriptions run on behind the second name without a full stop. The name ends
+  at a word such as *Coverage*, *Final* or *From*, at the league's name, in front
+  of the next sentence (`v Liverpool Enjoy the greatest game`), or where it is
+  said again later (`Kilmarnock v Rangers Kilmarnock and Rangers face off`). If
+  nobody can tell where it ends, and when the description names a third team, the
+  title stays as it is.
+* **That it is live**: `LIVE coverage of Match Week 17` gives `Live: Premier
+  League: Fulham v Brighton`. Only then the teams are also read from `between
+  Fulham and Brighton & Hove Albion at Craven Cottage`. An old game with its teams
+  would look like one that is on now.
+* **That it is an old game**: `Hls Highlights of Match Week 16` gives `Premier
+  League: Arsenal v Man Utd (highlights)`. `Nine presents a replay of`, or a year
+  in front (`1997: Coventry City v Manchester United`), gives `(replay)`. The app
+  and this list leave both out.
+
+## A listing with only the league
+
+"NBA Basketball" on one channel is Celtics vs Heat on the next
+(`place_unnamed`). Such a listing goes to the game of the same sport at that hour
+of which its description names
+
+* both teams, or
+* the arena that the game's own listings name (`From TD Garden in Boston`), or
+* one team, when the league is the same.
+
+A description that names nobody goes to the only game of its league then. When
+no game fits, or several do, the listing keeps its own card. Joined listings never
+move a game's start. Its end gets later when most of all its listings say so.
 
 ## Played, or only shown again
 
@@ -130,7 +178,9 @@ one of these at the same time (`proof_of_play`):
 
 A broadcaster is the first word of the guide's name: `Sky.Sport.4.nz` and
 `SkySpMainEvHD.uk` are one, and beIN is one in every country, because its
-channels there show the same programme.
+channels there show the same programme. For a game's hours, broadcasters that
+print the same description count as one: 180 stations of Fox have it from one
+guide.
 
 The guides of all servers decide together, and each list names its own
 channels. On Boxing Day 2026 only beIN had Ipswich vs Brentford on server 1.

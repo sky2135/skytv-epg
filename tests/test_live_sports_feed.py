@@ -585,6 +585,122 @@ class RepeatTests(unittest.TestCase):
         self.assertEqual(feed.repeated_airings(airings), {1})
 
 
+class UnnamedListingTests(unittest.TestCase):
+    """Christmas Day 2026: "NBA Basketball" stood on Home beside Celtics vs Heat, the game that it showed."""
+
+    START = NOW + HOUR
+    FROM_BOSTON = "From TD Garden in Boston. The Boston Celtics host the Miami Heat."
+
+    def _games(self, *listings: tuple) -> list[tuple[str, list[int], float, float]]:
+        """[(title, numbers of its listings, first hour, last hour)] of (title, description, guide, start, end)."""
+
+        candidates = []
+        for number, (title, about, schedule, start, stop, *category) in enumerate(listings):
+            channel = feed.FeedChannel(str(number), f"Sport {number}", *(category or ["SPORTS"]), "sports", (),
+                                       "linear", schedule)
+            candidates.append(classify(programme(
+                title, description=about, start=int(self.START + start * HOUR), minutes=round((stop - start) * 60),
+            ), channel))
+        self.assertNotIn(None, candidates)
+        payload = feed.build_feed(server_id="server_1", generated_at=NOW, candidates=candidates)
+        feed.validate_feed(payload)
+        return [(event["title"], sorted(int(channel["streamId"]) for channel in event["channels"]),
+                 (event["start"] - self.START) / HOUR, (event["stop"] - self.START) / HOUR)
+                for event in payload["events"]]
+
+    def test_a_listing_with_only_the_league_joins_its_game(self) -> None:
+        game = ("Live: NBA: Boston Celtics vs Miami Heat", self.FROM_BOSTON, "ESPN.us2", 0, 2.5)
+        for title, about in (
+            ("Live: NBA Basketball", "The Heat visit the Celtics on Christmas Day."),
+            ("Live: Basketball", "Miami Heat och Boston Celtics möts."),
+            ("Live: Baloncesto NBA", "From TD Garden in Boston, Massachusetts."),
+            ("Live: Basket NBA", "Från TD Garden i Boston."),
+            ("Live: NBA Basketball", ""),
+        ):
+            with self.subTest(about):
+                self.assertEqual(self._games(game, (title, about, "Viaplay.se", 0.1, 2.4)),
+                                 [("Boston Celtics vs Miami Heat", [0, 1], 0, 2.5)])
+
+    def test_a_listing_that_fits_no_game_or_several_stays_alone(self) -> None:
+        celtics = ("Live: NBA: Boston Celtics vs Miami Heat", self.FROM_BOSTON, "ESPN.us2", 0, 2.5)
+        bulls = ("Live: NBA: Chicago Bulls vs Detroit Pistons", "From the United Center in Chicago.", "TSN.ca", 0, 2.5)
+        unnamed = "Live: NBA Basketball"
+        for about, hours, others in (
+            ("", (0, 2.5), (celtics, bulls)),  # one of two games
+            ("From Madison Square Garden in New York.", (0, 2.5), (celtics,)),  # a third game
+            ("", (3, 5.5), (celtics,)),  # the next one
+        ):
+            with self.subTest(about=about, hours=hours):
+                alone = [listing for listing in self._games(*others, (unnamed, about, "Viaplay.se", *hours))
+                         if listing[1] == [len(others)]]
+                self.assertEqual([title for title, *_ in alone], ["NBA Basketball"])
+        self.assertEqual(len(self._games(celtics, ("Live: Euroleague Basketball", "", "DAZN.es", 0, 2.5))), 2)
+
+    def test_joined_listings_do_not_move_the_game(self) -> None:
+        """180 stations of Fox print the same line, from 8 PM. The game starts at 8:15."""
+        game = "Live: NFL: Seattle Seahawks vs Los Angeles Rams"
+        stations = [("Live: NFL Football", "The Rams visit the Seahawks.", f"K{number:03}.us_locals1", -0.25, 3.25)
+                    for number in range(5)]
+        (title, listings, start, _), = self._games(
+            (game, "", "Sky.uk", 0, 3.25), (game, "", "DAZN.de", 0, 3.25), *stations)
+        self.assertEqual((title, len(listings), start), ("Seattle Seahawks vs Los Angeles Rams", 7, 0))
+        # ... nor when they name the teams themselves.
+        named = [(game, "The Rams visit the Seahawks.", *station[2:]) for station in stations]
+        self.assertEqual(self._games((game, "", "Sky.uk", 0, 3.25), (game, "", "DAZN.de", 0, 3.25), *named)[0][2], 0)
+
+    def test_a_game_lasts_as_long_as_most_listings_say(self) -> None:
+        """Auckland Aces vs Northern Brave: two lists leave it early, four that name only the league stay."""
+        game = "Live: Cricket: Auckland Aces vs Northern Brave"
+        league = [("Live: Super Smash Cricket", f"{schedule}: the Aces meet the Brave.", schedule, 0, 4)
+                  for schedule in ("Sky.nz", "Fox.au", "Willow.us", "TNT.uk")]
+        self.assertEqual(self._games((game, "", "Sony.in", 0, 2.5), (game, "", "Astro.my", 0, 2.5), *league),
+                         [("Auckland Aces vs Northern Brave", [0, 1, 2, 3, 4, 5], 0, 4)])
+
+    def test_every_category_and_every_broadcast_keeps_a_place(self) -> None:
+        """A big game runs on 700 channels, the list names 32: ABC's local stations hid the French channel."""
+        game = "Live: NBA: Boston Celtics vs Miami Heat"
+        stations = [(game, "ABC has it.", f"W{number:03}.us_locals1", 0, 2.5, "US| ABC") for number in range(60)]
+        others = [(game, about, schedule, 0, 2.5, category) for about, schedule, category in (
+            ("Les Celtics reçoivent le Heat.", "RDS.ca", "CA| SPORTS"),
+            ("The Celtics host the Heat.", "TSN.ca", "CA| SPORTS"),
+            ("", "NBA-BostonCeltics.us", "US| NBA TEAMS"),
+        )]
+        (_, listings, *_), = self._games(*stations, *others)
+        self.assertEqual(len(listings), feed.MAX_CHANNELS_PER_EVENT)
+        self.assertEqual(listings[-3:], [60, 61, 62])
+
+    def test_a_card_has_the_names_that_its_sources_use(self) -> None:
+        """One channel wrote "SA vs ENG", one "Tottenham Hotspurs", and it named the card."""
+
+        def title(league: str, *names: tuple[str, str]) -> str:
+            listings = [(f"Live: {league}: {name}", "", schedule, 0, 2.5) for name, schedule in names]
+            # A listing with only the league says nothing about the names.
+            unnamed = (f"Live: {league}", "", "Viaplay.se", 0, 2.5)
+            (found, channels, *_), = self._games(*listings, unnamed)
+            self.assertEqual(len(channels), len(names) + 1)
+            return found
+
+        self.assertEqual(title(
+            "Premier League", ("Tottenham Hotspurs v Bournemouth", "Sky.nz"), ("Tottenham v Bournemouth", "beIN.qa"),
+            ("Tottenham Hotspur v Bournemouth", "TNT.uk"), ("Tottenham Hotspur v Bournemouth", "DAZN.de"),
+        ), "Tottenham Hotspur vs Bournemouth")
+        self.assertEqual(title(
+            "Test Cricket", ("SA v ENG", "Fox.au"), ("SA v ENG", "Sony.in"), ("South Africa v England", "Sky.uk"),
+        ), "South Africa vs England")
+        self.assertEqual(title(
+            "Super Smash Cricket", ("MEN's- AUCKLAND ACES v NORTHERN BRAVE", "Star.in"),
+            ("Auckland Aces v Northern Brave", "TVNZ.nz"),
+        ), "Auckland Aces vs Northern Brave")
+        self.assertEqual(title(
+            "Test Cricket", ("England v BLACKCAPS", "Sky.nz"), ("England v New Zealand", "TNT.uk"),
+        ), "England vs New Zealand")
+
+    def test_a_channel_with_several_games_is_no_game(self) -> None:
+        for title in ("Live: NHL: TB vs. FLA • DET vs. NSH", "Live: NHL Hockey: TB vs. FLA, DET vs. NSH"):
+            self.assertIsNone(classify(programme(title, minutes=180), ESPN), title)
+            self.assertIsNone(feed.classify_provider_event(ESPN_PLUS, name=title, start=NOW), title)
+
+
 class SportOfTeamsTests(unittest.TestCase):
     """Names of two teams say nothing about the sport; another listing may."""
 

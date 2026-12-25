@@ -6211,38 +6211,49 @@ _MATCHUP_TOUR_RE = re.compile(
     r"\b(?P<order>\d{1,2}(?:st|nd|rd|th))\s+(?P<format>ODI|T20I?|Test)\b[^.]{0,40}?\bof the\s+"
     r"(?P<visitor>[A-Z][A-Za-z .'&]{1,40}?)\s+tour of\s+(?P<host>[A-Z][A-Za-z .'&]{1,40}?)(?=[,.;:]|\s+\d{4}|\s+(?:takes|at|in)\b|$)",
 )
-_MATCHUP_SIDES_RE = re.compile(
-    r"\b(?P<home>[A-Z][A-Za-z.'&]*(?:\s+[A-Z][A-Za-z.'&]*){0,3})\s+(?:v|vs\.?|versus)\s+"
-    r"(?P<away>[A-Z][A-Za-z.'&]*(?:\s+[A-Z][A-Za-z.'&]*){0,3})"
-)
 
 
 def sports_title_with_matchup(title: str, description: object) -> str:
-    """Name the sides of a generic live sports title from its description.
+    """Give a sports title what only its description says: who plays, and whether it is live or an old game.
 
     Many guides title a live game "Live - One-Day International Cricket" and keep
     the teams in the description ("3rd ODI of the Sri Lanka tour of India"). The
     app's compact guide carries titles only, so the matchup is appended to the
     title: "Live - One-Day International Cricket: India v Sri Lanka, 3rd ODI".
-    Titles that already name both sides, and non-sports titles, are unchanged.
+    A game with "LIVE coverage of Match Week 17" below it becomes "Live: Premier League:
+    Everton v Sunderland", one with "Highlights of Match Week 16" becomes "Premier
+    League: Arsenal v Man Utd (highlights)". Titles that already name both sides are
+    not named again, and non-sports titles are unchanged.
     """
 
-    text = clean_text(description, 2_000) if description else ""
-    if (not text or not title or _MATCHUP_HAS_SIDES_RE.search(title)
-            or not _MATCHUP_SPORT_TITLE_RE.search(title)):
+    if not description or not title:
         return title
-    matchup = ""
+    if not _MATCHUP_HAS_SIDES_RE.search(title):
+        matchup = _described_matchup(title, description)
+        if not matchup:
+            return title
+        title = clean_text(f"{title.rstrip(' :-')}: {matchup}", 180)
+    airing = live_sports_feed.described_airing(title, str(description))
+    if airing == "live":
+        return f"Live: {title}"
+    return f"{title[:177 - len(airing)].rstrip()} ({airing})" if airing else title
+
+
+def _described_matchup(title: str, description: object) -> str:
+    """"India v Sri Lanka, 3rd ODI" for a sports title that doesn't name the sides, or ""."""
+
+    if not _MATCHUP_SPORT_TITLE_RE.search(title):
+        return ""
+    text = clean_text(description, 2_000)
     tour = _MATCHUP_TOUR_RE.search(text)
     if tour:
-        matchup = (f"{tour.group('host').strip()} v {tour.group('visitor').strip()}, "
-                   f"{tour.group('order')} {tour.group('format')}")
-    else:
-        sides = _MATCHUP_SIDES_RE.search(text)
-        if sides:
-            matchup = f"{sides.group('home').strip()} v {sides.group('away').strip()}"
-    if not matchup:
-        return title
-    return clean_text(f"{title.rstrip(' :-')}: {matchup}", 180)
+        return (f"{tour.group('host').strip()} v {tour.group('visitor').strip()}, "
+                f"{tour.group('order')} {tour.group('format')}")
+    teams = live_sports_feed.described_teams(text, title)
+    # "NHL Hockey: Bruins at Islanders" and "Spain - Brazil" name them another way.
+    if teams is None or live_sports_feed.parse_matchup(title, allow_at=True, allow_dash=True):
+        return ""
+    return f"{teams[0]} v {teams[1]}"
 
 
 def xml_escape_text(value: object) -> str:
@@ -6574,6 +6585,12 @@ def app_window_that_fits(
     return window_end
 
 
+def app_programme_title(item: tuple[Any, ...], channel_name: str) -> str:
+    """What the app calls a programme, in its guide and in the list of live games."""
+
+    return sports_title_with_matchup(output_programme_title(item[2], channel_name), item[4])
+
+
 def _app_programmes(schedule: Iterable[tuple[Any, ...]], channel_name: str) -> Iterator[tuple[tuple[Any, ...], str]]:
     """Each programme with the title the app shows.
 
@@ -6581,7 +6598,7 @@ def _app_programmes(schedule: Iterable[tuple[Any, ...]], channel_name: str) -> I
     programmes than the manifest counts, and throws the whole guide away.
     """
     for item in schedule:
-        title = sports_title_with_matchup(output_programme_title(item[2], channel_name), item[4])
+        title = app_programme_title(item, channel_name)
         if app_keeps((item[0], item[1], title)):
             yield item, title
 
@@ -8062,7 +8079,7 @@ def collect_live_sports_candidates(
                 window_start=window_start - live_sports_feed.REPEAT_LOOKBACK_SECONDS,
                 window_end=window_end, include_details=True,
             ):
-                title = output_programme_title(item[2], row.channel_name)
+                title = app_programme_title(item, row.channel_name)
                 if not live_sports_feed.may_be_sports_programme(title, str(item[3])):
                     continue
                 programmes.append(
