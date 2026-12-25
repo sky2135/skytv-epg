@@ -174,7 +174,8 @@ class IdentityCoverageTests(unittest.TestCase):
             self.assertFalse(saved["audioAvailabilityVerified"])
             self.assertRegex(saved["capturedAtUtc"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
             self.assertEqual(collect.call_count, 3)
-            self.assertEqual([call.args[0] for call in collect.call_args_list], list(audit.SERVERS))
+            # One thread each, so any of them can be the first to call.
+            self.assertCountEqual([call.args[0] for call in collect.call_args_list], audit.SERVERS)
 
     def test_configured_secret_variants_are_rejected_before_artifact_installation(self):
         with mock.patch.dict(os.environ, {"SERVER_1_PASSWORD": "private-password"}, clear=True):

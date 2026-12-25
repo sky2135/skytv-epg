@@ -27,6 +27,7 @@ import folder_networks
 import vod_copies
 import vod_indian_films
 import vod_last_publish
+import vod_loose_episodes
 import vod_series_sound
 from vod_official_aliases import exact_display_key
 from vod_tmdb import (TmdbClient, _date as tmdb_date, _effective_title_and_year, _enrichment_identity,
@@ -539,6 +540,11 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
         copies = _settle_copies(titles, results, keys, settled)
         settled.update(copies)
         print(f"{kind}: {len(copies):,} titles took the details of an identified copy.")
+    episodes = vod_loose_episodes.settle(*([
+        vod_loose_episodes.Title(content_id, name, settled.get(content_id) or results[keys[content_id]])
+        for content_id, _folder, _base, name, _year in names[kind]] for kind in ("movie", "series")))
+    settled.update(episodes)
+    print(f"movie: {len(episodes):,} loose episodes took the description of their show.")
     shows = [(item["title"], settled.get(item["contentId"]) or results[key])
              for work in ranked for key, item, kind, _priority in work if kind == "series"]
     return _PrefetchedMetadata(results, resolution_queue, [
@@ -635,7 +641,7 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
             item["rating"] = None  # "Top rated" would begin with the film that one person gave a 10
         if not rejected_identity:
             item["overview"] = item["overview"] or vod.clean_text(
-                vod._first_value(sources, ("plot", "description", "overview")), 4000) or None
+                vod._first_value(sources, ("plot", "description", "overview")), 4000) or metadata.get("showOverview")
         item["releaseDate"] = metadata.get("releaseDate") or item["releaseDate"]
         if metadata.get("genres"):
             genre, genres = vod.normalize_genres([{"genre": metadata["genres"]}], "")
