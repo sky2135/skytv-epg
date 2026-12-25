@@ -2606,6 +2606,39 @@ def _synthetic_event_like(row: MappingRow, *, live_event_category: bool = True) 
     )
 
 
+def shown_channel_name(row: MappingRow) -> str:
+    """The name viewers read on this channel (channel_names), or "" when none was made.
+
+    What tells it apart from a neighbour ("HBO · Canal+"), the dashes of a
+    heading and "24/7" are no part of it.
+    """
+    name = row.display_name.partition(" · ")[0].strip("— ")
+    return clean_text(re.sub(r"^24\s*/\s*7\b[\s:-]*", "", name), 180)
+
+
+def _name_words(text: str) -> set[str]:
+    return set(re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", text).casefold()))
+
+
+def _event_in_shown_words(row: MappingRow, event: SyntheticEventTitle) -> SyntheticEventTitle:
+    """The event as the channel's shown name writes it.
+
+    A name that announces nothing ("BTN+ 30 HD (D)") is only the channel's own.
+    One that does often names its service and says the game twice: "US (ESPN+ 01)
+    | ESPN+: A vs. B (A vs. B)" is shown as "ESPN+ 01: A vs. B".
+    """
+    if event.timing_status in {"no_event", "off_air", "tba"}:
+        return event
+    said = _name_words(event.name)
+    own = shown_channel_name(row)
+    if own and not event.time_label and _name_words(own) <= said:
+        return replace(event, name=own)
+    shown = clean_text(row.display_name.partition(": ")[2], 180)
+    if len(words := _name_words(shown)) > 1 and words <= said:
+        return replace(event, name=shown)
+    return event
+
+
 def synthetic_programme_classification(row: MappingRow) -> str:
     """Classify what a generated guide title can truthfully claim.
 
@@ -2819,9 +2852,15 @@ def synthetic_programme_title(
     ) if reference_epoch is not None else None
     if event is not None:
         return _event_programme_details(
-            event, start_epoch=int(reference_epoch)
+            _event_in_shown_words(row, event), start_epoch=int(reference_epoch)
         )[0]
 
+    own = shown_channel_name(row)
+    if own:
+        sings = programme_class == "artist" and not re.search(r"\bsongs?$", own, re.I)
+        return clean_text(f"{own} Songs", 180) if sings else own
+
+    # No name was made for this channel: read the provider's.
     channel_label = row.channel_name
     if programme_class == "continuous24x7":
         # Provider market wrappers are not programme information.  Restrict
@@ -2982,11 +3021,13 @@ def insert_synthetic_guides(
     for row in synthetic_rows:
         categories_json = json_compact(synthetic_programme_categories(row))
         event = None
-        if row.metadata.genre != "adult" and row.metadata.content_rating != "adult":
+        if synthetic_programme_classification(row) not in {"adult", "groupHeader"}:
             event = decode_synthetic_event_title(
                 row,
                 reference_epoch=title_reference_epoch,
             )
+        if event is not None:
+            event = _event_in_shown_words(row, event)
         if event is None:
             regular_title = synthetic_programme_title(
                 row,

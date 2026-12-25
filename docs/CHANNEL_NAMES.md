@@ -27,6 +27,16 @@ stands in its `channelGroup.name`.
 TiviMate reads the provider's names and is unchanged. Behind channels of one name
 the app writes their country: [CHANNEL_COUNTRIES.md](CHANNEL_COUNTRIES.md).
 
+## In the guide itself
+
+A channel without a schedule shows its own name as the programme. That line is
+the shown name too, in the app and in TiviMate: "GNN News", not "Pak Gnn News".
+The note behind the dot, the dashes of a heading and "24/7" stay out of it. An
+announced game is named as the shown name writes it, once and without its
+service: `ESPN+: A vs. B (A vs. B)` reads "Next game: A vs. B on Dec 30, 2026
+7:01 PM EST" (`shown_channel_name` and `_event_in_shown_words` in
+`scripts/build_epg_streaming.py`).
+
 ## Rules
 
 `scripts/channel_names.py`, with what `provider_list_profile` learned about the
