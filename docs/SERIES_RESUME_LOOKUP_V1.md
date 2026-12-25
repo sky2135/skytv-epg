@@ -90,7 +90,8 @@ use deterministic gzip, compression level 9, mtime 0, empty filename, OS byte
 
 Every field below is required; do not default missing facts into safe values.
 The writer copies each value exactly from the final full published parent,
-except `section: "series"`, which is added. Root/bucket envelopes supply server
+except `section: "series"`, which is added, `serverEpisodeCount` where it differs
+from `availableEpisodeCount`, and the parents under "Bounds". Root/bucket envelopes supply server
 identity. The projection has exactly these 20 fields:
 
 ```text
@@ -122,6 +123,12 @@ inventory. `serverEpisodeCount` is null or an integer 0..50000.
 valid normalized UTC timestamp `YYYY-MM-DDTHH:MM:SSZ`, no later than the source
 manifest generation. A nonnull server count requires a checked time; complete
 inventory requires both a server count and checked time. No new TTL is added.
+
+The two counts of a projected parent never differ, because released clients
+refuse a whole bucket in which they do. They differ in the published parent when
+the provider lists an episode twice: `serverEpisodeCount` is then the number of
+different episodes. The projection counts the listed records in both when the
+inventory is complete, and otherwise makes `serverEpisodeCount` null.
 
 No artwork, episode arrays, full detail object or shard ordinal is included.
 This is a typed proof DTO, not a partially populated ordinary catalogue record.
@@ -183,9 +190,16 @@ reading and decoded bounds/counts while processing. Empty slots contain no file.
 
 When all reachable pairs do not fit, the publisher lists only pairs whose parent
 is `available` with a checked time. Every other parent is `Unknown` before its
-episode bucket is opened (see the table above), so no decision changes. If a
-server still does not fit, its optional reference is left out and the rest of
-the catalogue is published normally.
+episode bucket is opened (see the table above), so no decision changes.
+
+When those do not fit either, the series with the most episodes go without
+episode records, as many as it takes; equally long ones by their ID. Their parent
+then says that nobody checked the inventory: `serverEpisodeCount` and
+`episodeInventoryCheckedAt` are null and `episodeInventoryComplete` is false,
+which differs from the published parent. A client then answers `Unknown` instead
+of `Available` or `EpisodeAbsent` and continues from the position it saved. The
+choice depends on the source alone. If a server still does not fit, its optional
+reference is left out and the rest of the catalogue is published normally.
 
 Per slice: at most four candidates, nine artifact attempts including retries,
 1048576 received compressed bytes, 4194304 expanded bytes, ten seconds shared

@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import gzip
 import hashlib
+import heapq
 import io
 import json
 import os
@@ -67,6 +68,7 @@ _CHILD_FIELDS = {"schemaVersion", "dataset", "serverId", "bucket", "recordCount"
 _SOURCE_MAX_BYTES = 64 * 1024 * 1024
 _SOURCE_MAX_COMPRESSED = 512 * 1024
 _SOURCE_MAX_ROWS = 250_000
+_ENVELOPE_BYTES = 160  # what a bucket holds beside its rows, rounded up
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,119}\Z")
 _SERVER = re.compile(r"server_[1-9][0-9]?\Z")
 _HASH = re.compile(r"[a-f0-9]{64}\Z")
@@ -281,6 +283,10 @@ def _parent_projection(item: object, server_id: str, generated_at: str) -> dict:
     _require((row["serverEpisodeCount"] is None or checked is not None)
              and (not row["episodeInventoryComplete"] or row["serverEpisodeCount"] is not None and checked is not None),
              "Incomplete parent inventory evidence.")
+    if row["serverEpisodeCount"] not in (None, row["availableEpisodeCount"]):
+        # The provider lists an episode twice. Every released client refuses a bucket with a parent whose two counts
+        # differ, and with it all the other series in there. So both count the listed episodes, or one is unknown.
+        row["serverEpisodeCount"] = row["availableEpisodeCount"] if row["episodeInventoryComplete"] else None
     return row
 
 
@@ -311,7 +317,10 @@ def _source_rows(source_dir: Path, server_id: str, series_ref: Mapping[str, Any]
 
     All reachable episodes are listed while they fit. Once they do not, only
     those a client can read are kept, so growth of old inventories cannot
-    exhaust the fixed version 1 buckets. The choice depends on the source alone.
+    exhaust the fixed version 1 buckets. Once those do not fit either, the
+    series with the most episodes are listed without them, as many as it takes.
+    Their parents then say that the inventory is unchecked, so a client goes by
+    the position it saved. The choice depends on the source alone.
     """
     _require(isinstance(server_id, str) and _SERVER.fullmatch(server_id) is not None, "Invalid source server.")
     manifest = _read_artifact(source_dir, series_ref, compressed_limit=_SOURCE_MAX_BYTES, expanded_limit=_SOURCE_MAX_BYTES)
@@ -328,6 +337,8 @@ def _source_rows(source_dir: Path, server_id: str, series_ref: Mapping[str, Any]
         _require(type(manifest["seriesMetadataVersion"]) is int and manifest["seriesMetadataVersion"] == 2,
                  "Unsupported source series metadata version.")
     parents, episodes, seen_files, read_inventories_only = {}, {}, set(), False
+    # The series whose episodes are listed, the longest first, and the last one that had to go without.
+    listed, longest, shortest_left_out = {}, [], None
     bucket_counts = {kind: dict.fromkeys(SLOTS, 0) for kind in ("series", "episodes")}
     bucket_bytes = {kind: dict.fromkeys(SLOTS, 0) for kind in ("series", "episodes")}
 
@@ -335,33 +346,52 @@ def _source_rows(source_dir: Path, server_id: str, series_ref: Mapping[str, Any]
         count = bucket_counts[kind][slot]
         maximum = limits.max_parent_rows if kind == "series" else limits.max_episode_rows
         _fits(count < maximum, "Source projection exceeds its resume bucket record limit.")
-        # Rows and separating commas are a lower bound on the final JSON
-        # envelope. Reject obvious overflow before retaining more source rows;
-        # final encoded envelope/compression checks remain authoritative.
+        # Reject obvious overflow before retaining more source rows; the final
+        # encoded envelope/compression checks remain authoritative.
         size = bucket_bytes[kind][slot] + len(_json_bytes(row)) + int(count > 0)
-        _fits(size <= limits.bucket_expanded_bytes, "Source projection exceeds its resume bucket byte limit.")
+        _fits(size + _ENVELOPE_BYTES <= limits.bucket_expanded_bytes, "Source projection exceeds its resume bucket byte limit.")
         bucket_counts[kind][slot] = count + 1
         bucket_bytes[kind][slot] = size
 
-    def reserve_episode(identity, row):
-        nonlocal read_inventories_only
+    def release(identity):
         slot = episode_bucket(server_id, *identity)
-        if read_inventories_only:
-            if _inventory_is_read(parents[identity[0]]):
-                reserve("episodes", slot, row)
-                episodes[identity] = row
+        count = bucket_counts["episodes"][slot]
+        bucket_bytes["episodes"][slot] -= len(_json_bytes(episodes.pop(identity))) + int(count > 1)
+        bucket_counts["episodes"][slot] = count - 1
+
+    def rank(sid):
+        return -parents[sid]["availableEpisodeCount"], sid
+
+    def reserve_episode(identity, row):
+        nonlocal read_inventories_only, shortest_left_out
+        sid = identity[0]
+        if read_inventories_only and not (_inventory_is_read(parents[sid])
+                                          and (shortest_left_out is None or rank(sid) > shortest_left_out)):
             return
-        try:
-            reserve("episodes", slot, row)
-            episodes[identity] = row
-        except ResumeLookupCapacityError:
-            read_inventories_only = True
-            listed = [*episodes.items(), (identity, row)]
-            episodes.clear()
-            bucket_counts["episodes"] = dict.fromkeys(SLOTS, 0)
-            bucket_bytes["episodes"] = dict.fromkeys(SLOTS, 0)
-            for entry in listed:
-                reserve_episode(*entry)
+        if sid not in listed:
+            listed[sid] = []
+            heapq.heappush(longest, rank(sid))
+        while True:
+            try:
+                reserve("episodes", episode_bucket(server_id, *identity), row)
+                episodes[identity] = row
+                listed[sid].append(identity)
+                return
+            except ResumeLookupCapacityError:
+                if not read_inventories_only:
+                    read_inventories_only = True
+                    for other in [key for key in listed if not _inventory_is_read(parents[key])]:
+                        for released in listed.pop(other):
+                            release(released)
+                    longest[:] = map(rank, listed)
+                    heapq.heapify(longest)
+                else:
+                    shortest_left_out = heapq.heappop(longest)
+                    for released in listed.pop(shortest_left_out[1]):
+                        release(released)
+                if sid not in listed:
+                    return
+
     for reference in manifest["shards"]:
         _require(isinstance(reference, dict) and reference.get("file") not in seen_files, "Duplicate source parent shard.")
         seen_files.add(reference.get("file"))
@@ -420,13 +450,18 @@ def _source_rows(source_dir: Path, server_id: str, series_ref: Mapping[str, Any]
                     retain_episode(episode)
             _require(inventory_count == parent["availableEpisodeCount"], "Source inventory record count mismatch.")
             if parent["episodeInventoryComplete"]:
-                _require(parent["serverEpisodeCount"] == len(logical), "Complete source logical episode count mismatch.")
+                _require(item["serverEpisodeCount"] == len(logical), "Complete source logical episode count mismatch.")
         if "providerCategoryIds" in reference:
             _require(reference["providerCategoryIds"] == sorted({row["category"]["id"] for row in rows if row["category"]["id"]}),
                      "Source category hint mismatch.")
         if "languages" in reference:
             _require(reference["languages"] == sorted({code for row in rows for code in row["languages"]}), "Source language hint mismatch.")
     _require(len(parents) == manifest["totalRecords"], "Source parent coverage mismatch.")
+    if shortest_left_out is not None:
+        for sid, parent in parents.items():
+            if _inventory_is_read(parent) and rank(sid) <= shortest_left_out:
+                parents[sid] = {**parent, "serverEpisodeCount": None, "episodeInventoryComplete": False,
+                                "episodeInventoryCheckedAt": None}
     return parents, episodes
 
 

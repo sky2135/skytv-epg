@@ -267,44 +267,46 @@ class SeriesResumeLookupTests(ResumeLookupFixture):
         parent["availableEpisodeCount"] = 2
         parent["serverEpisodeCount"] = 2
         self.replace_parents(parents)
-        with self.assertRaises(resume.ResumeLookupError):
-            resume.write_series_resume_lookup(
-                self.source, self.output, "server_1", self.server["series"],
-                limits=resume.LookupLimits(max_episode_rows=1))
-        self.assertFalse(self.output.exists())
         bad_reference = dict(self.server["series"], recordCount=self.server["series"]["recordCount"] + 1)
         with self.assertRaises(resume.ResumeLookupError):
             resume.write_series_resume_lookup(self.source, self.output, "server_1", bad_reference)
+        self.assertFalse(self.output.exists())
+        root, rows = self.listed(resume.write_series_resume_lookup(
+            self.source, self.output, "server_1", self.server["series"],
+            limits=resume.LookupLimits(max_episode_rows=1)))
+        self.assertLessEqual(max(entry["recordCount"] for entry in root["episodeBuckets"].values()), 1)
+        self.assertNotIn("202", {row["providerSeriesId"] for row in rows})
 
-    def test_record_overflow_stops_before_reading_later_episode_shards(self):
+    def test_a_series_too_long_for_the_list_is_still_validated_to_its_end(self):
         self.large_inventory(501)
         parent = next(row for row in self.parents() if row["id"] == "202")
-        later_name = parent["episodeFiles"][-1]["file"]
-        with mock.patch.object(resume, "_read_artifact", wraps=resume._read_artifact) as reads:
-            with self.assertRaisesRegex(resume.ResumeLookupError, "limit"):
-                resume.write_series_resume_lookup(
-                    self.source, self.output, "server_1", self.server["series"],
-                    limits=resume.LookupLimits(max_episode_rows=1))
-        self.assertNotIn(later_name, [call.args[1].get("file") for call in reads.call_args_list])
-        self.assertFalse(self.output.exists())
+        limits = resume.LookupLimits(max_episode_rows=1)
+        reference = resume.write_series_resume_lookup(
+            self.source, self.output, "server_1", self.server["series"], limits=limits)
+        self.assertNotIn("202", {row["providerSeriesId"] for row in self.listed(reference)[1]})
+        (self.source / parent["episodeFiles"][-1]["file"]).write_bytes(b"damaged")
+        with self.assertRaises(resume.ResumeLookupError) as damaged:
+            resume.write_series_resume_lookup(
+                self.source, self.root / "damaged", "server_1", self.server["series"], limits=limits)
+        self.assertNotIsInstance(damaged.exception, resume.ResumeLookupCapacityError)
 
-    def mixed_inventories(self, stale):
-        """One checked inventory of two episodes beside one stale inventory."""
+    def mixed_inventories(self, count, status="stale"):
+        """One checked inventory of two episodes beside another one, which is stale unless told otherwise."""
         def episodes(first, count):
             return {"episodes": {"1": [{"id": str(first + number), "episode_num": number + 1,
                 "title": f"Episode {number + 1}", "container_extension": "mp4"} for number in range(count)]}}
 
         source = app_source()
-        source["series_details"]["202"] = episodes(910000, stale)
+        source["series_details"]["202"] = episodes(910000, count)
         source["series_details"]["203"] = episodes(920000, 2)
-        self.source = self.root / f"mixed-{stale}"
-        self.index = catalog.build(self.source, self.root / f"private-mixed-{stale}",
+        self.source = self.root / f"mixed-{count}"
+        self.index = catalog.build(self.source, self.root / f"private-mixed-{count}",
                                    [("server_1", source, None)], FakeTmdbClient(), NOW)
         self.server = self.index["servers"][0]
         parents = self.parents()
         for parent in parents:
             if parent["id"] == "202":
-                parent.update(episodesStatus="stale", episodeInventoryComplete=False)
+                parent.update(episodesStatus=status, episodeInventoryComplete=status == "available")
             elif parent["id"] == "203":
                 parent.update(episodesStatus="available", episodeInventoryComplete=True,
                               serverEpisodeCount=2, episodeInventoryCheckedAt=NOW)
@@ -333,6 +335,55 @@ class SeriesResumeLookupTests(ResumeLookupFixture):
             self.output, reference, source_dir=self.source, server_id="server_1",
             series_ref=self.server["series"], limits=limits)
         self.assertEqual(metrics["episodeRecords"], 2)
+
+    def test_the_two_episode_counts_of_a_parent_never_differ(self):
+        """The app refuses a bucket in which they do (parseParent in PublishedVodResumeLookup.kt)."""
+        parents = self.parents()
+        parent = next(row for row in parents if row["id"] == "202")
+        parent["episodes"].append(dict(parent["episodes"][0], id="999999"))  # the same episode a second time
+        parent["availableEpisodeCount"] = 2
+        self.assertEqual((parent["serverEpisodeCount"], parent["episodeInventoryComplete"]), (1, True))
+
+        def listed():
+            self.replace_parents(parents)
+            output = self.root / f"counts-{parent['episodesStatus']}"
+            root = self.payload(resume.write_series_resume_lookup(
+                self.source, output, "server_1", self.server["series"]), output)
+            bucket = self.payload(root["seriesBuckets"][resume.series_bucket("server_1", "202")], output)
+            return next(row for row in bucket["items"] if row["id"] == "202")
+
+        self.assertEqual(listed()["serverEpisodeCount"], 2)
+        parent.update(episodesStatus="stale", episodeInventoryComplete=False)
+        self.assertIsNone(listed()["serverEpisodeCount"])
+
+    def test_the_longest_series_go_without_episodes_when_the_read_ones_do_not_fit(self):
+        self.mixed_inventories(300, "available")
+        limits = resume.LookupLimits(max_episode_rows=2)
+        reference = resume.write_series_resume_lookup(
+            self.source, self.output, "server_1", self.server["series"], limits=limits)
+        root, rows = self.listed(reference)
+        self.assertEqual({row["providerSeriesId"] for row in rows}, {"203"})
+        listed = {row["id"]: row for entry in root["seriesBuckets"].values() if "file" in entry
+                  for row in self.payload(entry)["items"]}
+        published = {row["id"]: {key: row.get(key, "series") for key in resume.PARENT_FIELDS} for row in self.parents()}
+        # A client answers from the position it saved when nobody has checked the inventory.
+        self.assertEqual(listed.pop("202"), {**published.pop("202"), "serverEpisodeCount": None,
+                                             "episodeInventoryComplete": False, "episodeInventoryCheckedAt": None})
+        self.assertEqual(listed, published)
+        self.assertEqual(resume.validate_series_resume_lookup(
+            self.output, reference, source_dir=self.source, server_id="server_1",
+            series_ref=self.server["series"], limits=limits)["episodeRecords"], 2)
+
+    def test_the_order_of_the_source_does_not_choose_the_series_that_go_without(self):
+        self.mixed_inventories(300, "available")
+        limits, seen = resume.LookupLimits(max_episode_rows=2), []
+        for number, parents in enumerate((self.parents(), self.parents()[::-1])):
+            self.replace_parents(parents)
+            root = self.payload(resume.write_series_resume_lookup(
+                self.source, self.root / f"order-{number}", "server_1", self.server["series"], limits=limits),
+                self.root / f"order-{number}")
+            seen.append((root["seriesBuckets"], root["episodeBuckets"]))
+        self.assertEqual(*seen)
 
     def test_every_episode_stays_listed_while_the_list_fits(self):
         self.mixed_inventories(300)
