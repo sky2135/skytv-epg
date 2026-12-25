@@ -16,7 +16,8 @@ exactly as it is, and these files are published beside it.
 
 ``skytvplayer/index.json`` names them in ``library`` of each server. The files
 of the publish before stay, named in ``library.previous``, for a device that is
-still fetching them.
+still fetching them, as long as the site has room for them. Without them such a
+device asks for the newest list a minute later.
 
 The feed is optional: an app that finds no ``library`` reads the ordinary files.
 """
@@ -38,9 +39,9 @@ DIRECTORY = "library"
 SCHEMA_VERSION = 1
 MAX_TITLES = 200
 MAX_MANIFEST_FILES = 4_000  # The Android app refuses longer manifests.
-# The whole site may hold 900 MiB (check_publication.sh) and the live guide needs over 300 of them.
-# A component may hold 20,000 files (publication_snapshots.py).
-MAX_COMPONENT_BYTES = 540 * 1024 * 1024
+# The whole site may hold 900 MiB (check_publication.sh), where each file takes up whole blocks of 4 KiB. The live guide
+# needs 350 of them and grows. A component may hold 20,000 files (publication_snapshots.py).
+MAX_COMPONENT_BYTES = 515 * 1024 * 1024
 MAX_COMPONENT_FILES = 18_000
 KINDS = {"movies": "providerStreamId", "series": "providerSeriesId"}
 
@@ -169,6 +170,13 @@ def _keep_before(previous_app_dir: Path | None, directory: Path, server: dict, l
     return kept
 
 
+def _room(app_dir: Path) -> tuple[int, int]:
+    """How many files the movie and show component has, and their bytes."""
+    sizes = [path.stat().st_size for root in (app_dir, app_dir.parent / "VOD") if root.is_dir()
+             for path in root.rglob("*") if path.is_file()]
+    return len(sizes), sum(sizes)
+
+
 def publish(app_dir: Path, previous_app_dir: Path | None = None) -> dict:
     """Write the library and name it in the index. The index is the last thing to change."""
     directory = app_dir / DIRECTORY
@@ -178,6 +186,7 @@ def publish(app_dir: Path, previous_app_dir: Path | None = None) -> dict:
     if directory.exists():
         shutil.rmtree(directory)
     counts = {"files": 0, "bytes": 0, "newFiles": 0, "newBytes": 0, "filesKeptFromBefore": 0}
+    now, old = set(), set()
     try:
         directory.mkdir()
         for server in index["servers"]:
@@ -188,18 +197,26 @@ def publish(app_dir: Path, previous_app_dir: Path | None = None) -> dict:
                                        _titles(app_dir, manifest))
             current = _files(directory, library)
             kept = _keep_before(previous_app_dir, directory, server, library, current)
-            counts["filesKeptFromBefore"] += len(set(kept) - set(current))
+            now.update(current)
+            old.update(set(kept) - set(current))
             server["library"] = library
             counts["files"] += len(current)
             counts["bytes"] += sum(reference["compressedBytes"] for reference in current.values())
             new = [reference for name, reference in current.items() if name not in kept]
             counts["newFiles"] += len(new)
             counts["newBytes"] += sum(reference["compressedBytes"] for reference in new)
-        sizes = [path.stat().st_size for root in (app_dir, app_dir.parent / "VOD") if root.is_dir()
-                 for path in root.rglob("*") if path.is_file()]
-        counts.update(componentFiles=len(sizes), componentBytes=sum(sizes))
-        if len(sizes) > MAX_COMPONENT_FILES or sum(sizes) > MAX_COMPONENT_BYTES:
+        files, size = _room(app_dir)
+        if old and (files > MAX_COMPONENT_FILES or size > MAX_COMPONENT_BYTES):
+            print(f"::warning::The title files of the publish before were not kept: no room for {len(old - now):,} files.")
+            for server in index["servers"]:
+                server["library"].pop("previous", None)
+            for name in old - now:
+                (directory / name).unlink()
+            old.clear()
+            files, size = _room(app_dir)
+        if files > MAX_COMPONENT_FILES or size > MAX_COMPONENT_BYTES:
             raise LibraryError("The site has no room for the library files.")
+        counts.update(filesKeptFromBefore=len(old - now), componentFiles=files, componentBytes=size)
         validate(app_dir, index)
         catalog.atomic_json(app_dir / "index.json", index)
     except BaseException:
@@ -208,8 +225,12 @@ def publish(app_dir: Path, previous_app_dir: Path | None = None) -> dict:
     return counts
 
 
-def validate(app_dir: Path, index: dict | None = None) -> None:
-    """Every title of the ordinary lists stands once in the library, with the same facts."""
+def validate(app_dir: Path, index: dict | None = None, *, published: bool = False) -> None:
+    """Every title of the ordinary lists stands once in the library, with the same facts.
+
+    Which facts those are, today's code says. Files that an earlier build ``published`` hold the ones of its day, so they
+    only have to be whole and to have every title: the live guide is put online beside them until the next build.
+    """
     directory = app_dir / DIRECTORY
     index = index or _index(app_dir)
     named = ["library" in server for server in index["servers"]]
@@ -231,12 +252,12 @@ def validate(app_dir: Path, index: dict | None = None) -> None:
             for reference in kept.values():
                 catalog.read_artifact(directory, reference)
         for kind, provider in KINDS.items():
-            _compare(app_dir, directory, server, kind, provider)
+            _compare(app_dir, directory, server, kind, provider, published)
     if {path.name for path in directory.iterdir()} != expected:
         raise LibraryError("The library directory holds other files than the index names.")
 
 
-def _compare(app_dir: Path, directory: Path, server: dict, kind: str, provider: str) -> None:
+def _compare(app_dir: Path, directory: Path, server: dict, kind: str, provider: str, published: bool) -> None:
     manifest = catalog.read_artifact(app_dir, server[kind])
     library = catalog.read_artifact(directory, server["library"][kind])
     if (library["catalogueSha256"] != server[kind]["sha256"] or library["schemaVersion"] != SCHEMA_VERSION
@@ -246,7 +267,7 @@ def _compare(app_dir: Path, directory: Path, server: dict, kind: str, provider: 
         raise LibraryError("A library manifest does not match its catalogue.")
 
     def print_of(item):
-        return _digest(json.dumps(item, sort_keys=True))
+        return item["contentId"] if published else _digest(json.dumps(item, sort_keys=True))
     wanted = {item["contentId"]: print_of(saved_facts(item, kind)) for item in _titles(app_dir, manifest)}
     for reference in library["shards"]:
         shard = catalog.read_artifact(directory, reference)
@@ -273,12 +294,13 @@ def main(argv=None) -> int:
     make.add_argument("--previous-app-dir", type=Path)
     check = commands.add_parser("validate")
     check.add_argument("--app-dir", type=Path, default=Path("public/skytvplayer"))
+    check.add_argument("--published", action="store_true", help="an earlier build may have made the files")
     args = parser.parse_args(argv)
     try:
         if args.command == "publish":
             print("Library files: " + json.dumps(publish(args.app_dir, args.previous_app_dir)))
         else:
-            validate(args.app_dir)
+            validate(args.app_dir, published=args.published)
     except (LibraryError, OSError, ValueError, KeyError, TypeError, vod.CatalogBuildError) as error:
         print(f"Library files are not valid: {error}", file=sys.stderr)
         return 1

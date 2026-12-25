@@ -567,7 +567,14 @@ valid, and an app that finds no `library` reads the ordinary files. Counted on
 the publishes of 23 and 24 December 2026, server 2 changed 117 to 629 titles
 from one publish to the next, which is 2 to 5 MB of these files instead of 42 MB.
 The full set is about 110 MB for three servers. If the movie and show part of the
-site would grow over 540 MiB or 18,000 files with it, it is left out.
+site would grow over 515 MiB or 18,000 files, the files of the publish before are
+left out: a device that was still fetching them asks for the newest list a minute
+later. If there is still no room, the site goes without this feed.
+
+The live guide is published more often than the movies and shows, beside the lists
+that are online. `check_publication.sh all` therefore only asks whether those are
+whole (`--published`). Were they compared with today's code, a new rule in it
+would keep the live guide from being published until the next movie and show build.
 
 ## Android loading and cache rules
 

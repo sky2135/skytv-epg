@@ -345,6 +345,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         sub.add_argument("--server", action="append")
         if command == "validate":
             sub.add_argument("--require-lookup", action="store_true")
+            sub.add_argument("--published", action="store_true",
+                             help="an earlier build may have made the lookups: they only have to be whole")
         else:
             sub.add_argument("--enabled", action="store_true")
             sub.add_argument("--index-sha256", required=True)
@@ -353,7 +355,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "validate":
             result = validate_optional_graphs(args.app_dir, expected_servers=expected,
-                                              require_lookup=args.require_lookup)
+                                              require_lookup=args.require_lookup, published=args.published)
         else:
             result = attach(args.app_dir, enabled=args.enabled, expected_index_sha256=args.index_sha256,
                             expected_servers=expected)

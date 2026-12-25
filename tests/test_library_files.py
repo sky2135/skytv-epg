@@ -1,11 +1,15 @@
 import copy
+import gzip
 import io
 import json
+import os
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for source in (ROOT / "scripts", ROOT / "tests"):
@@ -210,12 +214,66 @@ class LibraryFilesTests(unittest.TestCase):
         closure.collect_app_closure(new, expected_servers=("server_1",))
         catalog.validate(new, expected_servers=("server_1",))
 
+    def test_the_publish_before_makes_way_where_the_site_has_no_room_for_both(self):
+        # 25 December 2026: half of the movies had new facts, the files of both publishes were too many, and the site went
+        # online with none of them.
+        first = self.app("a", FIRST)
+        library.publish(first)
+        changed = [dict(row, title=row["title"] + " again") for row in self.movies]
+        alone, second = self.app("alone", SECOND, changed), self.app("b", SECOND, changed)
+        room = library.publish(alone)["componentBytes"]
+        with mock.patch.object(library, "MAX_COMPONENT_BYTES", room), redirect_stdout(io.StringIO()) as said:
+            result = library.publish(second, first)
+        self.assertIn("::warning::The title files of the publish before were not kept", said.getvalue())
+        library.validate(second)
+        self.assertEqual(self.entry(alone), self.entry(second))
+        self.assertEqual({path.name for path in (alone / "library").iterdir()},
+                         {path.name for path in (second / "library").iterdir()})
+        self.assertEqual((0, room), (result["filesKeptFromBefore"], result["componentBytes"]))
+
+    def test_files_of_an_earlier_build_only_have_to_be_whole(self):
+        directory = self.app("a", FIRST)
+        library.publish(directory)
+
+        def checked(*options):
+            with redirect_stderr(io.StringIO()):
+                return library.main(["validate", "--app-dir", str(directory), *options])
+        # Today the apps would save one fact more.
+        with mock.patch.dict(library.FIELDS, movies=library.FIELDS["movies"] + ("status",)):
+            self.assertEqual((1, 0), (checked(), checked("--published")))
+            (directory / "library" / sorted(self.names(directory))[0]).unlink()
+            self.assertEqual(1, checked("--published"))
+
+    def test_only_the_build_that_makes_the_lists_compares_them_with_todays_rules(self):
+        """check_publication.sh, with every tool it calls replaced by one that notes the call."""
+        def calls(component):
+            with tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                for tool in ("python", "jq"):
+                    (root / tool).write_text('#!/bin/sh\necho "$@" >> "$NOTES"\ncat > /dev/null\n')
+                    (root / tool).chmod(0o755)
+                files = ["health.json", "epg/index.json", "EPG/index.json", "EPG/taxonomy.json"]
+                for server in ("server_1", "server_2", "server_3"):
+                    files.append(f"epg/{server}_tivimate.xml.gz")
+                    for kind in ("epg", "epg_v2", "metadata"):
+                        files += [f"EPG/{server}_{kind}.json.gz", f"EPG/{server}_{kind}_manifest.json"]
+                for name in files:
+                    (root / "public" / name).parent.mkdir(parents=True, exist_ok=True)
+                    (root / "public" / name).write_bytes(gzip.compress(b"{}") if name.endswith(".gz") else b"{}")
+                subprocess.run(["bash", str(ROOT / "scripts/check_publication.sh"), component], cwd=root, check=True,
+                               stdin=subprocess.DEVNULL, env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
+                                                              "NOTES": str(root / "notes")})
+                return (root / "notes").read_text().splitlines()
+        lists = ["scripts/series_resume_publication.py validate --app-dir public/skytvplayer",
+                 "scripts/library_files.py validate --app-dir public/skytvplayer"]
+        self.assertEqual(set(), {call for call in calls("live") if call.startswith(tuple(lists))})
+        self.assertLessEqual(set(lists), set(calls("vod")))
+        self.assertLessEqual({call + " --published" for call in lists}, set(calls("all")))
+
     def test_a_publish_that_fails_leaves_the_index_and_no_files(self):
-        directory, limit = self.app("a", FIRST), library.MAX_COMPONENT_BYTES
+        directory = self.app("a", FIRST)
         before = (directory / "index.json").read_bytes()
-        self.addCleanup(setattr, library, "MAX_COMPONENT_BYTES", limit)
-        library.MAX_COMPONENT_BYTES = 10
-        with redirect_stderr(io.StringIO()):
+        with mock.patch.object(library, "MAX_COMPONENT_BYTES", 10), redirect_stderr(io.StringIO()):
             self.assertEqual(1, library.main(["publish", "--app-dir", str(directory)]))
         self.assertEqual(before, (directory / "index.json").read_bytes())
         self.assertFalse((directory / "library").exists())
