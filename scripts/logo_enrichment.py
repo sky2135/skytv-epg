@@ -17,6 +17,7 @@ import socket
 import time
 import urllib.error
 import urllib.request
+from collections import defaultdict
 from pathlib import Path
 from typing import Iterable, Mapping
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit, urlunsplit
@@ -230,6 +231,37 @@ class RegistryLogoIndex:
         url = self.by_channel.get(record.channel_id) if record else None
         return (record.channel_id, url) if url else None
 
+    def brand(self, name: str, countries: int) -> tuple[str, str] | None:
+        """The logo of a channel that this many countries have under one name, such as Animal Planet.
+
+        The name alone proves nothing: UTV is another company's channel in every
+        country. So one company must own the channels of that name in two
+        countries, or no second company may be known. Where the owners differ,
+        as with National Geographic, and at least eight countries have the name,
+        the American or British channel's logo is the brand's.
+        """
+        from channel_metadata_enrichment import normalize_name
+        wanted = normalize_name(name)
+        records = [self.registry.records[channel] for channel in self.registry.by_name.get(wanted, ())
+                   if channel in self.by_channel]
+        homes: dict[str, set[str]] = defaultdict(set)
+        for record in records:
+            for company in record.companies:
+                homes[company].add(record.country)
+        family = [record for record in records if any(len(homes[company]) > 1 for company in record.companies)]
+        if not family:
+            family = [record for record in records if normalize_name(record.name) == wanted] or records
+            owners = {record.companies for record in family if record.companies}
+            if len(owners) > 1:
+                family = [record for record in family if countries >= 8 and record.country in {"US", "GB"}]
+            elif not owners and countries < 8:
+                return None
+        if not family:
+            return None
+        best = min(family, key=lambda record: (
+            normalize_name(record.name) != wanted, ("US", "GB", record.country).index(record.country), record.channel_id))
+        return best.channel_id, self.by_channel[best.channel_id]
+
 
 def logo_provenance(
     url: object, *, mapping_url: object = "", override_notes: object = "",
@@ -261,7 +293,8 @@ def logo_provenance(
             kind, source, match = "source_channel_logo", "iptv-org", "exact_registry_channel"
         elif notes.startswith("OWN_NAME_LOGO:"):
             source = "iptv-org" if notes.startswith("OWN_NAME_LOGO: iptv-org:") else "epgshare"
-            kind, match = "source_channel_logo", "own_name_and_country"
+            kind = "source_channel_logo"
+            match = "own_name_in_many_countries" if "same name in" in notes else "own_name_and_country"
         elif clean == normalize_logo_url(source_icon):
             kind, source, match = "source_channel_logo", "epgshare", "exact_epg_id"
         elif clean == normalize_logo_url(shared_mapping_icon):

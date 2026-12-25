@@ -31,7 +31,7 @@ from urllib.parse import urljoin, urlparse
 
 from lxml import etree
 
-from channel_logos import ListedName, read_names
+from channel_logos import ListedName, in_many_countries, read_names
 from logo_enrichment import normalize_logo_url, RegistryLogoIndex
 
 from epg_catalog_stream import (
@@ -611,16 +611,22 @@ def usable_exact_name_icon(
 
 def own_name_logo(
     own: ListedName, icons: Mapping[str, str], variants_by_fold: Mapping[str, set[str]],
-    registry: RegistryLogoIndex | None,
+    registry: RegistryLogoIndex | None, countries: int = 0,
 ) -> tuple[str, str] | None:
-    """(where it is from, the logo) of the channel with this name in this country."""
+    """(where it is from, the logo) of the channel with this name in this country.
+
+    ``countries`` says how many have a channel of this name, if they are many.
+    """
     for listing in own.listings:
         if icon := usable_source_icon(listing, icons, variants_by_fold):
             return "epgshare: the listing of its own name and country", icon
-    if registry and (found := registry.named(own.name, own.countries)):
-        channel_id, icon = found
-        return (f"iptv-org: {channel_id}, its own name in its country; "
-                "https://iptv-org.github.io/api/logos.json"), icon
+    if registry is None:
+        return None
+    source = "https://iptv-org.github.io/api/logos.json"
+    if found := registry.named(own.name, own.countries):
+        return f"iptv-org: {found[0]}, its own name in its country; {source}", found[1]
+    if countries and (found := registry.brand(own.name, countries)):
+        return f"iptv-org: {found[0]}, the same name in {countries} countries; {source}", found[1]
     return None
 
 
@@ -785,6 +791,7 @@ def generate(
     registry_logos = RegistryLogoIndex.from_directory(channel_registry_dir) if channel_registry_dir else None
     own_names = read_names(enabled_rows, (
         entry.epg_id for entry in parse_all_sources_text(guide_catalog.read_bytes()).entries)) if guide_catalog else {}
+    many = in_many_countries(own_names.values())
 
     wanted_source_ids = {
         identifier(row.get("epg_id", ""))
@@ -997,7 +1004,8 @@ def generate(
             and normalized(row.get("action", "")) != "auto_dummy"
         ) or not generated_category_fallback_allowed(row):
             own = own_names.get(identity)
-            own_logo = own and own_name_logo(own, source_icons, source_variants, registry_logos)
+            own_logo = own and own_name_logo(
+                own, source_icons, source_variants, registry_logos, many.get(own.name, 0))
             if own_logo:
                 note, icon_url = own_logo
                 ephemeral_rows.append({

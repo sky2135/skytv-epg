@@ -5,7 +5,8 @@ A channel finds its logo by the guide it is connected to and by its whole name.
 public channel list both know Cine 34. Here the list's labels and marks are
 taken off and the country is the one the list means (``channel_countries``), so
 that the name can be looked up in its own country. Without a country there is no
-logo: UTV is another channel in India than in Northern Ireland.
+logo: UTV is another channel in India than in Northern Ireland. A name that many
+countries have, "Animal Planet", may be a brand with one logo everywhere.
 """
 from __future__ import annotations
 
@@ -18,6 +19,9 @@ try:
 except ImportError:  # run as a script
     import channel_countries
     import provider_list_profile as profile
+
+
+MANY_COUNTRIES = 5
 
 
 @dataclass(frozen=True)
@@ -54,3 +58,18 @@ def read_names(
                 # "FR (C+CAR) TF1" runs hours later, but it is TF1.
                 learned.candidates(replace(reading, resold=False)))
     return found
+
+
+def in_many_countries(names: Iterable[ListedName]) -> dict[str, int]:
+    """In how many countries the lists have a channel of this name, where they are many.
+
+    The Arab countries count as one. General words, "Sport 1" and "One TV", are
+    the names of many different channels and are left out.
+    """
+    homes: dict[str, set[str]] = defaultdict(set)
+    for own in names:
+        homes[own.name].add("Arab" if channel_countries.ARAB.issuperset(own.countries) else own.countries[0])
+    return {
+        name: len(countries) for name, countries in homes.items()
+        if len(countries) >= MANY_COUNTRIES
+        and not all(word.isdigit() or word in profile.GENERIC_WORDS for word in name.split())}

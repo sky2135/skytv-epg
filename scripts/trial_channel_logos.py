@@ -7,7 +7,7 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import channel_logos
 from epg_catalog_stream import parse_all_sources_text
-from channel_metadata_enrichment import normalize_name
+from generate_missing_icon_overrides import own_name_logo
 from logo_enrichment import RegistryLogoIndex
 
 SITE = "https://sky2135.github.io/skytv-epg/EPG/"
@@ -32,30 +32,22 @@ def main():
             if row.get("channelRole") == "linear" and not row.get("logoUrl"):
                 missing[server, stream] = row
     names = channel_logos.read_names(rows, ids)
-    raw = {row["id"]: row for row in json.loads((Path(sys.argv[1]) / "channels.json").read_text(encoding="utf-8"))}
-    print("OWNERS", sum(bool(row.get("owners")) for row in raw.values()), "NETWORKS",
-          sum(bool(row.get("network")) for row in raw.values()), "OF", len(raw))
-    wanted = collections.defaultdict(list)
-    for key in missing:
-        if key in names and not registry.named(names[key].name, names[key].countries):
-            wanted[names[key].name].append(key)
-    spread = collections.defaultdict(set)
-    for key, own in names.items():
-        spread[own.name].add(own.countries[0] if len(own.countries) == 1 else "Arab")
-    lines = []
-    for name, keys in wanted.items():
-        same = sorted(registry.registry.by_name.get(normalize_name(name), ()))
-        logos = [channel for channel in same if channel in registry.by_channel]
-        if logos:
-            lines.append((len(keys), len(spread[name]), name, [
-                [channel, "/".join((raw[channel].get("owners") or [])[:2]), raw[channel].get("network") or "",
-                 int(channel in registry.by_channel), int(raw[channel]["closed"] is not None)]
-                for channel in same[:9]]))
-    lines.sort(key=lambda line: (-line[0], line[2]))
-    print("ELSEWHERE names", len(lines), "rows", sum(line[0] for line in lines),
-          "rows by server", dict(collections.Counter(key[0] for line in lines for key in wanted[line[2]])))
-    for line in lines[:420]:
-        print("WORLD", json.dumps(line, ensure_ascii=False))
+    many = channel_logos.in_many_countries(names.values())
+    print("MANY", len(many))
+    for server in ("server_1", "server_2", "server_3"):
+        found = {key: hit for key in missing if key[0] == server and key in names
+                 and (hit := own_name_logo(names[key], {}, {}, registry, many.get(names[key].name, 0)))}
+        wide = {key: hit for key, hit in found.items() if "the same name in" in hit[0]}
+        print("COUNT", json.dumps({"server": server, "without": sum(key[0] == server for key in missing),
+                                    "registry": len(found) - len(wide), "brand": len(wide)}))
+    brands = collections.Counter(
+        (names[key].name, many[names[key].name], hit[0].split("; ")[0]) for key in missing if key in names
+        and (hit := own_name_logo(names[key], {}, {}, registry, many.get(names[key].name, 0))) and "the same name in" in hit[0])
+    for (name, countries, note), rows in brands.most_common():
+        print("WIDE", json.dumps([name, countries, rows, note], ensure_ascii=False))
+    left = collections.Counter(names[key].name for key in missing if key in names and names[key].name in many
+                               and not own_name_logo(names[key], {}, {}, registry, many[names[key].name]))
+    print("LEFT", json.dumps(left.most_common(80), ensure_ascii=False))
     random.seed(7)
     return
     for server in ("server_1", "server_2", "server_3"):

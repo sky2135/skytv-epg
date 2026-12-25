@@ -916,6 +916,7 @@ jobs:
               "$RUNNER_TEMP/skytv-epg-v1/source_icons.json" \
             --source-base-url https://epgshare01.online/epgshare01/ \
             --channel-registry-dir "$SKYTV_CHANNEL_REGISTRY_DIR" \
+            --guide-catalog "$RUNNER_TEMP/skytv-epg-v1/epg_ripper_ALL_SOURCES1.txt" \
             --base-config config/channel_icons.csv \
             --output-config .build/channel-sync/channel_icons.csv \
             --asset-catalog assets/logos/icon_catalog.csv \
