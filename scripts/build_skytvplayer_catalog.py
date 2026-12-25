@@ -699,10 +699,11 @@ def apply_provider_languages(pending, category_names, movie: bool,
             continue  # A language word in the category or a provider field already decided.
         folder = (item.get("category") or {}).get("name")
         evidence = profile.resolve(item.get("title"), folder)
+        made_in = profile.made_in(item.get("title"))
         if movie:
-            item.update(_movie_language_fallback(item, sources, verified, evidence))
+            item.update(_movie_language_fallback(item, sources, verified, evidence, made_in))
         else:
-            item.update(_series_language(item, sources, evidence or profile.show_folder(folder), verified))
+            item.update(_series_language(item, sources, evidence or profile.show_folder(folder), verified, made_in))
     if not movie:
         _settle_english_originals(pending, identified_shows)
     return profile
@@ -1038,22 +1039,38 @@ _SOUTH_ASIAN_CATEGORY = re.compile(
 _EXPLICIT_LANGUAGE_SOURCES = frozenset({"provider_audio", "title_suffix", "provider_multilingual"})
 
 
-def _category_languages(result: Mapping[str, Any], category_language) -> list[str] | None:
+def _copy_language(item: Mapping[str, Any], sources: Any, verified: bool,
+                   made_in: tuple[str, str | None] | None) -> tuple[dict[str, Any], str | None]:
+    """What a title says about its own copy, and the language the work was made in.
+
+    ``made_in`` is the title without the country behind it, and the country's
+    language: "FR - Elite (2018) (ES)" is the French copy of a Spanish show.
+    """
+    title, country_language = made_in or (item.get("title"), None)
+    result = classify_series_language(title, item.get("originalLanguage"), sources, metadata_verified=verified)
+    if result["languageSource"] == "verified_original":
+        return result, result["language"]
+    if result["languageSource"] == "unknown" and country_language:
+        made = classify_series_language("", country_language, metadata_verified=True)
+        return dict(made, languageSource="title_suffix"), country_language
+    return result, None
+
+
+def _category_languages(result: Mapping[str, Any], original: str | None, category_language) -> list[str] | None:
     """Category tag/market/script evidence, below explicit audio and title labels."""
     if category_language is None:
         return None
-    if result["languageSource"] in _EXPLICIT_LANGUAGE_SOURCES and result["language"] != "und":
+    if original is None and result["languageSource"] in _EXPLICIT_LANGUAGE_SOURCES and result["language"] != "und":
         return None  # "(Multi)" alone names no language, so the category still speaks.
-    original = result["language"] if result["languageSource"] == "verified_original" else None
     if category_language.mode == "fallback" and original:
         return None  # "Pakistani Dramas" speaks only for titles of unknown language.
     return category_language.combine(original)
 
 
-def _series_language(item: Mapping[str, Any], sources: Any, category_language, verified: bool) -> dict[str, Any]:
-    result = classify_series_language(item["title"], item.get("originalLanguage"), sources,
-                                      metadata_verified=verified)
-    codes = _category_languages(result, category_language)
+def _series_language(item: Mapping[str, Any], sources: Any, category_language, verified: bool,
+                     made_in: tuple[str, str | None] | None = None) -> dict[str, Any]:
+    result, original = _copy_language(item, sources, verified, made_in)
+    codes = _category_languages(result, original, category_language)
     if codes is None:
         return result
     # The app accepts only its known evidence labels: a category is the
@@ -1063,8 +1080,8 @@ def _series_language(item: Mapping[str, Any], sources: Any, category_language, v
             "languageSource": "provider_multilingual" if len(codes) > 1 else "provider_audio"}
 
 
-def _movie_language_fallback(item: Mapping[str, Any], sources: Any, verified: bool,
-                             category_language=None) -> dict[str, Any]:
+def _movie_language_fallback(item: Mapping[str, Any], sources: Any, verified: bool, category_language=None,
+                             made_in: tuple[str, str | None] | None = None) -> dict[str, Any]:
     """Language for a movie whose provider category names no language word.
 
     Uses the same evidence order as series editions: provider audio, then an
@@ -1073,9 +1090,8 @@ def _movie_language_fallback(item: Mapping[str, Any], sources: Any, verified: bo
     language for a bare title. In a South Asian category a foreign or South
     Indian original may be a Hindi dub, so it stays unknown there.
     """
-    result = classify_series_language(item.get("title"), item.get("originalLanguage"), sources,
-                                      metadata_verified=verified)
-    codes = _category_languages(result, category_language)
+    result, original = _copy_language(item, sources, verified, made_in)
+    codes = _category_languages(result, original, category_language)
     if codes is not None:
         return {"language": "mul" if len(codes) > 1 else codes[0], "languages": codes}
     if result["languageSource"] == "unknown":

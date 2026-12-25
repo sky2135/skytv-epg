@@ -207,7 +207,11 @@ whose category names no language word) it uses, in this order:
    from the categories it appears in, a standard language code or market
    abbreviation, an abbreviation of a language name checked against the
    titles' verified original languages (`TM` Tamil, `MA` Malayalam), or a
-   clearly dominant verified original language (`IN` Hindi).
+   clearly dominant verified original language (`IN` Hindi). In a category that
+   names no language a code can mean another one than elsewhere: `GR` is Greek
+   in `GREECE [GR]` and Gujarati in `VOD - INDIA`, `BG` Bengali there. It counts
+   when it abbreviates the language's name and more than half of the category's
+   identified titles with that code were made in it.
 2. A tag in the category name: `[DE]`, `(FR)`, `AR |`, `| NL`, `ENG`, `LAT`,
    `QC`. A provider that writes any language-only tag (`EN`) reads `AR` as
    Arabic; one that writes only country tags (`MX`, `CL`, `PE`) reads it as
@@ -223,12 +227,20 @@ whose category names no language word) it uses, in this order:
 
 The category's language then combines with the verified original language:
 dubbing markets (German, French, Spanish, Italian, Polish, Indian languages
-...) and `DUB`/`مدبلج` labels publish the local language; English-market
-catalogues keep the original; subtitling markets (Dutch, Nordic, Greek, Arabic
-...) and `SUB`/`مترجم` labels publish both. Series take `provider_audio` (one
-language) or `provider_multilingual` (two), never a complete list. Codes and
-tags for languages the app cannot show yet (`BG`, `AL`, `EXYU`) stay `und`
-and are printed by the build as the queue for an assisted second stage.
+...) and `DUB`/`مدبلج` labels publish the local language; subtitling markets
+(English, Dutch, Nordic, Greek, Arabic ...) and `SUB`/`مترجم` labels publish
+both, so `EN - Squid Game` is found by viewers of English and of Korean. Series
+take `provider_audio` (one language) or `provider_multilingual` (two), never a
+complete list. Codes and tags for languages the app cannot show yet (`BG`, `AL`,
+`EXYU`) stay `und` and are printed by the build as the queue for an assisted
+second stage.
+
+Behind a title, `(ES)` normally names the language of that copy. A provider with
+codes in front can write the country of the work there instead:
+`FR - Elite (2018) (ES)` is the French copy of a Spanish show. That is so when
+at least 80% of its identified titles with such a mark (30 or more) were made in
+the country's language. The mark then stands for the original language of titles
+nobody could identify, and `(AR)` is Argentina.
 
 The eight added full-series fields are:
 
