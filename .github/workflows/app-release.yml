@@ -1,0 +1,58 @@
+name: Put the app files on the release page
+run-name: "App files (${{ github.event_name }} #${{ github.run_number }})"
+
+# The website allows about 100 GB of downloads a month, a release names no limit.
+# This copies what the apps read from the newest website into one release. The
+# website stays complete, so a run that fails here takes nothing away from anybody.
+on:
+  workflow_run:
+    workflows: ["2 - Refresh live EPG", "Refresh VOD catalogs"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+# One run at a time. Each takes the newest website, so only the last one has to wait.
+concurrency:
+  group: ${{ github.repository }}-app-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Copy the newest website into the release
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-sync.txt
+
+      - name: Install pinned dependencies
+        run: |
+          python -m pip install --only-binary=:all: \
+            -r requirements.txt -r requirements-sync.txt
+          python -m pip check
+
+      - name: Bring the release up to the newest website
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/app_release.py publish --work "$RUNNER_TEMP/app-release" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
