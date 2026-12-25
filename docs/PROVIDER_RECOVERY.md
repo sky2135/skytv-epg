@@ -54,3 +54,27 @@ Authentication failures, TLS validation failures, unsafe redirects, byte-limit
 failures and invalid JSON or schema remain terminal. Exhausted retries still
 fail the build and preserve the last successful publication; no old inventory
 is relabelled as a successful fresh check.
+
+## A provider that turns this machine away
+
+GitHub gives every run another machine. Servers 2 and 3 turn some of those
+machines away for the whole run and let others in at the same minute: 7 of the
+36 live refreshes between December 15 and 25, 2026 lost a provider that way
+(server 2 six times, server 3 twice). A second try on the same machine never
+helped. In the guide, the provider's event channels were then missing, because
+their names change every day and are only trusted when they were read in that
+run (1,552 on server 3), until the recovery job started another refresh four to
+five hours later.
+
+The live refresh therefore asks every provider for its category list first
+(`scripts/provider_access.py`), about a minute after it started and before any
+other work. When one turns it away, the refresh starts itself again with the
+same inventory mode, which brings another machine, and cancels itself. The
+input `moves` counts this. After two moves it goes on without the provider, as
+a provider that is down turns every machine away; the recovery job stays
+responsible for that case. If the new refresh can't be started or this one
+can't be cancelled, nothing is lost: this one goes on.
+
+A cancelled **Live EPG refresh** a minute or two long, followed by another one,
+is this move. The step's log names each server and the status it answered with,
+never its address.
