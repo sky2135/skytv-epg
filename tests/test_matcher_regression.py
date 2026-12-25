@@ -336,6 +336,11 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('categoryLanguageSha256', 'scripts/category_language.py'),
             ('providerListProfileSha256', 'scripts/provider_list_profile.py'),
             ('sourceClockSha256', 'scripts/source_clock.py'),
+            ('listingClocksSha256', 'scripts/listing_clocks.py'),
+            ('shortenedNamesSha256', 'scripts/shortened_names.py'),
+            ('guideRepairSha256', 'scripts/guide_repair.py'),
+            ('guideLengtheningSha256', 'scripts/guide_lengthening.py'),
+            ('doubledProgrammesSha256', 'scripts/doubled_programmes.py'),
         ):
             with self.subTest(protected_file=relative_path):
                 self.assertEqual(

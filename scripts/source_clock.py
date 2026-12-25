@@ -282,9 +282,9 @@ def _channel_shifts(
 
 def move_programmes(
     connection: sqlite3.Connection, channels: Iterable[str], seconds: int,
-    *, since: int = 0,
+    *, since: int = 0, source_key: str = "epgshare01",
 ) -> int:
-    """Move every EPGShare programme of these channels; returns the moved rows.
+    """Move every programme of these channels; returns the moved rows.
 
     With ``since`` only the programmes that start then or later are moved.
     """
@@ -297,8 +297,8 @@ def move_programmes(
         moved = sum(
             connection.execute(
                 "UPDATE programmes SET start_epoch = start_epoch + ?, stop_epoch = stop_epoch + ? "
-                "WHERE source_key='epgshare01' AND channel_key = ? AND start_epoch >= ?",
-                (step, step, channel, first),
+                "WHERE source_key = ? AND channel_key = ? AND start_epoch >= ?",
+                (step, step, source_key, channel, first),
             ).rowcount for channel in channels
         )
     connection.commit()

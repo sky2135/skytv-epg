@@ -1,0 +1,137 @@
+"""Make a short guide longer with the guide of the same channel from another source.
+
+Some providers send only the next 12 to 18 hours of their guide, so a channel is
+without programmes in the evening until the next refresh. Another source often
+lists the same channel for days. Two guides are of the same channel, and by the
+same clock, when they show the same programmes in the hours that both cover;
+the name alone is not enough, because "NBC 25 (WXXV)" is the station's second
+channel and its main guide is Fox.
+
+The same comparison shows a guide with a wrong clock: every programme stands at
+the other guide too, but always an hour later.
+
+A programme is any sequence that starts with (start, stop, title). The module
+is pure: no database, no network, no clock.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from bisect import bisect_left
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from functools import lru_cache
+from typing import Any
+
+HOUR = 3600
+HALF_HOUR = HOUR // 2
+# Two listings of one programme may start this far apart.
+ROUNDING_SECONDS = 10 * 60
+MAXIMUM_CLOCK_ERROR = 14 * HOUR
+# So many shared programmes prove the same clock, and so many a wrong one.
+SAME_CLOCK_PROGRAMMES = 3
+WRONG_CLOCK_PROGRAMMES = 6
+# A remainder shorter than this is the same programme, listed a little longer.
+SHORT_REMAINDER = 15 * 60
+
+Programme = Sequence[Any]
+
+
+@dataclass(frozen=True)
+class Agreement:
+    """How far two guides show the same."""
+
+    compared: int      # own programmes in the hours that both guides cover
+    agreeing: int      # of these, shown by the other guide at the same time
+    clock_error: int = 0   # seconds to add to the own guide, when that is proven
+
+    @property
+    def same_clock(self) -> bool:
+        return self.agreeing >= SAME_CLOCK_PROGRAMMES and 2 * self.agreeing >= self.compared
+
+
+@lru_cache(maxsize=200_000)
+def _title_words(title: str) -> frozenset[str]:
+    text = "".join(c for c in unicodedata.normalize("NFKD", title).casefold() if not unicodedata.combining(c))
+    return frozenset(word for word in re.findall(r"[^\W_]+", text) if len(word) > 2)
+
+
+def same_title(first: str, second: str) -> bool:
+    """"Live: NBA Basketball" and "NBA Basketball"; half of the shorter title's words."""
+    if first.casefold() == second.casefold():
+        return True
+    words, others = _title_words(first), _title_words(second)
+    shorter = min(len(words), len(others))
+    return bool(shorter) and 2 * len(words & others) >= shorter
+
+
+def compare(own: Iterable[Programme], other: Iterable[Programme]) -> Agreement:
+    """Compare the hours that both guides cover."""
+    other = sorted(other, key=lambda item: item[:3])
+    if not other:
+        return Agreement(0, 0)
+    first, last = other[0][0], max(item[1] for item in other)
+    own = [item for item in own if first <= item[0] < last]
+    starts = [item[0] for item in other]
+
+    def shown(programme: Programme) -> bool:
+        index = bisect_left(starts, programme[0] - ROUNDING_SECONDS)
+        while index < len(other) and starts[index] <= programme[0] + ROUNDING_SECONDS:
+            if same_title(programme[2], other[index][2]):
+                return True
+            index += 1
+        return False
+
+    result = Agreement(len(own), sum(map(shown, own)))
+    if result.same_clock or len(own) < WRONG_CLOCK_PROGRAMMES:
+        return result
+    by_word: dict[str, set[int]] = defaultdict(set)
+    for index, item in enumerate(other):
+        for word in _title_words(item[2]):
+            by_word[word].add(index)
+    votes: Counter[int] = Counter()
+    for programme in own:
+        errors = set()
+        for index in set().union(*(by_word[word] for word in _title_words(programme[2]) if word in by_word)):
+            difference = starts[index] - programme[0]
+            error = round(difference / HALF_HOUR) * HALF_HOUR
+            if (error and abs(error) <= MAXIMUM_CLOCK_ERROR and abs(difference - error) <= ROUNDING_SECONDS
+                    and same_title(programme[2], other[index][2])):
+                errors.add(error)
+        votes.update(errors)
+    if votes:
+        error = min(votes, key=lambda item: (-votes[item], abs(item), item))
+        # Repeats fit at other hours too; then no hour stands out.
+        runner_up = max((count for other_error, count in votes.items() if other_error != error), default=0)
+        if (votes[error] >= max(WRONG_CLOCK_PROGRAMMES, 0.7 * len(own))
+                and votes[error] >= 2 * result.agreeing and 2 * votes[error] >= 3 * runner_up):
+            return Agreement(len(own), result.agreeing, error)
+    return result
+
+
+def later_programmes(own: Iterable[Programme], other: Iterable[Programme]) -> list[tuple[Any, ...]]:
+    """The other guide's programmes from where the own guide ends.
+
+    The one that is on at that moment starts where the own guide stops.
+    """
+    own = sorted(own, key=lambda item: item[:3])
+    if not own:
+        return [tuple(item) for item in other]
+    end = max(item[1] for item in own)
+    result = []
+    for item in sorted(other, key=lambda item: item[:3]):
+        if item[1] <= end:
+            continue
+        if item[0] < end:
+            if item[1] - end < SHORT_REMAINDER and same_title(item[2], own[-1][2]):
+                continue
+            item = (end, *item[1:])
+        result.append(tuple(item))
+    return result
+
+
+def lengthen(own: Iterable[Programme], other: Iterable[Programme]) -> list[tuple[Any, ...]]:
+    """The own guide, longer when the other one proves to be the same channel."""
+    own, other = [tuple(item) for item in own], list(other)
+    return [*own, *later_programmes(own, other)] if compare(own, other).same_clock else own

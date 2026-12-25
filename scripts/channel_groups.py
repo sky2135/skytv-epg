@@ -23,7 +23,7 @@ from __future__ import annotations
 import itertools
 import re
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 try:
@@ -193,7 +193,8 @@ def _network(word: str) -> str:
     return _NETWORKS.get(word.rstrip(_DIGITS).casefold(), "")
 
 
-def _guide_station(epg_id: str) -> str:
+def guide_station(epg_id: str) -> str:
+    """The call sign in a guide's ID: "WABC" for "WABC-DT.us_locals1"."""
     found = _GUIDE_CALL_SIGN.search(epg_id)
     return next(filter(None, found.groups()), "") if found else ""
 
@@ -201,21 +202,31 @@ def _guide_station(epg_id: str) -> str:
 def _proven_stations(rows: Iterable[SourceRow]) -> frozenset[str]:
     """Call signs that a row's name and its real guide agree on; "KIDS" is not one."""
     return frozenset(
-        sign for row in rows if (sign := _guide_station(row.real_guide))
+        sign for row in rows if (sign := guide_station(row.real_guide))
         and any(found.group(1) == sign for found in _CALL_SIGN.finditer(profile._plain(row.name))))
 
 
-def _station(name: str, proven: frozenset[str]) -> tuple[str, frozenset[str]] | None:
-    """("wabc abc", other services named) for the one station and network in a name."""
+@dataclass(frozen=True)
+class NamedStation:
+    """An American station, as a channel's name states it."""
+
+    sign: str                      # "WABC"
+    channel: str                   # "2" for WABC-DT2, "" for the station itself
+    network: str                   # "abc"
+    services: frozenset[str]       # words that make it another service: "news", "plus"
+
+
+def named_station(name: str, known: Collection[str]) -> NamedStation | None:
+    """The one station and network in a name; ``known`` are real call signs."""
     text = profile._plain(name)
     signs = {(found.group(1), (found.group(2) or "").strip("1"))
-             for found in _CALL_SIGN.finditer(text) if found.group(1) in proven}
+             for found in _CALL_SIGN.finditer(text) if found.group(1) in known}
     words = _raw_words(re.sub(r"(?i)newport news", "", text))
     networks = {_network(word) for word in words} - {""}
     if len(signs) != 1 or len(networks) != 1 or _TWO_STATIONS.search(text):
         return None
     (sign, channel), = signs
-    return f"{sign.casefold()}{channel} {networks.pop()}", _STATION_SERVICES & set(words)
+    return NamedStation(sign, channel, networks.pop(), _STATION_SERVICES & set(words))
 
 
 def _by_place(rows: Iterable[SourceRow]) -> dict[str, list[SourceRow]]:
@@ -271,9 +282,9 @@ def _identity(
     words = tuple(word for word in words if word not in _COASTS and word not in _SPARE)
     if not any(char.isalpha() for word in words for char in word):
         return None
-    if station := _station(row.name, stations):  # also as "CA NBC 2 (WGRZ) Buffalo"
-        letters, services = station
-        marks = services | {"adult"} if row.adult else services
+    if station := named_station(row.name, stations):  # also as "CA NBC 2 (WGRZ) Buffalo"
+        letters = f"{station.sign.casefold()}{station.channel} {station.network}"
+        marks = station.services | {"adult"} if row.adult else station.services
         return _Identity("us", letters, tuple(sorted(marks)), (), station=True)
     markets = reading.preferred or reading.markets
     category = profile.label_key(row.category)

@@ -64,9 +64,13 @@ so the app can fill its Home "Live now" row without scanning the whole guide.
 Replays, highlights and studio shows are excluded. See
 [the live sports feed](docs/LIVE_SPORTS_FEED.md).
 
-One source lists its programmes at the wrong time. Every build corrects it, or
-shows a placeholder where the right time can't be proven. See
+Some sources list their programmes at the wrong time. Every build corrects
+them, or shows a placeholder where the right time can't be proven. See
 [sources at the wrong time](docs/SOURCE_CLOCKS.md).
+
+A channel whose guide is empty, ends within hours or belongs to another channel
+is repaired in the build, for every provider by the same rules. See
+[channels with an empty, short or wrong guide](docs/GUIDE_REPAIRS.md).
 
 Each server publishes a `server_X_guide_link_health.json` summary and a companion
 CSV in `reports/server_X/`. Reports distinguish real schedules, placeholders,

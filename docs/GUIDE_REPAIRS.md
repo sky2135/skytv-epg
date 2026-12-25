@@ -1,0 +1,81 @@
+# Channels with an empty, short or wrong guide
+
+A channel can be connected and still show nothing: the provider's own guide is
+empty for it, ends in the evening, or belongs to another channel. The build
+repairs that after the providers' guides are loaded, because only then it shows
+which of their IDs carry programmes. Nothing here names a provider; what a list
+means is learned from the list (`scripts/provider_list_profile.py`).
+
+The order in `main()` of `scripts/build_epg_streaming.py`:
+
+| Step | What it does | Rules |
+| --- | --- | --- |
+| `correct_listing_clocks` | moves EPGShare listings that stand a fixed number of hours off | [sources at the wrong time](SOURCE_CLOCKS.md) |
+| `apply_guide_repairs` | gives a channel its own guide where the present one is empty or another's | `scripts/guide_repair.py` |
+| `lengthen_provider_guides` | fills a provider's short guide up to 36 hours, and moves one that stands hours off | `scripts/guide_lengthening.py` |
+| `drop_doubled_programmes` | takes out programmes a guide lists twice | `scripts/doubled_programmes.py` |
+
+The counts stand in the build's source provenance under `listingClocks`,
+`guideRepairs`, `lengthenedGuides` and `doubledProgrammes`.
+
+## A guide that is empty
+
+A guide counts as empty when it has no programme now or within six hours, or
+only one title. Then the build tries, in this order:
+
+1. the same guide under another spelling of its ID (`Rai1.it`, `Rai.1.HD.it`),
+2. the guide of the same name in the channel's own country, also where the
+   provider shortens or joins words (`NATGEO WILD`, `24 AR`;
+   `scripts/shortened_names.py`),
+3. the station's guide by its call sign,
+4. the guide of another entry of the same channel in the same list.
+
+The same check as for every connection applies: something must be on now and
+more must follow. If nothing passes, the row stays as it was.
+
+Every guide that could be needed is asked for before EPGShare is read
+(`learned_list_connection_ids`), because the big list is read only once.
+
+## American stations
+
+One station sends several channels: KYUR's main one is ABC, its second one CW.
+Lists write both as `US ABC 13 (KYUR)` and `US CW 13 (KYUR)`, and both used to
+get ABC's programmes.
+
+The network a guide shows is learned from the programmes of the same build:
+what many stations of one network list, and hardly any other's, is that
+network's own. Affiliations change, so there is no table. With that
+
+* a channel gets the guide of its own station, and of the station's channel
+  that shows the named network;
+* a channel whose network is on none of the station's guides gets a
+  placeholder, if the list also has the station under the network it shows
+  (`guideFallbackReason` `stationsOtherChannel`);
+* a station that shows none of its named network's programmes has left it. Its
+  guide isn't given to more channels. Existing connections stay, because it
+  can't be told whether the stream followed the network or the station.
+
+## A guide that is short
+
+Some providers send only the next 12 to 18 hours. When EPGShare lists the same
+channel and at least three programmes, and half of those that can be compared,
+start at the same time under the same title, its later programmes are added.
+
+The same comparison finds a provider's guide with a wrong clock: at least 70% of
+its programmes stand the same number of half hours away, and no other
+difference comes close. That guide is moved first.
+
+If the programmes are different, nothing is added.
+
+## Programmes listed twice
+
+Some guides list a day twice, in two spellings or in two languages. When two
+programmes cover the same time, one stays: the one with a description, else the
+one that isn't in capitals, else the first. A long block goes when shorter
+programmes fill at least 80% of it.
+
+## How long the app's guide is
+
+The app keeps the whole guide in memory. `MAX_APP_PROGRAMMES` holds the number
+the smallest devices can carry; a server with more gets fewer hours ahead, in
+steps of six (`app_window_that_fits`). TiviMate's file is not shortened.

@@ -1,0 +1,177 @@
+from __future__ import annotations
+
+import itertools
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import auto_match_inventory as automatch
+import build_epg_streaming as builder
+import guide_repair
+from tests.test_build_epg_streaming import _mapping_bytes, _mapping_row
+
+NOW = 1_800_000_000
+HOUR = 3600
+STATIONS = ("KHQA-DT", "KHQA-DT2", "KYUR-DT", "KTVB-DT", "WPLG-DT")
+CATALOG = tuple(f"{station}.us_locals1" for station in STATIONS) + (
+    "CNN.uk", "CNN.HD.uk", "TV6.lv", "TV6.lt", "Sky.Drama.HD.uk", "Sky.Comedy.HD.uk", "Kanal.D.tr",
+    "Rai.1.it", "Rai.1.HD.it", "Rai.2.it", "Canale.5.it", "Italia.1.it",
+)
+
+
+def networks_of(stations=12):
+    """Guides of so many ABC and CBS stations, with what only their network shows."""
+    abc = {"Good Morning America", "General Hospital", "Nightline", "Local News"}
+    cbs = {"CBS Mornings", "The Price Is Right", "Let's Make a Deal", "Local News"}
+    titles = {f"A{number}": abc for number in range(stations)} | {f"C{number}": cbs for number in range(stations)}
+    return [(guide, "abc" if guide[0] == "A" else "cbs") for guide in titles], titles
+
+
+class LearnedNetworkTests(unittest.TestCase):
+    def test_a_guide_shows_the_network_whose_own_programmes_it_lists(self):
+        claims, titles = networks_of()
+        titles |= {"second": titles["A1"], "local": {"Local News", "Paid Programming"},
+                   "both": titles["A1"] | titles["C1"]}
+        networks, recognised = guide_repair.learn_networks(claims, titles)
+        self.assertEqual((networks["C3"], networks["second"]), ("cbs", "abc"))
+        self.assertFalse({"local", "both"} & set(networks))
+        self.assertEqual(recognised, {"abc", "cbs"})
+
+    def test_a_network_is_recognised_although_some_stations_have_left_it(self):
+        claims, titles = networks_of()
+        for number in range(2):
+            titles[f"A{number}"] = {"Local News", "Old Series"}
+        networks, recognised = guide_repair.learn_networks(claims, titles)
+        self.assertIn("abc", recognised)
+        self.assertNotIn("A0", networks)
+        for number in range(2, 4):  # and two more list only one of its programmes
+            titles[f"A{number}"] = {"Local News", "Nightline"}
+        self.assertNotIn("abc", guide_repair.learn_networks(claims, titles)[1])
+
+    def test_a_few_wrong_names_teach_nothing(self):
+        claims, titles = networks_of()
+        claims[0] = ("A0", "cbs")
+        claims.append(("A1", "cbs"))  # named after both, so it counts for neither
+        networks, _ = guide_repair.learn_networks(claims, titles)
+        self.assertEqual((networks["A0"], networks["A1"]), ("abc", "abc"))
+
+
+class BuilderTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.db = builder.create_database(Path(self.temp.name) / "test.sqlite")
+        self.addCleanup(self.db.close)
+        self.catalog = CATALOG
+        self.streams = itertools.count(1)
+
+    def schedule(self, channel, titles=("Morning", "Noon", "Evening"), source="epgshare01", hours=6):
+        self.db.executemany(
+            "INSERT INTO programmes VALUES(?,?,?,?,?,?,?,?,?,?)",
+            [(source, channel, NOW - HOUR + index * hours * HOUR, NOW - HOUR + (index + 1) * hours * HOUR,
+              title, "", "", "[]", 0, "{}") for index, title in enumerate(titles)])
+
+    def row(self, name, epg_id="", source="panel", category="UK | General"):
+        placeholder = not epg_id
+        raw = _mapping_row(
+            server_id="server_2", stream_id=str(next(self.streams)), channel_name=name,
+            category_name=category, epg_id=epg_id or "Generic.Dummy.us",
+            source="dummy" if placeholder else source,
+            epg_feed="DUMMY_CHANNELS" if placeholder else "PANEL" if source == "panel" else "ALL_SOURCES1")
+        raw["action"] = "AUTO_DUMMY" if placeholder else "KEEP_PANEL" if source == "panel" else "AUTO_EPGSHARE"
+        return raw
+
+    def repair(self, *raws):
+        rows = builder.parse_mapping_csv(_mapping_bytes(list(raws)), {"server_2"}, require_enabled_servers=False)
+        finders = builder.guide_finders(rows, self.catalog)
+        output, counts = builder.apply_guide_repairs(rows, self.db, finders=finders, now_epoch=NOW)
+        return [("" if row.uses_local_synthetic else row.schedule_channel_key) for row in output], counts, output
+
+    def italian(self):
+        """Enough of a list to learn that IT stands for Italy."""
+        return [self.row(f"IT: {name}", guide, "epgshare01", "ITALY")
+                for name, guide in (("Rai 2", "Rai.2.it"), ("Canale 5", "Canale.5.it"), ("Italia 1", "Italia.1.it"))]
+
+    def test_an_empty_provider_guide_gives_way_to_the_same_channel(self):
+        for guide in ("Rai.1.HD.it", "Rai.2.it", "Canale.5.it", "Italia.1.it"):
+            self.schedule(guide)
+        guides, counts, output = self.repair(self.row("IT: Rai 1", "Rai1.it", category="ITALY"), *self.italian())
+        self.assertEqual(guides[0], "Rai.1.HD.it")
+        self.assertEqual(counts, {"server_2": {"own-country-same-name": 1}})
+        self.assertEqual(output[0].metadata_evidence["guideConnection"]["replacedGuide"], "PANEL::Rai1.it")
+
+    def test_a_working_provider_guide_stays(self):
+        self.schedule("Rai.1.HD.it")
+        self.schedule("Rai1.it", source="panel:server_2")
+        guides, counts, _ = self.repair(self.row("IT: Rai 1", "Rai1.it", category="ITALY"), *self.italian())
+        self.assertEqual((guides[0], counts), ("Rai1.it", {}))
+
+    def test_another_countrys_guide_under_the_same_name_is_no_help(self):
+        self.schedule("TV6.lv")
+        self.assertEqual(self.repair(self.row("LT - TV6", "TV6.lv", "epgshare01", "LITHUANIA"))[0], ["TV6.lv"])
+        self.assertEqual(self.repair(self.row("LT - TV6", "TV6.lt", category="LITHUANIA"))[0], ["TV6.lt"])
+
+    def test_a_film_channel_takes_the_short_name_only_when_that_shows_films(self):
+        self.schedule("Sky.Drama.HD.uk", ("A Film", "Second Film", "Third Film", "Fourth Film"), hours=2)
+        self.schedule("Sky.Comedy.HD.uk", [f"Episode {number}" for number in range(20)], hours=0.5)
+        rows = [self.row(f"UK: SKY CINEMA {name}", category="UK | MOVIES") for name in ("DRAMA", "COMEDY")]
+        self.assertEqual(self.repair(*rows)[0], ["Sky.Drama.HD.uk", ""])
+
+    def stations(self):
+        """KHQA is CBS and its second channel ABC; KYUR is ABC; WPLG lost ABC."""
+        claims, titles = networks_of()
+        network = dict(claims)
+        known = []
+        for guide, shown in titles.items():
+            sign = "W" + ("A" if network[guide] == "abc" else "C") + "XYZQJKVBGHM"[int(guide[1:]) % 11] + (
+                "B" if int(guide[1:]) < 11 else "C")
+            known.append((sign, network[guide]))
+            self.schedule(f"{sign}-DT.us_locals1", sorted(shown))
+        self.catalog = CATALOG + tuple(f"{sign}-DT.us_locals1" for sign, _ in known)
+        for station, shown in (("KHQA-DT", titles["C1"]), ("KHQA-DT2", titles["A1"]), ("KYUR-DT", titles["A1"]),
+                               ("KTVB-DT", {"Idaho News", "Quiz", "Boise Today"}),
+                               ("WPLG-DT", {"Miami News", "Talk", "Weather"})):
+            self.schedule(f"{station}.us_locals1", sorted(shown))
+        return [self.row(f"US {network.upper()} ({sign})", f"{sign}-DT.us_locals1", "epgshare01", "US | Locals")
+                for sign, network in known]
+
+    def test_a_station_shows_the_network_in_its_name(self):
+        other_stations = self.stations()
+        guides, counts, output = self.repair(*(
+            self.row(name, station and f"{station}.us_locals1", "epgshare01", "US | Locals") for name, station in (
+                ("US ABC 7 (KHQA) Quincy", "KHQA-DT"), ("US CBS 7 (KHQA) Quincy", "KHQA-DT"),
+                ("US CW 13 (KYUR) Anchorage", "KYUR-DT"), ("US ABC 13 (KYUR) Anchorage", "KYUR-DT"),
+                ("US NBC 7 (KTVB) Boise", "KYUR-DT"), ("US ABC 10 (WPLG) Miami", "WPLG-DT"),
+                ("US ABC 10 (WPLG) Miami HD", ""),
+            )), *other_stations)
+        self.assertEqual(guides[:7], [
+            "KHQA-DT2.us_locals1",   # the station's other channel carries ABC
+            "KHQA-DT.us_locals1",
+            "",                      # ABC's programmes, and the list has KYUR's own row
+            "KYUR-DT.us_locals1",
+            "KTVB-DT.us_locals1",    # another station's guide
+            "WPLG-DT.us_locals1",    # no longer ABC, but still this station
+            "",                      # so it isn't given to a new row either
+        ])
+        self.assertEqual(output[2].runtime_synthetic_reason, builder.SISTER_GUIDE_RUNTIME_REASON)
+        self.assertEqual(counts, {"server_2": {"none-for-this-network": 1, "other-station": 2}})
+
+
+class ReserveTests(unittest.TestCase):
+    def test_every_guide_a_repair_may_want_is_reserved(self):
+        base = {"server_id": "server_2", "enabled": "TRUE", "category_name": "US | Locals"}
+        reserved = automatch.learned_list_connection_ids([
+            {**base, "channel_name": "US ABC 7 (KHQA) Quincy", "action": "AUTO_EPGSHARE",
+             "epg_id": "KHQA-DT.us_locals1"},
+            {**base, "channel_name": "UK: CNN", "category_name": "UK", "action": "KEEP_PANEL", "epg_id": "CNN.uk"},
+            {**base, "channel_name": "UK: SKY CINEMA DRAMA", "category_name": "UK", "action": "AUTO_DUMMY"},
+            {**base, "channel_name": "TR: Kanal D", "category_name": "TURKEY", "action": "MANUAL"},
+        ], CATALOG)
+        self.assertEqual(reserved, {
+            "KHQA-DT.us_locals1", "KHQA-DT2.us_locals1", "CNN.uk", "CNN.HD.uk", "Sky.Drama.HD.uk"})
+
+
+if __name__ == "__main__":
+    unittest.main()
