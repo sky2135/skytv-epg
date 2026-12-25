@@ -60,6 +60,10 @@ so the app can fill its Home "Live now" row without scanning the whole guide.
 Replays, highlights and studio shows are excluded. See
 [the live sports feed](docs/LIVE_SPORTS_FEED.md).
 
+One source lists its programmes at the wrong time. Every build corrects it, or
+shows a placeholder where the right time can't be proven. See
+[sources at the wrong time](docs/SOURCE_CLOCKS.md).
+
 Each server publishes a `server_X_guide_link_health.json` summary and a companion
 CSV in `reports/server_X/`. Reports distinguish real schedules, placeholders,
 expired data and exact-ID conflicts. Omitted private rows contribute aggregate

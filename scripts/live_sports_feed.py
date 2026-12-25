@@ -28,8 +28,10 @@ import hashlib
 import json
 import re
 import unicodedata
-from dataclasses import dataclass, field
+from collections import defaultdict
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -255,8 +257,13 @@ _TEAM_ALIASES = {
     "zim": "zimbabwe", "ire": "ireland", "sco": "scotland", "ned": "netherlands",
     "man utd": "manchester united", "man united": "manchester united",
     "man city": "manchester city", "spurs": "tottenham hotspur",
+    **{f"la {team}": f"los angeles {team}" for team in (
+        "angels", "chargers", "clippers", "dodgers", "galaxy", "kings", "lakers", "rams", "sparks",
+    )},
 }
-_TEAM_TOKEN_ALIASES = {"utd": "united", "st": "saint", "intl": "international"}
+_TEAM_TOKEN_ALIASES = {
+    "utd": "united", "st": "saint", "intl": "international", "ny": "new york",
+}
 # A league acronym in front of a side ("NFL 49ers") is not part of the team.
 _SIDE_LEAGUE_PREFIX_RE = re.compile(
     r"^(?:nfl|nba|wnba|nhl|mlb|mls|bbl|wbbl|ipl|psl|cpl|ncaa|afl|nrl|epl|efl)\s+", re.I
@@ -295,6 +302,8 @@ class Candidate:
     stop: int
     evidence: str
     guide_confirmed: bool
+    # The listing itself names the sport; otherwise its channel suggested it.
+    sport_named: bool = True
 
     @property
     def has_teams(self) -> bool:
@@ -405,8 +414,16 @@ def _dated_to_earlier_season(text: str, *, year: int) -> bool:
     return False
 
 
+def _without_brackets(text: str) -> str:
+    """Leave out what stands in brackets, and in brackets inside brackets."""
+
+    while (shorter := _PARENTHETICAL_RE.sub(" ", text)) != text:
+        text = shorter
+    return text
+
+
 def _clean_side(value: str) -> str:
-    side = _PARENTHETICAL_RE.sub(" ", value)
+    side = _without_brackets(value)
     side = _RANK_RE.sub(" ", " " + side)
     side = _SIDE_LEAGUE_PREFIX_RE.sub("", side.strip())
     side = re.sub(r"\s+(?:\d{1,2}[.:]\d{2}\s*(?:am|pm)?|kick-?off.*)$", "", side, flags=re.I)
@@ -448,7 +465,7 @@ def parse_matchup(text: str, *, allow_at: bool = False, allow_dash: bool = False
         inner for inner in re.findall(r"[(\[]([^()\[\]]+)[)\]]", text)
         if _EXPLICIT_SEPARATOR_RE.search(f" {inner.strip()} ")
     ]
-    base = _PARENTHETICAL_RE.sub(" ", text)
+    base = _without_brackets(text)
     separators = [_EXPLICIT_SEPARATOR_RE]
     if allow_at:
         separators.append(_AT_SEPARATOR_RE)
@@ -529,8 +546,23 @@ def _ordered_prefixes(short_tokens: list[str], long_tokens: list[str]) -> bool:
     return True
 
 
+@lru_cache(maxsize=65_536)
+def _team_keys(name: str) -> frozenset[str]:
+    """The team's key, and its own words where a nickname means another team too.
+
+    "Spurs" is Tottenham in England and San Antonio in the NBA.
+    """
+
+    return frozenset({_team_key(name), fold(_RANK_RE.sub(" ", " " + name))})
+
+
 def _sides_match(first: str, second: str) -> bool:
-    a, b = _team_key(first), _team_key(second)
+    return any(
+        _keys_match(a, b) for a in _team_keys(first) for b in _team_keys(second)
+    )
+
+
+def _keys_match(a: str, b: str) -> bool:
     if not a or not b:
         return False
     if a == b:
@@ -554,9 +586,44 @@ def _sides_match(first: str, second: str) -> bool:
     return False
 
 
+def same_teams(first: tuple[str, str], second: tuple[str, str]) -> bool:
+    """The same two teams, whichever of them is named first."""
+
+    return (
+        _sides_match(first[0], second[0]) and _sides_match(first[1], second[1])
+    ) or (
+        _sides_match(first[0], second[1]) and _sides_match(first[1], second[0])
+    )
+
+
+def team_words(*names: str) -> frozenset[str]:
+    """Word beginnings for finding listings of the same teams quickly.
+
+    Two names that ``same_teams`` accepts share one, except bare initials.
+    """
+
+    return frozenset(
+        word[:3] for name in names for key in _team_keys(name)
+        for word in key.split() if len(word) >= 3
+    )
+
+
+def listed_teams(title: str, subtitle: str = "", categories: str = "") -> tuple[str, str] | None:
+    """The two teams of an ordinary listing; ``None`` for shows and replays."""
+
+    if any(text and _EXCLUDED_RE.search(text) for text in (title, subtitle)):
+        return None
+    us_context = bool(_US_LEAGUE_RE.search(f"{title} {subtitle} {categories}"))
+    for text in (title, subtitle):
+        matchup = parse_matchup(strip_live_marker(text)[0], allow_at=us_context) if text else None
+        if matchup is not None:
+            return matchup[0], matchup[1]
+    return None
+
+
 def _clean_league(value: str, *, sport: str) -> str:
     league, _ = strip_live_marker(value)
-    league = _PARENTHETICAL_RE.sub(" ", league)
+    league = _without_brackets(league)
     league = re.sub(r"^\s*(?:next\s+game|live)\s*:\s*", "", league, flags=re.I)
     league = clean_text(league.strip(" -–—:|,;•"), maximum=80)
     if fold(league) in {"", "sport", "sports", fold(sport.replace("_", " "))}:
@@ -622,10 +689,8 @@ def classify_guide_programme(
         if dated is not None and start - int(dated.timestamp()) > 2 * 86400:
             return None
 
-    sport = (
-        detect_sport(title, subtitle) or detect_sport(*categories)
-        or _metadata_sport(channel) or _channel_name_sport(channel)
-    )
+    named_sport = detect_sport(title, subtitle) or detect_sport(*categories)
+    sport = named_sport or _metadata_sport(channel) or _channel_name_sport(channel)
     sport_context = bool(sport) or channel.is_sports_channel
     if not sport_context:
         return None
@@ -661,7 +726,7 @@ def classify_guide_programme(
         display = f"{home} vs {away}"
     else:
         home = away = ""
-        display = clean_text(_PARENTHETICAL_RE.sub(" ", title), maximum=MAX_TEXT)
+        display = clean_text(_without_brackets(title), maximum=MAX_TEXT)
         league = ""
     if not display:
         return None
@@ -676,6 +741,7 @@ def classify_guide_programme(
         stop=stop,
         evidence=evidence,
         guide_confirmed=True,
+        sport_named=bool(named_sport),
     )
 
 
@@ -706,7 +772,7 @@ def classify_provider_event(
         if not _EVENT_WORD_RE.search(text) or not sport or _SHOW_NAMED_LIVE_RE.search(text):
             return None
         home = away = ""
-        display = clean_text(_PARENTHETICAL_RE.sub(" ", text), maximum=MAX_TEXT)
+        display = clean_text(_without_brackets(text), maximum=MAX_TEXT)
         league = ""
     else:
         home, away, context = matchup
@@ -730,6 +796,7 @@ def classify_provider_event(
         stop=stop,
         evidence="provider_schedule",
         guide_confirmed=False,
+        sport_named=bool(sport),
     )
 
 
@@ -757,12 +824,45 @@ def _same_event(first: Candidate, second: Candidate) -> bool:
     if first.has_teams != second.has_teams:
         return False
     if first.has_teams:
-        return (
-            _sides_match(first.home, second.home) and _sides_match(first.away, second.away)
-        ) or (
-            _sides_match(first.home, second.away) and _sides_match(first.away, second.home)
-        )
+        return same_teams((first.home, first.away), (second.home, second.away))
     return fold(first.title) == fold(second.title)
+
+
+def settle_sports(candidates: Iterable[Candidate]) -> list[Candidate]:
+    """Let other listings of the same two teams decide an unnamed sport.
+
+    "Oklahoma City vs Minnesota" names no sport, so only its channel suggests
+    one: football for a copy in a football category, tennis for a copy in a
+    tennis category.  Where a listing of the same teams at the same time does
+    name the sport, that one counts.  Listings at another time only take a
+    wrong suggestion away.  They don't give the sport, because this listing is
+    then usually a repeat, and Home shows every game whose sport is known.
+    """
+
+    candidates = list(candidates)
+    named: dict[str, list[Candidate]] = defaultdict(list)
+    for candidate in candidates:
+        if candidate.sport_named and candidate.has_teams:
+            for word in team_words(candidate.home, candidate.away):
+                named[word].append(candidate)
+    settled = []
+    for candidate in candidates:
+        if not candidate.sport_named and candidate.has_teams:
+            teams = (candidate.home, candidate.away)
+            same = {
+                id(other): other for word in team_words(*teams) for other in named.get(word, ())
+                if same_teams(teams, (other.home, other.away))
+            }.values()
+            now = {
+                other.sport for other in same
+                if _overlaps(candidate.start, candidate.stop, other.start, other.stop)
+            }
+            if len(now) == 1:
+                candidate = replace(candidate, sport=next(iter(now)))
+            elif same and candidate.sport not in (now or {other.sport for other in same}):
+                candidate = replace(candidate, sport=UNKNOWN_SPORT)
+        settled.append(candidate)
+    return settled
 
 
 def deduplicate(candidates: Iterable[Candidate]) -> list[_Cluster]:
@@ -780,10 +880,11 @@ def deduplicate(candidates: Iterable[Candidate]) -> list[_Cluster]:
 def _event_id(lead: Candidate, start: int) -> str:
     if lead.has_teams:
         identity = "|".join(sorted((_team_key(lead.home), _team_key(lead.away))))
+        when = datetime.fromtimestamp(start, timezone.utc).strftime("%Y-%m-%d")
     else:
-        identity = fold(lead.title)
-    day = datetime.fromtimestamp(start, timezone.utc).strftime("%Y-%m-%d")
-    digest = hashlib.sha256(f"{lead.sport}\0{identity}\0{day}".encode("utf-8"))
+        # "NBA Basketball" is another game two hours later.
+        identity, when = fold(lead.title), str(start)
+    digest = hashlib.sha256(f"{lead.sport}\0{identity}\0{when}".encode("utf-8"))
     return "ev_" + digest.hexdigest()[:20]
 
 
@@ -870,10 +971,10 @@ def build_feed(
 ) -> dict[str, Any]:
     window_start = int(generated_at) - int(past_seconds)
     window_end = int(generated_at) + int(future_seconds)
-    in_window = [
+    in_window = settle_sports(
         candidate for candidate in candidates
         if candidate.stop > window_start and candidate.start < window_end
-    ]
+    )
     events = [
         _event_payload(cluster, generated_at=int(generated_at))
         for cluster in deduplicate(in_window)
@@ -887,16 +988,15 @@ def build_feed(
         event["title"].casefold(),
         event["id"],
     ))
-    # Identical IDs can only come from two clusters that failed to merge
-    # (for example, different time slots for one game). Keep the first.
-    seen: set[str] = set()
-    unique = []
-    for event in events:
-        if event["id"] in seen:
-            continue
-        seen.add(event["id"])
-        unique.append(event)
-    unique = unique[:MAX_EVENTS]
+    # Two teams meet once a day.  Of their listings at different times the one
+    # with the best evidence and the most channels is the game; the others are
+    # repeats, or stand at a wrong time.
+    best: dict[str, dict[str, Any]] = {}
+    for event in sorted(events, key=lambda event: (
+        _EVIDENCE_RANK[event["liveEvidence"]], -len(event["channels"]), event["start"],
+    )):
+        best.setdefault(event["id"], event)
+    unique = [event for event in events if best[event["id"]] is event][:MAX_EVENTS]
     counts = {status: 0 for status in order}
     for event in unique:
         counts[event["status"]] += 1
@@ -1010,11 +1110,15 @@ __all__ = [
     "classify_provider_event",
     "deduplicate",
     "detect_sport",
+    "listed_teams",
     "may_be_sports_programme",
     "parse_matchup",
     "quality_label",
     "repeated_airings",
+    "same_teams",
+    "settle_sports",
     "strip_live_marker",
+    "team_words",
     "validate_feed",
     "write_feed",
 ]
