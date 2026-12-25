@@ -23,8 +23,8 @@ other sources list the same games at their real start.
 * A channel for which nothing is proven keeps a placeholder.  No guide is
   better than a wrong one.
 
-Only ``WATCHED_SOURCES`` are touched.  No other source had a single game that
-was listed hours before it was played.
+Only ``WATCHED_SOURCES`` are touched.  No other source listed a single game more
+than three hours before it was played.
 """
 from __future__ import annotations
 

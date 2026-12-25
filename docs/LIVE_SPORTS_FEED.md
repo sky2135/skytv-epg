@@ -52,8 +52,10 @@ fields; readers must then fall back to their own guide scan.
 ```
 
 * `id` is `ev_` plus 20 hex digits derived from the sport, the sorted team
-  names (or the title) and the UTC start date. It is stable across builds
-  and, when the guides name the teams the same way, across servers.
+  names and the UTC start date. It is stable across builds and, when the
+  guides name the teams the same way, across servers. Without two teams the
+  title and the exact start take their place, because "NBA Basketball" at
+  2:30 PM and at 5:00 PM are two games.
 * `sport` is one of `cricket`, `soccer`, `american_football`,
   `australian_football`, `basketball`, `baseball`, `ice_hockey`,
   `field_hockey`, `rugby`, `tennis`, `golf`, `motorsport`, `mma`, `boxing`,
@@ -99,6 +101,18 @@ no end time, a sport-specific default duration is used.
 Airings of the same game on different channels are merged when the sport is
 compatible, the times overlap and both sides match (allowing short forms such
 as `West Brom`/`West Bromwich Albion` and cricket codes such as `SA`/`ENG`).
+
+When the same two teams are listed at two times that don't overlap on one UTC
+day, only one of them is published: the one with the best evidence, then the
+one on the most channels, then the earliest. The other is a repeat or a
+listing at a wrong time.
+
+A listing like `Oklahoma City vs Minnesota` names no sport. Its channel then
+suggests one, which goes wrong when the same channel stands in a football and
+in a tennis category. So a listing of the same two teams at the same time that
+does name the sport decides. A listing at another time only turns a
+contradicting suggestion into `other`: it is usually a repeat, and Home shows
+every game whose sport is known.
 
 The feed contains only stream IDs, team/competition text and the channel names
 already published in the server metadata; it never contains URLs or
