@@ -252,6 +252,13 @@ jobs:
           Path('.build/resume-public').rename('public')
           PY
 
+      - name: Publish the small title files that change only with their titles
+        # Optional feed: without it the app reads the ordinary list files, which are published either way.
+        run: |
+          python scripts/library_files.py publish --app-dir public/skytvplayer \
+            --previous-app-dir .build/resume-last-good/files/skytvplayer \
+            || { echo '::warning::The small title files were not published.'; rm -rf public/skytvplayer/library; }
+
       - name: Restore English subtitle links
         continue-on-error: true
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
