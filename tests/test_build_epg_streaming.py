@@ -3446,6 +3446,9 @@ class SyntheticGuideTests(unittest.TestCase):
             ),
             "BBC America",
         )
+        for title in ("Channel No Longer Available", "The Schedule Is Not Available",
+                      "TV guide is not available", "No Data"):
+            self.assertEqual(runner.output_programme_title(title, "USA - BBC AMERICA HD"), "BBC America")
         self.assertEqual(
             runner.output_programme_title("Real Programme", "Fallback Channel"),
             "Real Programme",

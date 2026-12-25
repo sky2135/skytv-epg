@@ -53,6 +53,23 @@ CNBC, Fashion TV, Love Nature or Baby TV don't, and are left out. Some brands
 have an edition of their own in a few countries. There the plain name means
 that edition: `CNN` in Turkey, `Euronews` in Albania, `Sky News` in Australia.
 
+## Free streaming channels
+
+Many American channels in a provider's list come from Plex, Tubi, Peacock or
+DistroTV: `US Real Crime`, `US (TB) Lone Star`. The guide source files them
+under the service that shows them, `plex.tv.Real.Crime.plex`, and not under a
+country. Such a listing is used for the channel of that whole name in the United
+States when America's own lists don't have it.
+
+This was measured, too: on 25 December 2026 nearly all channels that stand both
+in Plex's list and in Peacock's or America's showed the same programmes at the
+same minute. The same names in Britain's Rakuten list did so in only half the
+cases, so a channel of another country takes none of them.
+
+The words in front of a name count here. `US Music Choice: Smooth Jazz` is a
+channel of Music Choice, and `24/7: Dr Phil` the provider's own loop. Neither is
+Plex's channel of that name. A note in brackets, `(TB)`, only tells the service.
+
 ## A guide of another country
 
 An automatic guide from another country is mostly the wrong one: `AL: Cartoon
