@@ -23,6 +23,7 @@ import requests
 
 import build_vod_catalogs as vod
 import folder_networks
+import vod_copies
 from vod_official_aliases import exact_display_key
 from vod_tmdb import (TmdbClient, _date as tmdb_date, _effective_title_and_year, _enrichment_identity,
                       _provider_query_constraints, _title_and_year, earlier_release, poster_identity,
@@ -330,7 +331,7 @@ class _PrefetchedMetadata:
         self.resolution_queue = resolution_queue
         self.identified_shows = identified_shows
         self.show_ids = show_ids or {}
-        self.settled = settled or {}  # What a show's folder proves, by content ID.
+        self.settled = settled or {}  # What the lists themselves prove, by content ID.
 
     def enrichment_priority(self, _item, _kind):
         return 0
@@ -341,23 +342,35 @@ class _PrefetchedMetadata:
         return dict(settled or self.results[_metadata_result_key(item, kind, self.resolution_queue)])
 
 
-def _settle_by_folder(groups, results, show_keys) -> dict[str, dict[str, Any]]:
-    """Shows whose folder names their network (see folder_networks)."""
-    shows = []
+def _names(groups, kind, keys):
+    """(content ID, folder, title, name and year as looked up) of what no correction decides."""
     for group in groups:
-        if group["kind"] != "series":
+        if group["kind"] != kind:
             continue
+        corrections = group["prepared"].get("corrections") or {}
         for base in group["prepared"]["normalized"]:
-            content_id = f"{group['serverId']}:series:{base['id']}"
-            if content_id not in show_keys or (group["prepared"].get("corrections") or {}).get(base["id"]):
+            content_id = f"{group['serverId']}:{kind}:{base['id']}"
+            if content_id not in keys or corrections.get(base["id"]):
                 continue
-            _key, _identifier, title, year = _enrichment_identity(base, "series")
-            title, year = _effective_title_and_year(base, "series", title, year)
-            folder = base.get("category") or {}
-            shows.append(folder_networks.Show(
-                content_id, f"{group['serverId']}:{folder.get('id')}", base["title"],
-                exact_display_key(title), year, results[show_keys[content_id]]))
-    return folder_networks.settle(shows)
+            _key, _identifier, title, year = _enrichment_identity(base, kind)
+            title, year = _effective_title_and_year(base, kind, title, year)
+            folder = f"{group['serverId']}:{(base.get('category') or {}).get('id')}"
+            yield content_id, folder, base, exact_display_key(title), year
+
+
+def _settle_by_folder(groups, results, keys) -> dict[str, dict[str, Any]]:
+    """Shows whose folder names their network (see folder_networks)."""
+    return folder_networks.settle([
+        folder_networks.Show(content_id, folder, base["title"], name, year, results[keys[content_id]])
+        for content_id, folder, base, name, year in _names(groups, "series", keys)])
+
+
+def _settle_copies(groups, results, keys, settled, kind) -> dict[str, dict[str, Any]]:
+    """Titles which another copy in the lists identifies (see vod_copies)."""
+    return vod_copies.settle(
+        vod_copies.Title(content_id, folder, name, year, poster_identity(base),
+                         settled.get(content_id) or results[keys[content_id]])
+        for content_id, folder, base, name, year in _names(groups, kind, keys))
 
 
 def _prefetch_metadata(groups, client, workers, evidence, resolution_queue,
@@ -368,7 +381,7 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue,
     factory = client_factory or TmdbClient
     session_factory = session_factory or _PacedTmdbSession
     owners, jobs = {}, [[] for _ in groups]
-    seen, show_keys = set(), {}
+    seen, keys = {}, {}
     record_count = 0
     for position, group in enumerate(groups):
         prepared, kind = group["prepared"], group["kind"]
@@ -376,12 +389,11 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue,
             item = _matching_item(base, prepared["raw_rows"].get(base["id"], {}), kind, evidence)
             key = _metadata_result_key(item, kind, resolution_queue)
             record_count += 1
-            if kind == "series":
-                show_keys[item["contentId"]] = key
             owner = owners.setdefault(key[0], position)
             if key not in seen:
-                seen.add(key)
+                seen[key] = key
                 jobs[owner].append((key, item, kind))
+            keys[item["contentId"]] = seen[key]
     available = max(0, client.max_requests - client.stats.get("requests", 0))
     quota, remainder = divmod(available, len(groups)) if groups else (0, 0)
     pacer = _TmdbPacer()
@@ -448,16 +460,20 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue,
     client.stats.update(parallelWorkers=workers, parallelGroups=len(groups),
         parallelUniqueIdentities=len(results), parallelResultReuse=record_count - len(results),
         parallelUnusedRequests=max(0, client.max_requests - client.stats.get("requests", 0)))
-    settled = _settle_by_folder(groups, results, show_keys)
-    replaced = sum(results[show_keys[content_id]].get("matchStatus", "").startswith("matched_") for content_id in settled)
+    settled = _settle_by_folder(groups, results, keys)
+    replaced = sum(results[keys[content_id]].get("matchStatus", "").startswith("matched_") for content_id in settled)
     print(f"series: the folder's network settled {len(settled):,} shows, {replaced:,} of them from a namesake.")
+    for kind in ("movie", "series"):
+        copies = _settle_copies(groups, results, keys, settled, kind)
+        settled.update(copies)
+        print(f"{kind}: {len(copies):,} titles took the details of an identified copy.")
     shows = [(item["title"], settled.get(item["contentId"]) or results[key])
              for work in ranked for key, item, kind, _priority in work if kind == "series"]
     return _PrefetchedMetadata(results, resolution_queue, [
         (title, metadata["originalLanguage"], metadata.get("releaseDate")) for title, metadata in shows
         if metadata.get("matchStatus", "").startswith("matched_") and metadata.get("originalLanguage")],
-        {content_id: metadata.get("tmdbId") for content_id, key in show_keys.items()
-         if (metadata := settled.get(content_id) or results[key]).get("matchStatus", "").startswith("matched_")},
+        {content_id: metadata.get("tmdbId") for content_id, key in keys.items() if ":series:" in content_id
+         and (metadata := settled.get(content_id) or results[key]).get("matchStatus", "").startswith("matched_")},
         settled)
 
 
