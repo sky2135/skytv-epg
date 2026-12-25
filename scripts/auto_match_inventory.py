@@ -4497,6 +4497,7 @@ def auto_match_and_spool(
                 resolved_source_ids=result.resolved_source_ids,
                 stats=result.stats,
                 requested_id_aliases=result.requested_id_aliases,
+                repeated_listings=result.repeated_listings,
             )
     except AutoMatchError:
         spool_path.unlink(missing_ok=True)

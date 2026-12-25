@@ -5436,7 +5436,8 @@ def drop_doubled_programmes(
 
 
 def drop_borrowed_listings(
-    rows: Sequence[MappingRow], connection: sqlite3.Connection, *, now_epoch: int,
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
+    repeated: Mapping[str, Sequence[Sequence[str]]], now_epoch: int,
 ) -> dict[str, Any]:
     """Take the programmes off listings that show another channel's, see ``borrowed_listings``.
 
@@ -5445,14 +5446,17 @@ def drop_borrowed_listings(
     reviewers' choices too: they chose the right name, but it carries the wrong
     programmes.
     """
+    if not repeated:
+        return {"feeds": {}, "programmesOf": {}, "placeholderRows": 0}
     listings: dict[str, list[tuple[Any, ...]]] = defaultdict(list)
     for channel, *programme in connection.execute(
-        "SELECT channel_key, start_epoch, stop_epoch, title, description FROM programmes "
+        "SELECT channel_key, start_epoch, stop_epoch, title FROM programmes "
         "WHERE source_key='epgshare01' AND stop_epoch>? ORDER BY channel_key, start_epoch, stop_epoch, title",
         (now_epoch,),
     ):
         listings[channel].append(tuple(programme))
-    found = borrowed_listings.borrowed(listings)
+    found = {channel: owner for runs in repeated.values()
+             for channel, owner in borrowed_listings.borrowed(runs, listings).items()}
     connection.executemany(
         "DELETE FROM programmes WHERE source_key='epgshare01' AND channel_key=?", ((channel,) for channel in found))
     connection.commit()
@@ -8291,6 +8295,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 }
             )
         spool_manifest: Mapping[str, str] = {}
+        repeated_listings: Mapping[str, Sequence[Sequence[str]]] = {}
         if args.epgshare_spool_file:
             print(
                 "Validating and reusing the one-pass ALL_SOURCES1 selection spool "
@@ -8314,6 +8319,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             connection = verified_spool.connection
             spool_manifest = verified_spool.manifest
             spool_stats = verified_spool.stats
+            repeated_listings = verified_spool.repeated_listings
             rows = apply_verified_epgshare_aliases(rows, verified_spool.requested_id_aliases)
             source_details["selectionSpoolRequestedIdAliasCount"] = len(verified_spool.requested_id_aliases)
             source_details["runtimeCanonicalizedMappingRows"] = sum(bool(row.runtime_epg_id) for row in rows)
@@ -8381,7 +8387,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         source_clocks = apply_source_clock_corrections(rows, connection)
         source_provenance["sourceClocks"] = source_clocks
         print("Checked guide source clocks: " + json_compact(source_clocks), flush=True)
-        borrowed = drop_borrowed_listings(rows, connection, now_epoch=generated_at)
+        borrowed = drop_borrowed_listings(
+            rows, connection, repeated=repeated_listings, now_epoch=generated_at)
         source_provenance["borrowedListings"] = borrowed
         print("Dropped listings with another channel's programmes: " + json_compact(borrowed), flush=True)
         rows, reviewed_connections = apply_reviewed_guide_connections(
