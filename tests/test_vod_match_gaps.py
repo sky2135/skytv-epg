@@ -42,8 +42,8 @@ class TrailingProviderTagTests(unittest.TestCase):
 
     def test_tags_without_a_wrapped_year_or_unknown_words_are_kept(self):
         for title in ("Napad POLSKI", "Napad 2024 POLSKI", "Polski (2024)", "Bad Boys II (2003)Part 2",
-                      "Film (2024) English Vinglish", "Film (2024) POLSKI Story", "Adiyae! (2023)'",
-                      "Film (2024) AI", "Film (2024) (D)", "The Equalizer 3 HQ1080 (2023)", "(2024) POLSKI"):
+                      "Film (2024) English Vinglish", "Film (2024) POLSKI Story", "Adiyae! (2023) \u00a7",
+                      "(2024) POLSKI"):
             with self.subTest(title=title):
                 self.assertEqual(clean(title), title)
 
@@ -60,6 +60,60 @@ class TrailingProviderTagTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             client = tmdb.TmdbClient(Path(directory), token="key", session=FakeSession(FakeResponse(loose)))
             self.assertEqual(client.enrich({**item, "tmdbId": "101"}, "movie")["matchStatus"], "no_match")
+
+
+class MarksAroundYearTests(unittest.TestCase):
+    def test_a_year_among_other_marks_of_the_copy_is_read(self):
+        cases = {
+            "Leo (2023)'": "Leo (2023)", "Dasara (2023)\"": "Dasara (2023)", "Bimbisara (2022)`": "Bimbisara (2022)",
+            "Haami 2 (2022) '": "Haami 2 (2022)", "Friendship (2025) (Hindi)`": "Friendship (2025)",
+            "Park (2024 ) (Tamil)": "Park (2024)", "Turbo (2024) ( TELUGU)": "Turbo (2024)",
+            "Vettai (2012) (Tamil": "Vettai (2012)", "Locker (2023) Tamil)": "Locker (2023)",
+            "Ayngaran 2022),": "Ayngaran (2022)", "Underworld Endless War - (2011": "Underworld Endless War (2011)",
+            "Crime Patrol {2026}": "Crime Patrol (2026)", "Pawo (2016) {GER]": "Pawo (2016)",
+            "Fear(2025)(HD)(Malayalam)(Kanada)": "Fear (2025)", "Shastri (2024)(Bangali)": "Shastri (2024)",
+            "Lokah Chapter 1: Chandra (2025)(Hindii)(HD)": "Lokah Chapter 1: Chandra (2025)",
+            "Fast X (2023)[Tam, Tel, Hin, Eng)": "Fast X (2023)", "Fire (2025) (Tamil 5.1)": "Fire (2025)",
+            "Premada Oorali (2026) | Kannada": "Premada Oorali (2026)", "Bol (2011) [PAK]": "Bol (2011)",
+            "The Russian Deception (2024) (Eng-Sub)": "The Russian Deception (2024)",
+            "Rango (2011)(D)": "Rango (2011)", "Wasp (2025) Lektor (AI)": "Wasp (2025)",
+            "Come True (2020) (AMAZON , APPLE TV )": "Come True (2020)", "Mayan.2024.PreDVD": "Mayan.2024.PreDVD",
+            "Loha-(1990) (1990)": "Loha (1990)", "Mili-1975 (1975)": "Mili (1975)",
+            "Zero -2018": "Zero - 2018", "Rangmanch -2018": "Rangmanch - 2018",
+            "Daadi Ki Shaadi - 2026 | Hindi | TS": "Daadi Ki Shaadi - 2026", "1920 - 2008 | Hindi": "1920 - 2008",
+            "Bitter Coffee (2024) (Ac\u0131 Kahve) (Turkish)": "Bitter Coffee (2024)",
+            "Blue Hair (2023) (Neela Mudi) (Malayalam)": "Blue Hair (2023)",
+            "Baghead [HEVC] (2024)": "Baghead (2024)", "Crossing (LQ) (2023)": "Crossing (2023)",
+            "Eternity (HDAM) (2025)": "Eternity (2025)", "The Creator HQ1080 (2023)": "The Creator (2023)",
+            "Reagan FHD (2024)": "Reagan (2024)", "Chamak (Bangla) (2023)": "Chamak (2023)",
+            "(2023) Laylat al-Eid": "Laylat al-Eid (2023)", "DNA - 2023 | Malayalam": "DNA - 2023",
+            "The Dumpster Battle (2024)[Hin-Eng-Jap]": "The Dumpster Battle (2024)", "Section 31 (2025)n": "Section 31 (2025)",
+            "Crazy Rich, Incredibly Broke (2026) [ARB+ENG]": "Crazy Rich, Incredibly Broke (2026)",
+            "WYMIANA (2024) 18+": "WYMIANA (2024)", "Flow (2024) Bez Dialog\u00f3w": "Flow (2024)",
+        }
+        for original, expected in cases.items():
+            with self.subTest(original=original):
+                self.assertEqual(clean(original), expected)
+                self.assertFalse(needs_proof(original))
+
+    def test_parts_of_an_event_never_take_the_identity_of_the_whole(self):
+        for title in ("UFC 316: Dvalishvili vs. O'Malley 2 (2025) (Prelims)", "UFC 333: Volkanovski vs. Evloev (2026) (Main Card)",
+                      "UFC Fight Night 248: Yan vs. Figueiredo (2024) (PPV)", "UFC Fight Night 255 (2025) Prelims",
+                      "UFC 300 (2024) (Prelims) (English)", "Royal Rumble (2024) RAW",
+                      "Nos meilleures ann\u00e9es (2003) P2", "City Singler (2017) 2", "Gala (2024) (Part 2)",
+                      "The Freelancer (2023 Ep 5-7)", "WWE Night of Champions (2025) (Countdown Show)",
+                      "FAME MMA 21 (18.05.2024)", "FIFA World Cup 2022 Day 04 Group D"):
+            with self.subTest(title=title):
+                self.assertEqual(clean(title), title)
+
+    def test_a_year_that_is_the_title_or_is_read_already_is_left_alone(self):
+        for title in ("FR - 1923", "Morbius - (2022)", "Re:ZERO -Starting Life in Another World- (2016)",
+                      "Blade Runner -2049", "MASHLE- (2023)", "MILF Manor (US) (2023)", "Wonder Park (TV) (2007)",
+                      "2012 (2009)", "Aliens 2042 (2023)"):
+            with self.subTest(title=title):
+                self.assertEqual(tmdb._title_and_year({"title": title}, cleanup=True, movie_query=True)[1],
+                                 tmdb._title_and_year({"title": title})[1])
+                self.assertIn(clean(title), (title, title.removeprefix("FR - ")))
 
 
 class RepeatedYearTests(unittest.TestCase):

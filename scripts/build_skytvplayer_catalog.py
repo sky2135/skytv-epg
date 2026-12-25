@@ -22,8 +22,10 @@ from urllib.parse import urlsplit
 import requests
 
 import build_vod_catalogs as vod
-from vod_tmdb import (TmdbClient, _date as tmdb_date, _enrichment_identity, _provider_query_constraints,
-                      _title_and_year, earlier_release, poster_identity,
+import folder_networks
+from vod_official_aliases import exact_display_key
+from vod_tmdb import (TmdbClient, _date as tmdb_date, _effective_title_and_year, _enrichment_identity,
+                      _provider_query_constraints, _title_and_year, earlier_release, poster_identity,
                       unmatched_passthrough_fingerprint)
 from vod_series import enrich_series
 from vod_series_language import classify_series_language
@@ -323,18 +325,39 @@ class _PacedTmdbSession(requests.Session):
 
 
 class _PrefetchedMetadata:
-    def __init__(self, results, resolution_queue, identified_shows=(), show_ids=None):
+    def __init__(self, results, resolution_queue, identified_shows=(), show_ids=None, settled=None):
         self.results = results
         self.resolution_queue = resolution_queue
         self.identified_shows = identified_shows
         self.show_ids = show_ids or {}
+        self.settled = settled or {}  # What a show's folder proves, by content ID.
 
     def enrichment_priority(self, _item, _kind):
         return 0
 
     def enrich(self, item, kind):
+        settled = self.settled.get(item["contentId"])
         # Missing work is an implementation error, never an unbudgeted request.
-        return dict(self.results[_metadata_result_key(item, kind, self.resolution_queue)])
+        return dict(settled or self.results[_metadata_result_key(item, kind, self.resolution_queue)])
+
+
+def _settle_by_folder(groups, results, show_keys) -> dict[str, dict[str, Any]]:
+    """Shows whose folder names their network (see folder_networks)."""
+    shows = []
+    for group in groups:
+        if group["kind"] != "series":
+            continue
+        for base in group["prepared"]["normalized"]:
+            content_id = f"{group['serverId']}:series:{base['id']}"
+            if content_id not in show_keys or (group["prepared"].get("corrections") or {}).get(base["id"]):
+                continue
+            _key, _identifier, title, year = _enrichment_identity(base, "series")
+            title, year = _effective_title_and_year(base, "series", title, year)
+            folder = base.get("category") or {}
+            shows.append(folder_networks.Show(
+                content_id, f"{group['serverId']}:{folder.get('id')}", base["title"],
+                exact_display_key(title), year, results[show_keys[content_id]]))
+    return folder_networks.settle(shows)
 
 
 def _prefetch_metadata(groups, client, workers, evidence, resolution_queue,
@@ -425,12 +448,17 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue,
     client.stats.update(parallelWorkers=workers, parallelGroups=len(groups),
         parallelUniqueIdentities=len(results), parallelResultReuse=record_count - len(results),
         parallelUnusedRequests=max(0, client.max_requests - client.stats.get("requests", 0)))
-    shows = [(item["title"], results[key]) for work in ranked for key, item, kind, _priority in work if kind == "series"]
+    settled = _settle_by_folder(groups, results, show_keys)
+    replaced = sum(results[show_keys[content_id]].get("matchStatus", "").startswith("matched_") for content_id in settled)
+    print(f"series: the folder's network settled {len(settled):,} shows, {replaced:,} of them from a namesake.")
+    shows = [(item["title"], settled.get(item["contentId"]) or results[key])
+             for work in ranked for key, item, kind, _priority in work if kind == "series"]
     return _PrefetchedMetadata(results, resolution_queue, [
         (title, metadata["originalLanguage"], metadata.get("releaseDate")) for title, metadata in shows
         if metadata.get("matchStatus", "").startswith("matched_") and metadata.get("originalLanguage")],
-        {content_id: results[key].get("tmdbId") for content_id, key in show_keys.items()
-         if results[key].get("matchStatus", "").startswith("matched_")})
+        {content_id: metadata.get("tmdbId") for content_id, key in show_keys.items()
+         if (metadata := settled.get(content_id) or results[key]).get("matchStatus", "").startswith("matched_")},
+        settled)
 
 
 def make_items(server_id: str, kind: str, source: Mapping[str, Any],
@@ -653,11 +681,12 @@ def apply_provider_languages(pending, category_names, movie: bool,
     for item, sources, verified, known in pending:
         if movie and known:
             continue  # A language word in the category or a provider field already decided.
-        evidence = profile.resolve(item.get("title"), (item.get("category") or {}).get("name"))
+        folder = (item.get("category") or {}).get("name")
+        evidence = profile.resolve(item.get("title"), folder)
         if movie:
             item.update(_movie_language_fallback(item, sources, verified, evidence))
         else:
-            item.update(_series_language(item, sources, evidence, verified))
+            item.update(_series_language(item, sources, evidence or profile.show_folder(folder), verified))
     if not movie:
         _settle_english_originals(pending, identified_shows)
     return profile

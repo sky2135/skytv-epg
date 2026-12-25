@@ -21,6 +21,12 @@ names so the two never disagree.
   Urdu only for titles whose own language nobody knows: Turkish shows and
   Punjabi films are common there and keep theirs.
 
+Shows need one more step, because ``normalize_languages`` reads folder names
+for movies only: ``SUN TAMIL`` or ``Hotstar Series - Malayalam`` names the
+language of its shows (``CategoryLanguageResolver.named``), and a channel's
+folder without such a word (``STAR JALSHA``) has the language nearly all of its
+identified shows were made in, for the ones nobody could identify.
+
 A two-letter tag can be a language code or a country code. A tag that is only
 ever a language (``EN``) shows the provider writes languages, and then ``AR``
 means Arabic. A provider whose tags are only countries (``MX``, ``CO``, ``CL``)
@@ -43,8 +49,10 @@ from typing import Iterable
 
 try:
     from .build_vod_catalogs import LANGUAGE_CODES, LANGUAGE_NAMES
+    from .vod_series_language import language_word
 except ImportError:  # pragma: no cover - script execution path
     from build_vod_catalogs import LANGUAGE_CODES, LANGUAGE_NAMES
+    from vod_series_language import language_word
 
 SUPPORTED = frozenset(LANGUAGE_CODES - {"und", "mul"})
 
@@ -118,6 +126,7 @@ _DUB_TAGS = {"vf", "vff", "vfq", "dub", "dubbed"}
 _DUB_WORDS = re.compile(
     r"(?<![a-z])(?:dub|dubs|dubbed|dubbing|doblad[oa]s?|doblaje|dublaj|dublado|dublat|"
     r"synchro|synchronisiert|lektor|vf|vff|doublage|doublé)(?![a-z])|مدبلج", re.I)
+_SEVERAL_WORDS = re.compile(r"\b(?:multi|dual|all languages?)")
 _SUB_WORDS = re.compile(
     r"(?<![a-z])(?:sub|subs|subbed|subtitles?|subtitled|subtitulad[oa]s?|multisub|multi-sub|"
     r"napisy|vost|vostfr|vose|legendad[oa]s?|altyaz[ıi]l[ıi]|untertitel|ondertiteld|"
@@ -356,6 +365,25 @@ class CategoryLanguageResolver:
             self._cache[category_name] = result
         return result
 
+    def named(self, name: str | None) -> CategoryLanguage | None:
+        """The one language a folder names in words: "SUN TAMIL", "Zee5 Series - Hindi".
+
+        "ENGLISH | NETFLIX" says nothing: those folders hold the originals of
+        every country. Neither does a folder of several languages ("Hindi /
+        Gujrati"), or one whose tag names another ("SOMALIA TURKISH SERIES [SO]").
+        """
+        folded = _fold(name or "")
+        code = _language_word(folded)
+        if (code is None or code == "en" or code not in SUPPORTED or _pakistani(name) is not None
+                or _SEVERAL_WORDS.search(folded)
+                or any(language_word(word) not in (None, code) for word in re.findall(r"[^\W\d_]{4,}", folded))):
+            return None
+        for token, _where in _tokens(name):
+            is_tag, tagged, _implied = self._tag_code(token)
+            if is_tag and tagged and tagged != code:
+                return None
+        return CategoryLanguage((code,), _mode(folded, None), "word")
+
     def _resolve(self, name: str) -> CategoryLanguage | None:
         folded = _fold(name)
         pakistani = _pakistani(name)
@@ -437,6 +465,7 @@ class ProviderLanguageProfile:
     MIN_LEARNED_ITEMS = 30
     DOMINANT_SHARE = 0.8
     LEARNED_SHARE = 0.7
+    MIN_FOLDER_SHOWS = 10
 
     def __init__(self, category_names: Iterable[str] = (),
                  observations: Iterable[tuple[str, str | None, str | None]] = ()):
@@ -448,7 +477,10 @@ class ProviderLanguageProfile:
         coded = 0
         by_category: dict[str, Counter[str]] = {}
         by_original: dict[str, Counter[str]] = {}
+        self.folder_originals: dict[str, Counter[str]] = {}
         for title, category, original in observations:
+            if original in SUPPORTED:
+                self.folder_originals.setdefault(category or "", Counter())[original] += 1
             token = self._prefix(title)
             if token is None:
                 continue
@@ -524,6 +556,18 @@ class ProviderLanguageProfile:
             folded = _fold(category_name or "")
             return CategoryLanguage((code,), _mode(folded, None), "title_tag")
         return self.categories.resolve(category_name)
+
+    def show_folder(self, category_name: str | None) -> CategoryLanguage | None:
+        """What a folder of shows says when neither a tag nor the title does."""
+        named = self.categories.named(category_name)
+        if named is not None or self.uses_title_codes:
+            return named
+        originals = self.folder_originals.get(category_name or "", Counter())
+        code, seen = originals.most_common(1)[0] if originals else (None, 0)
+        if (category_name and code != "en" and originals.total() >= self.MIN_FOLDER_SHOWS
+                and seen >= self.DOMINANT_SHARE * originals.total()):
+            return CategoryLanguage((code,), "fallback", "learned")
+        return None
 
     def unresolved(self) -> dict[str, list]:
         """Codes and category names the first stage could not place."""
