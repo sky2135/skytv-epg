@@ -65,6 +65,7 @@ if __package__:
     from . import doubled_programmes
     from . import guide_lengthening
     from . import guide_repair
+    from . import kept_listings
     from . import listing_clocks
     from . import provider_guide_owner
     from . import same_programmes
@@ -99,6 +100,7 @@ else:
     import doubled_programmes
     import guide_lengthening
     import guide_repair
+    import kept_listings
     import listing_clocks
     import provider_guide_owner
     import same_programmes
@@ -4650,26 +4652,47 @@ def usable_epgshare_schedule_ids(
             and item["first"] <= now_epoch + 6 * 3600 and item["last"] >= now_epoch + 6 * 3600}
 
 
+def watched_source_channels(connection: sqlite3.Connection) -> set[str]:
+    """The EPGShare channels whose source ``source_clock`` corrects."""
+    return {channel for (channel,) in connection.execute(
+        "SELECT DISTINCT channel_key FROM programmes WHERE source_key='epgshare01'"
+    ) if source_clock.source_of(channel) in source_clock.WATCHED_SOURCES}
+
+
 def apply_source_clock_corrections(
-    rows: Sequence[MappingRow], connection: sqlite3.Connection,
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
+    kept: Mapping[str, Sequence[kept_listings.Programme]] | None = None, now_epoch: int = 0,
 ) -> dict[str, Any]:
     """Correct EPGShare sources that publish their schedule at the wrong time.
 
     Runs before anything looks at programme times.  ``source_clock`` moves the
-    channels whose right time the games prove.  The schedules of the source's
-    other channels are dropped, and those channels keep a placeholder.
+    channels whose right time the games prove, and drops the schedules of the
+    source's other channels.  ``kept`` are the corrected listings of the build
+    before.  They fill the time until a new listing begins.  A channel that has
+    no schedule after that gets a placeholder.
     """
 
+    channels = watched_source_channels(connection)
+    channels.update(
+        row.schedule_channel_key for row in rows
+        if row.runtime_eligible and row.source_key == "epgshare01"
+        and source_clock.source_of(row.schedule_channel_key) in source_clock.WATCHED_SOURCES
+    )
     sources, unproven = source_clock.correct_sources(connection)
+    bridged = kept_listings.bridge(connection, kept or {}, channels, now=now_epoch)
     placeholders = 0
     for row in rows:
         if (
             row.runtime_eligible and row.source_key == "epgshare01"
             and row.schedule_channel_key in unproven
+            and row.schedule_channel_key not in bridged
         ):
             row.runtime_synthetic_reason = SOURCE_CLOCK_RUNTIME_REASON
             placeholders += 1
-    return {"sources": sources, "placeholderRows": placeholders}
+    return {
+        "sources": sources, "placeholderRows": placeholders,
+        "bridgedChannels": len(bridged), "bridgedProgrammes": sum(bridged.values()),
+    }
 
 
 _REUSE_MARKET_RE = re.compile(
@@ -8167,6 +8190,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "channel has carried its name. A missing file leaves that open."
         ),
     )
+    parser.add_argument(
+        "--kept-listings",
+        type=Path,
+        help=(
+            "The last published EPG/kept_listings.json.gz: what beIN's channels "
+            "show until a renewed listing begins. A missing file leaves that open."
+        ),
+    )
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--all-source-url", default=DEFAULT_ALL_SOURCE_URL)
     source.add_argument("--all-source-file", type=Path)
@@ -8680,7 +8711,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             late_parts = correct_late_parts(connection)
             source_provenance["lateListings"] = late_parts
             print("Checked guide listings for channels that are a day late: " + json_compact(late_parts), flush=True)
-        source_clocks = apply_source_clock_corrections(rows, connection)
+        source_clocks = apply_source_clock_corrections(
+            rows, connection, kept=kept_listings.read(args.kept_listings), now_epoch=generated_at)
+        kept_listings_file = kept_listings.listing_bytes(
+            connection, watched_source_channels(connection), now=generated_at)
         source_provenance["sourceClocks"] = source_clocks
         print("Checked guide source clocks: " + json_compact(source_clocks), flush=True)
         borrowed = drop_borrowed_listings(
@@ -9002,6 +9036,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             (staging_public / "EPG" / event_name_history.FILE_NAME).write_bytes(
                 event_name_history.history_bytes(event_names)
             )
+        (staging_public / "EPG" / kept_listings.FILE_NAME).write_bytes(kept_listings_file)
         write_json(
             staging_public / "epg" / "index.json",
             {
