@@ -13,6 +13,7 @@ exactly as it is, and these files are published beside it.
   title touches one file and all others keep their name;
 * one manifest for each server and kind, in the form of the ordinary manifest.
   Its ``catalogueSha256`` names the ordinary manifest that it was made from.
+  Its ``topRated`` says what the list "Top rated" begins with (see ``top_rated``).
 
 ``skytvplayer/index.json`` names them in ``library`` of each server. The files
 of the publish before stay, named in ``library.previous``, for a device that is
@@ -58,6 +59,7 @@ FIELDS = {
                         "originalPlatforms", "availableEpisodeCount", "seasonCount"),
 }
 MAX_OVERVIEW = 2048  # The Android app keeps no more of a description.
+MIDDLE_RATING, MIDDLE_VOTES = 6.0, 100  # What "Top rated" thinks of a title before it hears how people rated it.
 
 
 class LibraryError(ValueError):
@@ -70,6 +72,30 @@ def saved_facts(item: dict, kind: str) -> dict:
     if isinstance(facts.get("overview"), str):
         facts["overview"] = facts["overview"][:MAX_OVERVIEW]
     return facts
+
+
+def top_rated(items: list[dict]) -> str:
+    """The TMDB numbers of the titles that lead the list "Top rated", best first: ``873:278;872:9,3;...``.
+
+    A rating says little while few people gave one, and by the rating alone a film that twelve people gave a 10 stands
+    before all others. So every title starts with 100 votes for 6.0 and its own votes move it from there. 873 is 8.73 on
+    that scale. The numbers behind it are in their order, each as the step from the one before it (9 and 12 above).
+
+    Titles rated below 6.0 are left out. They follow by their own rating, and those without one come last. The numbers
+    travel in the manifest, not in the title files: they change every day, and a changed file is fetched again.
+    """
+    votes: dict[int, tuple[int, float]] = {}
+    for item in items:
+        count, rating = item.get("voteCount"), item.get("rating")
+        if item.get("tmdbId") and count and rating and rating >= MIDDLE_RATING:
+            number = int(item["tmdbId"])
+            votes[number] = max(votes.get(number, (0, 0.0)), (count, rating))
+    places: dict[int, list[int]] = {}
+    for number, (count, rating) in sorted(votes.items()):
+        place = round(100 * (count * rating + MIDDLE_VOTES * MIDDLE_RATING) / (count + MIDDLE_VOTES))
+        places.setdefault(place, []).append(number)
+    return ";".join(f"{place}:" + ",".join(str(number - before) for before, number in zip([0, *numbers], numbers))
+                    for place, numbers in sorted(places.items(), reverse=True))
 
 
 def _digest(value: str) -> str:
@@ -120,7 +146,8 @@ def _write(directory: Path, server_id: str, kind: str, manifest: dict, catalogue
     return catalog.write_artifact(directory, f"{server_id}_{kind}_manifest", {
         "schemaVersion": SCHEMA_VERSION, "serverId": server_id, "dataset": f"vod-{kind}",
         "generatedAt": manifest["generatedAt"], "catalogueSha256": catalogue_sha,
-        "totalRecords": len(facts), "categories": manifest["categories"], "shards": shards}, count=len(shards))
+        "totalRecords": len(facts), "categories": manifest["categories"], "topRated": top_rated(items),
+        "shards": shards}, count=len(shards))
 
 
 def _files(directory: Path, library: dict) -> dict[str, dict]:
@@ -266,10 +293,13 @@ def _compare(app_dir: Path, directory: Path, server: dict, kind: str, provider: 
                    ("serverId", "dataset", "generatedAt", "totalRecords", "categories"))
             or not len(library["shards"]) == server["library"][kind]["recordCount"] <= MAX_MANIFEST_FILES):
         raise LibraryError("A library manifest does not match its catalogue.")
+    titles = _titles(app_dir, manifest)
+    if not published and library.get("topRated") != top_rated(titles):
+        raise LibraryError("The order of the best rated titles does not match the catalogue.")
 
     def print_of(item):
         return item["contentId"] if published else _digest(json.dumps(item, sort_keys=True))
-    wanted = {item["contentId"]: print_of(saved_facts(item, kind)) for item in _titles(app_dir, manifest)}
+    wanted = {item["contentId"]: print_of(saved_facts(item, kind)) for item in titles}
     for reference in library["shards"]:
         shard = catalog.read_artifact(directory, reference)
         items = shard["items"]
