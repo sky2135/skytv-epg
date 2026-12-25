@@ -480,6 +480,23 @@ class ProviderEventGuideTests(unittest.TestCase):
         self.assertEqual(result.timing_status, "unscheduled")
         self.assertIsNone(result.start_epoch)
 
+    def test_title_leaves_out_the_time_and_the_slot_wherever_they_stand(self):
+        """The first form is server 2's, reported by the owner on 18 December 2026."""
+        for name, category, title in (
+            ("Charlotte Hornets vs Oklahoma City Thunder (Hornets) @ Oct 18 7:00 PM :NBA 01", "US | NBA",
+             "Charlotte Hornets vs Oklahoma City Thunder (Hornets)"),
+            ("NBA 01: Lakers vs Celtics @ Oct 19 8:30 PM", "US | NBA", "Lakers vs Celtics"),
+            ("Leafs @ Bruins @ Oct 19 8:30 PM :NHL 03", "US | NHL", "Leafs @ Bruins"),
+            # The number of a card is part of its name, the number of a slot is not.
+            ("UFC 310: Pantoja vs Asakura @ Oct 19 10 PM ET", "US | UFC", "UFC 310: Pantoja vs Asakura"),
+            ("Main Card: UFC 310 @ Oct 19 10 PM ET", "US | UFC", "Main Card: UFC 310"),
+            ("UFC 05: Main Card @ Oct 19 10 PM ET", "US | UFC", "Main Card"),
+            ("US (Flo 780) | Tahoe vs Idaho (2026-10-19 21:10:05)", "US | FLO", "Tahoe vs Idaho"),
+        ):
+            with self.subTest(name=name):
+                result = self.parse(name, category=category)
+                self.assertEqual((result.name, result.timing_status), (title, "scheduled"))
+
     def test_flsp_without_pipe_keeps_source_event_name_and_explicit_date(self):
         result = self.parse(
             "(FLSP 001) bikes: Tour of Example (2026-10-15 12:00:00)",
