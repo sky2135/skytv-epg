@@ -1,0 +1,72 @@
+"""TiviMate's file: every ID and name with all of its programmes, packed small."""
+from __future__ import annotations
+
+import gzip
+import random
+import sys
+import tempfile
+import unittest
+from collections import defaultdict
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import build_epg_streaming as builder
+
+NOW = 1_798_200_000
+
+
+class TivimateFileTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.db = builder.create_database(self.root / "guide.sqlite3")
+        self.addCleanup(self.db.close)
+
+    def guide(self, key, titles, description=lambda number: ""):
+        self.db.executemany(
+            "INSERT INTO programmes VALUES('epgshare01',?,?,?,?,'',?,'[\"News\"]',0,'{}')",
+            [(key, NOW + n * 1800, NOW + (n + 1) * 1800, title, description(n)) for n, title in enumerate(titles)])
+
+    def write(self, channels):
+        """``channels``: ID -> (guide, names). Returns the packed size and each ID's programmes."""
+        path = self.root / "guide.xml.gz"
+        result = builder.write_tivimate_xmltv(
+            destination=path, connection=self.db, window_start=NOW - 1, entries={
+                channel_id: builder.XmlEntry(channel_id, set(names), "epgshare01", key, "", (), "channel_name", 0)
+                for channel_id, (key, names) in channels.items()})
+        self.assertEqual(result["programmeRows"], builder.validate_xmltv(path)["programmeRows"])
+        found = defaultdict(list)
+        for item in ET.fromstring(gzip.decompress(path.read_bytes())).findall("programme"):
+            found[item.get("channel")].append((item.get("start"), item.findtext("title"), item.findtext("desc")))
+        return path.stat().st_size, dict(found)
+
+    def test_every_channel_has_all_programmes_of_its_guide_in_order(self):
+        words = random.Random(1)
+        self.guide("Long.us", [f"Show {n}" for n in range(300)], lambda n: words.randbytes(150).hex())
+        self.guide("Twin.uk", [f"Show {n}" for n in range(3)])
+        self.guide("Twin.ie", [f"Show {n}" for n in range(3)])
+        names = {f"US | Long {n}": ("Long.us", [f"US | Long {n}"]) for n in range(10)}
+        one, found = self.write({"Long.us": ("Long.us", ["Long"])})
+        long = found["Long.us"]
+        self.assertEqual([title for _, title, _ in long], [f"Show {n}" for n in range(300)])
+        size, found = self.write({
+            "Long.us": ("Long.us", ["Long"]), **names, "Twin.uk": ("Twin.uk", ["Twin"]), "Ämne & <1>": ("Twin.ie", ["Twin"])})
+        self.assertEqual(len(found), 13)
+        self.assertTrue(all(found[channel_id] == long for channel_id in ("Long.us", *names)))
+        self.assertEqual(found["Twin.uk"], found["Ämne & <1>"])
+        self.assertEqual(len(found["Twin.uk"]), 3)
+        # Eleven copies of a guide of 100 KB, far longer than the packer's reach.
+        self.assertLess(size, 1.5 * one)
+
+    def test_the_retired_title_still_takes_each_channels_own_name(self):
+        self.guide("Old", ["Schedule unavailable", "Late News"])
+        _, found = self.write({"A": ("Old", ["Alpha TV"]), "B": ("Old", ["Beta TV"])})
+        self.assertIn("Alpha TV", found["A"][0][1])
+        self.assertIn("Beta TV", found["B"][0][1])
+        self.assertEqual(found["A"][1:], found["B"][1:])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5946,7 +5946,7 @@ def deterministic_gzip_text(path: Path):
     temporary = path.with_suffix(path.suffix + ".part")
     raw = temporary.open("wb")
     compressed = gzip.GzipFile(
-        filename="", fileobj=raw, mode="wb", compresslevel=6, mtime=0
+        filename="", fileobj=raw, mode="wb", compresslevel=9, mtime=0
     )
     text = io.TextIOWrapper(compressed, encoding="utf-8", newline="\n")
     return temporary, raw, compressed, text
@@ -5968,6 +5968,40 @@ def finish_deterministic_gzip(
     os.replace(temporary, destination)
 
 
+# The packer looks back 32 KB. The next channel's copy of a programme has to come within that reach.
+XMLTV_BLOCK_BYTES = 28_000
+
+
+def _shortest_name(entry: XmlEntry) -> str:
+    return min(
+        entry.display_names or {entry.channel_id},
+        key=lambda value: (len(value), value.casefold(), value),
+    )
+
+
+def _programme_xml(row: Sequence[Any], channel_name: str) -> tuple[str, str]:
+    """One programme, as the text before and the text after its channel ID."""
+    start, stop, title, subtitle, description, categories_json, programme_details = row
+    if "metadataAttribution" in programme_details:
+        description = tvmaze_programme_fill.xmltv_description(
+            description, parse_details_json(programme_details)
+        )
+    try:
+        categories = json.loads(categories_json)
+    except json.JSONDecodeError:
+        categories = []
+    lines = [f"<title>{xml_escape_text(output_programme_title(title, channel_name))}</title>"]
+    if subtitle:
+        lines.append(f"<sub-title>{xml_escape_text(subtitle)}</sub-title>")
+    if description:
+        lines.append(f"<desc>{xml_escape_text(description)}</desc>")
+    lines += [f"<category>{xml_escape_text(category)}</category>" for category in categories]
+    return (
+        f'  <programme start="{xmltv_timestamp(start)}" stop="{xmltv_timestamp(stop)}" channel="',
+        '">\n' + "".join(f"    {line}\n" for line in lines) + "  </programme>\n",
+    )
+
+
 def write_tivimate_xmltv(
     *,
     destination: Path,
@@ -5975,6 +6009,34 @@ def write_tivimate_xmltv(
     connection: sqlite3.Connection,
     window_start: int,
 ) -> dict[str, Any]:
+    """Write every channel ID and name with its own copy of its programmes.
+
+    TiviMate finds a channel by the ID in the playlist or by its name, so a guide
+    stands in the file two to six times. The copies are written in turn, a block of
+    programmes for each channel. XMLTV leaves the order free, and packed the file is
+    less than half as large as with one channel after the other.
+    """
+
+    def programmes(entry: XmlEntry) -> Iterator[tuple[Any, ...]]:
+        return iter_schedule_rows(
+            connection, entry.source_key, entry.channel_key,
+            window_start=window_start, window_end=None, include_details=True,
+        )
+
+    ordered = [entries[key] for key in sorted(entries, key=lambda value: (value.casefold(), value))]
+    marks: dict[tuple[str, str], tuple[bytes, bool]] = {}
+    copies: dict[tuple[bytes, str], list[XmlEntry]] = defaultdict(list)
+    for entry in ordered:
+        schedule = entry.source_key, entry.channel_key
+        if schedule not in marks:
+            rows = list(programmes(entry))
+            marks[schedule] = (
+                hashlib.sha256(repr(rows).encode("utf-8")).digest(),
+                any(_UNAVAILABLE_OUTPUT_TITLE_RE.match(row[2]) for row in rows),
+            )
+        mark, named = marks[schedule]
+        copies[mark, _shortest_name(entry) if named else ""].append(entry)
+
     temporary, raw, compressed, output = deterministic_gzip_text(destination)
     programme_rows = 0
     try:
@@ -5982,9 +6044,8 @@ def write_tivimate_xmltv(
         output.write(
             f'<tv generator-info-name="SKY TV Streaming EPG {PIPELINE_VERSION}">\n'
         )
-        for channel_id in sorted(entries, key=lambda value: (value.casefold(), value)):
-            entry = entries[channel_id]
-            output.write(f'  <channel id="{xml_escape_identifier(channel_id)}">\n')
+        for entry in ordered:
+            output.write(f'  <channel id="{xml_escape_identifier(entry.channel_id)}">\n')
             if entry.icon_url:
                 output.write(f'    <icon src="{xml_escape_attr(entry.icon_url)}"/>\n')
             for display_name in sorted(
@@ -5995,48 +6056,26 @@ def write_tivimate_xmltv(
                 )
             output.write("  </channel>\n")
 
-        for channel_id in sorted(entries, key=lambda value: (value.casefold(), value)):
-            entry = entries[channel_id]
-            fallback_name = min(
-                entry.display_names or {entry.channel_id},
-                key=lambda value: (len(value), value.casefold(), value),
-            )
-            for (start, stop, title, subtitle, description, categories_json,
-                 programme_details) in iter_schedule_rows(
-                connection,
-                entry.source_key,
-                entry.channel_key,
-                window_start=window_start,
-                window_end=None,
-                include_details=True,
-            ):
-                title = output_programme_title(title, fallback_name)
-                if "metadataAttribution" in programme_details:
-                    description = tvmaze_programme_fill.xmltv_description(
-                        description, parse_details_json(programme_details)
-                    )
-                output.write(
-                    f'  <programme start="{xmltv_timestamp(start)}" '
-                    f'stop="{xmltv_timestamp(stop)}" '
-                    f'channel="{xml_escape_identifier(channel_id)}">\n'
-                )
-                output.write(f"    <title>{xml_escape_text(title)}</title>\n")
-                if subtitle:
-                    output.write(
-                        f"    <sub-title>{xml_escape_text(subtitle)}</sub-title>\n"
-                    )
-                if description:
-                    output.write(f"    <desc>{xml_escape_text(description)}</desc>\n")
-                try:
-                    categories = json.loads(categories_json)
-                except json.JSONDecodeError:
-                    categories = []
-                for category in categories:
-                    output.write(
-                        f"    <category>{xml_escape_text(category)}</category>\n"
-                    )
-                output.write("  </programme>\n")
-                programme_rows += 1
+        for channels in copies.values():
+            channel_ids = [xml_escape_identifier(entry.channel_id) for entry in channels]
+            id_bytes = max(len(channel_id.encode("utf-8")) for channel_id in channel_ids)
+            block: list[tuple[str, str]] = []
+            block_bytes = 0
+
+            def write_block() -> None:
+                for channel_id in channel_ids:
+                    output.write("".join(before + channel_id + after for before, after in block))
+
+            for row in programmes(channels[0]):
+                programme = _programme_xml(row, _shortest_name(channels[0]))
+                size = sum(len(part.encode("utf-8")) for part in programme) + id_bytes
+                if block and block_bytes + size > XMLTV_BLOCK_BYTES:
+                    write_block()
+                    block, block_bytes = [], 0
+                block.append(programme)
+                block_bytes += size
+                programme_rows += len(channels)
+            write_block()
         output.write("</tv>\n")
         finish_deterministic_gzip(
             destination, temporary, raw, compressed, output
