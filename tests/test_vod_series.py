@@ -288,6 +288,108 @@ class EpisodeEnrichmentTests(unittest.TestCase):
         self.assertNotIn(CONFIG.password, json.dumps((episodes, stats)))
 
 
+class SilentProviderTests(unittest.TestCase):
+    """A provider that turns the build machine away says nothing about its shows."""
+
+    DAY = "2026-10-18T12:00:00Z"
+    LATER = "2026-10-18T13:00:00Z"
+
+    def run_with(self, cache, value, answer, now, **options):
+        with mock.patch.object(vod, "request_panel_json", side_effect=answer) as request:
+            _, stats = series.enrich_series(value, "server_1", cache, CONFIG, object(), now=now, **options)
+        return stats, [call.kwargs["item_id"] for call in request.call_args_list]
+
+    @staticmethod
+    def refuse(*_args, **_kwargs):
+        raise vod.CatalogBuildError("server_1: provider credentials were rejected.")
+
+    @staticmethod
+    def answer(*_args, item_id, **_kwargs):
+        return detail(f"9{item_id}")
+
+    def test_shows_keep_waiting_and_are_asked_again_in_the_next_run(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder)
+            self.run_with(cache, source("1", "2"), self.answer, NOW)
+            value = source("1", "2", *(str(number) for number in range(100, 200)))
+            stats, asked = self.run_with(cache, value, self.refuse, self.DAY, workers=3)
+            self.assertTrue(stats["providerRefused"])
+            self.assertLess(len(asked), series.UNANSWERED_LIMIT + 3 + series.KNOWN_SHOWS_ASKED)
+            self.assertEqual(set(asked[-2:]), {"1", "2"})  # Shows that were read before.
+            self.assertEqual({stats["statusBySeries"][identifier] for identifier in asked[:-2]}, {"pending"})
+            self.assertEqual(stats["statusBySeries"]["1"], "stale")
+            # The same day, on a machine the provider answers.
+            stats, again = self.run_with(cache, value, self.answer, self.LATER)
+            self.assertFalse(stats["providerRefused"])
+            self.assertEqual(set(stats["statusBySeries"].values()), {"available"})
+            self.assertLessEqual(set(asked[:-2]), set(again))
+
+    def test_a_run_without_a_single_answer_records_nothing_however_short(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder)
+            self.run_with(cache, source("1"), self.answer, NOW)
+            stats, asked = self.run_with(cache, source("1", "2"), self.refuse, self.DAY)
+            self.assertEqual((asked, stats["providerRefused"]), (["2", "1", "1"], True))
+            self.assertEqual(stats["statusBySeries"], {"1": "stale", "2": "pending"})
+
+    def test_broken_shows_are_recorded_while_the_provider_answers_others(self) -> None:
+        broken = {str(number) for number in range(100, 130)}
+
+        def answer(*_args, item_id, **_kwargs):
+            return {} if item_id in broken else self.answer(item_id=item_id)
+
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder)
+            self.run_with(cache, source("1"), self.answer, NOW)
+            value = source("1", *sorted(broken), "500")
+            stats, asked = self.run_with(cache, value, answer, self.DAY)
+            self.assertFalse(stats["providerRefused"])
+            self.assertEqual({stats["statusBySeries"][identifier] for identifier in broken}, {"unavailable"})
+            self.assertEqual(stats["statusBySeries"]["500"], "available")
+            self.assertEqual(stats["budgetDeferred"], 0)
+            # A day later some are tried again at once. The others wait behind
+            # shows nobody asked for, and before the known ones.
+            value["get_series"].append({"series_id": "600", "last_modified": "1"})
+            known = ["500", "1"]  # Asked once, after twelve failures in a row.
+            stats, asked = self.run_with(cache, value, answer, "2026-10-19T14:00:00Z",
+                                         max_requests=series.RETRIED_SHOWS + len(known) + 1)
+            self.assertEqual(asked[series.UNANSWERED_LIMIT:series.UNANSWERED_LIMIT + len(known)], known)
+            self.assertEqual(len(set(asked) & broken), series.RETRIED_SHOWS)
+            self.assertEqual(asked[-1], "600")
+            self.assertEqual({stats["statusBySeries"][identifier] for identifier in broken}, {"unavailable"})
+
+    def test_a_new_server_that_refuses_is_not_asked_for_every_show(self) -> None:
+        value = source(*(str(number) for number in range(100, 200)))
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder)
+            stats, first = self.run_with(cache, value, self.refuse, NOW)
+            self.assertEqual((len(first), stats["providerRefused"]), (series.UNANSWERED_LIMIT, True))
+            _, second = self.run_with(cache, value, self.refuse, "2026-10-16T13:00:00Z")
+            self.assertFalse(set(first) & set(second))
+
+    def test_an_older_mark_without_proof_is_no_reading(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder)
+            self.run_with(cache, source("1", "2", "3"), lambda *_a, item_id, **_k: (
+                {"episodes": []} if item_id == "1" else self.answer(item_id=item_id) if item_id == "3" else {}), NOW)
+            for path in cache.rglob("*.json"):
+                value = dict(json.loads(path.read_bytes()), schemaVersion=2)
+                path.write_text(json.dumps(value), encoding="utf-8")
+            stats, asked = self.run_with(cache, source("1", "2", "3"), self.answer, "2026-10-16T13:00:00Z")
+            self.assertEqual(asked, ["2"])
+            self.assertEqual(stats["statusBySeries"], {"1": "unavailable", "2": "available", "3": "available"})
+
+    def test_the_newest_provider_change_is_read_first_and_unchanged_shows_last(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder)
+            self.run_with(cache, source("1", "2"), self.answer, NOW)
+            value = source("1", "2", "3", "4", "5")
+            for row, modified in zip(value["get_series"], ("1760000000", "100", "1750000000", "1770000000", "")):
+                row["last_modified"] = modified
+            _, asked = self.run_with(cache, value, self.answer, self.DAY)
+            self.assertEqual(asked, ["1", "4", "3", "5", "2"])
+
+
 class EpisodeInventoryFactsTests(unittest.TestCase):
     def test_complete_inventory_counts_episode_identity_not_quality_files(self) -> None:
         value = source("1", "2")
@@ -366,7 +468,7 @@ class EpisodeInventoryFactsTests(unittest.TestCase):
             self.assertEqual([item["id"] for item in combined["1"]], ["900", "901", "902"])
             self.assertEqual(stats["inventoryBySeries"]["1"], historical)
             cached = json.loads(next(cache.rglob("*.json")).read_bytes())
-            self.assertEqual(cached["schemaVersion"], 2)
+            self.assertEqual(cached["schemaVersion"], series.CACHE_SCHEMA)
             self.assertEqual(cached["episodeInventoryCheckedAt"], NOW)
             self.assertEqual(cached["fetchedAt"], "2026-10-19T12:00:00Z")
             self.assertEqual(initial["inventoryBySeries"]["1"]["serverEpisodeCount"], 2)
@@ -398,7 +500,7 @@ class EpisodeInventoryFactsTests(unittest.TestCase):
                 now="2026-10-16T14:00:00Z", priority_series_ids=["1"])
             self.assertEqual(request.call_count, 2)
             self.assertTrue(verified["inventoryBySeries"]["1"]["episodeInventoryComplete"])
-            self.assertEqual(json.loads(path.read_bytes())["schemaVersion"], 2)
+            self.assertEqual(json.loads(path.read_bytes())["schemaVersion"], series.CACHE_SCHEMA)
 
     def test_changed_and_explicit_priorities_precede_normal_missing_titles(self) -> None:
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(vod, "request_panel_json", return_value=detail()) as request:

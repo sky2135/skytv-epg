@@ -328,6 +328,16 @@ or unavailable, the app may request that selected show's details privately
 from the provider. TMDB's next-airing episode is display information, not
 evidence that the provider can play it.
 
+One build can read only a few hundred shows per server. It asks for shows the
+provider changed since their last reading, then for shows without episodes (the
+newest provider change first), then for the longest unread. A provider can turn
+a build machine away for the whole run. So after 12 requests in a row without a
+usable answer, and at the end of a run that ends in such requests, the build asks
+for up to three shows it has read before. When one is answered, the other shows
+are `unavailable`. When none is, the build stops asking, `episodeRefresh` in
+the index says `providerRefused: true`, and every show keeps the status it had:
+`pending` never becomes `unavailable` because a provider answered nobody.
+
 Full series records have `episodes`, `episodeFiles`, and
 `availableEpisodeCount`. A normal inventory is inline in `episodes`, with
 `episodeFiles: []`. More than 500 episodes, or a series record that exceeds
@@ -510,12 +520,15 @@ the viewer has no viewing history.
 Automatic discovery shelves require `adult: false`. Unclassified titles remain
 browsable under the app's parental policy. Do not convert missing classification
 into a safe default or replace publisher fields with title-name guesses.
-Every automatic TV shelf also requires `episodesStatus: available` or `stale`
+New Episodes and New Series also require `episodesStatus: available` or `stale`
 and a positive `availableEpisodeCount` in the full catalog. This works for both
-inline and sharded episode inventories. Pending, unavailable and empty observed
-inventories remain in Browse All for private selected-show resolution, rather
-than being promoted as available recommendations. Stale inventory is cached
-provider evidence; it is not a promise of successful playback.
+inline and sharded episode inventories. The other automatic TV shelves also take
+a `pending` show with a verified `tmdbId`, because the app loads its episodes
+when the show is opened. Unavailable and empty observed inventories, and pending
+shows without a match, remain in Browse All for private selected-show
+resolution, rather than being promoted as available recommendations. Stale
+inventory is cached provider evidence; it is not a promise of successful
+playback.
 
 The `newSeries` row keeps its schema-v1 identity and adds `dateField:
 releaseDate`, `windowDays: 30`, and `availabilityEvidence:
