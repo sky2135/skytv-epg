@@ -114,8 +114,8 @@ An unknown adult status becomes `false` where the category vouches for it
 (`settle_by_clean_folder`): the category has a name, at least 20 of its titles
 were looked up, and at most one in 200 of those is for adults. A title whose
 name raises a doubt stays `null`, and so does everything outside such a
-category. On 25 December 2026 this settled 11,299 of 13,463 unknown titles on
-three servers. Of the 186,675 looked-up titles in their categories 15 are for
+category. On 25 December 2026 this settled 11,286 of 13,463 unknown titles on
+three servers. Of the 186,680 looked-up titles in their categories 15 are for
 adults. Before, half of a category of Pakistani dramas was missing for viewers
 who hide adult titles.
 

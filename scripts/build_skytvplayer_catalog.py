@@ -66,13 +66,14 @@ RELEASE_DATE_SECONDS = 60
 # A folder is clean when this many of its titles were looked up, and at most one in so many of those is for adults.
 CLEAN_FOLDER_LOOKED_UP = 20
 CLEAN_FOLDER_ADULT_SHARE = 200
-_EXPLICIT = r"erotic\w*|porn\w*|xxx|18\s*\+|\+\s*18|hentai|onlyfans|bdsm|fetish\w*|softcore"
+_EXPLICIT = r"[eé]rot\w*|porn\w*|xxx+|18\s*\+|\+\s*18|hentai|onlyfans|bdsm|fetish\w*|softcore|эрот\w*|порно\w*"
 _EXPLICIT_TEXT = re.compile(rf"(?<![a-z0-9])(?:{_EXPLICIT})(?![a-z0-9])", re.IGNORECASE)
 # Words that say little in a description, but enough in a name to leave the title to a person.
 _DOUBTFUL_NAME = re.compile(
-    rf"(?<![a-z0-9])(?:{_EXPLICIT}|adults?|sex\w*|nud(?:e|es|ity|ist\w*)|naked|uncut|uncensored|hardcore|hot|lust\w*|milfs?"
-    r"|playboy|hustler|strip(?:pers?|tease|ping|club)|org(?:y|ies)|escorts?|prostitut\w*|seduc\w*|mistress(?:es)?|swingers?"
-    r"|virgins?|sensual\w*|kama\s?sutra|bhabhi\w*|desi|ullu|kooku)(?![a-z0-9])", re.IGNORECASE)
+    rf"(?<![a-z0-9])(?:{_EXPLICIT}|adults?|sex\w*|seks\w*|sesso|секс\w*|nud(?:e|es|ity|ist\w*)|nue|nackt\w*|desnud\w*|naked"
+    r"|uncut|uncensored|unrated|hardcore|hot|beds?|intima\w*|desires?|temptations?|lust\w*|milfs?|playboy|hustler"
+    r"|strip(?:pers?|tease|ping|club)|org(?:y|ies)|escorts?|prostitut\w*|seduc\w*|mistress(?:es)?|swingers?|virgins?"
+    r"|sensual\w*|kama\s?sutra|bhabhi\w*|suhag\s?raat|jism|masti|desi|ullu|kooku)(?![a-z0-9])", re.IGNORECASE)
 MAX_INLINE_EPISODE_BYTES = 256 * 1024
 SAFE_EXTENSION = re.compile(r"[A-Za-z0-9]{1,8}\Z")
 ARTIFACT_NAME = re.compile(r"[a-z0-9_.-]+\.[0-9a-f]{16}\.json(?:\.gz)?\Z")

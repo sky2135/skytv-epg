@@ -525,8 +525,9 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
         self.assertEqual(app.settle_by_clean_folder(rows), 0)
 
     def test_a_doubtful_name_stays_unknown_in_a_clean_folder(self):
-        names = ["Nympho The Lust Story", "Sex!fy", "Student Seduction (2023)", "Night Tales +18", "XXX Files", "Hot Roommate"]
-        harmless = ["Essex County", "Hotel Paradise", "Photograph", "Desire Street", "Class of 1880"]
+        names = ["Nympho The Lust Story", "Sex!fy", "Student Seduction (2023)", "Night Tales +18", "Xxxxx", "Hot Roommate",
+                 "Crime Of Desire", "Bed Stories", "PL - SEKS - HISTORIA", "Contes érotiques", "Эротика", "Manchalo Ki Masti"]
+        harmless = ["Essex County", "Hotel Paradise", "Photograph", "Desiree", "Class of 1880", "Bedeni", "Mastic", "Avenue 5"]
         rows = self.folder(20, 0, *names, *harmless)
         self.assertEqual(app.settle_by_clean_folder(rows), len(harmless))
         self.assertEqual([row["title"] for row in rows if row["adult"] is None], names)
