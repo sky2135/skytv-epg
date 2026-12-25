@@ -854,6 +854,7 @@ def apply_provider_languages(pending, category_names, movie: bool, identified_sh
          item.get("originalLanguage") if verified else None)
         for item, _sources, verified, _known in pending), Counter(folder for folder, _id in doubtful))
     doubtful = set(doubtful)
+    subtitled = {}
     for item, sources, verified, known in pending:
         folder = (item.get("category") or {}).get("name")
         evidence = profile.resolve(item.get("title"), folder)
@@ -862,6 +863,8 @@ def apply_provider_languages(pending, category_names, movie: bool, identified_sh
             home = profile.show_folder(folder) if evidence is None else None
             verified = verified and not (home and (folder or "", item.get("id")) in doubtful)
             item.update(_series_language(item, sources, evidence or home, verified, title))
+            if evidence is not None and evidence.mode == "shared":
+                subtitled[item.get("id")] = list(evidence.codes)
             continue
         if known and (evidence is None or evidence.source != "title_tag"):
             evidence = profile.categories.words(folder)
@@ -870,8 +873,12 @@ def apply_provider_languages(pending, category_names, movie: bool, identified_sh
             verified = verified and not _doubtful_namesake(item)
         item.update(_movie_language(item, sources, verified, evidence, title))
     if not movie:
-        _settle_english_originals(pending, identified_shows)
+        _settle_english_originals(pending, identified_shows, subtitled)
         _add_spoken_languages(pending, profile, sounds)
+    for item, *_rest in pending:
+        if vod.NOT_OFFERED_YET.issuperset(item["languages"]):
+            unknown = classify_series_language(None, None)
+            item.update((key, unknown[key]) for key in (("language", "languages") if movie else unknown))
     return profile
 
 
@@ -908,18 +915,27 @@ def _doubtful_english(pending) -> list[tuple[str, Any]]:
     return doubtful
 
 
-def _settle_english_originals(pending, identified_shows) -> None:
+def _settle_english_originals(pending, identified_shows, subtitled: Mapping[Any, list[str]] = {}) -> None:
     """Treat a show as English when nobody names its language or could identify
-    it, but the lists prove that it was made in English."""
+    it, but the lists prove that it was made in English.
+
+    ``subtitled``: the shows in a folder of several languages, which are those of the
+    subtitles ("STRANE SERIJE [EXYU]"). English comes in front of them.
+    """
     shows = [(item, (item.get("category") or {}).get("name") or "", item.get("originalLanguage") if verified else None)
              for item, _sources, verified, _known in pending]
-    unlabelled = [show for show in shows if show[0]["languageSource"] in {"verified_original", "unknown"}]
+    unlabelled = [show for show in shows if show[0]["languageSource"] in {"verified_original", "unknown"}
+                  or show[0].get("id") in subtitled]
     originals = EnglishOriginals(
         [(item["title"], folder, original) for item, folder, original in unlabelled],
         [(item["title"], original, item.get("releaseDate")) for item, _folder, original in shows if original]
         + list(identified_shows))
     for item, folder, original in unlabelled:
         if original is None and originals.proof(item["title"], folder, item.get("releaseDate")):
+            if item.get("id") in subtitled:
+                if item["languages"] == subtitled[item["id"]]:
+                    item.update(_edition(["en", *item["languages"]]))
+                continue
             item.update(language="en", languages=["en"], isMultilingual=False,
                         languageListComplete=True, languageSource="verified_original")
 

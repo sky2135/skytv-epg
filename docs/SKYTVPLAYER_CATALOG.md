@@ -193,7 +193,7 @@ so the folder decides what to believe:
   of that language. It has to stand on a quarter of the episodes that name one
   and a tenth of all.
 - Nothing counts in a folder whose tag stands for a language the lists cannot
-  show, such as `[BG]` and `[EXYU]`.
+  show, such as `[IS]` and `[MK]`.
 
 Whoever adds a Pakistani or Indian drama to TMDB often leaves its language at
 English. In a folder of one language, such as `HUM TV`, a show that is English
@@ -357,7 +357,10 @@ order (for movies the category's own language words come right after 1):
    `QC`. A provider that writes any language-only tag (`EN`) reads `AR` as
    Arabic; one that writes only country tags (`MX`, `CL`, `PE`) reads it as
    Argentina. `UK` is the United Kingdom.
-3. A single-language market name (`GERMANY`, `DANMARK`, `SOMALIA`).
+3. A single-language market name (`GERMANY`, `DANMARK`, `SOMALIA`). Former
+   Yugoslavia (`[EXYU]`, `EX-YU |`) is one market with three languages: a film
+   made there counts as its own language, any other as its own, Serbian, Croatian
+   and Bosnian.
 4. The writing system of the category name (Arabic, Thai, Hebrew, Greek,
    Korean, Japanese, Indian scripts; Persian and Urdu letters are told apart).
 5. For shows, the one language a category names in words: `SUN TAMIL`,
@@ -369,12 +372,21 @@ order (for movies the category's own language words come right after 1):
 The category's language then combines with the verified original language:
 dubbing markets (German, French, Spanish, Italian, Polish, Indian languages
 ...) and `DUB`/`مدبلج` labels publish the local language; subtitling markets
-(English, Dutch, Nordic, Greek, Arabic ...) and `SUB`/`مترجم` labels publish
-both, so `EN - Squid Game` is found by viewers of English and of Korean. Series
-take `provider_audio` (one language) or `provider_multilingual` (two), never a
-complete list. Codes and tags for languages the app cannot show yet (`BG`, `AL`,
-`EXYU`) stay `und` and are printed by the build as the queue for an assisted
-second stage.
+(English, Dutch, Nordic, Greek, Bulgarian, Arabic ...) and `SUB`/`مترجم` labels
+publish both, so `EN - Squid Game` is found by viewers of English and of Korean.
+A show nobody could identify in `TURKISH ALBANIAN SUB` is Turkish and Albanian.
+Series take `provider_audio` (one language) or `provider_multilingual` (two),
+never a complete list. Codes and tags for languages the lists cannot show (`IS`,
+`MK`) stay `und` and are printed by the build as the queue for an assisted second
+stage.
+
+Bulgarian, Albanian, Serbian, Croatian and Bosnian came last (25 December 2026),
+and no released app lets viewers choose them yet. An app hides a title whose only
+language the viewer did not choose, so until beta 2.1 is out a title in nothing
+but these says `und` (`NOT_OFFERED_YET` in `scripts/build_vod_catalogs.py`), and
+one with another language names both: `["en", "bg"]`. The resume lookup leaves
+them out altogether, because released apps refuse a bucket with a language they
+don't know.
 
 Pakistani categories (`Pakistani Dramas`, `PK | FILMS`) say Urdu, except for
 Turkish, Hindi and Punjabi works, which keep their own language. TMDB calls one
