@@ -18,6 +18,11 @@ run left behind, packs `skytvplayer/` and `EPG/`, uploads the packs that are new
 reads them back through the public address, and then replaces the pointer. When a
 step fails, the pointer before stays, and the next run tries again.
 
+GitHub lets no workflow follow a run that its own token started
+([its rule](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)).
+The move to another machine and `native-epg-recovery.yml` start a refresh that
+way. Such a refresh asks for the release itself, in the last job of `main.yml`.
+
 It also runs every four hours, makes up for a run that failed, reads the release
 as an app does, and fails when it stays more than three hours behind the website.
 

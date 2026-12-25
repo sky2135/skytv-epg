@@ -377,6 +377,14 @@ class GitHub:
                 return row
         return None
 
+    def wait_for(self, run: int) -> None:
+        """A refresh that asks for this ends a few seconds later. Before that newest_site() passes its website over."""
+        for _ in range(30):
+            if self._call("GET", f"{self.base}/actions/runs/{run}", 200).json()["status"] == "completed":
+                return
+            time.sleep(10)
+        print(f"::warning::Run {run} was still going after five minutes.")
+
     def fetch_site(self, artifact: dict, destination: Path) -> None:
         import component_artifacts
         with tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
@@ -447,6 +455,7 @@ def main(argv=None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     release = commands.add_parser("publish", help="bring the release up to the newest website")
     release.add_argument("--work", type=Path, required=True, help="an empty or new directory with 4 GB of room")
+    release.add_argument("--after", type=int, help="the run that asked for this and is about to end")
     health = commands.add_parser("check", help="read the release as an app does and compare it with the website")
     health.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
     health.add_argument("--website", required=True)
@@ -455,7 +464,10 @@ def main(argv=None) -> int:
     try:
         if arguments.command == "publish":
             arguments.work.mkdir(parents=True, exist_ok=True)
-            print(publish(GitHub(), arguments.work, now=now, reader=Reader()))
+            github = GitHub()
+            if arguments.after:
+                github.wait_for(arguments.after)
+            print(publish(github, arguments.work, now=now, reader=Reader()))
         else:
             address = f"https://github.com/{arguments.repository}/releases/download/{RELEASE}/{POINTER}"
             print(check_online(address, arguments.website, now=now, reader=Reader()))
