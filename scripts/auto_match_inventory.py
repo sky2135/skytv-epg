@@ -45,7 +45,6 @@ import matcher_decision_cache as decision_cache  # noqa: E402
 import verified_guide_connections  # noqa: E402
 import market_name_guide_connections  # noqa: E402
 import guide_repair  # noqa: E402
-import provider_list_profile  # noqa: E402
 import west_feeds  # noqa: E402
 from matcher_alias_index import install_alias_index  # noqa: E402
 from epg_selection_spool import EpgSelectionSpoolWriter, SpoolError  # noqa: E402
@@ -1389,15 +1388,10 @@ def learned_list_connection_ids(
     """
     rows = list(rows)
     catalog_ids = tuple(catalog_ids)
-    catalog = provider_list_profile.GuideCatalog.from_ids(catalog_ids)
-    stations = guide_repair.Stations.from_ids(catalog_ids)
-    profiles = provider_list_profile.profiles_by_server((
+    finders = guide_repair.finders_by_server((
         (str(row.get("server_id", "") or ""), str(row.get("channel_name", "") or ""),
          str(row.get("category_name", "") or "")) for row in rows
-    ), catalog)
-    finders = {
-        server_id: guide_repair.GuideFinder(profile, stations) for server_id, profile in profiles.items()
-    }
+    ), catalog_ids)
     wanted: set[str] = set()
     channels: dict[int, west_feeds.ListedChannel] = {}
     for index, row in enumerate(rows):

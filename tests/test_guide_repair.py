@@ -159,6 +159,60 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(counts, {"server_2": {"none-for-this-network": 1, "other-station": 2}})
 
 
+    def locals(self, **titles):
+        """The guides of these stations; each shows programmes of its own unless it is said which."""
+        self.catalog = (*CATALOG, "Court.TV.us2", "COZI.TV.us2", "Me.TV.Network.us2",
+                        *(f"{sign}-DT.us_locals1" for sign in titles))
+        for sign, shown in titles.items():
+            self.schedule(f"{sign}-DT.us_locals1", shown or (f"{sign} News", f"{sign} Talk", f"{sign} Weather"))
+
+    def test_a_station_is_known_by_its_city_or_by_its_call_sign_alone(self):
+        self.locals(KTVI=(), WJBK=(), WHDH=(), KPLC=(), WGN=(), WAVE=(), WKRC=())
+        self.schedule("WJBK.us", source="panel:server_2")
+        self.schedule("KPLC.us", source="panel:server_2")
+        self.schedule("loc.CBS (WKRC) Cincinnati, OH", source="panel:server_2")
+        names = {
+            "US FOX 2 (KTVI) St. Louis, MO": "KTVI-DT.us_locals1",
+            "US FOX 2 (WJBK) Detroit, MI": "WJBK-DT.us_locals1",
+            "US WAVE (WAVE) Louisville": "WAVE-DT.us_locals1",
+        }
+        guides, counts, _ = self.repair(
+            *(self.row(name, guide, "epgshare01", "US | Locals") for name, guide in names.items()),
+            self.row("USA - FOX 2 SAINT LOUIS", "WJBK.us", category="US | FOX"),
+            self.row("USA - 7NEWS BOSTON (WHDH)", "KPLC.us", category="US | NEWS"),
+            self.row("CA: WGN 9", category="CA | Canada"),
+            self.row("US FOX 2 SAINT LOUIS HD", category="US | FOX"),
+            self.row("US WAVE TV", category="US | Music"),                 # not the station WAVE
+            self.row("UK: WGN", category="UK | General"),                  # call signs are America's
+            self.row("USA - CBS 12 CINCINNATI (WXYZ)", "loc.CBS (WKRC) Cincinnati, OH", category="US | CBS"),
+        )
+        self.assertEqual(guides[3:], [
+            "KTVI-DT.us_locals1", "WHDH-DT.us_locals1", "WGN-DT.us_locals1", "KTVI-DT.us_locals1", "", "",
+            "loc.CBS (WKRC) Cincinnati, OH"])
+        self.assertEqual(counts, {"server_2": {"other-station": 2, "own-call-sign": 2}})
+
+    def test_a_small_network_on_a_station_shows_its_own_programmes(self):
+        westerns = ("Bonanza", "Gunsmoke", "Wagon Train", "Maverick")
+        self.locals(KSWB=(), WYFF=(), KYAZ=(*reversed(westerns), "Local News"), KSHB=(), KSMO=())
+        self.schedule("Court.TV.us2", ("Trial", "Verdict", "Judge"))
+        self.schedule("COZI.TV.us2", ("The Nanny", "Frasier", "Little House"))
+        self.schedule("Me.TV.Network.us2", westerns)
+        guides, counts, _ = self.repair(*(
+            self.row(name, station and f"{station}-DT.us_locals1", "epgshare01", "US | Locals")
+            for name, station in (
+                ("US Court TV (KSWB) San Diego", "KSWB"),
+                ("US MeTV (WYFF)", "WYFF"),
+                ("US MeTV 51 (KYAZ) Houston", "KYAZ"),       # the network itself, at Houston's hours
+                ("US Cozi (KSHB-DT2) Kansas City", ""),
+                ("US IND (KSMO-DT1) Kansas City", ""),        # no network, but the main channel by its number
+                ("US NBC 4 (WYFF) Greenville", "WYFF"),
+            )))
+        self.assertEqual(guides, [
+            "Court.TV.us2", "Me.TV.Network.us2", "KYAZ-DT.us_locals1", "COZI.TV.us2", "KSMO-DT.us_locals1",
+            "WYFF-DT.us_locals1"])
+        self.assertEqual(counts, {"server_2": {"network-on-a-station": 3, "own-call-sign": 1}})
+
+
 class ReserveTests(unittest.TestCase):
     def test_every_guide_a_repair_may_want_is_reserved(self):
         base = {"server_id": "server_2", "enabled": "TRUE", "category_name": "US | Locals"}
@@ -168,9 +222,10 @@ class ReserveTests(unittest.TestCase):
             {**base, "channel_name": "UK: CNN", "category_name": "UK", "action": "KEEP_PANEL", "epg_id": "CNN.uk"},
             {**base, "channel_name": "UK: SKY CINEMA DRAMA", "category_name": "UK", "action": "AUTO_DUMMY"},
             {**base, "channel_name": "TR: Kanal D", "category_name": "TURKEY", "action": "MANUAL"},
-        ], CATALOG)
+            {**base, "channel_name": "US Court TV (KTVB)", "action": "AUTO_EPGSHARE", "epg_id": "KTVB-DT.us_locals1"},
+        ], (*CATALOG, "Court.TV.us2"))
         self.assertEqual(reserved, {
-            "KHQA-DT.us_locals1", "KHQA-DT2.us_locals1", "CNN.uk", "CNN.HD.uk", "Sky.Drama.HD.uk"})
+            "KHQA-DT.us_locals1", "KHQA-DT2.us_locals1", "CNN.uk", "CNN.HD.uk", "Sky.Drama.HD.uk", "Court.TV.us2"})
 
 
 if __name__ == "__main__":

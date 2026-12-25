@@ -11,12 +11,13 @@ applies to every list; a provider's private code never stands in a table.
 | --- | --- | --- |
 | Canada's stations stand under their call sign | `CA CTV Ottawa` is `CJOH-DT.ca2` | `scripts/station_names.py` |
 | Australia's free channels exist only per city | `AU 7 MATE` is `7mateSydney.au`; `9 Life` and `9 Rush` differ by city and need one | `scripts/station_names.py` |
-| A channel was renamed | `10 Shake` is `NickelodeonSydney.au` | `scripts/station_names.py` |
+| A channel was renamed, or its listing has another name | `10 Shake` is `NickelodeonSydney.au`, `TBD` is `ROAR.TV.us2` | `scripts/station_names.py` |
 | A network is listed once, its stations differ only in the local news | `ITV Granada` is `ITV1.HD.uk`, `WDR Köln` is `WDR.de` | `scripts/station_names.py` |
 | The short form stands in brackets | `CMT` is `Country.Music.Television.(CMT).ca2` | learned |
 | A word stands before nearly every name | `Punjabi` is `ATN.Punjabi.ca`, `HISTORIA` is `Canal.HISTORIA.es` | learned |
 | The first of several has no number | `Super Écran 1` is `Super.Écran.ca2`, beside `Super.Écran.2` | learned |
 | A note says for whom a feed is made | `BBC News` is `BBC.News.(North.America).ca2` in Canada | learned |
+| A whole area is listed under one of its countries | `Carib ESPN` is `ESPN.Caribbean.jm` | `_AREA_WORDS` in `scripts/provider_list_profile.py` |
 | The country stands in the name | `CNN` in Turkey is `CNN.Türk.tr` | learned, for the brands in `worldwide_channels.py` |
 
 Two listings carry another channel than their name says, and are only used for
@@ -37,6 +38,8 @@ says which language is spoken there doesn't move the channel to another country.
   and countries stay, because `COLORS EU` and `Nickelodeon Português` are other
   editions.
 * The country's own name: `Sat 1 Austria` is `SAT.1.at`.
+* A country behind a channel of a whole area: `EX-YU: EUROSPORT 1 | RS` is
+  Serbia's Eurosport.
 
 ## Stations of a network
 
