@@ -224,6 +224,12 @@ class RegistryLogoIndex:
         url = self.by_channel.get(channel_id)
         return (channel_id, url) if url else None
 
+    def named(self, name: str, countries: Iterable[str]) -> tuple[str, str] | None:
+        """The logo of the one channel of this own name in these countries."""
+        record = self.registry.resolve_channel(name, countries=countries)
+        url = self.by_channel.get(record.channel_id) if record else None
+        return (record.channel_id, url) if url else None
+
 
 def logo_provenance(
     url: object, *, mapping_url: object = "", override_notes: object = "",
@@ -253,6 +259,9 @@ def logo_provenance(
             kind, source, match = "source_channel_logo", "epgshare", "unique_exact_name"
         elif notes.startswith("REGISTRY_LOGO:"):
             kind, source, match = "source_channel_logo", "iptv-org", "exact_registry_channel"
+        elif notes.startswith("OWN_NAME_LOGO:"):
+            source = "iptv-org" if notes.startswith("OWN_NAME_LOGO: iptv-org:") else "epgshare"
+            kind, match = "source_channel_logo", "own_name_and_country"
         elif clean == normalize_logo_url(source_icon):
             kind, source, match = "source_channel_logo", "epgshare", "exact_epg_id"
         elif clean == normalize_logo_url(shared_mapping_icon):

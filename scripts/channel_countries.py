@@ -52,7 +52,7 @@ _NAMES: Mapping[str, str] = {
     "VN": "vietnam", "XK": "kosovo", "YE": "yemen", "ZA": "south africa", "ZM": "zambia", "ZW": "zimbabwe",
 }
 _BY_NAME = {name: code for code, names in _NAMES.items() for name in names.split(",")}
-_ARAB = frozenset("AE BH DZ EG IQ JO KW LB LY MA MR OM PS QA SA SD SY TN YE".split())
+ARAB = frozenset("AE BH DZ EG IQ JO KW LB LY MA MR OM PS QA SA SD SY TN YE".split())
 _CODES = {
     **{code.casefold(): code for code in _NAMES},
     "uk": "GB", "usa": "US", "can": "CA", "aus": "AU", "ger": "DE", "deu": "DE", "fra": "FR", "ita": "IT", "esp": "ES",
@@ -186,7 +186,7 @@ class CountryReader:
         if code and proof is None:
             proof = self._proof(self._reader.labels.get(label), code)
         found = self._reader._label_markets((label,), folder.key)[0]
-        if proof or not behind and code in _ARAB and found == ("ae",):  # listings know one market for all of them
+        if proof or not behind and code in ARAB and found == ("ae",):  # listings know one market for all of them
             return code, ""
         if found == ("ae",) or len(found) > 1:
             return "", "area"
@@ -240,6 +240,6 @@ class CountryReader:
         known = tuple(country for country in known if country not in misread)
         if len(known) != 1 or not area or known[0] in map(_BY_NAME.get, words):
             return known
-        around = _ARAB if reading.markets == ("ae",) else {COUNTRY_REGIONS.get(_iso(market)) for market in reading.markets}
+        around = ARAB if reading.markets == ("ae",) else {COUNTRY_REGIONS.get(_iso(market)) for market in reading.markets}
         written = {_CODES.get(word) for word in folder.words if word not in self._areas}  # "|AR| BEIN SPORTS (UK)"
         return known if {known[0], COUNTRY_REGIONS.get(known[0])} & {*around, *written} else ()
