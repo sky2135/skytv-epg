@@ -342,18 +342,27 @@ class ProviderEventGuideTests(unittest.TestCase):
                 self.assertEqual(result.timezone, "America/New_York")
                 self.assertEqual(result, self.parse(label, family=family))
 
-    def test_a_lone_stamp_outside_the_us_and_canada_names_no_clock(self):
-        # "PL+" writes UTC, ten minutes before the UK kick-off; "AU (STAN" Sydney time.
-        for label in (
-            "PL+ 019| Ipswich Town v Brentford (2026-10-17 13:50:00)",
-            "UK (MAX 006) | Shenzhen Open | Final | Evening Session (2026-10-17 11:30:00)",
+    def test_a_lone_stamp_has_the_clock_of_its_service(self):
+        # Provider names of autumn 2026, ten minutes before the known start of each game.
+        for label, expected in (
+            ("PL+ 019| Ipswich Town v Brentford (2026-10-17 13:50:00)", epoch(2026, 10, 17, 13, 50)),
+            ("UK (MAX 006) | Shenzhen Open | Final | Evening Session (2026-10-17 11:30:00)", epoch(2026, 10, 17, 11, 30)),
+            ("AU (STAN 033) | Manchester City v Ipswich Town  Premier League Matchweek 7 2026/2027 (2026-10-18 00:50:34)",
+             epoch(2026, 10, 17, 13, 50, 34)),
+            ("(MX) (VIX 04) | Toluca (F) vs. Santos Laguna (F) (2026-10-19 19:40:00)", epoch(2026, 10, 19, 23, 40)),
+            ("(Fanatiz 100) | Once Caldas vs Llaneros (2026-10-19 21:10:00)", epoch(2026, 10, 20, 1, 10)),
         ):
             with self.subTest(label=label):
                 result = self.parse(label)
-                self.assertIsNone(result.start_epoch)
-                self.assertEqual(result.timing_evidence, "unknown_timezone")
-                self.assertEqual(result.time_label, label[-20:-4])
-        self.assertEqual(self.parse("PL+ 009| Red v Blue (2026-08-29 11:20:00)").timing_status, "past")
+                self.assertEqual((result.start_epoch, result.timing_status), (expected, "scheduled"))
+                self.assertTrue(result.time_label.endswith("EDT"), result.time_label)
+
+    def test_a_lone_stamp_of_an_unknown_service_names_no_clock(self):
+        label = "(CR) (TDMAX+ 19) | Barrileras Eliminatoria _ San Carlos (2026-10-17 09:00:00)"
+        result = self.parse(label)
+        self.assertIsNone(result.start_epoch)
+        self.assertEqual((result.timing_evidence, result.time_label), ("unknown_timezone", "2026-10-17 09:00"))
+        self.assertEqual(self.parse("(CR) (TDMAX+ 19) | Red v Blue (2026-08-29 11:20:00)").timing_status, "past")
 
     def test_configured_iso_offset_leaves_human_dates_and_default_calls_unchanged(self):
         for label in ("Oct16 1:00AM", "(10.16 1:00AM)"):

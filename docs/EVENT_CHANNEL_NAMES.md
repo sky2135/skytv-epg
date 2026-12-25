@@ -18,9 +18,13 @@ examples; SKytv reads the same file for its own reader.
 
 It does not guess:
 
-* A clock without a zone is Eastern time only for US and Canadian channels. A
-  stamp such as `(2026-12-26 12:20:00)` elsewhere names no clock: `PL+` and
-  `UK (MAX` write UTC, `AU (STAN` writes Sydney time.
+* A clock without a zone is Eastern time only for US and Canadian channels.
+* A stamp such as `(2026-12-26 12:20:00)` has the clock of the service that
+  writes it (`_SERVICE_CLOCKS` in `scripts/provider_event_guide.py`), read off
+  games whose start is known: `PL+` 13:50 for a 15:00 kick-off in England in
+  October is UTC, `AU (STAN` 00:50 for the same hour is Sydney time, `(MX) (VIX`
+  12:45 for an NFL game at 1 PM is Eastern time. A service that is not listed
+  there gets no start.
 * `IST`, `CST` and other words with several meanings are not read.
 * `11/09` is a date in September or in November unless the market says which.
 * Two times that disagree give no start.

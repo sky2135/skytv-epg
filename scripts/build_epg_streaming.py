@@ -2648,10 +2648,9 @@ def _decode_dated_event_slot(
 
     The slot wrapper (market, service and slot number) is presentation only.
     An empty payload or the provider's far-future sentinel date means the slot
-    has no event.  A stamp names no zone. In US and Canadian slots it is
-    Eastern time; elsewhere it is not one clock ("PL+" and "UK (MAX" write UTC,
-    "AU (STAN" Sydney time), so there it gives a start only once its day has
-    passed in every time zone, in which case the event is certainly over.
+    has no event.  The stamp has the clock of the slot's service. When that is
+    not known, only the day counts: once it has passed in every time zone, the
+    event is certainly over.
     """
 
     if dated.empty:
@@ -2661,7 +2660,8 @@ def _decode_dated_event_slot(
             timing_evidence="provider_empty_slot",
         )
     payload = _dated_slot_payload_text(dated.payload)
-    if not provider_event_guide.is_eastern_market(dated.wrapper, category=row.category_name):
+    stamp_timezone = provider_event_guide.stamp_zone(dated.wrapper, category=row.category_name)
+    if not stamp_timezone:
         name = _smart_synthetic_title(
             provider_event_guide.parse_provider_event(
                 payload, reference_epoch=reference_epoch
@@ -2683,6 +2683,7 @@ def _decode_dated_event_slot(
         reference_epoch=reference_epoch,
         category=row.category_name,
         naive_iso_timezone=PROVIDER_EVENT_NAIVE_ISO_TIMEZONES.get(row.server_id, ""),
+        stamp_timezone=stamp_timezone,
     )
     return (
         decoded if decoded.timing_status in {"no_event", "off_air", "tba"}
