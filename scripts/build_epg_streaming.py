@@ -70,6 +70,7 @@ if __package__:
     from . import provider_guide_owner
     from . import same_programmes
     from . import borrowed_listings
+    from . import event_replays
     from . import west_feeds
 else:
     from app_guide_check import app_keeps
@@ -105,6 +106,7 @@ else:
     import provider_guide_owner
     import same_programmes
     import borrowed_listings
+    import event_replays
     import west_feeds
 
 
@@ -411,6 +413,8 @@ class MappingRow:
     # (event_name_history).  Unknown for names whose time does not depend on it.
     name_seen_epoch: int | None = None
     name_absent_epoch: int | None = None
+    # The game in this stream's name was played before (event_replays).
+    shows_replay: bool = False
 
     @property
     def schedule_channel_key(self) -> str:
@@ -2697,6 +2701,17 @@ def decode_synthetic_event_title(
     *,
     reference_epoch: int,
 ) -> SyntheticEventTitle | None:
+    event = _decode_event_name(row, reference_epoch=reference_epoch)
+    if row.shows_replay and event is not None and event.timing_status == "scheduled":
+        return replace(event, timing_status="replay")
+    return event
+
+
+def _decode_event_name(
+    row: MappingRow,
+    *,
+    reference_epoch: int,
+) -> SyntheticEventTitle | None:
     if not _synthetic_event_like(row):
         return None
     identity = provider_event_slots.event_slot_identity(
@@ -2810,7 +2825,12 @@ def _event_programme_details(
     event_end = event.explicit_end_epoch or (
         event.start_epoch + event_window_hours * 3600
     )
+    replayed = event.timing_status == "replay"
     if start_epoch < event.start_epoch:
+        if replayed:
+            return clean_text(f"Next event: Replay of {announced}", 240), (
+                f"The provider announces {announced}. The game was played before."
+            )
         kind = "game" if re.search(
             r"\b(?:vs?\.?|versus|at|x)\s+|\s@\s", event.name, re.I
         ) else "event"
@@ -2818,6 +2838,10 @@ def _event_programme_details(
             f"Provider-announced event: {announced}. Times are shown with their time zone."
         )
     if start_epoch < event_end:
+        if replayed:
+            return clean_text(f"Replay: {event.name}", 240), (
+                f"Provider-announced start: {event.time_label}. The game was played before."
+            )
         description = f"Provider-announced start: {event.time_label}. "
         if event.explicit_end_epoch is None:
             description += (
@@ -7496,6 +7520,7 @@ def build_server(
     minimum_coverage: float,
     provider_links: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
     names_read_at: int | None = None,
+    listed_games: Sequence["live_sports_feed.Candidate"] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     server_rows = [row for row in rows if row.server_id == server_id]
     if not server_rows:
@@ -7571,8 +7596,10 @@ def build_server(
     live_sports_result = write_live_sports_feed(
         destination=staging_public / "EPG" / f"{server_id}_live_sports.json",
         server_id=server_id,
-        rows=server_rows,
-        connection=connection,
+        candidates=(
+            collect_live_sports_candidates(rows=rows, connection=connection, generated_at=generated_at)
+            if listed_games is None else listed_games
+        ),
         generated_at=generated_at,
     )
 
@@ -7907,17 +7934,67 @@ def build_server(
     return manifest, app_manifest
 
 
+def _sports_channel(row: MappingRow) -> "live_sports_feed.FeedChannel":
+    return live_sports_feed.FeedChannel(
+        stream_id=row.stream_id,
+        name=row.channel_name,
+        category=row.category_name,
+        genre=row.metadata.genre,
+        sports=tuple(row.metadata.sports),
+        role=row.metadata.channel_role,
+        schedule="" if row.uses_local_synthetic else f"{row.source_key}:{row.schedule_channel_key}",
+        server_id=row.server_id,
+    )
+
+
+def _announced_game(row: MappingRow, *, generated_at: int) -> "live_sports_feed.Candidate | None":
+    """The game or event that a provider's event channel announces with its start."""
+
+    event = decode_synthetic_event_title(row, reference_epoch=int(generated_at))
+    if event is None or event.timing_status != "scheduled":
+        return None
+    return live_sports_feed.classify_provider_event(
+        _sports_channel(row),
+        name=event.name,
+        start=event.start_epoch,
+        explicit_stop=event.explicit_end_epoch,
+    )
+
+
+def mark_event_replays(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *, now_epoch: int,
+) -> dict[str, Any]:
+    """Find the event channels that show a game again, see ``event_replays``.
+
+    Runs before their guides are made. "Live" stays out of those, and the live
+    sports feed leaves the channels out.
+    """
+    announced = [
+        (row, game) for row in rows
+        if row.runtime_eligible and row.uses_local_synthetic
+        and (game := _announced_game(row, generated_at=now_epoch)) is not None and game.has_teams
+    ]
+    replays = event_replays.find_replays(connection, [game for _, game in announced])
+    for (row, _), replayed in zip(announced, replays):
+        row.shows_replay = replayed
+    return {
+        "announcedGames": len(announced),
+        "replays": sorted({f"{row.server_id}: {game.title}" for row, game in announced if row.shows_replay}),
+    }
+
+
 def collect_live_sports_candidates(
     *,
     rows: Sequence[MappingRow],
     connection: sqlite3.Connection,
     generated_at: int,
 ) -> list["live_sports_feed.Candidate"]:
-    """Classify this server's guide rows for the live sports feed.
+    """Classify the guide rows of all servers for their live sports feeds.
 
     Real guide schedules are read once per schedule over the feed window plus
-    a lookback used only to spot repeats.  Provider event channels contribute
-    their decoded, dated announcements; undated slots never become events.
+    the day before it, which shows what is repeated.  Provider event channels
+    contribute their decoded, dated announcements; undated slots never become
+    events.
     """
 
     window_start = int(generated_at) - live_sports_feed.PAST_WINDOW_SECONDS
@@ -7932,28 +8009,12 @@ def collect_live_sports_candidates(
             or row.metadata.content_rating == "adult"
         ):
             continue
-        channel = live_sports_feed.FeedChannel(
-            stream_id=row.stream_id,
-            name=row.channel_name,
-            category=row.category_name,
-            genre=row.metadata.genre,
-            sports=tuple(row.metadata.sports),
-            role=row.metadata.channel_role,
-            schedule="" if row.uses_local_synthetic else f"{row.source_key}:{row.schedule_channel_key}",
-        )
         if row.uses_local_synthetic:
-            event = decode_synthetic_event_title(row, reference_epoch=int(generated_at))
-            if event is None or event.timing_status != "scheduled":
-                continue
-            candidate = live_sports_feed.classify_provider_event(
-                channel,
-                name=event.name,
-                start=event.start_epoch,
-                explicit_stop=event.explicit_end_epoch,
-            )
-            if candidate is not None:
-                candidates.append(candidate)
+            announced = _announced_game(row, generated_at=int(generated_at))
+            if announced is not None:
+                candidates.append(announced)
             continue
+        channel = _sports_channel(row)
         key = (row.source_key, row.schedule_channel_key)
         cached = schedule_cache.get(key)
         if cached is None:
@@ -7973,8 +8034,6 @@ def collect_live_sports_candidates(
             schedule_cache[key] = cached
         programmes, repeated = cached
         for index, programme in enumerate(programmes):
-            if programme["stop"] <= window_start or programme["start"] >= window_end:
-                continue
             candidate = live_sports_feed.classify_guide_programme(
                 programme, channel, reference_epoch=int(generated_at),
                 repeated=index in repeated,
@@ -7988,16 +8047,11 @@ def write_live_sports_feed(
     *,
     destination: Path,
     server_id: str,
-    rows: Sequence[MappingRow],
-    connection: sqlite3.Connection,
+    candidates: Sequence["live_sports_feed.Candidate"],
     generated_at: int,
 ) -> dict[str, Any]:
     feed = live_sports_feed.build_feed(
-        server_id=server_id,
-        generated_at=int(generated_at),
-        candidates=collect_live_sports_candidates(
-            rows=rows, connection=connection, generated_at=generated_at,
-        ),
+        server_id=server_id, generated_at=int(generated_at), candidates=candidates,
     )
     try:
         return live_sports_feed.write_feed(destination, feed)
@@ -8891,6 +8945,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         doubled = drop_doubled_programmes(rows, connection)
         source_provenance["doubledProgrammes"] = doubled
         print("Dropped programmes listed twice: " + json_compact(doubled), flush=True)
+        replays = mark_event_replays(rows, connection, now_epoch=generated_at)
+        source_provenance["eventReplays"] = replays
+        print("Checked event channels for games that were played before: " + json_compact(replays), flush=True)
 
         synthetic_stats = insert_synthetic_guides(
             connection=connection,
@@ -8995,6 +9052,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"icon(s) accepted, {provider_logo_counts['refused']:,} refused.",
             flush=True,
         )
+        # What a game is shows in the guides of all servers together.
+        listed_games = collect_live_sports_candidates(rows=rows, connection=connection, generated_at=generated_at)
         tivimate_builds: list[dict[str, Any]] = []
         app_builds: list[dict[str, Any]] = []
         for server_id in sorted(selected_servers):
@@ -9016,6 +9075,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 names_read_at=(
                     generated_at if server_id in provider_event_title_overlays["inventoryServers"] else None
                 ),
+                listed_games=listed_games,
             )
             tivimate_builds.append(
                 {

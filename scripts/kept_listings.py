@@ -27,6 +27,11 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+if __package__:
+    from .epg_programme_details import details_json
+else:
+    from epg_programme_details import details_json
+
 FILE_NAME = "kept_listings.json.gz"
 SCHEMA_VERSION = 1
 MAX_FILE_BYTES = 4 * 1024 * 1024
@@ -41,7 +46,11 @@ Programme = tuple[int, int, str, str, str, str, int, str]
 
 
 def read(path: Path | None) -> dict[str, list[Programme]]:
-    """The listings of the build before, or none where the file can't be trusted."""
+    """The listings of the build before, or none where the file can't be trusted.
+
+    A programme that this build couldn't use would stop it, and every later one
+    too, because the file is only replaced by a finished build.
+    """
     if path is None or not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
         return {}
     try:
@@ -55,12 +64,12 @@ def read(path: Path | None) -> dict[str, list[Programme]]:
             listings[str(channel)] = kept = []
             for start, stop, title, subtitle, description, categories, quality, details in programmes:
                 texts = (title, subtitle, description)
-                if not (0 < start < stop and title and all(isinstance(text, str) for text in texts)
-                        and isinstance(categories, list) and isinstance(details, dict)):
+                if not (0 < start < stop and title and isinstance(categories, list)
+                        and all(isinstance(text, str) for text in (*texts, *categories))):
                     return {}
-                kept.append((int(start), int(stop), *texts, _json(categories), int(quality), _json(details)))
+                kept.append((int(start), int(stop), *texts, _json(categories), int(quality), details_json(details)))
         return listings
-    except (OSError, EOFError, ValueError, TypeError, KeyError, AttributeError):
+    except (OSError, EOFError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         return {}
 
 

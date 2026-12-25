@@ -310,6 +310,7 @@ class MatcherIntegrityTests(unittest.TestCase):
             ("vodSeriesFactsSha256", "scripts/vod_series_facts.py"),
             ("vodCopiesSha256", "scripts/vod_copies.py"),
             ("vodLastPublishSha256", "scripts/vod_last_publish.py"),
+            ("vodSeriesSoundSha256", "scripts/vod_series_sound.py"),
             ('aliasIndexSha256', 'scripts/matcher_alias_index.py'),
             ('matcherDecisionCacheSha256', 'scripts/matcher_decision_cache.py'),
             ('privateMatcherCacheSha256', 'scripts/private_matcher_cache.py'),
@@ -352,6 +353,7 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('worldwideChannelsSha256', 'scripts/worldwide_channels.py'),
             ('westFeedsSha256', 'scripts/west_feeds.py'),
             ('borrowedListingsSha256', 'scripts/borrowed_listings.py'),
+            ('eventReplaysSha256', 'scripts/event_replays.py'),
         ):
             with self.subTest(protected_file=relative_path):
                 self.assertEqual(

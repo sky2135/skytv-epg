@@ -34,6 +34,25 @@ It does not guess:
 * `11/09` is a date in September or in November unless the market says which.
 * Two times that disagree give no start.
 
+## A game that is shown again
+
+ESPN+ shows the NFL games of a day again during the night, and names those
+channels like all others. On 26 December 2026 the guide said "Live" at 12:30 AM
+EST for a game of the afternoon before. `scripts/event_replays.py` looks each
+announced game of two teams up in the guides of all other channels. The channel
+shows it again when
+
+* they prove that it was played 7 to 16 hours before (up to 48 hours in soccer,
+  rugby and the American and Australian kind of football, whose teams don't
+  meet again so soon), and don't prove as well that it is played at the
+  announced time; or
+* it is an NFL game that starts between midnight and 9 AM in New York.
+
+Its guide then says `Next event: Replay of …` and `Replay: …` in place of
+`Next game: …` and `Live (scheduled): …`, and the live sports feed leaves it
+out. `eventReplays` in the build's source provenance names the games. What a
+proof is stands in [the live sports feed](LIVE_SPORTS_FEED.md#played-or-only-shown-again).
+
 ## How old a name is
 
 `(Sat 12:30 UK)` means the Saturday after the provider wrote it. Providers leave

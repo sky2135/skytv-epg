@@ -85,7 +85,7 @@ class KeptListingTests(unittest.TestCase):
     def test_the_file_holds_what_is_still_to_come(self):
         self.db.executemany("INSERT INTO programmes VALUES(?,?,?,?,?,?,?,?,?,?)", [
             ("epgshare01", "One.bein", NOW - 2 * HOUR, NOW, "Over", "", "", "[]", 0, "{}"),
-            ("epgshare01", "One.bein", NOW, NOW + HOUR, "سباق الخيل", "Final", "Live.", '["الرياضة"]', 60, '{"icon":"x"}'),
+            ("epgshare01", "One.bein", NOW, NOW + HOUR, "سباق الخيل", "Final", "Live.", '["الرياضة"]', 60, '{"icon":"https://example.org/x.png"}'),
             ("panel:server_2", "One.bein", NOW, NOW + HOUR, "A provider's", "", "", "[]", 0, "{}"),
         ])
         content = kept_listings.listing_bytes(self.db, {"One.bein", "Empty.bein"}, now=NOW)
@@ -93,7 +93,7 @@ class KeptListingTests(unittest.TestCase):
         path = self.folder / kept_listings.FILE_NAME
         path.write_bytes(content)
         self.assertEqual(kept_listings.read(path), {"One.bein": [
-            (NOW, NOW + HOUR, "سباق الخيل", "Final", "Live.", '["الرياضة"]', 60, '{"icon":"x"}')]})
+            (NOW, NOW + HOUR, "سباق الخيل", "Final", "Live.", '["الرياضة"]', 60, '{"icon":"https://example.org/x.png"}')]})
 
     def test_an_unreadable_file_counts_as_none(self):
         path = self.folder / kept_listings.FILE_NAME
@@ -104,7 +104,11 @@ class KeptListingTests(unittest.TestCase):
                         {"schemaVersion": 1, "listings": {"One.bein": [good[:5]]}},
                         {"schemaVersion": 1, "listings": {"One.bein": [good, [NOW, NOW, "News", "", "", [], 0, {}]]}},
                         {"schemaVersion": 1, "listings": {"One.bein": [[NOW, NOW + HOUR, None, "", "", [], 0, {}]]}},
-                        {"schemaVersion": 1, "listings": {"One.bein": [[NOW, NOW + HOUR, "News", "", "", {}, 0, {}]]}}):
+                        {"schemaVersion": 1, "listings": {"One.bein": [[NOW, NOW + HOUR, "News", "", "", {}, 0, {}]]}},
+                        {"schemaVersion": 1, "listings": {"One.bein": [[NOW, NOW + HOUR, "News", "", "", [5], 0, {}]]}},
+                        # Details that this build doesn't know would stop it later.
+                        {"schemaVersion": 1, "listings": {"One.bein": [good[:7] + [{"former": "x"}]]}},
+                        {"schemaVersion": 1, "listings": {"One.bein": [good[:7] + [{"icon": "file:///x"}]]}}):
             with self.subTest(payload=payload):
                 path.write_bytes(gzip.compress(json.dumps(payload).encode()))
                 self.assertEqual(kept_listings.read(path), {})

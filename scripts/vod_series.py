@@ -17,18 +17,20 @@ import time
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Collection, Mapping, Sequence
 from urllib.parse import urlsplit
 
 import requests
 
 try:
     from . import build_vod_catalogs as vod
+    from . import vod_series_sound as sound
 except ImportError:
     import build_vod_catalogs as vod
+    import vod_series_sound as sound
 
 
-CACHE_SCHEMA = 3
+CACHE_SCHEMA = 4
 CACHE_TTL = timedelta(days=1)
 # After this many requests in a row without a usable answer, a few shows that
 # were read before tell whether the provider still answers anybody.
@@ -36,6 +38,7 @@ UNANSWERED_LIMIT = 12
 KNOWN_SHOWS_ASKED = 3
 # A failure can be a hiccup, so each run tries this many failed shows again early.
 RETRIED_SHOWS = 20
+PRIORITY, UNHEARD, CHANGED, UNREAD, KNOWN = range(5)  # the order of requests
 MAX_CACHE_BYTES = 8 * 1024 * 1024
 MAX_EPISODES_PER_SERIES = 50_000
 EPISODE_KEYS = {
@@ -47,7 +50,7 @@ LEGACY_CACHE_KEYS = {
     "fetchedAt", "status", "episodes",
 }
 INVENTORY_KEYS = {"serverEpisodeCount", "episodeInventoryComplete", "episodeInventoryCheckedAt"}
-CACHE_KEYS = LEGACY_CACHE_KEYS | INVENTORY_KEYS
+CACHE_KEYS = LEGACY_CACHE_KEYS | INVENTORY_KEYS | {"sound"}
 
 
 def _integer(value: Any, *, minimum: int = 0, maximum: int = 100_000) -> int | None:
@@ -256,7 +259,8 @@ def _load_cache(path: Path, server_id: str, series_id: str, config: vod.ServerCo
         if (
             not isinstance(value, dict)
             or (value.get("schemaVersion"), frozenset(value)) not in {
-                (1, frozenset(LEGACY_CACHE_KEYS)), (2, frozenset(CACHE_KEYS)), (CACHE_SCHEMA, frozenset(CACHE_KEYS)),
+                (1, frozenset(LEGACY_CACHE_KEYS)), (2, frozenset(CACHE_KEYS - {"sound"})),
+                (3, frozenset(CACHE_KEYS - {"sound"})), (CACHE_SCHEMA, frozenset(CACHE_KEYS)),
             }
             or value.get("serverId") != server_id or value.get("seriesId") != series_id
             or value.get("status") not in {"available", "stale", "unavailable"}
@@ -270,6 +274,7 @@ def _load_cache(path: Path, server_id: str, series_id: str, config: vod.ServerCo
             or not re.fullmatch(r"[0-9a-f]{64}", value["sourceFingerprint"])
             or not isinstance(value.get("episodes"), list)
             or any(not isinstance(row, dict) or set(row) != EPISODE_KEYS for row in value["episodes"])
+            or not sound.is_valid(value.get("sound"))
         ):
             return None
         episodes = normalize_episodes({"episodes": value["episodes"]}, config)
@@ -282,13 +287,12 @@ def _load_cache(path: Path, server_id: str, series_id: str, config: vod.ServerCo
             return None
         if facts["episodeInventoryComplete"] and value["fetchedAt"] != facts["episodeInventoryCheckedAt"]:
             return None
-        if (value["schemaVersion"] < CACHE_SCHEMA and value["status"] == "unavailable"
+        if (value["schemaVersion"] < 3 and value["status"] == "unavailable"
                 and not facts["episodeInventoryComplete"]):
             # Older builds wrote this for every show when the provider answered
             # nobody. It says nothing about the show, which was never read.
             return None
-        value = dict(value, **facts)
-        return value
+        return dict(value, sound=value.get("sound"), **facts)
     except (OSError, ValueError, TypeError, vod.CatalogBuildError):
         return None
 
@@ -338,13 +342,15 @@ def enrich_series(
     previous: tuple[Mapping[str, Any], Mapping[str, Any]] | None = None,
     priority_series_ids: Sequence[str] = (),
     workers: int = 1,
+    unheard_series_ids: Collection[str] = (),
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
     """Return episodes and per-series availability using a bounded request budget.
 
     ``workers`` provider requests may be in flight at once; results are
     stored in the caller's thread in completion order.
 
-    Explicit priorities and changed inventories come first. Shows without
+    Explicit priorities come first, then once the ``unheard_series_ids``, whose
+    language only their sound can settle, and changed inventories. Shows without
     episodes follow, the newest provider change first, and then the oldest
     inventories. Failed attempts are timestamped: a few are tried again early in
     each run, and the others wait behind the shows nobody asked for yet, so the
@@ -370,7 +376,7 @@ def enrich_series(
     current = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
     rows = vod.normalize_rows(source.get("get_series", []), f"{server_id} series")
     details = vod.normalize_detail_map(source.get("series_details", {}), kind="series", label=f"{server_id} series details")
-    prior_episodes, prior_statuses, prior_attempted, prior_inventory = {}, {}, set(), {}
+    prior_episodes, prior_statuses, prior_attempted, prior_inventory, prior_sounds = {}, {}, set(), {}, {}
     if (isinstance(previous, tuple) and len(previous) == 2
             and isinstance(previous[0], Mapping) and isinstance(previous[1], Mapping)):
         prior_episodes = previous[0]
@@ -378,6 +384,8 @@ def enrich_series(
         prior_statuses = statuses_value if isinstance(statuses_value, Mapping) else {}
         inventory_value = previous[1].get("inventoryBySeries")
         prior_inventory = inventory_value if isinstance(inventory_value, Mapping) else {}
+        sounds_value = previous[1].get("soundBySeries")
+        prior_sounds = sounds_value if isinstance(sounds_value, Mapping) else {}
         attempted_value = previous[1].get("attemptedSeriesIds")
         if isinstance(attempted_value, list):
             # A real first pass cannot attempt more series than its source has.
@@ -388,6 +396,7 @@ def enrich_series(
     result: dict[str, list[dict[str, Any]]] = {}
     statuses: dict[str, str] = {}
     inventories: dict[str, dict[str, Any]] = {}
+    sounds: dict[str, dict[str, Any] | None] = {}
     queue: list[tuple[int, str, float, str, dict[str, Any] | None, Path, str]] = []
     read_before: list[tuple[str, str]] = []
     requests_used = 0
@@ -403,7 +412,8 @@ def enrich_series(
             if result[series_id] else _inventory_facts()
         )
 
-    def store_inventory(series_id, episodes, complete, cached, path, fingerprint):
+    def store_inventory(series_id, episodes, complete, heard, cached, path, fingerprint):
+        sounds[series_id] = heard or sounds[series_id]
         fetched_at = cached.get("fetchedAt") if cached is not None else inventories[series_id]["episodeInventoryCheckedAt"]
         if complete:
             result[series_id] = episodes
@@ -426,7 +436,8 @@ def enrich_series(
         _write_cache(path, {
             "schemaVersion": CACHE_SCHEMA, "serverId": server_id, "seriesId": series_id,
             "sourceFingerprint": fingerprint, "checkedAt": timestamp, "fetchedAt": fetched_at,
-            "status": statuses[series_id], "episodes": result[series_id], **inventories[series_id],
+            "status": statuses[series_id], "episodes": result[series_id], "sound": sounds[series_id],
+            **inventories[series_id],
         })
 
     for row in rows:
@@ -434,6 +445,8 @@ def enrich_series(
         if not series_id or series_id in statuses:
             continue
         prior_status = prior_statuses.get(series_id)
+        prior_sound = prior_sounds.get(series_id)
+        sounds[series_id] = prior_sound if sound.is_valid(prior_sound) else None
         prior_rows, prior_facts = None, _inventory_facts()
         if isinstance(prior_status, str) and prior_status in {"available", "stale", "unavailable"}:
             prior_rows = prior_episodes.get(series_id)
@@ -460,6 +473,8 @@ def enrich_series(
         path = _cache_path(Path(cache_dir), server_id, series_id)
         fingerprint = _fingerprint(row)
         cached = _load_cache(path, server_id, series_id, config)
+        if cached is not None:
+            sounds[series_id] = cached["sound"] or sounds[series_id]
         episodes = list(cached["episodes"]) if cached is not None else (prior_rows or [])
         result[series_id] = episodes
         inventories[series_id] = (
@@ -468,14 +483,17 @@ def enrich_series(
         if series_id in details:
             normalized, complete = _normalize_inventory(details[series_id], config)
             if normalized or complete:
-                store_inventory(series_id, normalized, complete, cached, path, fingerprint)
+                store_inventory(series_id, normalized, complete, sound.read(details[series_id]), cached, path, fingerprint)
                 continue
         if cached is not None and episodes:
             read_before.append((cached["fetchedAt"] or "", series_id))
         checked_at = cached["checkedAt"] if cached is not None else ""
         age = current - datetime.fromisoformat(checked_at.replace("Z", "+00:00")) if checked_at else None
         changed = cached is not None and cached["sourceFingerprint"] != fingerprint
-        fresh = cached is not None and not changed and series_id not in priorities and age is not None and timedelta(0) <= age < CACHE_TTL
+        # Caches of older builds hold no sound, so such a show was never asked for it.
+        unheard = series_id in unheard_series_ids and (cached is None or cached["schemaVersion"] < CACHE_SCHEMA)
+        fresh = (cached is not None and not changed and series_id not in priorities and not unheard
+                 and age is not None and timedelta(0) <= age < CACHE_TTL)
         if fresh:
             statuses[series_id] = cached["status"]
             cache_hits += 1
@@ -488,7 +506,8 @@ def enrich_series(
         # fingerprints come next. A show nobody could read yet gains more from
         # a request than one whose provider entry has not changed since.
         unread = cached is None or not episodes and not cached["episodeInventoryComplete"]
-        rank = 0 if series_id in priorities else (1 if changed else (2 if unread else 3))
+        rank = (PRIORITY if series_id in priorities else UNHEARD if unheard else CHANGED if changed
+                else UNREAD if unread else KNOWN)
         modified = _timestamp(_last_modified(row))
         newest_first = -datetime.fromisoformat(modified.replace("Z", "+00:00")).timestamp() if modified else 0.0
         queue.append((rank, checked_at, newest_first, series_id, cached, path, fingerprint))
@@ -497,21 +516,21 @@ def enrich_series(
             raise vod.CatalogBuildError("The series worker count must be from 1 to 16.")
         budget = _LockedDownloadBudget()
 
-        def fetch(series_id: str) -> tuple[list[dict[str, Any]], bool]:
+        def fetch(series_id: str) -> tuple[list[dict[str, Any]], bool, dict[str, Any] | None]:
             try:
                 detail = vod.request_panel_json(session, config, "get_series_info", item_id=series_id, maximum_bytes=vod.MAX_DETAIL_RESPONSE_BYTES, budget=budget)
-                return _normalize_inventory(detail, config)
+                return *_normalize_inventory(detail, config), sound.read(detail)
             except (vod.CatalogBuildError, requests.RequestException):
-                return [], False
+                return [], False, None
 
         def record_unanswered() -> None:
             for series_id, *place in unanswered:
-                store_inventory(series_id, [], False, *place)
+                store_inventory(series_id, [], False, None, *place)
             unanswered.clear()
 
-        failed_before = sorted((entry[:4] for entry in queue if entry[0] == 2 and entry[1]))
+        failed_before = sorted((entry[:4] for entry in queue if entry[0] == UNREAD and entry[1]))
         retried = {series_id for *_, series_id in failed_before[:RETRIED_SHOWS]}
-        pending_queue = iter(sorted(queue, key=lambda entry: (1 if entry[3] in retried else entry[0], *entry[1:4])))
+        pending_queue = iter(sorted(queue, key=lambda entry: (CHANGED if entry[3] in retried else entry[0], *entry[1:4])))
         known_shows = [series_id for _, series_id in sorted(read_before, reverse=True)[:KNOWN_SHOWS_ASKED]]
         # Shows whose request brought nothing since the last usable answer. They
         # may be at fault, or the provider answers nobody.
@@ -539,17 +558,17 @@ def enrich_series(
                     done, _ = wait(in_flight, return_when=FIRST_COMPLETED)
                     for future in done:
                         series_id, cached, path, fingerprint = in_flight.pop(future)
-                        episodes, complete = future.result()
+                        episodes, complete, heard = future.result()
                         if episodes or complete:
                             record_unanswered()  # The provider answers, so those failures were theirs.
-                            store_inventory(series_id, episodes, complete, cached, path, fingerprint)
+                            store_inventory(series_id, episodes, complete, heard, cached, path, fingerprint)
                         else:
                             unanswered.append((series_id, cached, path, fingerprint))
                     continue
                 if unanswered:
                     streak = len(unanswered)
                     requests_used += len(known_shows)
-                    answers = any(episodes or complete for episodes, complete in executor.map(fetch, known_shows))
+                    answers = any(episodes or complete for episodes, complete, _heard in executor.map(fetch, known_shows))
                     if answers or not known_shows:
                         record_unanswered()
                     provider_refused = not answers and (bool(known_shows) or streak >= UNANSWERED_LIMIT)
@@ -561,4 +580,5 @@ def enrich_series(
     return result, {"requests": requests_used, "cacheHits": cache_hits, "statusBySeries": statuses,
                     "budgetDeferred": len(queue) - len(attempted_series_ids), "deadlineReached": deadline_reached,
                     "providerRefused": provider_refused,
-                    "attemptedSeriesIds": attempted_series_ids, "inventoryBySeries": inventories}
+                    "attemptedSeriesIds": attempted_series_ids, "inventoryBySeries": inventories,
+                    "soundBySeries": {series_id: heard for series_id, heard in sounds.items() if heard}}

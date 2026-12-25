@@ -66,10 +66,6 @@ CHANNEL_GAMES = 2
 # number of channels that speak against it.
 LAST_DAY_CHANNELS = 3
 
-_MATCHUP_PATTERNS = (
-    "% v %", "% v. %", "% vs %", "% vs. %", "% versus %", "% @ %", "% x %", "% at %",
-)
-
 
 @dataclass(frozen=True, order=True)
 class Airing:
@@ -83,6 +79,12 @@ class Airing:
     @property
     def source(self) -> str:
         return source_of(self.channel)
+
+    @property
+    def witness(self) -> str:
+        """Whose word this is.  beIN repeats a game at the same hour in Malaysia, Singapore and Indonesia."""
+
+        return "bein" if "bein" in self.channel.casefold() else self.source
 
     @property
     def teams(self) -> tuple[str, str]:
@@ -100,7 +102,7 @@ def read_airings(connection: sqlite3.Connection) -> list[Airing]:
 
     wanted = " OR ".join(
         f"{column} LIKE '{pattern}'"
-        for column in ("title", "subtitle") for pattern in _MATCHUP_PATTERNS
+        for column in ("title", "subtitle") for pattern in live_sports_feed.MATCHUP_PATTERNS
     )
     teams: dict[tuple[str, str, str], tuple[str, str] | None] = {}
     airings: set[Airing] = set()
@@ -140,7 +142,7 @@ class _RealStarts:
                 airing for airing in listings[first:]
                 if airing.start - listings[first].start <= AGREEMENT_SECONDS
             ]
-            if len({airing.source for airing in together}) < sources:
+            if len({airing.witness for airing in together}) < sources:
                 first += 1
                 continue
             counts = Counter(airing.start for airing in together)
