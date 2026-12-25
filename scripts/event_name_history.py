@@ -6,17 +6,19 @@ build publishes the moment it first met such a name and the last moment it was
 not there yet, and the next build reads that file back:
 
     EPG/event_names.json
-    {"schemaVersion": 1, "listReadAt": 1798183990,
+    {"schemaVersion": 2, "listReadAt": {"server_2": 1798183990},
      "names": {"server_2": {"118423": ["9f2c...", 1798183990, 1798140790]}}}
 
 Only names whose day depends on their age are listed, and only as a hash. A
 name without a known age keeps the provider's own words and gets no start time.
+A provider that did not answer a build keeps its older entry, because that
+build saw none of its names.
 """
 from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -28,7 +30,7 @@ except ImportError:  # Direct execution from scripts/.
     import provider_event_slots
 
 FILE_NAME = "event_names.json"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 MAX_FILE_BYTES = 8 * 1024 * 1024
 
 
@@ -36,7 +38,7 @@ MAX_FILE_BYTES = 8 * 1024 * 1024
 class NameHistory:
     """``names`` holds (hash, first seen, last known absent) per server and stream."""
 
-    list_read_at: int
+    list_read_at: Mapping[str, int]
     names: Mapping[str, Mapping[str, tuple[str, int, int | None]]]
 
 
@@ -60,7 +62,7 @@ def read_history(path: Path | None, *, now: int) -> NameHistory | None:
         payload = json.loads(path.read_bytes())
         if payload["schemaVersion"] != SCHEMA_VERSION:
             return None
-        read_at = int(payload["listReadAt"])
+        read_at = {str(server): int(moment) for server, moment in payload["listReadAt"].items()}
         names = {
             str(server): {
                 str(stream): (str(entry[0]), int(entry[1]), None if entry[2] is None else int(entry[2]))
@@ -69,7 +71,7 @@ def read_history(path: Path | None, *, now: int) -> NameHistory | None:
         }
     except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError):
         return None
-    if not 0 < read_at <= now or any(
+    if set(read_at) != set(names) or not all(0 < moment <= now for moment in read_at.values()) or any(
         seen > now or (absent is not None and absent > seen)
         for streams in names.values() for _, seen, absent in streams.values()
     ):
@@ -78,16 +80,19 @@ def read_history(path: Path | None, *, now: int) -> NameHistory | None:
 
 
 def date_names(
-    rows: Sequence[Any], previous: NameHistory | None, *, now: int,
+    rows: Sequence[Any], previous: NameHistory | None, *, now: int, read_servers: Collection[str],
 ) -> tuple[list[Any], dict[str, Any]]:
     """Put the age of each such name on its row; also return the file to publish.
 
-    A name that the last build did not list was not there when that build read
-    the provider's list. Without a last build nothing is known, so a name that
-    may have stood there for months is not taken for this week's game.
+    A name that the last list did not hold was not there when that list was
+    read. Without a last list nothing is known, so a name that may have stood
+    there for months is not taken for this week's game. ``read_servers`` are the
+    providers whose list this build has read. The rows of any other server carry
+    the names of the Sheet, which say nothing about today.
     """
     output: list[Any] = []
-    names: dict[str, dict[str, list[Any]]] = {}
+    names: dict[str, dict[str, list[Any]]] = {server: {} for server in read_servers}
+    read_at = {server: now for server in read_servers}
     for row in rows:
         if not row.runtime_eligible or not needs_age(row.channel_name):
             output.append(row)
@@ -96,15 +101,20 @@ def date_names(
         entry = None if previous is None else previous.names.get(row.server_id, {}).get(row.stream_id)
         if entry is not None and entry[0] == key:
             seen, absent = entry[1], entry[2]
+        elif row.server_id in read_servers:
+            seen, absent = now, previous.list_read_at.get(row.server_id) if previous is not None else None
         else:
-            seen = now
-            absent = previous.list_read_at if previous is not None and row.server_id in previous.names else None
+            output.append(row)
+            continue
         output.append(replace(row, name_seen_epoch=seen, name_absent_epoch=absent))
-        names.setdefault(row.server_id, {})[row.stream_id] = [key, seen, absent]
-    for row in rows:
-        # A server without such a name today still shows that it was read.
-        names.setdefault(row.server_id, {})
-    return output, {"schemaVersion": SCHEMA_VERSION, "listReadAt": now, "names": names}
+        if row.server_id in read_servers:
+            names[row.server_id][row.stream_id] = [key, seen, absent]
+    if previous is not None:
+        for server, moment in previous.list_read_at.items():
+            if server not in read_at:
+                read_at[server] = moment
+                names[server] = {stream: list(entry) for stream, entry in previous.names[server].items()}
+    return output, {"schemaVersion": SCHEMA_VERSION, "listReadAt": read_at, "names": names}
 
 
 def history_bytes(payload: Mapping[str, Any]) -> bytes:

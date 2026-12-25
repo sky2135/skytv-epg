@@ -40,6 +40,14 @@ counts only when both moments lead to the same one. A name without a date that
 has stood there for more than eight days is over. The file holds hashes, no
 names.
 
+A provider that does not answer a build teaches that build nothing: its names
+are then the Sheet's, and its entry in the file stays as it was.
+
+`EPG/server_N_metadata.json.gz` carries the same moment as `namesReadAt`, when
+the provider answered. SKytv gets newer names between two builds. A name that
+differs from the published `channelName` was not there at `namesReadAt`, and the
+app reads its event from the name itself.
+
 ## Streams that change their name
 
 A changed name can mean that the provider gave the stream to another channel,

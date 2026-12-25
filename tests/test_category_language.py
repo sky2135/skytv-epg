@@ -91,8 +91,10 @@ class CombineTests(unittest.TestCase):
     def test_dubbing_market_replaces_original(self):
         self.assertEqual(self.resolve("VOD - GERMANY 1990-2023 [DE]").combine("en"), ["de"])
 
-    def test_english_market_keeps_original_audio(self):
-        self.assertEqual(self.resolve("VOD - NEW ADDED [EN]").combine("ar"), ["ar"])
+    def test_a_foreign_title_labelled_english_is_found_in_both_languages(self):
+        # "EN - Squid Game": English viewers were not shown it while it counted as Korean only.
+        self.assertEqual(self.resolve("VOD - NEW ADDED [EN]").combine("ko"), ["ko", "en"])
+        self.assertEqual(self.resolve("VOD - NEW ADDED [EN]").combine("en"), ["en"])
         self.assertEqual(self.resolve("VOD - NEW ADDED [EN]").combine(None), ["en"])
 
     def test_subtitling_market_publishes_both(self):
@@ -168,6 +170,31 @@ class TitleCodeTests(unittest.TestCase):
         self.assertEqual(profile.resolve("TM - Jailer", "VOD - INDIA").combine("en"), ["ta"])
         self.assertEqual(profile.resolve("NF - Squid Game", "VOD - NETFLIX [MULTISUB]"), None)
 
+    def test_a_code_can_mean_another_language_in_one_folder(self):
+        def learned(originals, folder="VOD - INDIA"):
+            rows = (observations("GR", "VOD - GREECE [GR]", ["en", "el"], 120)
+                    + observations("BG", "VOD - BULGARIA FILM [BG]", ["en"], 120)
+                    + observations("GR", folder, originals.get("gr", ["gu"]))
+                    + observations("BG", folder, originals.get("bg", ["bn", "bn", "bn", "en"])))
+            return ProviderLanguageProfile(TAGGED, rows)
+
+        profile = learned({"gr": ["gu", "gu", "gu", None]})
+        self.assertEqual(profile.folder_codes, {("gr", "VOD - INDIA"): "gu", ("bg", "VOD - INDIA"): "bn"})
+        for title, folder, original, expected in (
+                ("GR - Hellaro", "VOD - INDIA", "gu", ["gu"]), ("GR - Karma 2023", "VOD - INDIA", None, ["gu"]),
+                ("BG - House of Gucci", "VOD - INDIA", "en", ["bn"]), ("GR - Poor Things", "VOD - GREECE [GR]", None, ["el"])):
+            with self.subTest(title=title):
+                self.assertEqual(profile.resolve(title, folder).combine(original), expected)
+        self.assertIsNone(profile.resolve("BG - Avatar", "VOD - BULGARIA FILM [BG]"))
+        # Too few, no majority, or a folder that names its language itself: the general meaning stays.
+        self.assertEqual(learned({"gr": ["gu", None], "bg": ["bn", None]}).folder_codes, {})
+        self.assertEqual(learned({"gr": ["gu", "hi"], "bg": ["bn", "en"]}).folder_codes, {})
+        self.assertEqual(learned({}, "HINDI FILMS").folder_codes, {})
+        self.assertEqual(learned({}, "VOD - NEW ADDED [EN]").folder_codes, {})
+        # Films made in English are no sign that a code means English.
+        spanish = ProviderLanguageProfile(TAGGED, observations("ES", "VOD - SAGA", ["en"]))
+        self.assertEqual((spanish.title_codes["es"], spanish.folder_codes), ("es", {}))
+
     def test_providers_without_title_codes_never_read_title_words(self):
         items = [("DUNE - Part Two", "Movies", "en"), ("SAW - X", "Movies", "en")] + [
             (f"Film {index}", "Movies", "en") for index in range(60)]
@@ -209,6 +236,47 @@ class CatalogIntegrationTests(unittest.TestCase):
                     "language": "und", "languages": ["und"], "originalLanguage": None}
             app.apply_provider_languages([(item, [], False, False)], TAGGED, movie)
             self.assertEqual(item["languages"], ["en"])
+
+
+class CountryBehindTitleTests(unittest.TestCase):
+    """"FR - Elite (2018) (ES)" is the French copy of a Spanish show."""
+
+    FOLDER = "SRS - SERIES"
+
+    def shows(self, marks=(("US", "en"), ("ES", "es"), ("DE", "de"), ("AR", "es"))):
+        """Forty identified shows in each of four codes, with the country they were made in behind the title."""
+        return [({"title": f"{code} - Show {number} (2020) ({marks[number % len(marks)][0]})",
+                  "category": {"name": self.FOLDER}, "originalLanguage": marks[number % len(marks)][1]}, [], True, False)
+                for code in ("FR", "DE", "EN", "NL") for number in range(40)]
+
+    def languages(self, title, original=None, others=None):
+        item = {"title": title, "category": {"name": self.FOLDER}, "originalLanguage": original}
+        app.apply_provider_languages([*(self.shows() if others is None else others), (item, [], original is not None, False)],
+                                     [self.FOLDER], False)
+        return item["languages"], item["languageSource"]
+
+    def test_the_code_in_front_names_the_copy_and_the_country_the_original(self):
+        for title, original, expected in (
+                ("FR - Elite (2018) (ES)", "es", ["fr"]), ("DE - Lupin (2021) (FR)", "fr", ["de"]),
+                ("EN - Dark (2017) (DE)", "de", ["de", "en"]), ("NL - Yargi (2021) (TR)", "tr", ["tr", "nl"]),
+                ("EN - The Office (2005) (US)", "en", ["en"])):
+            with self.subTest(title=title):
+                self.assertEqual(self.languages(title, original)[0], expected)
+
+    def test_the_country_stands_in_for_an_original_nobody_identified(self):
+        self.assertEqual(self.languages("EN - Vatanim Sensin (2016) (TR)")[0], ["tr", "en"])
+        self.assertEqual(self.languages("NL - Cien Dias (2020) (AR)")[0], ["es", "nl"])  # Argentina, not Arabic
+        self.assertEqual(self.languages("FR - Tatort (1970) (DE)")[0], ["fr"])
+        self.assertEqual(self.languages("NL - Trezor (2026) (SI)")[0], ["nl"])  # Slovenia, not Sinhala
+        self.assertEqual(self.languages("Tatort (1970) (DE)")[0], ["de"])  # without a code it is the only label
+
+    def test_a_label_that_is_no_country_still_names_the_copy(self):
+        self.assertEqual(self.languages("EN - Money Heist (2017) (Hindi)", "es"), (["hi"], "title_suffix"))
+
+    def test_marks_that_do_not_fit_the_originals_stay_languages(self):
+        dubs = self.shows((("ES", "en"), ("DE", "en"), ("FR", "en"), ("IT", "en")))
+        self.assertEqual(self.languages("EN - Breaking Bad (2008) (ES)", "en", dubs)[0], ["es"])
+        self.assertEqual(self.languages("EN - Elite (2018) (ES)", "es", self.shows()[:20])[0], ["es"])  # too few to tell
 
 
 class OtherProviderCodeTests(unittest.TestCase):
