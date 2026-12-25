@@ -294,7 +294,7 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
         movie_languages = {row["language"]: row for row in home["movieRows"][4]["rows"]}
         # A Hindi film in "English Action Movies" may be dubbed or subtitled: it counts as both.
         self.assertEqual(movie_languages["en"]["itemIds"], ["server_1:movie:101"])
-        self.assertEqual(movie_languages["hi"]["itemIds"], ["server_1:movie:101", "server_1:movie:104"])
+        self.assertEqual(movie_languages["hi"]["itemIds"], ["server_1:movie:104", "server_1:movie:101"])
         movies, _ = self.catalog(index["servers"][0], "movies")
         self.assertEqual(next(item for item in movies if item["id"] == "101")["originalLanguage"], "hi")
         self.assertEqual(home["items"]["server_1:movie:101"]["languages"], ["hi", "en"])
@@ -436,11 +436,11 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
             item = copy.deepcopy(template)
             item.update(id=identifier, contentId=f"server_1:series:{identifier}",
                         providerSeriesId=identifier, episodesStatus=status,
-                        tmdbId=None if status == "pending" else "202",
+                        tmdbId=None if status == "pending" else identifier,
                         availableEpisodeCount=count, releaseDate=NOW[:10],
                         addedAt=NOW, latestEpisodeAddedAt=NOW)
             candidates.append(item)
-        home = app.make_home("server_1", [], candidates, {"series": {"202": 1}}, NOW)
+        home = app.make_home("server_1", [], candidates, {"series": {case[0]: 1 for case in cases}}, NOW)
         eligible = {"server_1:series:301", "server_1:series:302"}
         automatic = [row for row in walk_rows(home["seriesRows"])
                      if row["source"] == "catalog" and row["id"] != "browseAll"]
@@ -450,6 +450,51 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
                 self.assertEqual(set(row["itemIds"]), eligible)
         self.assertEqual(set(home["items"]), eligible)
         self.assertEqual(home["seriesRows"][-1]["dataset"], "vod-series")
+
+    def test_home_rows_hold_every_work_once_and_the_best_known_ones(self):
+        index = self.build()
+        records, _ = self.catalog(index["servers"][0], "movies")
+        template = next(item for item in records if item["id"] == "104")
+        movies = []
+        def add(identifier, title, work, languages, popularity, original="en", added="2026-10-05T00:00:00Z",
+                category="ENGLISH | FHD 2026"):
+            movies.append({**copy.deepcopy(template), "id": identifier, "contentId": f"server_1:movie:{identifier}",
+                           "providerStreamId": identifier, "title": title, "tmdbId": work, "languages": languages,
+                           "language": languages[0], "originalLanguage": original, "popularity": popularity,
+                           "addedAt": added, "category": {"id": "1", "name": category}})
+        # The best known film stands in the list as a recording, a dub, and in full HD.
+        add("501", "Film A (2026) (CAM)", "9", ["en"], 90.0, added="2026-10-15T00:00:00Z")
+        add("502", "Film A (2026) (Hindi)", "9", ["hi"], 90.0, added="2026-10-09T00:00:00Z", category="HINDI DUBBED")
+        add("503", "Film A (2026)", "9", ["en"], 90.0, added="2026-10-01T00:00:00Z")
+        for number in range(30):
+            add(str(600 + number), f"Film {number} (2020)", str(100 + number), ["en"], 1.0 + number)
+        add("700", "Hindi Film (2024)", "300", ["hi"], 5.0, original="hi", category="HINDI 2024")
+        home = app.make_home("server_1", movies, [], {"movie": {str(work): 1 + work for work in (9, *range(100, 130), 300)}}, NOW)
+        rows = {row["id"]: row for row in walk_rows(home["movieRows"])}
+        ids = lambda row: [content_id.rsplit(":", 1)[1] for content_id in rows[row]["itemIds"]]
+        self.assertEqual(ids("featured"), ["503", *(str(629 - number) for number in range(11))])
+        self.assertEqual(len(ids("trendingInYourLanguages")), 20)
+        self.assertEqual(ids("trendingInYourLanguages")[:2], ["503", "600"])
+        # Each language shows its own copy, and films made in it come before better known dubs.
+        self.assertEqual(ids("trending_hi"), ["502", "700"])
+        self.assertEqual(ids("language_hi"), ["700", "502"])
+        self.assertEqual(ids("language_en")[:2], ["503", "629"])
+        # The newest copy stands for its work in a row by date.
+        self.assertEqual(ids("newlyAdded")[0], "501")
+        self.assertFalse({"502", "503"} & set(ids("newlyAdded")))
+
+    def test_an_unidentified_title_in_no_category_has_no_known_adult_status(self):
+        source = {
+            "get_vod_categories": [{"category_id": "10", "category_name": "Telugu Movies"}],
+            "get_series_categories": [], "get_series": [],
+            "get_vod_streams": [
+                {"stream_id": 1, "name": "STAGE DANCE CLIP", "is_adult": "0"},
+                {"stream_id": 2, "name": "Unknown Film", "category_id": "10", "is_adult": "0"},
+                {"stream_id": 3, "name": "Known Film", "tmdb_id": 104, "is_adult": "0"},
+            ],
+        }
+        rows, _ = self.catalog(self.build(sources=[("server_1", source, None)])["servers"][0], "movies")
+        self.assertEqual({row["id"]: row["adult"] for row in rows}, {"1": None, "2": False, "3": False})
 
     def test_matched_pending_series_reach_browse_rows_but_never_new_episode_rows(self):
         index = self.build()
