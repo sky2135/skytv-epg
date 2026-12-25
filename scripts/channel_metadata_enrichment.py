@@ -266,6 +266,7 @@ class ChannelRecord:
     categories: tuple[str, ...]
     broadcast_countries: tuple[str, ...]
     is_nsfw: bool = False
+    companies: tuple[str, ...] = ()  # its owners and its network
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -315,6 +316,7 @@ class ChannelRegistry:
                 languages=tuple(languages), categories=tuple(channel.get("categories", [])),
                 broadcast_countries=tuple(sorted({_country(area[2:]) for feed in channel_feeds for area in feed.get("broadcast_area", []) if re.fullmatch(r"c/[A-Z]{2}", area)})),
                 is_nsfw=channel.get("is_nsfw") is True,
+                companies=tuple(filter(None, map(_text, (*(channel.get("owners") or ()), channel.get("network"))))),
             )
             self.records[channel_id] = record
             self.by_id[channel_id.casefold()] = record

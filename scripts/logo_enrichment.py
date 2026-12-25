@@ -17,6 +17,7 @@ import socket
 import time
 import urllib.error
 import urllib.request
+from collections import defaultdict
 from pathlib import Path
 from typing import Iterable, Mapping
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit, urlunsplit
@@ -224,6 +225,52 @@ class RegistryLogoIndex:
         url = self.by_channel.get(channel_id)
         return (channel_id, url) if url else None
 
+    def named(self, name: str, countries: Iterable[str]) -> tuple[str, str] | None:
+        """The logo of the one channel of this own name in these countries."""
+        record = self.registry.resolve_channel(name, countries=countries)
+        url = self.by_channel.get(record.channel_id) if record else None
+        return (record.channel_id, url) if url else None
+
+    def brand(self, name: str, countries: int, home: Iterable[str] = ()) -> tuple[str, str] | None:
+        """The logo of a channel that this many countries have under one name, such as Animal Planet.
+
+        The name alone proves nothing: UTV is another company's channel in every
+        country. So one company must own the channels of that name in two
+        countries, and others no more of them, or no second company may be known.
+        Where the owners differ, as with National Geographic, and at least eight
+        countries have the name, the American or British channel's logo is the
+        brand's. ``home`` is the channel's own country: a logo from its part of
+        the world comes first.
+        """
+        from channel_metadata_enrichment import COUNTRY_REGIONS, normalize_name
+        wanted = normalize_name(name)
+        records = [self.registry.records[channel] for channel in self.registry.by_name.get(wanted, ())
+                   if channel in self.by_channel]
+        named = [record for record in records if normalize_name(record.name) == wanted] or records
+        plain = re.sub(r"\s+\d+$", "", name)
+        if plain != name:  # the Fox Sports 2 of another company than the other Fox Sports is not theirs
+            brand = {company for channel in self.registry.by_name.get(normalize_name(plain), ())
+                     for company in self.registry.records[channel].companies}
+            named = [record for record in named if not brand or not record.companies or brand.intersection(record.companies)]
+        homes: dict[str, set[str]] = defaultdict(set)
+        for record in records:
+            for company in record.companies:
+                homes[company].add(record.country)
+        family = [record for record in named if any(len(homes[company]) > 1 for company in record.companies)]
+        others = [record for record in named if record.companies and record not in family]
+        if len(family) < max(1, len(others)):
+            owners = {record.companies for record in others}
+            if len(family) + len(owners) > 1:
+                family = [record for record in named if countries >= 8 and record.country in {"US", "GB"}]
+            else:
+                family = named if owners or countries >= 8 else []
+        if not family:
+            return None
+        near = {COUNTRY_REGIONS.get(country) for country in home}
+        best = min(family, key=lambda record: (
+            COUNTRY_REGIONS.get(record.country) not in near, ("US", "GB", record.country).index(record.country), record.channel_id))
+        return best.channel_id, self.by_channel[best.channel_id]
+
 
 def logo_provenance(
     url: object, *, mapping_url: object = "", override_notes: object = "",
@@ -253,6 +300,10 @@ def logo_provenance(
             kind, source, match = "source_channel_logo", "epgshare", "unique_exact_name"
         elif notes.startswith("REGISTRY_LOGO:"):
             kind, source, match = "source_channel_logo", "iptv-org", "exact_registry_channel"
+        elif notes.startswith("OWN_NAME_LOGO:"):
+            source = "iptv-org" if notes.startswith("OWN_NAME_LOGO: iptv-org:") else "epgshare"
+            kind = "source_channel_logo"
+            match = "own_name_in_many_countries" if "same name in" in notes else "own_name_and_country"
         elif clean == normalize_logo_url(source_icon):
             kind, source, match = "source_channel_logo", "epgshare", "exact_epg_id"
         elif clean == normalize_logo_url(shared_mapping_icon):

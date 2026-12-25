@@ -6037,7 +6037,8 @@ def _identity_row_icon(
         # A valid image from a positively disputed guide identity is not
         # evidence of this provider channel's branding.
         source_icon = ""
-    candidates = [row.logo_url, configured_icon(overrides, row), source_icon]
+    configured, notes = configured_icon(overrides, row, with_notes=True)
+    candidates = [row.logo_url, "" if notes.startswith(OWN_NAME_LOGO) else configured, source_icon]
     for candidate in candidates:
         url = normalize_logo_url(candidate)
         if not url:
@@ -6064,16 +6065,27 @@ def provider_stream_logo(row: MappingRow, overrides: IconOverrides) -> str:
     return url
 
 
+OWN_NAME_LOGO = "OWN_NAME_LOGO:"
+
+
+def own_name_logo(row: MappingRow, overrides: IconOverrides) -> str:
+    """The logo of the channel with this row's own name in its country (channel_logos)."""
+    url, notes = configured_icon(overrides, row, with_notes=True)
+    status = getattr(overrides, "verification", {}).get(url, {}).get("status")
+    return url if notes.startswith(OWN_NAME_LOGO) and status not in {"http_error", "invalid_image"} else ""
+
+
 def resolve_row_icon(
     row: MappingRow,
     connection: sqlite3.Connection,
     overrides: IconOverrides,
 ) -> str:
-    """Identity logo first, then cross-server reuse, then the provider icon."""
+    """Identity logo first, then cross-server reuse, the provider icon and the own name's."""
     return (
         _identity_row_icon(row, connection, overrides)
         or shared_mapping_logo(row, overrides)
         or provider_stream_logo(row, overrides)
+        or own_name_logo(row, overrides)
     )
 
 
