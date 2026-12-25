@@ -2,8 +2,9 @@
 
 A server lists a show once per language and upload, and knows nothing about the
 other entries. So an app sees different pictures for one episode, or none, and
-season 6 of a show is missing although it stands in another entry. The guide
-reads all lists and settles both.
+season 6 of a show is missing although it stands in another entry. Most uploads
+name an episode only by its number. The guide reads all lists, asks TMDB, and
+settles all three.
 
 ## Small files for the apps (`skytvplayer/show-extras/`)
 
@@ -17,7 +18,9 @@ title list, so apps do that and add these files, 256 of about 14 KB
   "84958": {
     "pictures": {"2": {"1": "d4S2xNIEb0DNUxi3L6p1SDxNiLR.jpg"}},
     "otherwise": {"server_1:series:427": {"2": {"1": ""}}},
-    "seasons": {"server_1:series:9022": {"2": "server_1:series:6209"}}}}}
+    "seasons": {"server_1:series:9022": {"2": "server_1:series:6209"}},
+    "names": {"2": {"1": "Ouroboros", "2": "Breaking Brad"}}, "last": {"2": 6}, "running": 2,
+    "numbered": {"server_1:series:427": {"2": false}}}}}
 ```
 
 Each part can be missing. The feed is optional: an app shows the page at once
@@ -38,6 +41,19 @@ entry of the same server and language that has each. An app asks the service for
 that entry and adds the season, after its own rules for adult content, parental
 control, languages and hidden categories have passed the entry. The season's
 episodes stay episodes of the entry that has them, for playing and for progress.
+
+**Name** of episode `e` of season `s` for the entry `c` that has the episode. A
+name that the service itself gives comes first. Otherwise it is `names[s][e]`,
+in English, but only if the entry counts the season as TMDB does:
+
+1. `numbered[c][s]` says so, if it is there: `true` or `false`.
+2. Otherwise the entry's last episode of season `s` has the number `last[s]`. In
+   the season `running`, which still gets episodes, it can be lower.
+
+In every other case the episode keeps its number, and so does an episode whose
+title in the service states another one: `Kanaa_E257_03.08.23`, listed as
+episode 1. `episode_names.named_alike` and `states_another_number` are these
+rules in code.
 
 ## One set of pictures (`scripts/shared_pictures.py`)
 
@@ -86,3 +102,18 @@ the same language. One goes on in the other when:
 That leaves out countries with the same show name and ID ("Big Brother"),
 languages numbered as seasons, and one season that another entry splits in two.
 Specials (season 0) are never added.
+
+## Names of episodes (`scripts/episode_names.py`)
+
+"Breaking Bad - S02E05" is all that many uploads say. TMDB has the names, but a
+wrong name is worse than a number, so an upload takes them only where its air
+dates or its own names agree with TMDB's (rule 1 of the pictures above), or
+where nothing can be compared and its season ends with the same number. "Episode
+5" is no name and is left out. So is a name that most of a season share but for
+a number (the show's own name, "Week 3"), and so are seasons whose names nobody
+needs.
+
+`episode-names.yml` asks TMDB after each title refresh, new and well-known shows
+first, for 30 minutes at most. A running show is asked for again after a week,
+the others after half a year. The answers stay in the Actions cache
+`episode-names-v1`, where the next title refresh finds them.
