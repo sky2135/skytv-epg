@@ -1,0 +1,394 @@
+{
+ "description": "Channel names that carry an event's time, and what skytv-epg (scripts/event_name_clock.py) and SKytv (ChannelNameEventGuide.kt) read from them. Change both copies together.",
+ "now": "2026-12-25T10:00:00Z",
+ "ages": {
+  "new": "first seen at now, last known absent one day before",
+  "unknown": "nobody knows how long the name has stood there",
+  "old": "first seen nine days before now, not known when it was absent"
+ },
+ "easternMarket": "the channel belongs to the US or Canada, so a clock without a zone is Eastern and 12/26 is month first",
+ "cases": [
+  {
+   "name": "01. EPL | Goal Rush Match Day # 16 (Sat 15:00 UK)",
+   "age": "new",
+   "status": "scheduled",
+   "start": "2026-12-26T15:00:00Z",
+   "words": "Sat 15:00 UK",
+   "title": "EPL | Goal Rush Match Day # 16"
+  },
+  {
+   "name": "03. EPL 01 | Brentford vs Newcastle United (Sat 12:30 UK)",
+   "age": "new",
+   "status": "scheduled",
+   "start": "2026-12-26T12:30:00Z",
+   "words": "Sat 12:30 UK",
+   "title": "Brentford vs Newcastle United"
+  },
+  {
+   "name": "Arsenal vs Chelsea (Sat 15:00 - 17:00 UK)",
+   "age": "new",
+   "status": "scheduled",
+   "start": "2026-12-26T15:00:00Z",
+   "end": "2026-12-26T17:00:00Z",
+   "words": "Sat 15:00 - 17:00 UK",
+   "title": "Arsenal vs Chelsea"
+  },
+  {
+   "name": "AFL TV 02 | Gws vs Hawthorn 04:10am Sunday",
+   "age": "new",
+   "status": "open",
+   "words": "04:10 AM Sunday",
+   "title": "Gws vs Hawthorn"
+  },
+  {
+   "name": "Red vs Blue (Sat 15:00 XYZ)",
+   "age": "new",
+   "status": "open",
+   "words": "Sat 15:00 XYZ",
+   "title": "Red vs Blue"
+  },
+  {
+   "name": "Red vs Blue Sat 26 Dec 3pm IST",
+   "age": "new",
+   "status": "open",
+   "words": "Sat 26 Dec 3 PM IST",
+   "title": "Red vs Blue"
+  },
+  {
+   "name": "Red vs Blue Sat 26 Dec 3pm UK",
+   "age": "new",
+   "status": "scheduled",
+   "start": "2026-12-26T15:00:00Z",
+   "words": "Sat 26 Dec 3 PM UK",
+   "title": "Red vs Blue"
+  },
+  {
+   "name": "Boxing (Sun 8:00 UK)",
+   "age": "new",
+   "status": "open",
+   "words": "Sun 8:00 UK",
+   "title": "Boxing"
+  },
+  {
+   "name": "BOXING 05: Anthony Joshua vs. Kristian Prenga (Sat)",
+   "age": "new",
+   "status": "open",
+   "words": "Sat",
+   "title": "Anthony Joshua vs. Kristian Prenga"
+  },
+  {
+   "name": "LIVE EVENT 08 - 6:30/8pm Davis v Albright 2",
+   "age": "new",
+   "status": "open",
+   "words": "6:30/8 PM",
+   "title": "Davis v Albright 2"
+  },
+  {
+   "name": "LIVE EVENT 01 - 7:30am Paul v Doumbe",
+   "age": "new",
+   "status": "open",
+   "words": "7:30 AM",
+   "title": "Paul v Doumbe"
+  },
+  {
+   "name": "Match of the Day (Sun 27 Dec 22:30 GMT)",
+   "age": "new",
+   "status": "scheduled",
+   "start": "2026-12-27T22:30:00Z",
+   "words": "Sun 27 Dec 22:30 GMT",
+   "title": "Match of the Day"
+  },
+  {
+   "name": "ARMAGH TV 02 | 16/08/24 | St Patrick's VS Killeavy | 7:15 PM",
+   "age": "new",
+   "status": "past",
+   "words": "16/08/24 7:15 PM",
+   "title": "St Patrick's VS Killeavy"
+  },
+  {
+   "name": "Fite TV 18 HD: TrillerTV-BKFC BKFC Fight Night Hammond 2025: Bryce Henry vs Roderick Stewart - Sat,18 Oct 21:00 ET",
+   "age": "new",
+   "status": "scheduled",
+   "start": "2025-10-19T01:00:00Z",
+   "words": "Sat,18 Oct 21:00 ET",
+   "title": "TrillerTV-BKFC BKFC Fight Night Hammond 2025: Bryce Henry vs Roderick Stewart"
+  },
+  {
+   "name": "LOI 10: Sligo Rovers FC vs Bohemian FC // UK Sat 1 Apr 7:45pm // ET Sat 1 Apr 2:45pm",
+   "age": "new",
+   "status": "scheduled",
+   "start": "2023-04-01T18:45:00Z",
+   "words": "UK Sat 1 Apr 7:45 PM // ET Sat 1 Apr 2:45 PM",
+   "title": "Sligo Rovers FC vs Bohemian FC"
+  },
+  {
+   "name": "Matchroom Event 05: British Open 2024 - Day 4 - T1 | The Centaur, Cheltenham | snooker | Thu 26 Sep 12:00:00 PM",
+   "age": "new",
+   "status": "past",
+   "words": "Thu 26 Sep 12:00 PM",
+   "title": "British Open 2024 - Day 4 - T1 | The Centaur, Cheltenham | snooker"
+  },
+  {
+   "name": "NBA 08 : Spurs (SAS) @ Raptors (TOR) // UK Sun 21/07 11:50pm // ET Sun 21/07 6:50pm",
+   "age": "new",
+   "status": "scheduled",
+   "start": "2024-07-21T22:50:00Z",
+   "words": "UK Sun 21/07 11:50 PM // ET Sun 21/07 6:50 PM",
+   "title": "Spurs (SAS) @ Raptors (TOR)"
+  },
+  {
+   "name": "WNBA 1 Connecticut Sun @ Indiana Fever start:2025-05-31 00:30:00 stop:2025-05-31 02:30:00",
+   "age": "new",
+   "status": "past",
+   "words": "2025-05-31 00:30 // 2025-05-31 02:30",
+   "title": "Connecticut Sun @ Indiana Fever"
+  },
+  {
+   "name": "WNBA 05: Las Vegas Aces at Connecticut Sun 7:00 PM ET",
+   "age": "new",
+   "status": "open",
+   "words": "7:00 PM ET",
+   "title": "Las Vegas Aces at Connecticut Sun"
+  },
+  {
+   "name": "OHL Fixture 20: Round 2 - Game 5: KGN @ BAR * | Sat 19th 11:30PM",
+   "age": "new",
+   "status": "past",
+   "words": "Sat 19th 11:30 PM",
+   "title": "Round 2 - Game 5: KGN @ BAR"
+  },
+  {
+   "name": "USA | NFL 00x: Detroit Lions vs Buffalo Bills (Thursday 09/17) 8:15PM ET",
+   "age": "new",
+   "status": "scheduled",
+   "start": "2026-09-18T00:15:00Z",
+   "words": "Thursday 09/17 8:15 PM ET",
+   "title": "Detroit Lions vs Buffalo Bills"
+  },
+  {
+   "name": "AU | AFL 01x: Sydney Swans v Brisbane Lions | Sat 28th Sep 5:30AM UK",
+   "age": "new",
+   "status": "scheduled",
+   "start": "2024-09-28T04:30:00Z",
+   "words": "Sat 28th Sep 5:30 AM UK",
+   "title": "Sydney Swans v Brisbane Lions"
+  },
+  {
+   "name": "AU | BBL 01x: Sydney Sixers vs Brisbane Heat, Final | Wed 24th Jan 08:40 AM GMT / 07:40 PM LOCAL",
+   "age": "new",
+   "status": "scheduled",
+   "start": "2024-01-24T08:40:00Z",
+   "words": "Wed 24th Jan 08:40 AM GMT",
+   "title": "Sydney Sixers vs Brisbane Heat, Final"
+  },
+  {
+   "name": "D+ (UK) Events 1: Rugby | Northampton Saints _ Vodacom Bulls | Investec Champions Cup | Quarter_Final | Wed 31 Jul 08:00",
+   "age": "new",
+   "status": "past",
+   "words": "Wed 31 Jul 08:00",
+   "title": "Rugby | Northampton Saints - Vodacom Bulls | Investec Champions Cup | Quarter-Final"
+  },
+  {
+   "name": "DE: PRIME PPV 10 - GRIZZLIES VS. CAVALIERS | Sat 15 Nov 22:45 | 8K EXCLUSIVE",
+   "age": "new",
+   "status": "past",
+   "words": "Sat 15 Nov 22:45",
+   "title": "GRIZZLIES VS. CAVALIERS"
+  },
+  {
+   "name": "NHL NY ISLANDERS - NASHVILLE | Sun 01 Feb 01:05 | 8K EXCLUSIVE | SE: VIAPLAY PPV 50",
+   "age": "new",
+   "status": "past",
+   "words": "Sun 01 Feb 01:05",
+   "title": "NHL NY ISLANDERS - NASHVILLE"
+  },
+  {
+   "name": "UK: DAZN PPV 22 -  Ballon d'Or 2026 Ceremony  | Mon 26 Oct 21:00 |  8K EXCLUSIVE",
+   "age": "new",
+   "status": "past",
+   "words": "Mon 26 Oct 21:00",
+   "title": "Ballon d'Or 2026 Ceremony"
+  },
+  {
+   "name": "DAZN  EVENTO 05 | LEB Oro: Caja Rural Zamora x Guuk Gipuzkoa 19:20 h",
+   "age": "new",
+   "status": "open",
+   "words": "19:20 h",
+   "title": "LEB Oro: Caja Rural Zamora x Guuk Gipuzkoa"
+  },
+  {
+   "name": "PSF01 | 12:00 Liverpool vs Como // 18:00 Liverpool vs Como",
+   "age": "new",
+   "status": "open",
+   "words": "12:00 // 18:00",
+   "title": "Liverpool vs Como"
+  },
+  {
+   "name": "CBC 1: FIS Alpine Skiing World Cup: Mens Super G - Bormio - 29/12 05:30",
+   "age": "new",
+   "status": "open",
+   "words": "29/12 05:30",
+   "title": "FIS Alpine Skiing World Cup: Mens Super G - Bormio"
+  },
+  {
+   "name": "24/7 Series: King Of Queens Seasons 1-5",
+   "age": "new",
+   "status": "none"
+  },
+  {
+   "name": "US : 24/7: 20/20",
+   "age": "new",
+   "status": "none"
+  },
+  {
+   "name": "UK: BBC ONE HD",
+   "age": "new",
+   "status": "none"
+  },
+  {
+   "name": "NFL  | 06 - 12/26 8pm Commanders at Vikings",
+   "age": "new",
+   "easternMarket": true,
+   "status": "scheduled",
+   "start": "2026-12-27T01:00:00Z",
+   "words": "12/26 8 PM",
+   "title": "Commanders at Vikings"
+  },
+  {
+   "name": "NFL  | 16 - MNF 8:15pm Giants at Lions",
+   "age": "new",
+   "easternMarket": true,
+   "status": "scheduled",
+   "start": "2026-12-29T01:15:00Z",
+   "words": "MNF 8:15 PM",
+   "title": "Giants at Lions"
+  },
+  {
+   "name": "NFL  | 14 - 4:25pm 49ers at Chiefs",
+   "age": "new",
+   "easternMarket": true,
+   "status": "open",
+   "words": "4:25 PM",
+   "title": "49ers at Chiefs"
+  },
+  {
+   "name": "NCAAF 02 Florida State vs Oklahoma 530PM",
+   "age": "new",
+   "easternMarket": true,
+   "status": "open",
+   "words": "5:30 PM",
+   "title": "Florida State vs Oklahoma"
+  },
+  {
+   "name": "CA | CFL 00: Lions vs Blue Bombers A @ Dec 26 8:30 PM",
+   "age": "new",
+   "easternMarket": true,
+   "status": "scheduled",
+   "start": "2026-12-27T01:30:00Z",
+   "words": "Dec 26 8:30 PM",
+   "title": "Lions vs Blue Bombers A"
+  },
+  {
+   "name": "WHL TV 00: Kelowna @ Prince Albert - #342 | UPCOMING | Fri Dec 15th 8:00PM",
+   "age": "new",
+   "easternMarket": true,
+   "status": "scheduled",
+   "start": "2023-12-16T01:00:00Z",
+   "words": "Fri Dec 15th 8:00 PM",
+   "title": "Kelowna @ Prince Albert - #342"
+  },
+  {
+   "name": "Victory+ 01 :WHL: Lethbridge vs Moose Jaw @ Oct 24 8:50 PM",
+   "age": "new",
+   "easternMarket": true,
+   "status": "open",
+   "words": "Oct 24 8:50 PM",
+   "title": "WHL: Lethbridge vs Moose Jaw"
+  },
+  {
+   "name": "PPV EVENT 01: PRELIMS UFC FN (10.18 4:00 PM ET)",
+   "age": "new",
+   "easternMarket": true,
+   "status": "open",
+   "words": "10.18 4:00 PM ET",
+   "title": "PRELIMS UFC FN"
+  },
+  {
+   "name": "UFC 325: Volkanovski vs Lopes (Sat 10PM)",
+   "age": "new",
+   "easternMarket": true,
+   "status": "scheduled",
+   "start": "2026-12-27T03:00:00Z",
+   "words": "Sat 10 PM",
+   "title": "UFC 325: Volkanovski vs Lopes"
+  },
+  {
+   "name": "03. EPL 01 | Brentford vs Newcastle United (Sat 12:30 UK)",
+   "age": "unknown",
+   "status": "open",
+   "words": "Sat 12:30 UK",
+   "title": "Brentford vs Newcastle United"
+  },
+  {
+   "name": "NFL  | 06 - 12/26 8pm Commanders at Vikings",
+   "age": "unknown",
+   "easternMarket": true,
+   "status": "open",
+   "words": "12/26 8 PM",
+   "title": "Commanders at Vikings"
+  },
+  {
+   "name": "NFL  | 16 - MNF 8:15pm Giants at Lions",
+   "age": "unknown",
+   "easternMarket": true,
+   "status": "open",
+   "words": "MNF 8:15 PM",
+   "title": "Giants at Lions"
+  },
+  {
+   "name": "Red vs Blue Sat 26 Dec 3pm UK",
+   "age": "unknown",
+   "status": "scheduled",
+   "start": "2026-12-26T15:00:00Z",
+   "words": "Sat 26 Dec 3 PM UK",
+   "title": "Red vs Blue"
+  },
+  {
+   "name": "(UK) Dazn  46: NHL.TV: Golden Knights @ Canucks Oct 04 09:00 PM",
+   "age": "unknown",
+   "status": "past",
+   "words": "Oct 04 09:00 PM",
+   "title": "NHL.TV: Golden Knights @ Canucks"
+  },
+  {
+   "name": "OHL Fixture 20: Round 2 - Game 5: KGN @ BAR * | Sat 19th 11:30PM",
+   "age": "unknown",
+   "status": "past",
+   "words": "Sat 19th 11:30 PM",
+   "title": "Round 2 - Game 5: KGN @ BAR"
+  },
+  {
+   "name": "03. EPL 01 | Brentford vs Newcastle United (Sat 12:30 UK)",
+   "age": "old",
+   "status": "past",
+   "words": "Sat 12:30 UK",
+   "title": "Brentford vs Newcastle United"
+  },
+  {
+   "name": "NCAAB 10 Utah at California 10PM",
+   "age": "old",
+   "easternMarket": true,
+   "status": "past",
+   "words": "10 PM",
+   "title": "Utah at California"
+  },
+  {
+   "name": "NFL  | 06 - 12/26 8pm Commanders at Vikings",
+   "age": "old",
+   "easternMarket": true,
+   "status": "open",
+   "words": "12/26 8 PM",
+   "title": "Commanders at Vikings"
+  }
+ ]
+}
