@@ -1393,18 +1393,20 @@ def learned_list_connection_ids(
         (str(row.get("server_id", "") or ""), str(row.get("channel_name", "") or ""),
          str(row.get("category_name", "") or "")) for row in rows
     ), catalog)
+    finders = {
+        server_id: guide_repair.GuideFinder(profile, stations) for server_id, profile in profiles.items()
+    }
     wanted: set[str] = set()
     for row in rows:
         action = streaming.clean_text(row.get("action", ""), 40).upper()
-        profile = profiles[str(row.get("server_id", "") or "")]
+        finder = finders[str(row.get("server_id", "") or "")]
         name = str(row.get("channel_name", "") or "")
         category = str(row.get("category_name", "") or "")
         epg_id = str(row.get("epg_id", "") or "")
         if action == "AUTO_EPGSHARE":
-            wanted.update(profile.wrong_country(name, category, epg_id))
+            wanted.update(finder.profile.wrong_country(name, category, epg_id))
         if action in {"", "AUTO_DUMMY", "REVIEW", "AUTO_EPGSHARE", "KEEP_PANEL"}:
-            wanted.update(guide_repair.GuideFinder(profile, stations).reserve(
-                name, category, epg_id, native=action == "KEEP_PANEL"))
+            wanted.update(finder.reserve(name, category, epg_id, native=action == "KEEP_PANEL"))
     return frozenset(wanted)
 
 

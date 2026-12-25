@@ -337,6 +337,14 @@ class GuideCatalog:
             found = self.loose.get(_loose(words), {}).get(market)
         return frozenset(found or ())
 
+    def same_name(self, guide_id: str) -> frozenset[str]:
+        """Every EPGShare ID with this ID's country and whole name, however it is written."""
+        parsed = parse_guide_id(guide_id, by_capitals=True)
+        if parsed is None:
+            return frozenset()
+        market, words = parsed
+        return frozenset(self.spelled.get(market, {}).get(shortened_names.tokens(words), ()))
+
     def shortened(self, market: str, words: Sequence[str], *, slack: int = 0) -> frozenset[str]:
         """The country's one channel of this name when either side shortens it.
 

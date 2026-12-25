@@ -1,0 +1,231 @@
+"""Short guides, guides by a wrong clock, and programmes listed twice."""
+from __future__ import annotations
+
+import itertools
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import build_epg_streaming as builder
+import doubled_programmes
+import guide_lengthening
+import listing_clocks
+from tests.test_build_epg_streaming import _mapping_bytes, _mapping_row
+
+NOW = 1_800_000_000 - 1_800_000_000 % 3600
+HOUR = 3600
+SHOWS = (
+    "Breakfast", "Garden", "Headlines", "Doctors", "Quiz Night", "Harbour Police", "Late Film", "Orchestra",
+    "Space Diary", "Castles", "Cooking Together", "Desert Race", "Weather", "Puppets", "Antiques", "Volcano",
+    "Courtroom", "Jazz Club", "Lighthouse", "Football", "Painters", "Submarine", "Farmers", "Mountain Rescue",
+    "Comedy Hour", "Planets", "Detectives", "Wedding", "Railways", "Penguins", "Fashion", "Museum", "Boats",
+    "Chemistry", "Island Life", "Elections", "Ballet", "Beekeepers", "Motorbikes", "Fairy Tales", "Skating",
+    "Philosophy", "Bakers", "Glaciers", "Gladiators", "Tango", "Astronauts", "Vineyards", "Robots", "Samurai",
+)
+
+
+def guide(first=-2, count=30, *, late=0, titles=SHOWS):
+    """Hourly programmes, ``late`` hours after they are really on."""
+    return [(int(NOW + (hour + late) * HOUR), int(NOW + (hour + 1 + late) * HOUR), f"{titles[hour % len(titles)]}")
+            for hour in range(first, first + count)]
+
+
+class ComparisonTests(unittest.TestCase):
+    def test_the_same_programmes_at_the_same_time_are_the_same_channel(self):
+        own = [(start, stop, f"Live: {title.upper()}") for start, stop, title in guide(count=8)]
+        found = guide_lengthening.compare(own, guide())
+        self.assertTrue(found.same_clock)
+        self.assertEqual((found.compared, found.agreeing), (8, 8))
+
+    def test_a_fixed_difference_is_a_wrong_clock(self):
+        found = guide_lengthening.compare(guide(count=10, late=1), guide())
+        self.assertEqual((found.same_clock, found.clock_error), (False, -HOUR))
+        found = guide_lengthening.compare(guide(count=10, late=-5.5), guide(first=-12, count=48))
+        self.assertEqual(found.clock_error, 11 * HOUR // 2)
+
+    def test_too_little_or_repeated_programmes_prove_no_wrong_clock(self):
+        self.assertEqual(guide_lengthening.compare(guide(count=5, late=1), guide()).clock_error, 0)
+        repeats = ("Weather Live", "Storm Report")
+        found = guide_lengthening.compare(guide(count=12, late=1, titles=repeats), guide(titles=repeats))
+        self.assertEqual(found.clock_error, 0)
+
+    def test_another_channel_stays_another_channel(self):
+        found = guide_lengthening.compare(guide(count=8), guide(titles=("Boxing", "Chess", "Golf")))
+        self.assertEqual((found.same_clock, found.clock_error), (False, 0))
+        self.assertEqual(guide_lengthening.compare(guide(), []), guide_lengthening.Agreement(0, 0))
+
+    def test_lengthening_goes_on_where_the_own_guide_stops(self):
+        own = guide(count=8)
+        longer = guide_lengthening.lengthen(own, guide())
+        self.assertEqual(longer, guide())
+        self.assertEqual(guide_lengthening.lengthen(own, guide(titles=("Boxing", "Chess", "Golf"))), own)
+        # The programme on at that moment is cut to fit; ten minutes more of the last one are dropped.
+        end = own[-1][1]
+        later = guide_lengthening.later_programmes(own, [(end - HOUR, end + HOUR, "Long Film"), (end + HOUR, end + 2 * HOUR, "News")])
+        self.assertEqual(later, [(end, end + HOUR, "Long Film"), (end + HOUR, end + 2 * HOUR, "News")])
+        self.assertEqual(guide_lengthening.later_programmes(own, [(end - HOUR, end + 600, own[-1][2])]), [])
+
+
+class DoubledTests(unittest.TestCase):
+    @staticmethod
+    def entry(start, stop, title, described=False):
+        return doubled_programmes.Entry(start * 60, stop * 60, title, described)
+
+    def dropped(self, *entries):
+        return [entry.title for entry in doubled_programmes.doubled(entries)]
+
+    def test_the_better_of_two_copies_stays(self):
+        entry = self.entry
+        self.assertEqual(self.dropped(entry(0, 60, "Tuzlu Kahve"), entry(0, 62, "Tuzlu Kahve (Dizi)", True)), ["Tuzlu Kahve"])
+        self.assertEqual(self.dropped(entry(0, 60, "THE TRAIN"), entry(0, 60, "The Train")), ["THE TRAIN"])
+        self.assertEqual(self.dropped(entry(0, 54, "First", True), entry(5, 59, "Second", True)), ["Second"])
+
+    def test_a_block_over_its_parts_goes(self):
+        entry = self.entry
+        parts = [entry(0, 3, "Zoo"), entry(3, 6, "Friends"), entry(6, 11, "Train")]
+        self.assertEqual(self.dropped(entry(0, 12, "ZOO, FRIENDS, TRAIN"), *parts), ["ZOO, FRIENDS, TRAIN"])
+
+    def test_ordinary_overlaps_and_short_inserts_stay(self):
+        entry = self.entry
+        self.assertEqual(self.dropped(entry(0, 60, "Film"), entry(55, 90, "News"), entry(90, 95, "Weather")), [])
+        self.assertEqual(self.dropped(entry(0, 120, "Film"), entry(50, 55, "News"), entry(55, 60, "Weather")), [])
+        # Two copies of one half don't fill the whole.
+        self.assertEqual(self.dropped(entry(0, 120, "Film"), entry(0, 60, "Part"), entry(0, 60, "Part 1")), ["Part 1"])
+
+
+class ListingClockTests(unittest.TestCase):
+    LISTING = listing_clocks.Listing("late.rs", ".rs", ("pictures.example",), -HOUR, others=r"\(RS\)")
+
+    def errors(self, late=1, twins=3):
+        schedules = {f"Channel.{n}.rs": guide(late=late) for n in range(5)}
+        schedules |= {f"Channel.{n}.(RS).rs": guide() for n in range(twins)}
+        return listing_clocks.clock_errors(
+            dict.fromkeys(schedules, "https://pictures.example/logo.png"),
+            lambda epg_id: [epg_id.replace(".rs", ".(RS).rs")],
+            lambda epg_id: schedules.get(epg_id, ()), (self.LISTING,))["late.rs"]
+
+    def test_the_whole_listing_moves_while_its_error_shows(self):
+        seconds, channels, counts = self.errors()
+        self.assertEqual(seconds, -HOUR)
+        self.assertEqual(channels, {f"Channel.{n}.rs" for n in range(5)})
+        self.assertEqual(counts, {"channels": 5, "comparedChannels": 3, "confirmingChannels": 3})
+
+    def test_a_repaired_or_unproven_listing_stays(self):
+        self.assertEqual(self.errors(late=0)[0], 0)
+        self.assertEqual(self.errors(twins=1)[0], 0)
+
+    def test_the_known_listings_are_told_from_their_neighbours(self):
+        serbian, zee, _ = listing_clocks.WRONG_LISTINGS
+        self.assertTrue(serbian.holds("AMC.rs", ""))
+        self.assertTrue(serbian.holds("RTS.Nauka.rs", "https://mediasb2c.mts.rs/logo.png"))
+        for epg_id in ("AMC.HD.(RS).rs", "RTS.1.HD.rs", "Pink.Movies.rs"):
+            self.assertFalse(serbian.holds(epg_id, "https://mediasb2c.mts.rs/logo.png"))
+        self.assertTrue(zee.holds("Zee.News.in", "https://akamaividz.zee5.com/logo.png"))
+        self.assertFalse(zee.holds("ZEE.NEWS.in", "https://imagesdishtvd2h.whatsonindia.com/logo.png"))
+
+
+class BuilderTests(unittest.TestCase):
+    CATALOG = ("Rai.1.HD.it", "Rai.2.it", "Canale.5.it", "Italia.1.it", "Zee.News.in", "ZEE.NEWS.in",
+               "Zee.Bangla.HD.in", "ZEE.BANGLA.HD.in")
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.db = builder.create_database(Path(self.temp.name) / "test.sqlite")
+        self.addCleanup(self.db.close)
+        self.streams = itertools.count(1)
+
+    def schedule(self, channel, programmes, source="epgshare01", picture=""):
+        self.db.execute("INSERT INTO channels VALUES(?,?,?,?,?)", (source, channel, channel, channel, picture))
+        self.db.executemany("INSERT INTO programmes VALUES(?,?,?,?,?,?,?,?,?,?)",
+                            [(source, channel, *item, "", "", "[]", 0, "{}") for item in programmes])
+
+    def published(self, channel, source="epgshare01"):
+        return self.db.execute(
+            "SELECT start_epoch, stop_epoch, title FROM programmes WHERE source_key=? AND channel_key=? "
+            "ORDER BY start_epoch", (source, channel)).fetchall()
+
+    def rows(self, *channels):
+        raws = []
+        for name, epg_id, source in channels:
+            raw = _mapping_row(server_id="server_2", stream_id=str(next(self.streams)), channel_name=name,
+                               category_name="ITALY", epg_id=epg_id, source=source,
+                               epg_feed="PANEL" if source == "panel" else "ALL_SOURCES1")
+            raw["action"] = "KEEP_PANEL" if source == "panel" else "AUTO_EPGSHARE"
+            raws.append(raw)
+        return builder.parse_mapping_csv(_mapping_bytes(raws), {"server_2"}, require_enabled_servers=False)
+
+    def lengthen(self, own):
+        self.schedule("Rai1.it", own, "panel:server_2")
+        self.schedule("Rai.1.HD.it", guide(count=80))
+        rows = self.rows(("IT: Rai 1", "Rai1.it", "panel"), ("IT: Rai 2", "Rai.2.it", "epgshare01"),
+                         ("IT: Canale 5", "Canale.5.it", "epgshare01"), ("IT: Italia 1", "Italia.1.it", "epgshare01"))
+        counts = builder.lengthen_provider_guides(
+            rows, self.db, finders=builder.guide_finders(rows, self.CATALOG), now_epoch=NOW)
+        return counts, self.published("Rai1.it", "panel:server_2")
+
+    def test_a_short_provider_guide_goes_on_for_two_days(self):
+        counts, programmes = self.lengthen(guide(count=14))
+        self.assertEqual(programmes, guide(count=50))
+        self.assertEqual(counts, {"server_2": {"comparedGuides": 1, "lengthenedGuides": 1, "addedProgrammes": 36}})
+
+    def test_a_provider_guide_by_a_wrong_clock_is_moved_first(self):
+        counts, programmes = self.lengthen(guide(count=14, late=1))
+        self.assertEqual(programmes, guide(count=50))
+        self.assertEqual(counts["server_2"]["correctedClocks"], 1)
+
+    def test_other_programmes_and_long_guides_are_left_alone(self):
+        other = guide(count=14, titles=("Boxing", "Chess", "Golf"))
+        counts, programmes = self.lengthen(other)
+        self.assertEqual((programmes, counts["server_2"]), (other, {"comparedGuides": 1, "differentProgrammes": 1}))
+
+    def test_a_long_provider_guide_keeps_its_end(self):
+        counts, programmes = self.lengthen(guide(count=40))
+        self.assertEqual((programmes, counts["server_2"]), (guide(count=40), {"comparedGuides": 1}))
+
+    def test_a_listing_that_runs_hours_early_is_moved(self):
+        for name in ("Zee.News.in", "Zee.Bangla.HD.in"):
+            self.schedule(name, guide(late=-5.5, count=40), picture="https://akamaividz.zee5.com/logo.png")
+            self.schedule(name.replace("Zee", "ZEE").replace("News", "NEWS").replace("Bangla", "BANGLA"),
+                          guide(first=-12, count=60))
+        counts = builder.correct_listing_clocks(self.db, self.CATALOG)
+        self.assertEqual(counts["zee5.com"], {
+            "channels": 2, "comparedChannels": 2, "confirmingChannels": 2, "movedSeconds": 11 * HOUR // 2})
+        self.assertEqual(counts["mts.rs"]["movedSeconds"], 0)
+        self.assertEqual(self.published("Zee.News.in"), guide(count=40))
+        self.assertEqual(self.published("ZEE.NEWS.in"), guide(first=-12, count=60))
+
+    def test_only_one_of_two_copies_is_published(self):
+        twice = guide(count=6) + [(start + 60, stop + 60, title.upper()) for start, stop, title in guide(count=6)]
+        self.schedule("Rai.1.HD.it", twice)
+        result = builder.drop_doubled_programmes(self.rows(("IT: Rai 1", "Rai.1.HD.it", "epgshare01")), self.db)
+        self.assertEqual(result, {"guides": 1, "droppedProgrammes": 6})
+        self.assertEqual(self.published("Rai.1.HD.it"), guide(count=6))
+
+    def test_the_guide_stays_within_what_the_app_can_read(self):
+        self.schedule("Rai.1.HD.it", guide(count=80))
+        rows = self.rows(("IT: Rai 1", "Rai.1.HD.it", "epgshare01"))
+        window = {"window_start": NOW - 2 * HOUR, "window_end": NOW + 72 * HOUR}
+        self.assertEqual(builder.app_window_that_fits(rows, self.db, **window), NOW + 72 * HOUR)
+        with mock.patch.object(builder, "MAX_APP_PROGRAMMES", 60):
+            self.assertEqual(builder.app_window_that_fits(rows, self.db, **window), NOW + 54 * HOUR)
+
+
+class ChannelRoleTests(unittest.TestCase):
+    def role(self, name, category, stored="radio", **extra):
+        raw = _mapping_row(server_id="server_3", stream_id="1", channel_name=name, category_name=category,
+                           epg_id="Generic.Dummy.us", source="dummy", epg_feed="DUMMY_CHANNELS")
+        return builder.build_metadata({**raw, "channel_role": stored, **extra}, 2).channel_role
+
+    def test_the_rows_own_words_correct_a_stored_radio_guess(self):
+        self.assertEqual(self.role("BR - FOX SPORTS 2 UHD", "|AM| BRAZIL"), "linear")
+        self.assertEqual(self.role("LAT - PPV 08", "|AM| URUGUAY"), "ppv")
+        self.assertEqual(self.role("FR - KIT FM", "|EU| FRANCE"), "radio")
+        self.assertEqual(self.role("BR - FOX SPORTS 2 UHD", "|AM| BRAZIL", metadata_locked="TRUE"), "radio")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -34,6 +34,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from functools import lru_cache
 from itertools import chain
 from pathlib import Path
 from typing import Any, BinaryIO, Iterable, Iterator, Mapping, Sequence
@@ -58,7 +59,10 @@ if __package__:
     from . import live_genre_evidence
     from . import live_sports_feed
     from . import source_clock
+    from . import doubled_programmes
+    from . import guide_lengthening
     from . import guide_repair
+    from . import listing_clocks
 else:
     from channel_metadata_enrichment import ChannelRegistry, RegistryError, enrich_metadata
     from logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
@@ -79,7 +83,10 @@ else:
     import live_genre_evidence
     import live_sports_feed
     import source_clock
+    import doubled_programmes
+    import guide_lengthening
     import guide_repair
+    import listing_clocks
 
 
 PIPELINE_VERSION = "1.0"
@@ -104,6 +111,12 @@ RESERVED_EFFECTIVE_QUARANTINE_REASONS = frozenset(
 PROVIDER_EVENT_RUNTIME_REASON = "providerEventInventory"
 GROUP_HEADER_RUNTIME_REASON = "providerGroupHeader"
 SOURCE_CLOCK_RUNTIME_REASON = "sourceClockUnproven"
+SISTER_GUIDE_RUNTIME_REASON = "stationsOtherChannel"
+# The app refuses a guide with more than 500,000 programmes.
+MAX_APP_PROGRAMMES = 480_000
+# A provider's own guide that ends within the first time is lengthened up to the second.
+SHORT_GUIDE_SECONDS = 36 * 3600
+LENGTHENED_GUIDE_SECONDS = 48 * 3600
 # Source clock for provider ISO timestamps that omit their own time zone, as in
 # "start:2026-10-16 01:00:00".  A stamp in parentheses after an event name is
 # Eastern time on every server (provider_event_guide).
@@ -1045,6 +1058,10 @@ def build_metadata(raw: Mapping[str, str], row_number: int) -> ChannelMetadata:
     elif not content_rating:
         content_rating = "general"
     channel_role = clean_text(raw.get("channel_role", ""), 40).casefold()
+    if channel_role == "radio" and not locked:
+        # Discovery stored a guess: an older rule read "|AM| CANADA" as AM
+        # radio. The row's own words decide.
+        channel_role = infer_role(base_evidence)
     if not channel_role:
         channel_role = "unknown" if locked else infer_role(classification_evidence)
     tags = split_values(raw.get("tags", ""))
@@ -4803,9 +4820,60 @@ def _replaceable_guide(row: MappingRow) -> bool:
     )
 
 
+def guide_finders(
+    rows: Sequence[MappingRow], catalog_ids: Iterable[str],
+) -> dict[str, guide_repair.GuideFinder]:
+    """For each server, what finds other guides for its channels."""
+    catalog_ids = tuple(catalog_ids)
+    stations = guide_repair.Stations.from_ids(catalog_ids)
+    return {
+        server_id: guide_repair.GuideFinder(profile, stations)
+        for server_id, profile in provider_list_profile.profiles_by_server(
+            ((row.server_id, row.channel_name, row.category_name) for row in rows),
+            provider_list_profile.GuideCatalog.from_ids(catalog_ids),
+        ).items()
+    }
+
+
+def learn_station_networks(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection,
+    finders: Mapping[str, guide_repair.GuideFinder],
+) -> dict[tuple[str, str], str]:
+    """Tell the finders which network every American station's guide shows.
+
+    Returns the same for the guides the rows have now, the providers' included.
+    """
+    claims: list[tuple[tuple[str, str], str]] = []
+    guides: set[tuple[str, str]] = set()
+    main_channels: dict[str, set[tuple[str, str]]] = defaultdict(set)
+    for row in rows:
+        finder = finders[row.server_id]
+        if not row.runtime_eligible or (found := finder.station(row.channel_name)) is None:
+            continue
+        stations = finder.stations
+        guides.update(("epgshare01", epg_id) for epg_id in stations.by_sign[found.sign])
+        if not row.uses_local_synthetic:
+            guides.add((row.source_key, row.schedule_channel_key))
+        if not found.channel:
+            main_channels[row.server_id].add((found.sign, found.network))
+            claims.extend((("epgshare01", epg_id), found.network)
+                          for epg_id in stations.ids.get((found.sign, ""), ())[:1])
+    learned, recognised = guide_repair.learn_networks(claims, {
+        guide: {title for (title,) in connection.execute(
+            "SELECT DISTINCT title FROM programmes WHERE source_key=? AND channel_key=?", guide)}
+        for guide in sorted(guides)
+    })
+    for server_id, finder in finders.items():
+        finder.networks = {channel: network for (source, channel), network in learned.items()
+                           if source == "epgshare01"}
+        finder.recognised = recognised
+        finder.main_channels = frozenset(main_channels[server_id])
+    return learned
+
+
 def apply_guide_repairs(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
-    catalog_ids: Iterable[str], now_epoch: int,
+    finders: Mapping[str, guide_repair.GuideFinder], now_epoch: int,
 ) -> tuple[list[MappingRow], dict[str, Any]]:
     """Give a channel its own guide where the present one is empty or another's.
 
@@ -4814,18 +4882,12 @@ def apply_guide_repairs(
     as empty when a better one exists. Candidates come from ``guide_repair`` and
     must pass the same current-and-upcoming gate as every connection. A channel
     without one takes the guide of the same channel elsewhere in the list, see
-    ``channel_groups``. Reviewers' choices stay, and the private Sheet mapping
-    is not changed; this is a build-time projection.
+    ``channel_groups``. An American station's second channel that shows the
+    first one's programmes gets a placeholder when no guide of its own exists.
+    Reviewers' choices stay, and the private Sheet mapping is not changed; this
+    is a build-time projection.
     """
-    catalog_ids = tuple(catalog_ids)
-    catalog = provider_list_profile.GuideCatalog.from_ids(catalog_ids)
-    stations = guide_repair.Stations.from_ids(catalog_ids)
-    finders = {
-        server_id: guide_repair.GuideFinder(profile, stations)
-        for server_id, profile in provider_list_profile.profiles_by_server(
-            ((row.server_id, row.channel_name, row.category_name) for row in rows), catalog,
-        ).items()
-    }
+    networks = learn_station_networks(rows, connection, finders)
     titles = {
         source_key: upcoming_title_counts(connection, source_key, now_epoch=now_epoch)
         for source_key in {row.source_key for row in rows if not row.uses_local_synthetic}
@@ -4836,20 +4898,25 @@ def apply_guide_repairs(
         return 0 if row.uses_local_synthetic else titles[row.source_key].get(row.schedule_channel_key, 0)
 
     wanting: dict[int, tuple[dict[str, str], tuple[str, ...]]] = {}
+    sisters: set[int] = set()
     for position, row in enumerate(rows):
         finder = finders[row.server_id]
         name, category = row.channel_name, row.category_name
         if _replaceable_guide(row):
             if programmes(row) >= 2:
+                shown = networks.get((row.source_key, row.schedule_channel_key), "")
                 found = dict.fromkeys(
-                    finder.other_station(name, row.schedule_channel_key), "other-station")
-                if found:
-                    wanting[position] = found, ()
+                    finder.other_station(name, row.schedule_channel_key, shown), "other-station")
+                if finder.sister_guide(name, shown):
+                    sisters.add(position)
+                elif not found:
+                    continue
+                wanting[position] = found, ()
                 continue
             found = finder.candidates(
                 name, category, row.schedule_channel_key, native=row.effective_source == "panel")
         elif _channel_placeholder(row):
-            found = dict.fromkeys(finder.own_station(name)[1], "own-call-sign")
+            found = dict.fromkeys(finder.own_station(name), "own-call-sign")
         else:
             continue
         wanting[position] = found, finder.film_channels(name, category)
@@ -4861,10 +4928,10 @@ def apply_guide_repairs(
     output = list(rows)
     counts: Counter[tuple[str, str]] = Counter()
 
-    def connect(position: int, method: str, **guide: str) -> None:
+    def change(position: int, method: str, **guide: str) -> None:
         row = output[position]
         output[position] = replace(
-            row, **guide, runtime_synthetic_reason="",
+            row, **{"runtime_synthetic_reason": "", **guide},
             metadata_evidence={**row.metadata_evidence, "guideConnection": {
                 "method": method,
                 "programmeGate": "CURRENT_OR_UPCOMING_WITHIN_6H",
@@ -4880,9 +4947,12 @@ def apply_guide_repairs(
         }
         if choices:
             epg_id, method = next(iter(choices.items()))
-            connect(position, method, action="AUTO_EPGSHARE", requested_source="epgshare01",
-                    effective_source="epgshare01", epg_feed=feeds.get(epg_id, "ALL_SOURCES1"),
-                    epg_id=epg_id, runtime_epg_id="")
+            change(position, method, action="AUTO_EPGSHARE", requested_source="epgshare01",
+                   effective_source="epgshare01", epg_feed=feeds.get(epg_id, "ALL_SOURCES1"),
+                   epg_id=epg_id, runtime_epg_id="")
+        elif position in sisters:
+            change(position, "none-for-this-network",
+                   runtime_synthetic_reason=SISTER_GUIDE_RUNTIME_REASON)
     guide_fields = ("action", "requested_source", "effective_source", "epg_feed", "epg_id", "runtime_epg_id")
     in_group: dict[tuple[str, str], Counter[tuple[str, ...]]] = defaultdict(Counter)
     for row in output:
@@ -4894,11 +4964,131 @@ def apply_guide_repairs(
         shared = in_group.get((row.server_id, (row.channel_group or {}).get("id", "")))
         if shared and programmes(row) < 2:
             guide = min(shared, key=lambda item: (-shared[item], item))
-            connect(position, "same-channel-in-list", **dict(zip(guide_fields, guide)))
+            change(position, "same-channel-in-list", **dict(zip(guide_fields, guide)))
     result: dict[str, Any] = defaultdict(dict)
     for (server_id, method), count in sorted(counts.items()):
         result[server_id][method] = count
     return output, dict(result)
+
+
+def lengthen_provider_guides(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
+    finders: Mapping[str, guide_repair.GuideFinder], now_epoch: int,
+) -> dict[str, Any]:
+    """Add what EPGShare lists later to the providers' own short guides.
+
+    Some providers send only the next 12 to 18 hours, so their channels were
+    empty in the evening until the next build. ``guide_lengthening`` tells
+    whether both guides are the same channel by the same clock; it also finds a
+    provider's guide that stands a fixed time too late or too early, which is
+    moved first.
+    """
+    names: dict[tuple[str, str, str], dict[tuple[str, str], None]] = defaultdict(dict)
+    for row in rows:
+        if row.runtime_eligible and row.effective_source == "panel" and not row.uses_local_synthetic:
+            names[row.server_id, row.source_key, row.schedule_channel_key][
+                row.channel_name, row.category_name] = None
+
+    @lru_cache(maxsize=None)
+    def schedule(source_key: str, channel: str) -> tuple[tuple[Any, ...], ...]:
+        return tuple(connection.execute(
+            "SELECT start_epoch, stop_epoch, title, subtitle, description, categories_json, "
+            "quality, details_json FROM programmes WHERE source_key=? AND channel_key=? "
+            "ORDER BY start_epoch, stop_epoch, title", (source_key, channel),
+        ))
+
+    result: dict[str, Counter[str]] = defaultdict(Counter)
+    for (server_id, source_key, channel), found in names.items():
+        own = schedule(source_key, channel)
+        if not own:
+            continue
+        candidates = dict.fromkeys(
+            epg_id for name, category in found
+            for epg_id in finders[server_id].candidates(name, category, channel, native=True))
+        others = [other for epg_id in candidates if (other := schedule("epgshare01", epg_id))]
+        if not others:
+            continue
+        counts = result[server_id]
+        counts["comparedGuides"] += 1
+        agreement, other = max(
+            ((guide_lengthening.compare(own, other), other) for other in others),
+            key=lambda item: (item[0].same_clock, bool(item[0].clock_error), item[0].agreeing, item[1][-1][1]),
+        )
+        if agreement.clock_error:
+            source_clock.move_programmes(
+                connection, (channel,), agreement.clock_error, source_key=source_key)
+            own = tuple((start + agreement.clock_error, stop + agreement.clock_error, *rest)
+                        for start, stop, *rest in own)
+            counts["correctedClocks"] += 1
+        elif not agreement.same_clock:
+            counts["differentProgrammes"] += 1
+            continue
+        if max(stop for _, stop, *_ in own) >= now_epoch + SHORT_GUIDE_SECONDS:
+            continue
+        later = [programme for programme in guide_lengthening.later_programmes(own, other)
+                 if programme[0] < now_epoch + LENGTHENED_GUIDE_SECONDS]
+        if later:
+            connection.executemany(
+                "INSERT OR IGNORE INTO programmes VALUES (?,?,?,?,?,?,?,?,?,?)",
+                ((source_key, channel, *programme) for programme in later),
+            )
+            counts["lengthenedGuides"] += 1
+            counts["addedProgrammes"] += len(later)
+    connection.commit()
+    return {server_id: dict(counts) for server_id, counts in result.items()}
+
+
+def correct_listing_clocks(
+    connection: sqlite3.Connection, catalog_ids: Iterable[str],
+) -> dict[str, dict[str, int]]:
+    """Move the EPGShare listings that stand a fixed number of hours off.
+
+    ``listing_clocks`` knows where to look and proves the error again in every
+    build. Runs before anything looks at programme times.
+    """
+    catalog = provider_list_profile.GuideCatalog.from_ids(catalog_ids)
+
+    @lru_cache(maxsize=None)
+    def schedule(channel: str) -> tuple[tuple[int, int, str], ...]:
+        return tuple(connection.execute(
+            "SELECT start_epoch, stop_epoch, title FROM programmes "
+            "WHERE source_key='epgshare01' AND channel_key=? ORDER BY start_epoch, stop_epoch, title",
+            (channel,),
+        ))
+
+    found = listing_clocks.clock_errors(
+        dict(connection.execute("SELECT channel_key, icon_url FROM channels WHERE source_key='epgshare01'")),
+        catalog.same_name, schedule,
+    )
+    for seconds, channels, counts in found.values():
+        if seconds:
+            source_clock.move_programmes(connection, channels, seconds)
+        counts["movedSeconds"] = seconds
+    return {name: counts for name, (_, _, counts) in found.items()}
+
+
+def drop_doubled_programmes(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection,
+) -> dict[str, int]:
+    """Keep one of two entries that a published guide lists for the same hour."""
+    guides = {(row.source_key, row.schedule_channel_key) for row in rows
+              if row.runtime_eligible and not row.uses_local_synthetic}
+    result = {"guides": 0, "droppedProgrammes": 0}
+    for guide in sorted(guides):
+        listed = [doubled_programmes.Entry(start, stop, title, bool(described))
+                  for start, stop, title, described in connection.execute(
+                      "SELECT start_epoch, stop_epoch, title, description<>'' FROM programmes "
+                      "WHERE source_key=? AND channel_key=?", guide)]
+        dropped = doubled_programmes.doubled(listed)
+        connection.executemany(
+            "DELETE FROM programmes WHERE source_key=? AND channel_key=? "
+            "AND start_epoch=? AND stop_epoch=? AND title=?",
+            ((*guide, entry.start, entry.stop, entry.title) for entry in dropped),
+        )
+        result["guides"] += bool(dropped)
+        result["droppedProgrammes"] += len(dropped)
+    connection.commit()
+    return result
 
 
 def apply_reviewed_guide_connections(
@@ -5545,6 +5735,21 @@ def build_shared_mapping_logos(
         if len(urls) == 1:
             result[(row.server_id, row.stream_id)] = next(iter(urls))
     return result
+
+
+def app_window_that_fits(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *, window_start: int, window_end: int,
+) -> int:
+    """The app refuses a guide with more programmes than it can hold; then the last hours go."""
+    guides = sorted({(row.source_key, row.schedule_channel_key) for row in rows if row.runtime_eligible})
+    while window_end > window_start + 24 * 3600 and sum(
+        connection.execute(
+            "SELECT COUNT(*) FROM programmes WHERE source_key=? AND channel_key=? "
+            "AND stop_epoch>? AND start_epoch<?", (*guide, window_start, window_end),
+        ).fetchone()[0] for guide in guides
+    ) > MAX_APP_PROGRAMMES:
+        window_end -= 6 * 3600
+    return window_end
 
 
 def write_app_epg(
@@ -6546,6 +6751,8 @@ def build_server(
     xml_validation = validate_xmltv(xml_path)
     validate_gzip(xml_path)
 
+    app_window_end = app_window_that_fits(
+        server_rows, connection, window_start=app_window_start, window_end=app_window_end)
     app_path = staging_public / "EPG" / f"{server_id}_epg.json.gz"
     app_result = write_app_epg(
         destination=app_path,
@@ -7741,6 +7948,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             ),
         }
 
+        if args.all_source_catalog_file:
+            listing_errors = correct_listing_clocks(
+                connection, read_guide_catalog_ids(args.all_source_catalog_file))
+            source_provenance["listingClocks"] = listing_errors
+            print("Checked guide listings with a wrong hour: " + json_compact(listing_errors), flush=True)
         source_clocks = apply_source_clock_corrections(rows, connection)
         source_provenance["sourceClocks"] = source_clocks
         print("Checked guide source clocks: " + json_compact(source_clocks), flush=True)
@@ -7822,15 +8034,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             source_provenance[panel_key] = panel_provenance
 
         if args.all_source_catalog_file:
-            rows, repaired = apply_guide_repairs(
-                rows, connection, catalog_ids=read_guide_catalog_ids(args.all_source_catalog_file),
-                now_epoch=generated_at,
-            )
+            finders = guide_finders(rows, read_guide_catalog_ids(args.all_source_catalog_file))
+            rows, repaired = apply_guide_repairs(rows, connection, finders=finders, now_epoch=generated_at)
             source_provenance["guideRepairs"] = repaired
             print("Replaced empty or misplaced guides: " + json_compact(repaired), flush=True)
+            lengthened = lengthen_provider_guides(rows, connection, finders=finders, now_epoch=generated_at)
+            source_provenance["lengthenedGuides"] = lengthened
+            print("Made the providers' short guides longer: " + json_compact(lengthened), flush=True)
             rows, shared_link_rows = provider_guide_links.apply_shared_playlist_aliases(rows, provider_links)
             if "providerPlaylistLinks" in source_provenance:
                 source_provenance["providerPlaylistLinks"]["sharedIdRowsBoundToSameSchedule"] += shared_link_rows
+        doubled = drop_doubled_programmes(rows, connection)
+        source_provenance["doubledProgrammes"] = doubled
+        print("Dropped programmes listed twice: " + json_compact(doubled), flush=True)
 
         synthetic_stats = insert_synthetic_guides(
             connection=connection,

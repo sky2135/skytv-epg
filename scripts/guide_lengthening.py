@@ -102,8 +102,10 @@ def compare(own: Iterable[Programme], other: Iterable[Programme]) -> Agreement:
         votes.update(errors)
     if votes:
         error = min(votes, key=lambda item: (-votes[item], abs(item), item))
+        # Repeats fit at other hours too; then no hour stands out.
+        runner_up = max((count for other_error, count in votes.items() if other_error != error), default=0)
         if (votes[error] >= max(WRONG_CLOCK_PROGRAMMES, 0.7 * len(own))
-                and votes[error] >= 2 * result.agreeing):
+                and votes[error] >= 2 * result.agreeing and 2 * votes[error] >= 3 * runner_up):
             return Agreement(len(own), result.agreeing, error)
     return result
 
