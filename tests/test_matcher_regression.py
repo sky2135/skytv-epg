@@ -351,6 +351,7 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('broadcasterListingSha256', 'scripts/broadcaster_listing.py'),
             ('stationNamesSha256', 'scripts/station_names.py'),
             ('worldwideChannelsSha256', 'scripts/worldwide_channels.py'),
+            ('namedLanguageSha256', 'scripts/named_language.py'),
             ('westFeedsSha256', 'scripts/west_feeds.py'),
             ('borrowedListingsSha256', 'scripts/borrowed_listings.py'),
             ('eventReplaysSha256', 'scripts/event_replays.py'),
