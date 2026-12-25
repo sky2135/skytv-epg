@@ -6,6 +6,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +56,19 @@ class LiveMarkerTests(unittest.TestCase):
         self.assertEqual(feed.strip_live_marker("Lively Debate"), ("Lively Debate", False))
         self.assertEqual(feed.strip_live_marker("NFL Live"), ("NFL Live", False))
 
+    def test_other_ways_to_say_live(self) -> None:
+        for title, bare in (
+            ("(L) PL: Tottenham vs Bournemouth", "PL: Tottenham vs Bournemouth"),
+            ("Kobe Storks vs Alvark Tokyo (L)", "Kobe Storks vs Alvark Tokyo"),
+            ("NBA - Brooklyn Nets x New Orleans Pelicans (Direto)", "NBA - Brooklyn Nets x New Orleans Pelicans"),
+            ("Everton v Sunderland LIVE", "Everton v Sunderland"),
+            ("PREMIER LEAGUE LIVE: ASTON VILLA v LEEDS UNITED", "PREMIER LEAGUE: ASTON VILLA v LEEDS UNITED"),
+            ("Fulham vs Brighton ᴸᶦᵛᵉ", "Fulham vs Brighton"),
+        ):
+            with self.subTest(title=title):
+                self.assertEqual(feed.strip_live_marker(title), (bare, True))
+        self.assertEqual(feed.strip_live_marker("Everton v Sunderland (H)"), ("Everton v Sunderland (H)", False))
+
 
 class MatchupParsingTests(unittest.TestCase):
     def test_common_separators(self) -> None:
@@ -101,10 +115,34 @@ class MatchupParsingTests(unittest.TestCase):
             ("Spurs", "Knicks"),
         )
 
+    def test_a_side_is_the_team_alone(self) -> None:
+        for title, sides in (
+            ("Third Test Day 1 S1: AUS v NZL 3rd Test D1", ("AUS", "NZL")),
+            ("NFL Football: 2026 Week 16 Green Bay Packers vs. Chicago Bears", ("Green Bay Packers", "Chicago Bears")),
+            ("• Hull City v Liverpool Premier League Matchweek 17 2026/2027", ("Hull City", "Liverpool")),
+            ("Sharks v Saints Final Coverage", ("Sharks", "Saints")),
+            ("Blackburn Rovers v Birmingham City in the Championship", ("Blackburn Rovers", "Birmingham City")),
+            ("Udinese v Napoli From Stadio Friuli", ("Udinese", "Napoli")),
+            ("Karachi vs Faisalabad. The Women's Tape Ball League", ("Karachi", "Faisalabad")),
+            # The description runs on behind the second side.
+            ("Test Cricket: South Africa v England South Africa", ("South Africa", "England")),
+            ("Premier League: Everton v Leeds United Premier League", ("Everton", "Leeds United")),
+            # These belong to the names.
+            ("North Melbourne v Melbourne", ("North Melbourne", "Melbourne")),
+            ("Santos x Atlético Nacional", ("Santos", "Atlético Nacional")),
+            ("San Francisco 49ers vs Philadelphia 76ers", ("San Francisco 49ers", "Philadelphia 76ers")),
+        ):
+            with self.subTest(title=title):
+                self.assertEqual(feed.parse_matchup(title)[:2], sides)
+
+    def test_a_round_is_no_side(self) -> None:
+        self.assertIsNone(feed.parse_matchup("NZ Super Smash - Round 1 Auckland", allow_dash=True))
+
     def test_same_teams(self) -> None:
         for first, second in (
             (("San Antonio", "New York"), ("Spurs", "Knicks")),
             (("Philadelphia", "LA Lakers"), ("Lakers", "76ers")),
+            (("Perth.S", "Melbourne.S"), ("Perth Scorchers", "Melbourne Renegades")),
         ):
             self.assertFalse(feed.same_teams(first, second))
         for first, second in (
@@ -113,10 +151,23 @@ class MatchupParsingTests(unittest.TestCase):
             (("Spurs", "Everton"), ("Everton", "Tottenham Hotspur")),
             (("Philadelphia", "LA Lakers"), ("Los Angeles Lakers", "Philadelphia 76ers")),
             (("NY Knicks", "Miami"), ("New York Knicks", "Miami Heat")),
+            (("Perth.S", "Melbourne.R"), ("Perth Scorchers", "Melbourne Renegades")),
+            (("C Palace", "N Forest"), ("Crystal Palace", "Nottingham Forest")),
+            (("Man Utd", "Nott'm Forest"), ("Manchester United", "Nottingham Forest")),
+            (("Portland Trailblazers", "Hearts"), ("Portland Trail Blazers", "Heart of Midlothian")),
         ):
             with self.subTest(first=first, second=second):
                 self.assertTrue(feed.same_teams(first, second))
                 self.assertTrue(feed.team_words(*first) & feed.team_words(*second))
+
+    def test_codes_of_two_teams(self) -> None:
+        spurs = ("Tottenham Hotspur", "Bournemouth")
+        self.assertTrue(feed.same_teams(("TOT", "BOU"), spurs))
+        self.assertTrue(feed.same_teams(("BOU", "TOT"), spurs))
+        self.assertTrue(feed.same_teams(("PHI", "LAL"), ("LA Lakers", "Philadelphia 76ers")))
+        self.assertFalse(feed.same_teams(("TOT", "BRE"), spurs))
+        # Only in capitals.
+        self.assertFalse(feed.same_teams(("Tot", "Bou"), spurs))
 
     def test_listed_teams_leaves_shows_out(self) -> None:
         self.assertEqual(feed.listed_teams("Live EFL Cup", "Fleetwood v Everton"), ("Fleetwood", "Everton"))
@@ -167,7 +218,8 @@ class GuideClassificationTests(unittest.TestCase):
     def test_live_title_without_event_structure_is_a_show(self) -> None:
         for title in (
             "Live: SportsCenter", "Live: Get Up", "Live: The Premier League Show",
-            "Live: NBA Today", "Live: Sky Sports FC", "NFL Live", "Live: NFL Live",
+            "Live: NBA Today", "Live: Sky Sports FC", "NFL Live", "Live: NFL Live", "Live: NBA Tip-Off",
+            "Live: NBA Layup Lines", "Live: NFL Gameday Kickoff", "Live: College GameDay",
         ):
             with self.subTest(title=title):
                 self.assertIsNone(classify(programme(title, categories=["Sports"]), ESPN))
@@ -184,6 +236,7 @@ class GuideClassificationTests(unittest.TestCase):
             ("VT - Santos x Botafogo", ""),
             ("NBA Hawks Post Game", ""),
             ("Live: Pre-Match Build-Up", "Arsenal v Chelsea"),
+            ("Antevisão AVS x FC Porto B (Direto)", ""),
         ):
             with self.subTest(title=title):
                 self.assertIsNone(classify(programme(title, subtitle=subtitle, broadcastType=["live"])))
@@ -195,6 +248,32 @@ class GuideClassificationTests(unittest.TestCase):
         self.assertIsNone(classify(programme("Live: 2025 Asia Cup: India v Pakistan")))
         self.assertIsNone(classify(programme("Arsenal v Chelsea", date="20240101")))
         self.assertIsNotNone(classify(programme("Live: Premier League 2026/27: Arsenal v Chelsea")))
+
+    def test_a_season_is_over_in_summer(self) -> None:
+        def current(title: str, day: str) -> bool:
+            start = int(datetime.fromisoformat(f"{day}T18:00+00:00").timestamp())
+            return classify(programme(f"Live: {title}: Patriots v Jets", start=start)) is not None
+
+        for title, day in (
+            ("NFL 2026", "2026-12-27"), ("NFL 2026", "2027-01-03"), ("NFL '26", "2027-01-03"),
+            ("NFL 2026/27", "2027-01-03"), ("NFL '26/27", "2027-06-01"), ("Cup 2025-27", "2026-12-27"),
+        ):
+            with self.subTest(title=title, day=day):
+                self.assertTrue(current(title, day))
+        for title, day in (
+            ("NFL 2025", "2026-12-27"), ("NFL '25", "2026-12-27"), ("NFL 2025/26", "2026-12-27"),
+            ("NFL 2026", "2027-08-01"), ("NFL '94", "2026-12-27"),
+        ):
+            with self.subTest(title=title, day=day):
+                self.assertFalse(current(title, day))
+        # A club can have the year it was founded in its name.
+        self.assertIsNotNone(classify(programme("Live: Serie A: Milan v Como 1907")))
+
+    def test_full_names_below_a_title_with_codes(self) -> None:
+        game = classify(programme("BBL 26/27: ADS v SYT", subtitle="Big Bash - Adelaide Strikers vs Sydney Thunder"))
+        self.assertEqual((game.title, game.league, game.sport),
+                         ("Adelaide Strikers vs Sydney Thunder", "BBL 26/27", "cricket"))
+        self.assertEqual(classify(programme("BBL: ADS v SYT", subtitle="Match 9")).title, "ADS vs SYT")
 
     def test_inferred_matchup_needs_sports_channel_length_and_no_repeat(self) -> None:
         row = programme("Real Sociedad vs Getafe", minutes=120)
@@ -329,7 +408,8 @@ class FeedBuildTests(unittest.TestCase):
 
     def test_best_supported_of_two_times_is_the_game(self) -> None:
         def listing(start: int, stream: str) -> feed.Candidate:
-            channel = feed.FeedChannel(stream, f"Sport {stream}", "SPORTS", "sports", ("basketball",), "linear")
+            channel = feed.FeedChannel(stream, f"Sport {stream}", "SPORTS", "sports", ("basketball",), "linear",
+                                       {"1": "One.uk", "2": "Two.fr", "3": "Three.pt"}[stream])
             return classify(programme("New York Knicks vs San Antonio Spurs", start=start, minutes=150), channel)
 
         # One channel lists the game at a wrong time, before two others.
@@ -371,31 +451,132 @@ class RepeatTests(unittest.TestCase):
         ), [("San Antonio Spurs vs New York Knicks", 2, 0)])
 
     def test_next_game_of_a_series_stays(self) -> None:
-        series = (("MLB: Mets vs Braves", "SNY.us2", 0), ("MLB: Mets vs Braves", "SNY.us2", 24))
+        series = (("MLB: Atlanta Braves vs New York Mets", "MLB-NewYorkMets.us", 0),
+                  ("MLB: Atlanta Braves vs New York Mets", "MLB-NewYorkMets.us", 24))
         self.assertEqual([hours for *_, hours in self._times(*series)], [0, 24])
         # ... and other sports only have one the next day when a guide calls it live.
-        soccer = [("Soccer: Real Sociedad vs Getafe", f"{name}.uk", 0) for name in ("A", "B", "C")]
-        self.assertEqual(self._times(*soccer, ("Soccer: Getafe vs Real Sociedad", "D.pt", 24)),
+        soccer = [("Soccer: Real Sociedad vs Getafe", schedule, 0) for schedule in ("A.uk", "B.fr", "C.es")]
+        again = "Soccer: Getafe vs Real Sociedad"
+        self.assertEqual(self._times(*soccer, (again, "D.pt", 24), (again, "E.nl", 24)),
                          [("Real Sociedad vs Getafe", 3, 0)])
-        self.assertEqual(len(self._times(*soccer, ("Live: Soccer: Getafe vs Real Sociedad", "D.pt", 24))), 2)
+        self.assertEqual(len(self._times(*soccer, (f"Live: {again}", "D.pt", 24))), 2)
 
-    def test_a_game_that_is_only_repeated_is_left_out(self) -> None:
-        often = [("LaLiga: Celta vs Atletico de Madrid", schedule, hours)
-                 for schedule, hours in (("Premier.uk", 0), ("Now.hk", 3), ("beIN.ae", 23.5))]
-        self.assertEqual(self._times(*often), [])
-        self.assertEqual(len(self._times(*often[:2])), 1)
-        # Two streams, or two lists of one channel, are still one guide ...
-        twins = [("LaLiga: Celta vs Atletico de Madrid", schedule, 0)
-                 for schedule in ("Premier.uk", "Premier.HD.uk")]
-        self.assertEqual(self._times(*often, *twins), [])
-        # ... but two broadcasters at once show a real game.
-        self.assertEqual([hours for *_, hours in self._times(*often, ("LaLiga: Celta vs Atletico de Madrid", "DAZN.es", 3))], [3])
+    def test_yesterdays_game_shows_what_is_a_repeat(self) -> None:
+        """Christmas 2026: ESPN 2 Australia and Portugal's Sport TV 2 repeated two games in the same hour."""
+        game = "NBA: New York Knicks vs San Antonio Spurs"
+        repeats = ((game, "ESPN2.au", 1), (game, "Sport.TV2.pt", 1.1))
+        self.assertEqual([hours for *_, hours in self._times(*repeats)], [1.1])
+        # The game ended ten hours ago, so it isn't listed itself.
+        self.assertEqual(self._times((f"Live: {game}", "ESPN.us2", -13.5), *repeats), [])
+
+    def test_a_game_at_noon_after_one_in_the_evening(self) -> None:
+        """8 PM and 1 PM in New York are 17 hours apart and one UTC date."""
+        game = "MLB: Atlanta Braves vs New York Mets"
+        saturday, sunday = 9 * HOUR, 26 * HOUR  # after 2026-12-17T16:15:54Z
+        self.assertEqual(feed._utc_date(NOW + saturday), feed._utc_date(NOW + sunday))
+        mets = self._channel(1, "New York Mets", "MLB-NewYorkMets.us")
+        national = [self._channel(number, f"Sport {number}", schedule)
+                    for number, schedule in enumerate(("FOX.us", "Sportsnet.ca", "ESPN.uk"), 2)]
+        for now in (NOW, NOW + saturday + 8 * HOUR):  # before the first game, and after it
+            events = feed.build_feed(server_id="server_1", generated_at=now, candidates=[
+                classify(programme(f"Live: {game}", start=NOW + saturday, minutes=180), channel) for channel in national
+            ] + [classify(programme(game, start=NOW + sunday, minutes=180), mets)])["events"]
+            self.assertIn(NOW + sunday, [event["start"] for event in events])
+            self.assertEqual(len({event["id"] for event in events}), 2 if now == NOW else 1)
+
+    def test_a_listing_of_one_broadcaster_is_a_repeat(self) -> None:
+        def hours(*schedules: tuple[str, float], title: str = "LaLiga: Celta vs Atletico de Madrid") -> list[float]:
+            return [hours for *_, hours in self._times(*((title, *schedule) for schedule in schedules))]
+
+        self.assertEqual(hours(("Premier.uk", 0), ("Now.hk", 3), ("beIN.ae", 23.5)), [])
+        # Two lists of one channel, two of a broadcaster's channels, or its channels in two countries are one.
+        self.assertEqual(hours(("Premier.uk", 0), ("Premier.HD.uk", 0)), [])
+        self.assertEqual(hours(("beIN_SPORTS1_ENGLISH_Digital_Mono.bein", 0), ("beINSports1En.qa", 0),
+                               ("BeIn.Sports.HD.1.fr", 0)), [])
+        # Two broadcasters of one country may both fill the night with the game of the evening ...
+        self.assertEqual(hours(("Premier.uk", 0), ("Sky.uk", 0)), [])
+        # ... those of two countries only list it together when it is played.
+        self.assertEqual(hours(("Premier.uk", 0), ("Now.hk", 3), ("DAZN.es", 3)), [3])
+        # Or by chance: then others had it before.
+        self.assertEqual(hours(("Premier.uk", 0), ("Astro.my", -5), ("Now.hk", 3), ("DAZN.es", 3)), [])
+
+    def test_a_teams_own_channel_lists_its_games(self) -> None:
+        self.assertEqual(self._times(("NBA: Chicago Bulls vs Detroit Pistons", "NBA-ChicagoBulls.us", 0)),
+                         [("Chicago Bulls vs Detroit Pistons", 1, 0)])
+        self.assertEqual(self._times(("Soccer: Motherwell vs Celtic", "Motherwell.spfl", 0)),
+                         [("Motherwell vs Celtic", 1, 0)])
+        # A club's programme is full of old games.
+        self.assertEqual(self._times(("Soccer: Real Madrid vs Getafe", "RealMadridTV.es", 0)), [])
+
+    def test_start_is_where_most_broadcasters_have_it(self) -> None:
+        """Christmas Day 2026: beIN listed the first game an hour before its tip-off."""
+        game = "NBA: New York Knicks vs San Antonio Spurs"
+        self.assertEqual(self._times(
+            (game, "beIN.ae", -1), (f"Live: {game}", "ESPN.us2", 0), (f"Live: {game}", "Sky.uk", -0.1),
+            (game, "Sport.pt", 0),
+        ), [("New York Knicks vs San Antonio Spurs", 4, 0)])
+        # With one listing each, the earlier start is the build-up, whichever of them says live.
+        for early, late in (("Live: ", "Live: "), ("Live: ", ""), ("", "Live: ")):
+            self.assertEqual(self._times((f"{early}{game}", "Sky.uk", -0.75), (f"{late}{game}", "Sport.pt", 0)),
+                             [("New York Knicks vs San Antonio Spurs", 2, 0)])
+
+    def test_a_game_ends_when_most_broadcasters_leave_it(self) -> None:
+        def hours(title: str, *listings: tuple[str, float]) -> float:
+            candidates = [
+                classify(programme(title, start=self.TIP_OFF, minutes=int(length * 60)),
+                         self._channel(number, f"Sport {number}", schedule))
+                for number, (schedule, length) in enumerate(listings)
+            ]
+            event, = feed.build_feed(server_id="server_1", generated_at=NOW, candidates=candidates)["events"]
+            return (event["stop"] - event["start"]) / HOUR
+
+        soccer, cricket = "Live: Soccer: Fulham v Brighton", "Live: Test Cricket: South Africa v England"
+        # One broadcaster repeats the game right behind it in one listing.
+        self.assertEqual(hours(soccer, ("Sky.uk", 2.25), ("Star.in", 7), ("Sport.pt", 2)), 2.25)
+        self.assertEqual(hours(soccer, ("Star.in", 7)), 3)
+        # Sky's main channel leaves a day of Test cricket after four hours, its cricket channel stays.
+        self.assertEqual(hours(cricket, ("Sky.Main.uk", 4), ("Sky.Cricket.uk", 8)), 8)
+
+    def test_a_day_of_cricket_in_three_parts_is_one_game(self) -> None:
+        fox = feed.FeedChannel("1", "Fox Cricket", "SPORTS", "sports", ("cricket",), "linear", "Fox.Cricket.au")
+        parts = [
+            classify(programme(f"Live: Test Cricket: AUS v NZL Third Test Day 1 S{number}",
+                               start=int(NOW + start * HOUR), minutes=minutes), fox)
+            for number, start, minutes in ((1, 1, 120), (2, 3.7, 120), (3, 6, 120))
+        ]
+        event, = feed.build_feed(server_id="server_1", generated_at=NOW, candidates=parts)["events"]
+        self.assertEqual((event["title"], event["start"], event["stop"]), ("AUS vs NZL", NOW + HOUR, NOW + 8 * HOUR))
+        self.assertEqual([(channel["start"], channel["stop"]) for channel in event["channels"]],
+                         [(NOW + HOUR, NOW + 8 * HOUR)])
+
+    def test_the_guides_of_all_servers_decide(self) -> None:
+        """Boxing Day 2026: on server 1 only beIN had Ipswich vs Brentford, and beIN doesn't say live."""
+        def listing(server: str, stream: str, title: str, schedule: str, minutes: int) -> feed.Candidate:
+            channel = feed.FeedChannel(stream, f"Sport {stream}", "SPORTS", "sports", (), "linear", schedule, server)
+            return classify(programme(title, start=self.TIP_OFF + minutes * 60, minutes=130), channel)
+
+        game = "Soccer: Ipswich Town vs Brentford"
+        candidates = [
+            listing("server_1", "7", game, "beIN.4.qa", -60),
+            listing("server_2", "7", f"Live: {game}", "DAZN.4.pt", 0),
+            listing("server_2", "8", game, "Sky.4.nz", 0),
+        ]
+        events = {
+            server: feed.build_feed(server_id=server, generated_at=NOW, candidates=candidates)["events"]
+            for server in ("server_1", "server_2", "server_3")
+        }
+        self.assertEqual({server: [([channel["name"] for channel in event["channels"]], event["start"])
+                                   for event in found] for server, found in events.items()},
+                         {"server_1": [(["Sport 7"], self.TIP_OFF)],
+                          "server_2": [(["Sport 7", "Sport 8"], self.TIP_OFF)], "server_3": []})
+        # Alone, it could be an old game.
+        self.assertEqual(feed.build_feed(server_id="server_1", generated_at=NOW, candidates=candidates[:1])["events"], [])
 
     def test_football_is_one_family(self) -> None:
         """Dubai's list says "football", which its category took for Australia's."""
         self.assertEqual(self._times(
             ("Live: Soccer: Western Sydney Wanderers vs Newcastle Jets", "FoxSports.au", 0),
-            ("AFL: Western Sydney Wanderers vs Newcastle Jets", "Dubai.Sports.ae", 0.2),
+            ("AFL: Western Sydney Wanderers vs Newcastle Jets", "Dubai.Sports.ae", 0),
         ), [("Western Sydney Wanderers vs Newcastle Jets", 2, 0)])
 
     def test_away_team_first_is_a_repeat_too(self) -> None:
@@ -526,6 +707,7 @@ class BuilderIntegrationTests(unittest.TestCase):
         )
         by_stream = {candidate.channel.stream_id: candidate for candidate in candidates}
         self.assertEqual(set(by_stream), {"10", "20"})
+        self.assertEqual({candidate.channel.server_id for candidate in candidates}, {"server_3"})
         self.assertEqual(by_stream["10"].title, "Fleetwood Town vs Everton")
         self.assertEqual(by_stream["20"].sport, "ice_hockey")
         self.assertEqual(by_stream["20"].evidence, "provider_schedule")
