@@ -176,6 +176,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/vod_enrichment_artifacts.py import-cache --destination .build/vod-cache --optional
 
+      - name: Fetch the last good movie and show lists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EPG_PUBLIC_BASE_URL: ${{ vars.EPG_PUBLIC_BASE_URL }}
+        run: python scripts/component_artifacts.py previous --component vod --destination .build/resume-last-good
+
       - name: Build SKYTVPlayer movie and TV home database
         id: skytvplayer_catalog
         shell: bash
@@ -198,6 +204,7 @@ jobs:
               --input-dir .build/vod-inputs
               --output-dir public/skytvplayer
               --cache-dir .build/vod-cache
+              --last-publish-dir .build/resume-last-good/files/skytvplayer
               --fetch-series-details
               --tmdb-workers 3
               --max-tmdb-requests 800
@@ -218,13 +225,10 @@ jobs:
       # Default off. Set this repository variable only after the controlled rollout gates.
       - name: Retain catalogue closures and optionally attach series resume lookup
         env:
-          GH_TOKEN: ${{ github.token }}
           SERIES_RESUME_LOOKUP_ENABLED: ${{ vars.SERIES_RESUME_LOOKUP_ENABLED || 'false' }}
-          EPG_PUBLIC_BASE_URL: ${{ vars.EPG_PUBLIC_BASE_URL }}
         shell: bash
         run: |
           set -euo pipefail
-          python scripts/component_artifacts.py previous --component vod --destination .build/resume-last-good
           python - <<'PY'
           import hashlib, os, subprocess, sys
           from pathlib import Path

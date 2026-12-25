@@ -21,8 +21,8 @@ BASE = "https://sky2135.github.io/skytv-epg/"
 
 def normal_restore_environment(variables):
     workflow = (ROOT / ".github/workflows/vod.yml").read_text(encoding="utf-8")
-    step = workflow.split("      - name: Retain catalogue closures and optionally attach series resume lookup", 1)[1]
-    step = step.split("        shell: bash", 1)[0]
+    step = workflow.split("      - name: Fetch the last good movie and show lists", 1)[1]
+    step = step.split("        run: ", 1)[0]
     match = re.search(r"EPG_PUBLIC_BASE_URL: \$\{\{ vars\.(EPG_PUBLIC_BASE_URL) \}\}", step)
     return {"EPG_PUBLIC_BASE_URL": variables[match[1]]} if match else {}
 
