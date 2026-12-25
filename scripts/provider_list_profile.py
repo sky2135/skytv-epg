@@ -443,6 +443,9 @@ class GuideCatalog:
             if parsed is not None and _usable_key(parsed[1]):
                 parsed_ids.append((str(epg_id), *parsed))
                 catalog.sizes[parsed[0]] += 1
+            elif parsed is not None:  # "Channel 4" alone says too little, "Channel 4 London" enough
+                for other in station_names.other_names(*parsed):
+                    catalog.also.setdefault("".join(other), {}).setdefault(parsed[0], set()).add(str(epg_id))
         # Several feeds put one word before nearly every name: "Canal.TCM.mx".
         openings = Counter((market, words[0]) for _, market, words in parsed_ids if len(words) > 1)
         habits = {
@@ -566,6 +569,14 @@ class GuideCatalog:
             return frozenset()
         market, words = parsed
         return frozenset(self.spelled.get(market, {}).get(shortened_names.tokens(words), ()))
+
+    def same_name_anywhere(self, guide_id: str) -> frozenset[str]:
+        """Every ID with this whole name in any country: "NRK1.dk" for "NRK1.Norway.(NO,nb-NO).no"."""
+        market, words = self.ids.get(guide_id, ("", ()))
+        return frozenset(
+            epg_id for name in (words, words[:-1])
+            for listed in [self.exact.get("".join(name), {})] if guide_id in listed.get(market, ())
+            for ids in listed.values() for epg_id in ids)
 
     def shortened(self, market: str, words: Sequence[str], *, slack: int = 0) -> frozenset[str]:
         """The country's one channel of this name when either side shortens it.

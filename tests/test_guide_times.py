@@ -34,6 +34,13 @@ def guide(first=-2, count=30, *, late=0, titles=SHOWS):
             for hour in range(first, first + count)]
 
 
+def a_day_late(programmes, last=20, again=6):
+    """The listing breaks off at ``programmes[last]``, prints the evening again and goes on a day late."""
+    late = [(start + 24 * HOUR, stop + 24 * HOUR, title) for start, stop, title in programmes[last + 1 - again:]]
+    start, _, title = programmes[last]
+    return [*programmes[:last], (start, late[0][0], title), *late]
+
+
 class ComparisonTests(unittest.TestCase):
     def test_the_same_programmes_at_the_same_time_are_the_same_channel(self):
         own = [(start, stop, f"Live: {title.upper()}") for start, stop, title in guide(count=8)]
@@ -137,6 +144,40 @@ class ListingClockTests(unittest.TestCase):
         self.assertFalse(zee.holds("ZEE.NEWS.in", "https://imagesdishtvd2h.whatsonindia.com/logo.png"))
 
 
+class RepeatedDayTests(unittest.TestCase):
+    REAL = guide(first=-20, count=65)
+
+    def test_an_evening_printed_twice_shows_where_the_day_is_wrong(self):
+        day = listing_clocks.repeated_day(a_day_late(self.REAL))
+        self.assertEqual(day, listing_clocks.RepeatedDay(NOW + 19 * HOUR, NOW + 24 * HOUR))
+
+    def test_a_break_or_a_daily_programme_alone_proves_nothing(self):
+        self.assertIsNone(listing_clocks.repeated_day(self.REAL))
+        self.assertIsNone(listing_clocks.repeated_day(self.REAL[:20] + self.REAL[38:]))  # nothing printed again
+        self.assertIsNone(listing_clocks.repeated_day(a_day_late(self.REAL, again=3)))
+        daily = guide(first=-20, count=65, titles=SHOWS[:24])
+        self.assertIsNone(listing_clocks.repeated_day(daily[:20] + daily[38:]))
+
+    def late(self, twins, right=()):
+        """Five listings that break off; the first ones have a twin elsewhere, ``right`` ones say the days are right."""
+        broken = a_day_late(self.REAL)
+        schedules = {f"Channel.{n}.no": broken for n in range(5)}
+        schedules |= {f"Channel.{n}.dk": broken[21:] if n in right else self.REAL for n in range(twins)}
+        found, counts = listing_clocks.late_days(
+            [epg_id for epg_id in schedules if epg_id.endswith(".no")],
+            lambda epg_id: [epg_id.replace(".no", ".dk")], lambda epg_id: schedules.get(epg_id, ()))
+        return sorted(int(epg_id.split(".")[1]) for epg_id in found), counts["no"]
+
+    def test_three_channels_speak_for_the_others_that_broke_off(self):
+        self.assertEqual(self.late(twins=3), ([0, 1, 2, 3, 4], {
+            "brokenOffChannels": 5, "confirmingChannels": 3, "contradictingChannels": 0, "movedChannels": 5}))
+
+    def test_with_less_proof_only_the_proven_ones_move(self):
+        self.assertEqual(self.late(twins=2)[0], [0, 1])
+        self.assertEqual(self.late(twins=4, right=(3,))[0], [0, 1, 2])
+        self.assertEqual(self.late(twins=0)[0], [])
+
+
 class BuilderTests(unittest.TestCase):
     CATALOG = ("Rai.1.HD.it", "Rai.2.it", "Canale.5.it", "Italia.1.it", "Zee.News.in", "ZEE.NEWS.in",
                "Zee.Bangla.HD.in", "ZEE.BANGLA.HD.in")
@@ -237,6 +278,19 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(counts["mts.rs"]["movedSeconds"], 0)
         self.assertEqual(self.published("Zee.News.in"), guide(count=40))
         self.assertEqual(self.published("ZEE.NEWS.in"), guide(first=-12, count=60))
+
+    def test_an_evening_printed_twice_goes_and_the_rest_moves_back_a_day(self):
+        real = guide(first=-20, count=65)
+        names = ("Rai.1", "Rai.2", "Canale.5", "Italia.1")
+        for name in names:
+            self.schedule(f"{name}.it", a_day_late(real))
+        for name in names[:3]:
+            self.schedule(f"{name}.ch", real)
+        counts = builder.close_repeated_days(self.db, [f"{name}.{land}" for name in names for land in ("it", "ch")])
+        self.assertEqual(counts, {"it": {
+            "brokenOffChannels": 4, "confirmingChannels": 3, "contradictingChannels": 0, "movedChannels": 4}})
+        for name in names:
+            self.assertEqual(self.published(f"{name}.it"), real)
 
     def test_only_one_of_two_copies_is_published(self):
         twice = guide(count=6) + [(start + 60, stop + 60, title.upper()) for start, stop, title in guide(count=6)]
