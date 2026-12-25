@@ -322,6 +322,26 @@ class ProviderEventGuideTests(unittest.TestCase):
         self.assertEqual(conflict.timing_status, "ambiguous")
         self.assertIsNone(conflict.start_epoch)
 
+    def test_configured_iso_offset_never_moves_a_lone_parenthesized_stamp(self):
+        # Provider names of December 2026. The guides of other channels list the
+        # same games at these Eastern times.
+        for label, expected in (
+            ("US (ESPN+ 010) | Football: San Diego St vs. UNLV (San Diego St vs. UNLV) (2026-12-24 19:00:00)",
+             epoch(2026, 12, 25, 0)),
+            ("US (ESPN+ 019) | Basketball: Spurs vs. Knicks (Spurs vs. Knicks) (2026-12-25 12:00:05)",
+             epoch(2026, 12, 25, 17, 0, 5)),
+            ("(FLSP 304) | FloGrappling: IBJJF Kids INTL Las Vegas (Mat 26) (2026-12-12 12:30:40)",
+             epoch(2026, 12, 12, 17, 30, 40)),
+            ("US (Flo 780) | [Hockey|2025 Tahoe Knight Monsters vs Idaho Steelheads Away] (2025-11-01 21:10:05)",
+             epoch(2025, 11, 2, 1, 10, 5)),
+        ):
+            with self.subTest(label=label):
+                result = self.parse(label, naive_iso_timezone="+01:00")
+                self.assertEqual(result.start_epoch, expected)
+                self.assertEqual(result.timing_status, "scheduled")
+                self.assertEqual(result.timezone, "America/New_York")
+                self.assertEqual(result, self.parse(label))
+
     def test_configured_iso_offset_leaves_human_dates_and_default_calls_unchanged(self):
         for label in ("Oct16 1:00AM", "(10.16 1:00AM)"):
             with self.subTest(label=label):

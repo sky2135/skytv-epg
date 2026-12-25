@@ -99,7 +99,9 @@ RESERVED_EFFECTIVE_QUARANTINE_REASONS = frozenset(
 )
 PROVIDER_EVENT_RUNTIME_REASON = "providerEventInventory"
 GROUP_HEADER_RUNTIME_REASON = "providerGroupHeader"
-# Source clock for provider ISO timestamps that omit their own time zone.
+# Source clock for provider ISO timestamps that omit their own time zone, as in
+# "start:2026-10-16 01:00:00".  A stamp in parentheses after an event name is
+# Eastern time on every server (provider_event_guide).
 PROVIDER_EVENT_NAIVE_ISO_TIMEZONES = {"server_3": "+01:00"}
 PROVIDER_EVENT_REVIEW_ACTIONS = frozenset(
     {"REVIEW", "UNMATCHED", "NO_EPG", "UNRESOLVED"}
