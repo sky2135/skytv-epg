@@ -66,7 +66,7 @@
   "tvmazeProgrammeFillSha256": "138347fde69d7aff5a19b974384987df0725051b09567af8f781796b273a2fc1",
   "liveEnrichmentAuditSha256": "57679d496c58470729d081b43ad77e8d66a2b8712212c839070ad1d347fae6fe",
   "vodCatalogBuilderSha256": "6fb9e696f50578b973aadae79aa20328338045dbf2b5a43aaba9198d0a00d9fd",
-  "appCatalogBuilderSha256": "1e5e45cf0c5219facab52fd789775bdf2854853561c0f9818df532a5544fec43",
+  "appCatalogBuilderSha256": "d5dadc0f39998d803789a9357761cc30460edc2a444bdd0d9fe312d9c9275d36",
   "vodTmdbSha256": "db25cf5df2df84c9ef857556f1e3300e3eab4cb224bbb23cddc64cac460d0da4",
   "vodReviewedCorrectionsSha256": "ac77c54fff1893a35cc1744ff6b3f44bf6bb786d348f54cb488f707663f57234",
   "vodReviewedFactsSha256": "a7359507a5c0767997b5a00a3945bb3bf24e44d8524f7ddbb3b44f11d4f52def",
@@ -130,5 +130,6 @@
   "shortenedNamesSha256": "47900022b9e3f256c46ccf953a1e2fc5aec6289da8da82df15ea8d14431fb68c",
   "guideRepairSha256": "5407514ad639bd792b4b5e57904488d195f0d832ea6a142db3428032f093e8a9",
   "guideLengtheningSha256": "5517ce709fbc919f41206dde64eef0e0b5b5de1c35f8b599100166eb8fdbbd0e",
-  "doubledProgrammesSha256": "fef10672930dc4375a9406dd1af1e7e3f15ceabaf4cd1e09b3947595e0faece2"
+  "doubledProgrammesSha256": "fef10672930dc4375a9406dd1af1e7e3f15ceabaf4cd1e09b3947595e0faece2",
+  "vodCopiesSha256": "4342faa8b377c6171add17d6b92b0a746874800ee01625f4caa360bd6fc2908f"
 }

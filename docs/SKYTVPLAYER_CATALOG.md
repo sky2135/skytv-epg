@@ -182,6 +182,20 @@ its identity only to a show with ten times the votes (and at least 20), or to
 one in the language of 85% of the category when its own is another. A title that
 writes a year or the present show's language decides for itself.
 
+### Copies of an identified title
+
+Every copy of a movie or show is looked up on its own, so one can wait or fail
+beside twenty that have their picture and description. When all identified
+titles of the same name and year, on all servers, are one work, the copy takes
+that work's details (`scripts/vod_copies.py`), and nothing is looked up.
+
+A name can be two works, so more must agree. The picture the provider gives the
+copy may not be another work's. Works in that language must be at home in the
+copy's category: at least three, and 5% of what is identified in it. A short
+name (one word, or under 9 letters) also needs a work with 50 votes; a name of
+15 letters or more needs no category. The work's own picture settles it alone.
+The copy's own lookup, when it comes, takes precedence.
+
 ### Provider language conventions
 
 `scripts/category_language.py` reads each provider's own conventions in one
