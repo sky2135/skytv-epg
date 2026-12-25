@@ -122,8 +122,13 @@
   "liveGenreEvidenceSha256": "bb29bb2131ab2c1b291f282ca4e88d5a119d572efc5a3db047ee9dbbbb0ee874",
   "vodServicesSha256": "3ee4a676c44d7f20f3cffba777ede10048401850951bb4df97fcc78255c17f5a",
   "categoryLanguageSha256": "92f7359b726483413b3ad2b713189845bd1f234fc9a4809f08ae4a3692f6008a",
-  "providerListProfileSha256": "42f9b8fb86e0b5b4f4a4874fbdf025939d1645002e1efc1589aa5117d511ca1a",
-  "sourceClockSha256": "dba46749fda04d49b1e236f8ed5bac30960c43b6758f5fb3a06eb52543fd73d9",
+  "providerListProfileSha256": "725de06f5803ecb93d0f90c6d9dccaa338391ccc6e06a3ce049381f2ebc99954",
+  "sourceClockSha256": "721d275ef7b1f80d7e3cb5a1a709aeda43f95650071daeea9f44195200ee6b1d",
   "eventNameClockSha256": "5c5e3a40be78aa1a4893a66b3d4d671fd3fcae62a0b217f7b38576cd279aeb03",
-  "eventNameHistorySha256": "e8f3be9604fa8118d5cfd1e4df8c1c816318698e7c84754e6f77f7e4bf251332"
+  "eventNameHistorySha256": "e8f3be9604fa8118d5cfd1e4df8c1c816318698e7c84754e6f77f7e4bf251332",
+  "listingClocksSha256": "5d43b4c06f220025b315bdd6c36b9fdca838614ce958e1e929d1a79eb1e6dad3",
+  "shortenedNamesSha256": "47900022b9e3f256c46ccf953a1e2fc5aec6289da8da82df15ea8d14431fb68c",
+  "guideRepairSha256": "28bb65bdbb2887fdab0386bfc6ca87384c959dddec9c0952042ed3e63501b9e8",
+  "guideLengtheningSha256": "5517ce709fbc919f41206dde64eef0e0b5b5de1c35f8b599100166eb8fdbbd0e",
+  "doubledProgrammesSha256": "fef10672930dc4375a9406dd1af1e7e3f15ceabaf4cd1e09b3947595e0faece2"
 }
