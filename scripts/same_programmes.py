@@ -80,12 +80,14 @@ class Source:
 
 def find(
     guides: Mapping[Guide, Iterable[Sequence[Any]]], stream: BinaryIO, moment: Callable[[str], int | None],
+    *, most: int | None = None,
 ) -> tuple[dict[Guide, tuple[str, ...]], bytes]:
     """The listings that may be a guide's channel, and an XMLTV file with these listings.
 
     A guide's programmes are sequences that start with (start, stop, title);
-    ``moment`` reads the source's times.
+    ``moment`` reads the source's times. At most ``most`` listings are kept for a guide.
     """
+    most = most or LISTINGS_PER_GUIDE
     wanted: dict[tuple[int, str], set[Guide]] = defaultdict(set)
     for guide, programmes in guides.items():
         for start, _, title, *_ in programmes:
@@ -112,7 +114,7 @@ def find(
         for guide, count in shared.items():
             if count >= SAME_PROGRAMMES:
                 text = text or b"\n".join(elements)
-                best[guide] = sorted((*best[guide], (count, channel, text)), reverse=True)[:LISTINGS_PER_GUIDE]
+                best[guide] = sorted((*best[guide], (count, channel, text)), reverse=True)[:most]
 
     found = {guide: [(channel, text) for _, channel, text in listings if channel not in repeated]
              for guide, listings in best.items()}

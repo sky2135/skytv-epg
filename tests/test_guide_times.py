@@ -170,8 +170,22 @@ class ListingClockTests(unittest.TestCase):
         self.assertEqual(self.errors(late=0)[0], 0)
         self.assertEqual(self.errors(twins=1)[0], 0)
 
+    def test_vietnams_own_titles_prove_its_hour(self):
+        """No other listing has its channels, but "Bản tin 9h" is the news of 9 AM there."""
+        titles = {"THVL.vn": [(9, "Bản tin 9h"), (18.5, "Thời sự 18h30"), (13, "Phim: Tập 5")],
+                  "TN.vn": [(11.5, "Thời sự 11 giờ 30"), (19.75, "Thời sự 19g45")], "HD.vn": [(20, "Phim 20h00: Gió"), (6, "Trạm 6:00")],
+                  "DB.vn": [(17, "Xóm 5G"), (18, "Xóm 5G")], "ON.vn": [(12, "Sau 5h"), (15, "Sau 5h")]}
+
+        def moved(late):
+            schedules = {epg_id: [(int((hour - 7 + late) * HOUR), 0, title) for hour, title in programmes]
+                         for epg_id, programmes in titles.items()}
+            return listing_clocks.clock_errors(dict.fromkeys(schedules, ""), lambda _: (), schedules.get)["mytv.com.vn"]
+
+        self.assertEqual((-13 * HOUR, titles.keys(), {"channels": 5, "comparedChannels": 3, "confirmingChannels": 3}), moved(13))
+        self.assertEqual((0, titles.keys(), {"channels": 5, "comparedChannels": 3, "confirmingChannels": 0}), moved(0))
+
     def test_the_known_listings_are_told_from_their_neighbours(self):
-        serbian, zee, _ = listing_clocks.WRONG_LISTINGS
+        serbian, zee, *_ = listing_clocks.WRONG_LISTINGS
         self.assertTrue(serbian.holds("AMC.rs", ""))
         self.assertTrue(serbian.holds("RTS.Nauka.rs", "https://mediasb2c.mts.rs/logo.png"))
         for epg_id in ("AMC.HD.(RS).rs", "RTS.1.HD.rs", "Pink.Movies.rs"):

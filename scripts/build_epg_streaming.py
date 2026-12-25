@@ -5599,6 +5599,64 @@ def connect_by_programmes(
     return output, {server_id: dict(counts) for server_id, counts in result.items()}
 
 
+def take_second_source(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *, directory: Path,
+    window_start: int, now_epoch: int, maximum_expanded_bytes: int = MAX_SOURCE_EXPANDED_BYTES,
+) -> tuple[list[MappingRow], dict[str, dict[str, int]]]:
+    """Use the second guide source where everything else left a channel without a guide.
+
+    ``second_guide_source`` has chosen a listing by each channel's name and
+    category, and proved the clock of the file it comes from. A channel that has
+    a guide keeps it. When that ends soon, it goes on with the listing's later
+    programmes, if both show the same ones before.
+    """
+    from second_guide_source import FEED, LISTINGS, read_choices
+    choices = read_choices(directory)
+    upcoming = {source_key: upcoming_programme_counts(connection, source_key, now_epoch=now_epoch)
+                for source_key in {row.source_key for row in rows if not row.uses_local_synthetic}} if choices else {}
+    empty: dict[int, str] = {}
+    guides: dict[tuple[str, str], tuple[str, str]] = {}
+    for position, row in enumerate(rows):
+        name, category, epg_id = choices.get((row.server_id, row.stream_id), ("", "", ""))
+        if not epg_id or (name, category) != (row.channel_name, row.category_name):
+            continue
+        if not row.uses_local_synthetic and upcoming[row.source_key].get(row.schedule_channel_key, 0) >= 2:
+            guides.setdefault((row.source_key, row.schedule_channel_key), (row.server_id, epg_id))
+        elif _channel_placeholder(row) or _replaceable_guide(row):
+            empty[position] = epg_id
+    output = list(rows)
+    if not empty and not guides:
+        return output, {}
+    try:
+        ingest_xmltv_source(
+            connection=connection, path=directory / LISTINGS, source_key="epgshare01",
+            wanted_ids={*empty.values(), *(epg_id for _, epg_id in guides.values())},
+            window_start=window_start, maximum_expanded_bytes=maximum_expanded_bytes)
+    except (BuildError, OSError) as exc:  # the guides simply stay as they are
+        print(f"WARNING: The second guide source could not be read: {exc}", flush=True)
+        return output, {}
+    result: dict[str, Counter[str]] = defaultdict(Counter)
+    usable = usable_epgshare_schedule_ids(connection, empty.values(), now_epoch=now_epoch)
+    for position, epg_id in empty.items():
+        if epg_id in usable:
+            output[position] = _on_listing(rows[position], epg_id, FEED, "second-source")
+            result[rows[position].server_id]["connectedChannels"] += 1
+    filled = now_epoch + FILLED_GUIDE_SECONDS
+    for guide, (server_id, epg_id) in guides.items():
+        own = _schedule(connection, *guide)
+        if max(stop for _, stop, *_ in own) >= filled:
+            continue
+        other = _schedule(connection, "epgshare01", epg_id)
+        if not guide_lengthening.compare(own, other).same_clock and not guide_lengthening.same_broadcast(own, other):
+            result[server_id]["differentProgrammes"] += 1
+            continue
+        if later := [programme for programme in guide_lengthening.later_programmes(own, other) if programme[0] < filled]:
+            _add_programmes(connection, *guide, later)
+            result[server_id].update(lengthenedGuides=1, addedProgrammes=len(later))
+    connection.commit()
+    return output, {server_id: dict(counts) for server_id, counts in sorted(result.items())}
+
+
 def correct_listing_clocks(
     connection: sqlite3.Connection, catalog_ids: Iterable[str],
 ) -> dict[str, dict[str, int]]:
@@ -8369,6 +8427,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "show until a renewed listing begins. A missing file leaves that open."
         ),
     )
+    parser.add_argument(
+        "--second-guide-dir",
+        type=Path,
+        help=(
+            "What second_guide_source.py kept of the second guide source, for "
+            "channels that stay without a guide. Missing files leave them so."
+        ),
+    )
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--all-source-url", default=DEFAULT_ALL_SOURCE_URL)
     source.add_argument("--all-source-file", type=Path)
@@ -8994,6 +9060,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             rows, west = connect_west_feeds(rows, connection, finders=finders, now_epoch=generated_at)
             source_provenance["westFeeds"] = west
             print("Gave American West feeds the guide of their hours: " + json_compact(west), flush=True)
+            if args.second_guide_dir:
+                rows, second = take_second_source(
+                    rows, connection, directory=args.second_guide_dir, window_start=xml_window_start,
+                    now_epoch=generated_at, maximum_expanded_bytes=args.max_expanded_bytes)
+                source_provenance["secondGuideSource"] = second
+                print("Took from the second guide source: " + json_compact(second), flush=True)
             rows, shared_link_rows = provider_guide_links.apply_shared_playlist_aliases(rows, provider_links)
             if "providerPlaylistLinks" in source_provenance:
                 source_provenance["providerPlaylistLinks"]["sharedIdRowsBoundToSameSchedule"] += shared_link_rows

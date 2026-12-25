@@ -39,6 +39,8 @@ SHORT_REMAINDER = 15 * 60
 TWIN_SHARE = 0.8
 TWIN_PROGRAMMES = 5
 TWIN_TITLES = 3
+# A listing with fewer titles, "Botched" for two days, repeats another after so many programmes.
+REPEATED_PROGRAMMES = 20
 
 Programme = Sequence[Any]
 
@@ -191,6 +193,17 @@ def _twin_proof(own: Sequence[Programme], other: Sequence[Programme]) -> tuple[i
         return 0, 0
     share = min(len(same) / len(mine), len(_shown(theirs, mine)) / len(theirs))
     return (len(same), share) if share >= TWIN_SHARE else (0, 0)
+
+
+def repeats(own: Sequence[Programme], other: Sequence[Programme]) -> bool:
+    """Whether both listings show the same all the time, so that they are one channel's."""
+    if not own or not other:
+        return False
+    mine, theirs = _shared_hours(own, other), _shared_hours(other, own)
+    same = _shown(mine, theirs)
+    few = len({str(item[2]).casefold() for item in same}) < TWIN_TITLES
+    return len(same) >= max(REPEATED_PROGRAMMES if few else TWIN_PROGRAMMES, TWIN_SHARE * len(mine)) and (
+        len(_shown(theirs, mine)) >= TWIN_SHARE * len(theirs))
 
 
 def twin(own: Sequence[Programme], listings: Mapping[str, Sequence[Programme]]) -> str:

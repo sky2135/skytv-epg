@@ -1,0 +1,665 @@
+#!/usr/bin/env python3
+"""A second free guide source, for channels that EPGShare has no listing of.
+
+Open-EPG (www.open-epg.com) writes one XMLTV file for each country, and asks to
+fetch a file once a day. ``fetch`` does that in a job of its own and keeps only
+what our channels can use, in two small files:
+
+* ``channels.json``: which listing each channel's name points at. Only channels
+  without a guide, or with one that ends soon, are looked at.
+* ``listings.xml.gz``: these listings.
+
+A name proves nothing about the times, and the site's files differ: Spain's
+stand an hour late, Egypt's show other programmes, Serbia's have several clocks.
+So a country's file is used only when it is proven right, or late by one fixed
+time, against the guides that we have of the same channels. Where we have none,
+channels that show the same in other countries tell.
+
+Some listings show another channel's programmes: thirty Arabic channels one
+film channel's, Canada's Disney XD those of Cottage Life. The same programmes
+under a name that has nothing in common give them away, and they are left out.
+
+What the site sent stays in ``--site-dir``. While files are there, the job works
+with them and does not ask the site.
+
+``build_epg_streaming.take_second_source`` puts the listings into the guide,
+after everything else has been tried.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter, defaultdict
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
+import csv
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from functools import lru_cache, partial
+import gzip
+import html
+import io
+import json
+from pathlib import Path
+import re
+import sys
+import time
+from typing import Any, BinaryIO
+import zlib
+
+from lxml import etree
+import requests
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from build_epg_streaming import parse_xmltv_time
+import borrowed_listings
+import guide_lengthening
+import listing_clocks
+import provider_guide_owner
+import provider_list_profile
+import same_programmes
+import worldwide_channels
+
+SITE = "https://www.open-epg.com"
+FEED = "OPEN_EPG"
+CHANNELS, LISTINGS = "channels.json", "listings.xml.gz"
+SERVERS = ("server_1", "server_2", "server_3")
+HOUR, DAY = 3600, 24 * 3600
+# The site asks for one download of a file a day.
+FETCH_AGAIN_AFTER = 20 * HOUR
+# A channel whose guide ends sooner than this is looked at too.
+GUIDE_SECONDS = 48 * HOUR
+# A country's file is fetched only for so many listings that we can use.
+LEAST_LISTINGS = 2
+# A file is compared by at most so many listings of each kind, and so many must
+# show the same programmes at the same time.
+COMPARED_LISTINGS, PROVING_LISTINGS = 60, 3
+# This share of those with the same programmes must have them at the same time,
+# and this share of all must have the same programmes. The others can be another
+# edition with the same name, or have translated titles.
+CLOCK_SHARE, PROGRAMMES_SHARE = 0.9, 0.6
+# With fewer channels of its own country to compare, those of other countries
+# count too. Some of these have a feed with hours of its own.
+ENOUGH_LISTINGS, CLOCK_SHARE_ABROAD = 10, 0.8
+# So many listings that show the same as one of ours are looked at.
+TWINS = 12
+# When so many listings of a file, and this share of them, show another channel's
+# programmes, the others are used only if EPGShare has the same under their name.
+WRONG_LISTINGS, WRONG_SHARE = 5, 0.05
+MAX_LIST_BYTES, MAX_FILE_BYTES = 8 << 20, 256 << 20
+# So many listings of a file that is not proven are printed.
+SHOWN_LISTINGS = 4
+
+# Countries and suffixes that EPGShare has no feed for.
+COUNTRY_WORDS: Mapping[str, str] = {
+    "pk": "pk pak pakistan pakistani", "mk": "mk mkd macedonia macedonian",
+    "ge": "georgia georgian", "ee": "ee est estonia estonian", "tz": "tz tza tnz tanzania", "gh": "gh gha ghana",
+    "ug": "ug uga uganda", "zm": "zambia", "zw": "zimbabwe", "mw": "malawi", "sn": "sn sen senegal",
+    "ci": "ci civ ivory-coast cote-d-ivoire", "mg": "madagascar", "mu": "mauritius", "mz": "mozambique",
+    "pr": "puerto-rico", "si": "si slo svn slovenia slovenija", "tw": "tw twn taiwan", "tt": "tt tto trinidad",
+    "uz": "uz uzbekistan", "ve": "ve ven venezuela", "py": "py pry paraguay", "hn": "hn honduras",
+    "gt": "gt guatemala", "bo": "bo bol bolivia", "cn": "cn chn china chinese", "me": "mne montenegro crna-gora",
+    "md": "moldova", "re": "reunion",
+}
+MARKET_ALIASES: Mapping[str, str] = dict.fromkeys(("eg", "qa", "ma", "ps"), "ae")
+AREAS: Mapping[str, tuple[str, ...]] = {
+    **dict.fromkeys(("latin", "latino", "lat", "latam"), ("hn", "gt", "bo", "py", "ve", "pr")),
+    **dict.fromkeys(("caribbean", "carribean", "carribbean", "carib"), ("tt",)),
+    **dict.fromkeys(("exyu", "ex yu", "balkan"), ("si", "mk", "me")),
+}
+# No other guide lists Pakistan's channels. These programmes are on at one hour, two of them by their name:
+# seconds from UTC to the country's clock, and each programme's hour there.
+FIXED_HOURS: Mapping[str, tuple[int, Mapping[str, int]]] = {
+    "pakistan": (5 * HOUR, {"goodmorningpakistan": 9, "greenmornings": 9, "newsroom9": 21, "khabarnama": 21}),
+}
+# One channel's two names, mostly an old and a new one; its programmes are listed under both.
+RENAMED = frozenset(frozenset(names.split()) for names in (
+    "boomerang cartoonito", "motortrend discoveryturbo", "fox fx", "mavtv racer", "trece 13", "24horas tve24h",
+    "moremax cinemaxhits", "maschic amcseries", "uniresat equtv", "vidoc redtop", "viva globoplaynovelas",
+    "sony setasia", "gacfamily greatamericanfamily", "jtv jewelry", "tln telelatino", "republicbangla rbangla",
+    "trece 13argentina", "longan tayninh", "soctrang cantho3", "tiengiang dongthap2"))  # Vietnam joined provinces in 2025
+_PLACES = frozenset({"canada", "usa", "nordic", "east", "west", "pacific"})
+_FEED_CODE = re.compile(r"^(?:plex\.tv\.|\[[^\]]*\]\.|[a-z]{2}:\.)|\([^)]*\)")  # "plex.tv.", "[GOLF].", "en:.", "(HD)"
+_EDITION = re.compile(r"\(([a-z]{2})\)", re.I)  # "Paramount.Network.(pl).cz"
+_NO_EDITION = frozenset({"en", "uk", "us", "hd", "sd", "bh"})  # the English one is the same everywhere, and "BH" is Bosnia's own
+_CALL_SIGN = re.compile(r"(?:[KW][A-Z]{2,3}|[KW]\d\d[A-Z]{2})-(?:DT|LD|CD|TV|LP|CA|D)\d?|C[A-Z]{3,4}(?:-DT)?(?=\.ca2?$)")
+_WRITTEN_DATE = re.compile(r"\b(\d\d?)[-./](\d\d?)[-./](20\d\d)\b")
+_ALWAYS_THE_SAME = re.compile(r"24/7|24-7|\b24 ?7\b|event|ppv|#####|═|━|▬|☰|◉", re.I)
+_LISTED = re.compile(rb"\bmerged/([a-z]+)\.xml\.txt")
+
+Programme = tuple[int, int, str]
+
+
+@dataclass(frozen=True)
+class Channel:
+    """A television channel of one server, and the real guide that viewers see now."""
+
+    server_id: str
+    stream_id: str
+    name: str
+    category: str
+    programmes: tuple[Programme, ...] = ()
+
+
+@dataclass(frozen=True)
+class Listing:
+    """One of the site's listings: the file it is in and its ID there."""
+
+    country: str
+    own_id: str
+
+
+# --- What we have ------------------------------------------------------------
+
+def read_channels(live_dir: Path) -> list[Channel]:
+    """The television channels in the published guides."""
+    channels = []
+    for server_id in SERVERS:
+        def published(name: str) -> Any:
+            return json.loads(gzip.decompress((live_dir / "EPG" / f"{server_id}_{name}.json.gz").read_bytes()))
+        guide = published("epg")
+        report = live_dir / "reports" / server_id / f"{server_id}_guide_link_health.csv"
+        with report.open(encoding="utf-8", newline="") as handle:
+            real = {row["stream_id"] for row in csv.DictReader(handle) if row["guide_kind"] == "real"}
+        for stream_id, channel in published("metadata")["streamMetadata"].items():
+            name, category = channel["channelName"], channel["providerCategory"] or ""
+            if channel.get("channelRole") == "linear" and not _ALWAYS_THE_SAME.search(f"{name} {category}"):
+                channels.append(Channel(server_id, stream_id, name, category, tuple(
+                    (start, stop, title or "") for start, stop, title, *_
+                    in guide["programmes"].get(guide["streamToEpg"].get(stream_id), ())) if stream_id in real else ()))
+    return channels
+
+
+# --- What the site has -------------------------------------------------------
+
+class Site:
+    """The site's files, each asked for once and then kept."""
+
+    def __init__(self, directory: Path):
+        self.directory, self.session = directory, requests.Session()
+        self.changed: dict[str, list[str]] = {}  # which files the site changed when
+
+    def fetched_at(self) -> int | None:
+        """When the files in the directory came from the site."""
+        try:
+            return int((self.directory / "fetched-at.txt").read_text())
+        except (OSError, ValueError):
+            return None
+
+    def get(self, path: str, limit: int) -> bytes:
+        kept = self.directory / path.strip("/").replace("/", "_")
+        if not kept.is_file():
+            if self.fetched_at() is None:
+                self.directory.mkdir(parents=True, exist_ok=True)
+                (self.directory / "fetched-at.txt").write_text(str(int(time.time())))
+            kept.write_bytes(self._ask(path, limit))
+        return kept.read_bytes()
+
+    def _ask(self, path: str, limit: int) -> bytes:
+        """Never follows a redirect, and gives up after a second try."""
+        for attempt in range(2):
+            try:
+                with self.session.get(SITE + path, headers={"User-Agent": "guide-builder/1.0"}, timeout=(10, 90),
+                                      stream=True, allow_redirects=False) as answer:
+                    if answer.status_code == 200:
+                        self.changed.setdefault(answer.headers.get("Last-Modified", "")[:22], []).append(path)
+                        content = bytearray()
+                        for part in answer.iter_content(1 << 20):
+                            content += part
+                            if len(content) > limit:
+                                raise ValueError("The site's file is too long.")
+                        return bytes(content)
+                    problem = f"status {answer.status_code}"
+            except requests.RequestException as error:
+                problem = type(error).__name__
+            if not attempt:
+                time.sleep(5)
+        raise OSError(f"The site did not send a file ({problem}).")
+
+
+def opened(content: bytes) -> BinaryIO:
+    """A packed file. A server that says so in its answer has it unpacked on the way."""
+    stream = io.BytesIO(content)
+    return gzip.GzipFile(fileobj=stream) if content[:2] == b"\x1f\x8b" else stream
+
+
+def read_names(text: bytes, country: str) -> dict[str, Listing]:
+    """``ARYDigital.pk;ARY Digital.pk`` as {"ARY.Digital.pk": its listing}: written like EPGShare's IDs."""
+    found: dict[str, Listing] = {}
+    for line in text.decode("utf-8", "replace").splitlines():
+        own_id, _, written = line.strip().partition(";")
+        name, _, ending = written.rpartition(".")
+        if own_id and name.strip():
+            found.setdefault(".".join(name.split()) + "." + ending.strip().casefold(), Listing(country, own_id))
+    return found
+
+
+@lru_cache(maxsize=None)
+def moment(value: bytes) -> int | None:
+    """Seconds since 1970 for ``20261225180000 +0000``."""
+    return parse_xmltv_time(value.decode("ascii", "replace"))
+
+
+def read_listings(stream: BinaryIO, wanted: Iterable[str]) -> dict[str, list[tuple[int, int, str, bytes]]]:
+    """(start, stop, title, what stands inside the element) of these IDs' programmes."""
+    names = {html.escape(own_id, quote=quote).encode(): own_id for own_id in wanted for quote in (False, True)}
+    found: dict[str, list[tuple[int, int, str, bytes]]] = defaultdict(list)
+    for channel, start, element in same_programmes.Source(stream).programmes():
+        own_id = names.get(channel)
+        if own_id is None:
+            continue
+        opening = element.find(b">") + 1
+        starts, stops = moment(start), moment(same_programmes._attribute(element[:opening], b' stop="'))
+        inside = element[opening:-len(b"</programme>")]
+        title = same_programmes._TITLE.search(inside)
+        if starts is not None and stops is not None and starts < stops <= starts + DAY:
+            found[own_id].append((starts, stops, same_programmes._text(title[1]) if title else "", inside))
+    return {own_id: sorted(set(programmes)) for own_id, programmes in found.items()}
+
+
+# --- Whether a file is right --------------------------------------------------
+
+def clock_error(own: Sequence[Programme], others: Iterable[Sequence[Programme]]) -> int | None:
+    """Seconds to add to a listing so that it fits another guide of the channel, None where the programmes differ."""
+    found = [guide_lengthening.compare(own, other) for other in others]
+    if any(agreement.same_clock for agreement in found):
+        return 0
+    if errors := [agreement for agreement in found if agreement.clock_error]:
+        return max(errors, key=lambda agreement: agreement.agreeing).clock_error
+    return 0 if any(guide_lengthening.same_broadcast(own, other) for other in others) else None
+
+
+def moved(programmes: Iterable[Sequence[Any]], seconds: int) -> list[tuple[Any, ...]]:
+    return [(start + seconds, stop + seconds, *rest) for start, stop, *rest in programmes]
+
+
+def file_clock(
+    pairs: Sequence[tuple[Sequence[Programme], Sequence[Sequence[Programme]]]], share: float = CLOCK_SHARE,
+) -> tuple[int | None, dict[str, int]]:
+    """Seconds to add to every programme of a file, None while that is not proven, and what was counted.
+
+    A pair is one of the file's listings with the guides that we have of the channel.
+    """
+    def count(seconds: int) -> Counter:
+        return Counter(clock_error(moved(own, seconds), others) for own, others in pairs)
+
+    found = count(0)
+    errors = [seconds for seconds, _ in found.most_common() if seconds]
+    seconds = 0
+    if errors and found[errors[0]] > found[0]:
+        seconds, found = errors[0], count(errors[0])
+    right, alike = found[0], len(pairs) - found[None]
+    proven = right >= PROVING_LISTINGS and right >= share * alike and right >= PROGRAMMES_SHARE * len(pairs)
+    return seconds if proven else None, {
+        "compared": len(pairs), "same": right, "otherClock": alike - right, "other": found[None]}
+
+
+def at_their_hours(country: str, listings: Mapping[str, Sequence[Sequence[Any]]]) -> bool:
+    """Whether the programmes in ``FIXED_HOURS`` are on at their hour, on two of the country's channels or more.
+
+    A repeat at another hour is no fault: PTV Global shows the news of 9 PM again at 3 AM.
+    """
+    zone, hours = FIXED_HOURS.get(country, (0, {}))
+    channels: dict[str, bool] = {}
+    for epg_id, programmes in listings.items():
+        for start, _, title, *_ in programmes:
+            for name, hour in hours.items():
+                if same_programmes._plain(title).startswith(name):
+                    fits = abs((start + zone) % DAY - hour * HOUR) <= guide_lengthening.ROUNDING_SECONDS
+                    channels[epg_id] = channels.get(epg_id, False) or fits
+    right = sum(channels.values())
+    return right > 1 and right >= CLOCK_SHARE * len(channels)
+
+
+# --- Whose programmes they are --------------------------------------------------
+
+@lru_cache(maxsize=None)
+def name_in(epg_id: str) -> provider_guide_owner.Identity:
+    """The name in an ID. A station's call sign says nothing about whose programmes it shows, so it is no name."""
+    text = _FEED_CODE.sub("", epg_id)
+    name, _, feed = text.rpartition(".")
+    if feed == "us_locals1" or _CALL_SIGN.search(text):
+        return provider_guide_owner.Identity(())
+    found = provider_guide_owner.identity(" ".join(
+        re.sub(r"(?<=[A-Z\d])HD$", "", word) for word in re.split(r"[._\s]+", name)))
+    return provider_guide_owner.Identity(
+        tuple(word for word in found.words if word not in _PLACES) or found.words, found.glued)
+
+
+def unrelated(first: str, second: str) -> bool:
+    """Whether two IDs surely name different channels."""
+    one, two = name_in(first), name_in(second)
+    return provider_guide_owner.related(one, two) is False and frozenset({one.squeezed, two.squeezed}) not in RENAMED
+
+
+def feed_of(epg_id: str) -> str:
+    """"ae", or "en:" for "en:.Abu.Dhabi.TV.ae", which comes from another website."""
+    return epg_id[:3] if epg_id[2:4] == ":." else epg_id.rpartition(".")[2]
+
+
+def confirmed(epg_id: str, twins: Iterable[str], lending: Container[str] = ()) -> bool:
+    """Whether EPGShare has a listing's programmes under a name of this channel, in a feed that doesn't lend."""
+    own = name_in(epg_id)
+    return bool(own.words) and any(
+        (name := name_in(other)).words and "".join(name.words).isascii() and feed_of(other) not in lending
+        and provider_guide_owner.related(own, name) for other in twins)
+
+
+def another_edition(epg_id: str, twins: Iterable[str]) -> str:
+    """The listing that the country's own list has for another country: "Paramount.Network.(pl).cz" for Czechia's."""
+    country = feed_of(epg_id)
+    marks = {other: mark[1].casefold() if (mark := _EDITION.search(other)) else country
+             for other in twins if feed_of(other).rstrip("2") == country}
+    return "" if {country, *_NO_EDITION} & set(marks.values()) else next(iter(marks), "")
+
+
+def wrong_listings(countries: Mapping[str, str], twins: Mapping[str, Sequence[str]]) -> dict[str, str]:
+    """The listings that show another channel's programmes, with that channel; "?" for one that is only doubtful.
+
+    ``countries`` names the file of each listing of the site, ``twins`` holds
+    EPGShare's listings with the same programmes. If one of them has a name of
+    this channel, the others are a simulcast, a new name or a mistake there.
+    That doesn't count for a feed that lends, one in which many channels have
+    an unrelated channel's programmes.
+    """
+    listed, strange = Counter(), Counter()
+    for epg_id in countries:
+        for other in twins.get(epg_id, ()):
+            listed[feed_of(other)] += 1
+            strange[feed_of(other)] += unrelated(epg_id, other)
+    lending = {feed for feed, count in strange.items() if count >= max(
+        borrowed_listings.BORROWING_LISTINGS, borrowed_listings.BORROWING_SHARE * listed[feed])}
+
+    doubted = [epg_id for epg_id in countries if not confirmed(epg_id, twins.get(epg_id, ()), lending)]
+    wrong = {epg_id: owner for epg_id in doubted
+             if (owner := next((other for other in twins.get(epg_id, ()) if unrelated(epg_id, other)), ""))}
+    wrong |= {epg_id: owner for epg_id in countries if (owner := another_edition(epg_id, twins.get(epg_id, ())))}
+    listed, found = Counter(countries.values()), Counter(countries[epg_id] for epg_id in wrong)
+    return {epg_id: "?" for epg_id in doubted
+            if found[countries[epg_id]] >= max(WRONG_LISTINGS, WRONG_SHARE * listed[countries[epg_id]])} | wrong
+
+
+def wrong_hours(shared: Mapping[str, Sequence[Programme]]) -> dict[str, int]:
+    """{EPGShare's feed: seconds by which all of its times must be moved}, see ``listing_clocks``: {"vn": -46800}."""
+    found = listing_clocks.clock_errors(dict.fromkeys(shared, ""), lambda _: (), shared.__getitem__).values()
+    return {feed_of(epg_id): seconds for seconds, epg_ids, _ in found if seconds for epg_id in epg_ids}
+
+
+def twins(guides: Mapping[str, Sequence[Sequence[Any]]], stream: BinaryIO) -> dict[str, tuple[str, ...]]:
+    """The listings in a file that show the same as each of these guides, all the time."""
+    found, text = same_programmes.find(guides, stream, parse_xmltv_time, most=TWINS)
+    listed = read_listings(io.BytesIO(text), {epg_id for ids in found.values() for epg_id in ids})
+    return {own: tuple(epg_id for epg_id in ids if guide_lengthening.repeats(guides[own], listed.get(epg_id, ())))
+            for own, ids in found.items()}
+
+
+# --- The day's work -----------------------------------------------------------
+
+def is_old(programmes: Iterable[Sequence[Any]]) -> bool:
+    """Whether a listing was written for other days: "Game On Hai (21-11-2025)" on 26 December 2026."""
+    ages = []
+    for start, _, title, *_ in programmes:
+        for day, month, year in _WRITTEN_DATE.findall(title):
+            try:
+                ages.append(abs(start - datetime(int(year), int(month), int(day), tzinfo=timezone.utc).timestamp()))
+            except ValueError:  # no such day
+                continue
+    return len(ages) > 1 and min(ages) > 30 * DAY
+
+
+def tells_something(programmes: Iterable[Sequence[Any]], now: int) -> bool:
+    """Whether a listing shows more than one thing: not "No EVENT Today", or "RTV 21 21:00 25-12-2026", all day."""
+    return len({"".join(filter(str.isalpha, title)).casefold() for _, stop, title, *_ in programmes if stop > now} - {""}) > 1
+
+
+def needs_more(channel: Channel, now: int) -> bool:
+    return max((stop for _, stop, _ in channel.programmes), default=0) < now + GUIDE_SECONDS
+
+
+def listings_by_channel(
+    channels: Sequence[Channel], listings: Mapping[str, Listing], shared_ids: Iterable[str],
+) -> tuple[dict[Channel, tuple[str, ...]], provider_list_profile.GuideCatalog]:
+    """The site's listings that each channel's name points at, best first."""
+    catalog = provider_list_profile.GuideCatalog.from_ids(dict.fromkeys((*shared_ids, *listings)))
+    profiles = provider_list_profile.profiles_by_server(
+        ((channel.server_id, channel.name, channel.category) for channel in channels), catalog)
+    found = {}
+    for channel in channels:
+        profile = profiles[channel.server_id]
+        reading = profile.read(channel.name, channel.category)
+        # "LAT - TVC" in "|AM| HONDURAS" is not Colombia's TVC, although only Colombia lists one.
+        country = {*reading.preferred, *reading.home} if reading.preferred else None
+        named = tuple(epg_id for epg_id in profile.candidates(reading) if epg_id in listings and (
+            country is None or provider_list_profile.guide_market(epg_id) in country))
+        if named:
+            found[channel] = named
+    return found, catalog
+
+
+@dataclass
+class Known:
+    """What we know of the channels in a country's file, by the file's listings."""
+
+    same: dict[str, tuple[str, ...]] = field(default_factory=dict)       # EPGShare's IDs of the channel
+    elsewhere: dict[str, tuple[str, ...]] = field(default_factory=dict)  # and of its name in other countries
+    seen: dict[str, Channel] = field(default_factory=dict)               # a channel of ours with its guide
+
+    @property
+    def shared_ids(self) -> set[str]:
+        return {epg_id for ids in (*self.same.values(), *self.elsewhere.values()) for epg_id in ids}
+
+
+def known_channels(
+    listings: Mapping[str, Listing], named: Mapping[Channel, tuple[str, ...]],
+    catalog: provider_list_profile.GuideCatalog, shared_ids: Iterable[str],
+) -> dict[str, Known]:
+    """What each country's file can be compared with."""
+    shared = frozenset(shared_ids)
+    known: dict[str, Known] = defaultdict(Known)
+    for channel, epg_ids in named.items():
+        if len(channel.programmes) >= 4:
+            known[listings[epg_ids[0]].country].seen.setdefault(epg_ids[0], channel)
+    for epg_id, listing in listings.items():
+        ids = {epg_id, *catalog.same_name(epg_id)} & shared
+        parsed = provider_list_profile.parse_guide_id(epg_id)
+        if not ids and parsed and worldwide_channels.find("".join(parsed[1]), (parsed[0],)):
+            ids = {*catalog.worldwide(parsed[1], (parsed[0],))} & shared
+        country = known[listing.country]
+        if ids and len(country.same) < COMPARED_LISTINGS:
+            country.same[epg_id] = tuple(sorted(ids)[:4])
+        elif not ids and len(country.elsewhere) < COMPARED_LISTINGS and (
+                ids := catalog.same_name_anywhere(epg_id) & shared):
+            country.elsewhere[epg_id] = tuple(sorted(ids)[:8])
+    return known
+
+
+def read_file(
+    content: bytes, listings: Mapping[str, Listing], wanted: Iterable[str], known: Known,
+    shared: Mapping[str, Sequence[Sequence[Any]]],
+) -> tuple[dict[str, list[tuple[int, int, str, bytes]]], int | None, dict[str, int], dict[str, int]]:
+    """The programmes of the wanted listings, what ``file_clock`` says about the file, and the clocks of listings
+    that another guide of the channel proves by itself, however mixed the file is."""
+    compared = dict.fromkeys((*list(known.seen)[:COMPARED_LISTINGS], *known.same, *known.elsewhere))
+    needed = {*wanted, *compared, *known.seen}
+    with opened(content) as stream:
+        raw = read_listings(stream, {listings[epg_id].own_id for epg_id in needed})
+    found = {epg_id: raw.get(listings[epg_id].own_id, []) for epg_id in needed}
+
+    def guides(*several: Iterable[Sequence[Any]]) -> list[list[Programme]]:
+        """Those with enough programmes to compare."""
+        return [[(start, stop, title) for start, stop, title, *_ in rows] for rows in several if len(rows) >= 4]
+
+    pairs, abroad, alone = [], [], {}
+    for epg_id in dict.fromkeys((*compared, *known.seen)):
+        own = next(iter(guides(found[epg_id])), [])
+        if not tells_something(own, 0):
+            continue
+        ours = guides(*(shared.get(other, ()) for other in known.same.get(epg_id, ())),
+                      *([known.seen[epg_id].programmes] if epg_id in known.seen else ()))
+        others = guides(*(shared.get(other, ()) for other in known.elsewhere.get(epg_id, ())))
+        if ours:
+            if (seconds := clock_error(own, ours)) is not None:
+                alone[epg_id] = seconds
+            if epg_id in compared:
+                pairs.append((own, ours))
+        # A name elsewhere may be another channel, so there only the same programmes say something.
+        elif others and clock_error(own, others) is not None:
+            abroad.append((own, others))
+    if len(pairs) < ENOUGH_LISTINGS and abroad:
+        return (found, *file_clock([*pairs, *abroad], CLOCK_SHARE_ABROAD), alone)
+    return (found, *file_clock(pairs), alone)
+
+
+def right_listings(
+    content: bytes, country: str, listings: Mapping[str, Listing], wanted: Iterable[str], known: Known,
+    shared: Mapping[str, Sequence[Sequence[Any]]], now: int,
+) -> tuple[dict[str, list[tuple[Any, ...]]], dict[str, Any]]:
+    """The wanted listings of a country's file whose clock is proven, on the right one, and what was counted."""
+    found, seconds, counts, alone = read_file(content, listings, wanted, known, shared)
+    if seconds is None and counts["compared"] < PROVING_LISTINGS and at_their_hours(country, found):
+        seconds = 0
+    clocks = {epg_id: alone.get(epg_id, seconds) for epg_id in sorted(wanted)}
+    for epg_id in [epg_id for epg_id, clock in clocks.items() if clock is None][:SHOWN_LISTINGS]:  # for a look by hand
+        print("  not proven:", epg_id, " | ".join(
+            f"{time.strftime('%a %H:%M', time.gmtime(start))} {title[:40]}" for start, _, title, _ in found[epg_id][:12]))
+    right = {epg_id: moved(found[epg_id], clock) for epg_id, clock in clocks.items() if clock is not None}
+    return ({epg_id: programmes for epg_id, programmes in right.items()
+             if tells_something(programmes, now) and not is_old(programmes)}, {**counts, "movedSeconds": seconds})
+
+
+def build(
+    channels: Sequence[Channel], shared_ids: Sequence[str], source: Callable[[], BinaryIO],
+    get: Callable[[str, int], bytes], now: int,
+) -> tuple[dict[str, Any], bytes]:
+    """``channels.json`` and the text of ``listings.xml``. ``source`` opens EPGShare's file, ``get`` reads the site."""
+    countries = sorted({name.decode() for name in _LISTED.findall(get("/app/guides.php", MAX_LIST_BYTES))})
+    if not countries:
+        raise ValueError("The site's page lists no files.")
+    listings: dict[str, Listing] = {}
+    for country in countries:
+        try:
+            names = read_names(get(f"/merged/{country}.xml.txt", MAX_LIST_BYTES), country)
+        except (OSError, ValueError) as error:  # the others can still be used
+            print(f"{country}: {error}", flush=True)
+            continue
+        for epg_id, listing in names.items():
+            listings.setdefault(epg_id, listing)
+    print(f"{len(listings):,} listings in {len(countries)} countries", flush=True)
+
+    named, catalog = listings_by_channel(channels, listings, shared_ids)
+    waiting = {channel: epg_ids for channel, epg_ids in named.items() if needs_more(channel, now)}
+    wanted: dict[str, set[str]] = defaultdict(set)
+    for epg_ids in waiting.values():
+        for epg_id in epg_ids[:3]:
+            wanted[listings[epg_id].country].add(epg_id)
+    known = known_channels(listings, named, catalog, shared_ids)
+    chosen = [country for country in countries if len(wanted[country]) >= LEAST_LISTINGS]
+    with source() as stream:
+        shared = read_listings(stream, {epg_id for country in chosen for epg_id in known[country].shared_ids})
+    hours = wrong_hours(shared)
+    shared = {epg_id: moved(programmes, hours.get(feed_of(epg_id), 0)) for epg_id, programmes in shared.items()}
+
+    files: dict[str, Any] = {}
+    right: dict[str, list[tuple[Any, ...]]] = {}
+    for country in chosen:
+        try:
+            content = get(f"/files/{country}.xml.gz", MAX_FILE_BYTES)
+            found, counts = right_listings(content, country, listings, wanted[country], known[country], shared, now)
+        except (OSError, EOFError, ValueError, zlib.error) as error:
+            print(f"{country}: {error}", flush=True)
+            continue
+        right.update(found)
+        files[country] = {**counts, "kB": len(content) >> 10, "listings": len(found)}
+        print(country, json.dumps(files[country]), flush=True)
+
+    with source() as stream:
+        same = twins({epg_id: moved(programmes, -hours.get(feed_of(epg_id), 0))
+                      for epg_id, programmes in right.items()}, stream)
+    wrong = wrong_listings({epg_id: listings[epg_id].country for epg_id in right}, same)
+    print(f"{len(wrong)} listings left out that show another channel's programmes, or could: " + ", ".join(
+        f"{epg_id} = {owner}" for epg_id, owner in sorted(wrong.items())), flush=True)
+    texts = {epg_id: text for epg_id, programmes in right.items()
+             if epg_id not in wrong and (text := listing_text(epg_id, programmes, now))}
+
+    by_server: dict[str, dict[str, list[str]]] = {server_id: {} for server_id in SERVERS}
+    for channel, epg_ids in waiting.items():
+        if own := next((epg_id for epg_id in epg_ids[:3] if epg_id in texts), None):
+            by_server[channel.server_id][channel.stream_id] = [channel.name, channel.category, listing_id(own)]
+    used = {row[2] for rows in by_server.values() for row in rows.values()}
+    return (
+        {"schemaVersion": 1, "fetchedAt": now, "files": files, "channels": by_server},
+        b"\n".join((b'<?xml version="1.0" encoding="UTF-8"?>\n<tv>', *(
+            f'<channel id="{html.escape(listing_id(epg_id))}"><display-name>{html.escape(epg_id)}</display-name></channel>'
+            .encode() for epg_id in texts if listing_id(epg_id) in used), *(
+            text for epg_id, text in texts.items() if listing_id(epg_id) in used), b"</tv>\n")))
+
+
+def listing_id(epg_id: str) -> str:
+    """The listing's ID in our guide. EPGShare may have one that is written the same way."""
+    return epg_id + ".openepg"
+
+
+def listing_text(epg_id: str, programmes: Iterable[Sequence[Any]], now: int) -> bytes:
+    """The <programme> elements that are not over yet, or nothing when they are not valid XML."""
+    def written(at: int) -> str:
+        return time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(at))
+    channel = html.escape(listing_id(epg_id))
+    text = b"\n".join(
+        f'<programme start="{written(start)}" stop="{written(stop)}" channel="{channel}">'.encode() + inside + b"</programme>"
+        for start, stop, _, inside in programmes if stop > now)
+    try:
+        etree.fromstring(b"<tv>" + text + b"</tv>")
+    except etree.XMLSyntaxError:
+        return b""
+    return text
+
+
+# --- For the guide ------------------------------------------------------------
+
+def read_choices(directory: Path) -> dict[tuple[str, str], tuple[str, str, str]]:
+    """{(server, stream ID): (name, category, listing ID)}; empty without the files."""
+    try:
+        content = json.loads((directory / CHANNELS).read_text(encoding="utf-8"))
+        return {(server_id, stream_id): (name, category, epg_id)
+                for server_id, rows in content["channels"].items()
+                for stream_id, (name, category, epg_id) in rows.items()} if content["schemaVersion"] == 1 else {}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("command", choices=("fetch",))
+    parser.add_argument("--live-dir", type=Path, required=True, help="the published guides")
+    parser.add_argument("--all-source-file", type=Path, required=True, help="EPGShare's listings")
+    parser.add_argument("--all-source-catalog-file", type=Path, required=True, help="EPGShare's list of channels")
+    parser.add_argument("--site-dir", type=Path, default=Path(".build/second-guide-site"), help="what the site sent")
+    parser.add_argument("--directory", type=Path, default=Path(".build/second-guide"))
+    args = parser.parse_args(argv)
+    site, now = Site(args.site_dir), int(time.time())
+    if site.fetched_at() is None:
+        try:
+            age = now - json.loads((args.directory / CHANNELS).read_text(encoding="utf-8"))["fetchedAt"]
+        except (OSError, ValueError, KeyError, TypeError):
+            age = FETCH_AGAIN_AFTER
+        if age < FETCH_AGAIN_AFTER:
+            print(f"The site's files were fetched {age // HOUR} hours ago; it asks for once a day.")
+            return 0
+    provider_list_profile.read_more_countries(COUNTRY_WORDS, aliases=MARKET_ALIASES, areas=AREAS)
+    shared_ids = [line.strip() for line in args.all_source_catalog_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+    choices, text = build(read_channels(args.live_dir), shared_ids, partial(gzip.open, args.all_source_file, "rb"), site.get, now)
+    choices["fetchedAt"] = site.fetched_at()
+    if site.changed:
+        print("Files by the time the site changed them: " + json.dumps(
+            {changed: len(paths) for changed, paths in sorted(site.changed.items())[-12:]}))
+    args.directory.mkdir(parents=True, exist_ok=True)
+    (args.directory / LISTINGS).write_bytes(gzip.compress(text, mtime=0))
+    (args.directory / CHANNELS).write_text(json.dumps(choices, ensure_ascii=False), encoding="utf-8")
+    print("Second guide source: " + json.dumps({
+        "files": len(choices["files"]), "filesUsed": sum(file["movedSeconds"] is not None for file in choices["files"].values()),
+        "megabytes": sum(file["kB"] for file in choices["files"].values()) >> 10,
+        "channels": {server_id: len(rows) for server_id, rows in choices["channels"].items()}}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
