@@ -398,6 +398,12 @@ def _ends_in_height(words: Sequence[str]) -> bool:
     return len(words) > 2 and words[-1] in _HEIGHTS and words[-2][-1].isdigit()
 
 
+def _one_channel(found: Mapping[tuple[str, ...], set[str]]) -> frozenset[str]:
+    """The IDs of these names when they are one channel's: the same name, or it in both alphabets."""
+    alphabets = {cyrillic_names.in_cyrillic("".join(words)) for words in found}
+    return frozenset().union(*found.values()) if len(alphabets) == len(found) else frozenset()
+
+
 def _loose(words: Sequence[str]) -> str:
     """Second-chance identity: "TV" and singular/plural "sport" do not matter."""
     kept = [{"sport": "sports"}.get(word, word) for word in words if word not in {"tv", "channel", "the"}]
@@ -564,7 +570,7 @@ class GuideCatalog:
             for sound in cyrillic_names.sounds(form) if form else ():
                 found.update(self.sounds.get((market, step, sound), {}))
             if found:
-                return frozenset(*found.values()) if len(found) == 1 else frozenset()
+                return _one_channel(found)
         if market == _RECEIVED_FROM_ELSEWHERE:
             return frozenset()
         # "PYATIT KANAL", "GOSTIAH U SKAZKI": one letter off
@@ -573,7 +579,7 @@ class GuideCatalog:
         for (country, step, sound), channels in self.sounds.items():
             if country == market and step == 0 and any(cyrillic_names.one_letter_off(sound, own) for own in spelled):
                 found.update(channels)
-        return frozenset(*found.values()) if len(found) == 1 else frozenset()
+        return _one_channel(found)
 
     def _learn_other_names(self, parsed_ids: Sequence[tuple[str, str, tuple[str, ...]]]) -> None:
         """Fill ``also``: what else a channel is called besides the name in its ID."""
@@ -822,6 +828,24 @@ def _country_index() -> tuple[dict[str, tuple[str, ...]], dict[str, frozenset[st
 
 
 _COUNTRY_INDEX, _LABELS_BY_MARKET = _country_index()
+
+
+def read_more_countries(
+    words: Mapping[str, str], *, aliases: Mapping[str, str], areas: Mapping[str, tuple[str, ...]],
+) -> None:
+    """Know these countries as well, for a guide source that lists more of them than EPGShare.
+
+    From here on every label in this process is read that way, so only a program
+    that looks for that source's guides may call it.
+    """
+    global _COUNTRY_WORDS, _MARKET_ALIASES, _AREA_WORDS, _NO_FEED_WORDS, _COUNTRY_INDEX, _LABELS_BY_MARKET
+    taken = {word for said in words.values() for word in said.split()}  # Moldova is not Belarus's neighbour any more
+    _COUNTRY_WORDS = {market: " ".join(word for word in said.split() if word not in taken)
+                      for market, said in _COUNTRY_WORDS.items()} | dict(words)
+    _MARKET_ALIASES = {**_MARKET_ALIASES, **aliases}
+    _AREA_WORDS = {area: (*markets, *areas.get(area, ())) for area, markets in _AREA_WORDS.items()}
+    _COUNTRY_INDEX, _LABELS_BY_MARKET = _country_index()
+    _NO_FEED_WORDS = _NO_FEED_WORDS - {label for market in words for label in _LABELS_BY_MARKET[market]}
 
 
 def states_language(country: str, market: str) -> bool:

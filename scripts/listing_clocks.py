@@ -8,7 +8,8 @@ other listing of the channel, while those agree among themselves.
 
 A source can repair its times any day. So the list below only says where to
 look: each build compares the listing's channels with the same channels in other
-listings again, and moves it only while they still show that error.
+listings again, and moves it only while they still show that error. Vietnam's
+channels are in no other listing. There programmes that name their hour prove it.
 
 Others print an evening twice and are a day late from there on, see
 ``repeated_day``. That shows in the listing itself, and is proven the same way.
@@ -20,7 +21,7 @@ Pure: no database, no network, no clock.
 from __future__ import annotations
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -31,6 +32,7 @@ else:
     import guide_lengthening
 
 HOUR = 3600
+HALF_HOUR = HOUR // 2
 DAY = 24 * HOUR
 # So many of the listing's channels must show the error, and four in five of those compared.
 CONFIRMING_CHANNELS, CONFIRMING_SHARE = 2, 0.8
@@ -43,6 +45,7 @@ class Listing:
     pictures: tuple[str, ...]    # hosts of its channel pictures, "" for none
     error: int                   # seconds to add to its times
     others: str = r"(?!)"        # IDs of another listing with the same ending and pictures
+    zone: int | None = None      # seconds east of Greenwich, where programmes that name their hour prove the error
 
     def holds(self, epg_id: str, picture: str) -> bool:
         return (epg_id.endswith(self.ending) and (urlsplit(picture).hostname or "") in self.pictures
@@ -56,7 +59,22 @@ WRONG_LISTINGS = (
         r"|Kanal\.9|Current\.Time\.\(srb\))\.rs$")),
     Listing("zee5.com", ".in", ("akamaividz.zee5.com",), 11 * HOUR // 2),
     Listing("france.tv", ".fr", ("www.france.tv",), HOUR),
+    # Local times under the American zone of the website that collects them: the news of 7 PM stood at 8 AM.
+    Listing("mytv.com.vn", ".vn", ("s7729.cdn.mytvnet.vn", ""), -13 * HOUR, zone=7 * HOUR),
 )
+_NAMED_HOUR = re.compile(
+    r"(?<![\w:./-])([01]?\d|2[0-3])(?: ?(?:h|giờ) ?|[:g](?=\d\d))([0-5]\d)?(?!\w|:\d)", re.I)  # "9h", "11 giờ 30", "19g45"
+
+
+def named_hours_late(programmes: Iterable[Iterable], zone: int) -> int | None:
+    """How late programmes start that name their hour: "Bản tin 9h" at 10 PM, 13 hours. None if they don't agree."""
+    late: Counter[int] = Counter()
+    for start, _, title, *_ in programmes:
+        if hour := _NAMED_HOUR.search(title):
+            seconds = start + zone - int(hour[1]) * HOUR - int(hour[2] or 0) * 60
+            late[round(seconds / HALF_HOUR) * HALF_HOUR % DAY] += 1
+    seconds, count = max(late.items(), key=lambda item: item[1], default=(None, 0))
+    return seconds if count >= 2 and count >= CONFIRMING_SHARE * sum(late.values()) else None
 
 
 def clock_errors(
@@ -75,6 +93,11 @@ def clock_errors(
         confirming = compared = 0
         for epg_id in sorted(members):
             own = list(schedule(epg_id))
+            if listing.zone is not None:
+                late = named_hours_late(own, listing.zone)
+                confirming += late == -listing.error % DAY
+                compared += late is not None
+                continue
             found = [guide_lengthening.compare(own, schedule(other))
                      for other in others(epg_id) if own and other not in members]
             if any(item.clock_error == listing.error for item in found):

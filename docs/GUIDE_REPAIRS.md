@@ -18,13 +18,14 @@ The order in `main()` of `scripts/build_epg_streaming.py`:
 | `lengthen_short_guides` | fills a guide that ends soon up to 36 hours, and moves a provider's guide that stands hours off | `scripts/guide_lengthening.py` |
 | `connect_by_programmes` | lets a guide that still ends soon go on with a listing under another name, and gives a channel its own listing where the provider sends another channel's | `scripts/same_programmes.py`, `scripts/guide_lengthening.py` |
 | `connect_west_feeds` | gives an American channel's West feed the guide of its own hours | `scripts/west_feeds.py` |
+| `take_second_source` | gives channels that EPGShare has no listing of one from Open-EPG | [the second guide source](SECOND_GUIDE_SOURCE.md) |
 | `connect_harmandir_sahib` | gives the channels that show Sri Harmandir Sahib its daily routine | `scripts/harmandir_sahib.py` |
 | `drop_doubled_programmes` | takes out programmes a guide lists twice | `scripts/doubled_programmes.py` |
 
 The counts stand in the build's source provenance under `listingClocks`,
 `repeatedDays`, `lateListings`, `borrowedListings`, `guideRepairs`,
-`lengthenedGuides`, `guidesByProgrammes`, `westFeeds`, `harmandirSahib` and
-`doubledProgrammes`.
+`lengthenedGuides`, `guidesByProgrammes`, `westFeeds`, `secondGuideSource`,
+`harmandirSahib` and `doubledProgrammes`.
 
 ## A guide that is empty
 

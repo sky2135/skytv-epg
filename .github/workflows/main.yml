@@ -957,6 +957,16 @@ jobs:
               || echo "::notice::$name is not published yet or could not be read."
           done
 
+      - name: Restore the second guide source's listings
+        # Chosen once a day by second-guide.yml. Without them those channels show a placeholder.
+        continue-on-error: true
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .build/second-guide
+          key: second-guide-v1-read-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            second-guide-v1-
+
       - name: Build XMLTV, app JSON, and personalization metadata
         shell: bash
         env:
@@ -1004,6 +1014,7 @@ jobs:
               --inventory-summary-file .build/channel-sync/summary.json \
               --event-name-history .build/event_names.json \
               --kept-listings .build/kept_listings.json.gz \
+              --second-guide-dir .build/second-guide \
               --all-source-file \
                 "$RUNNER_TEMP/skytv-epg-v1/epg_ripper_ALL_SOURCES1.xml.gz" \
               --all-source-catalog-file \

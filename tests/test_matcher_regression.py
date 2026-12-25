@@ -355,6 +355,9 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('westFeedsSha256', 'scripts/west_feeds.py'),
             ('borrowedListingsSha256', 'scripts/borrowed_listings.py'),
             ('eventReplaysSha256', 'scripts/event_replays.py'),
+            ('cyrillicNamesSha256', 'scripts/cyrillic_names.py'),
+            ('secondGuideSourceSha256', 'scripts/second_guide_source.py'),
+            ('secondGuideWorkflowSha256', '.github/workflows/second-guide.yml'),
         ):
             with self.subTest(protected_file=relative_path):
                 self.assertEqual(

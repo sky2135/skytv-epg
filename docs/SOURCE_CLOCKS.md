@@ -74,19 +74,26 @@ If the file is missing or broken, the build does without it, as before.
 ## Listings with a fixed error
 
 EPGShare joins the listings of many websites. The addresses of the pictures
-show which channels come from the same one. On 25 December 2026 three of them
-stood a fixed time off, on every channel that another listing also carries:
+show which channels come from the same one. On 25 December 2026 four of them
+stood a fixed time off, on every channel that can be checked:
 
 | Listing | Error | Confirmed by |
 | --- | --- | --- |
 | mts.rs (Serbia) | 1 hour late | 44 of 47 channels |
 | zee5.com (India) | 5 h 30 min early | 2 of 2 |
 | france.tv | 1 hour early | 5 of 5 |
+| mytv.com.vn (Vietnam) | 13 hours late | 10 of 10 |
 
 `WRONG_LISTINGS` holds where to look and the error to expect, not a promise:
 a build moves a listing only when at least two channels, and 80% of those that
 can be compared, show the same error in that build. If the website is
 repaired, the correction stops by itself.
+
+No other listing at EPGShare has Vietnam's channels, so there the titles prove
+it (`named_hours_late`): "Bản tin 9h" is the news of 9 AM and stood at 10 PM.
+EPGShare writes Vietnam's local times under its own American zone. Its file ends
+with that day in Vietnam, at noon Eastern Time, and the
+[second guide source](SECOND_GUIDE_SOURCE.md) goes on from there.
 
 ## Listings that are a day late from some evening on
 
