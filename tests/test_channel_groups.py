@@ -94,6 +94,14 @@ class ChannelGroupTests(unittest.TestCase):
         self.assertEqual({item.name for item in found.values()},
                          {"PBS (KBDI) Denver", "NBC 6 (KRIS) Corpus Christi"})
 
+    def test_the_number_of_a_spare_is_not_the_channels(self) -> None:
+        found = joined([
+            groups.SourceRow("1", "ES - M. LALIGA HD (BK-2)", "ES"),
+            groups.SourceRow("2", "ES - M. LALIGA 2 HD", "ES"),
+            groups.SourceRow("3", "ES - M. LALIGA 2 FHD", "ES"),
+        ])
+        self.assertEqual(sorted(found), ["2", "3"])
+
     def test_an_adult_row_never_joins_an_ordinary_one(self) -> None:
         self.assertEqual(joined([
             groups.SourceRow("1", "UK: Night Show", "UK"),
@@ -135,11 +143,15 @@ class PublishedChannelGroupTests(unittest.TestCase):
             streams = _read_gzip_json(root / "metadata.json.gz")["streamMetadata"]
         self.assertEqual(builder.server_mapping_sha256(rows), builder.server_mapping_sha256(output))
         self.assertEqual([row.schedule_key for row in rows], [row.schedule_key for row in output])
-        self.assertEqual(stats["servers"]["server_1"], {"streams": 3, "groupedStreams": 2, "groups": 1})
+        self.assertEqual(
+            stats["servers"]["server_1"], {"streams": 3, "groupedStreams": 2, "groups": 1, "cleanedNames": 3})
         self.assertEqual(streams["2"]["channelGroup"], {
             "id": "uk:skysportsnews", "name": "Sky Sports News", "quality": "fhd", "order": 1, "size": 2})
         self.assertEqual(streams["1"]["channelGroup"]["order"], 2)
         self.assertNotIn("channelGroup", streams["3"])
+        self.assertEqual([(streams[key]["channelName"], streams[key]["displayName"]) for key in "123"], [
+            ("UK: SKY SPORTS NEWS HD", "Sky Sports News"), ("UK: Sky Sports News FHD", "Sky Sports News"),
+            ("UK: Another Channel", "Another Channel")])
 
     def test_a_stored_guess_of_radio_is_read_again(self) -> None:
         rows = builder.parse_mapping_csv(_mapping_bytes([
@@ -156,7 +168,8 @@ class PublishedChannelGroupTests(unittest.TestCase):
                 output, stats = builder.apply_channel_groups(rows, connection, catalog_ids=(), now_epoch=FIXED_NOW)
             finally:
                 connection.close()
-        self.assertEqual(stats["servers"]["server_1"], {"streams": 4, "groupedStreams": 2, "groups": 1})
+        self.assertEqual(
+            stats["servers"]["server_1"], {"streams": 4, "groupedStreams": 2, "groups": 1, "cleanedNames": 4})
         self.assertEqual([row.metadata.channel_role for row in output], ["radio", "linear", "radio", "radio"])
 
 

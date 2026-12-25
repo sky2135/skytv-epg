@@ -167,14 +167,18 @@ class BuilderTests(unittest.TestCase):
             rows, self.db, finders=builder.guide_finders(rows, self.CATALOG), now_epoch=NOW)
         return counts, self.published("Rai1.it", "panel:server_2")
 
-    def test_a_short_provider_guide_goes_on_for_two_days(self):
+    # The guides here begin two hours ago and have a programme every hour.
+    FILLED = guide(count=2 + builder.FILLED_GUIDE_SECONDS // HOUR)
+
+    def test_a_short_provider_guide_goes_on(self):
         counts, programmes = self.lengthen(guide(count=14))
-        self.assertEqual(programmes, guide(count=50))
-        self.assertEqual(counts, {"server_2": {"comparedGuides": 1, "lengthenedGuides": 1, "addedProgrammes": 36}})
+        self.assertEqual(programmes, self.FILLED)
+        self.assertEqual(counts, {"server_2": {
+            "comparedGuides": 1, "lengthenedGuides": 1, "addedProgrammes": len(self.FILLED) - 14}})
 
     def test_a_provider_guide_by_a_wrong_clock_is_moved_first(self):
         counts, programmes = self.lengthen(guide(count=14, late=1))
-        self.assertEqual(programmes, guide(count=50))
+        self.assertEqual(programmes, self.FILLED)
         self.assertEqual(counts["server_2"]["correctedClocks"], 1)
 
     def test_other_programmes_and_long_guides_are_left_alone(self):

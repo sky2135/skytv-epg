@@ -54,7 +54,7 @@ if __package__:
     from . import private_panel_cache
     from . import provider_guide_links, verified_guide_connections, tivimate_guide_health
     from . import market_name_guide_connections
-    from . import channel_groups
+    from . import channel_groups, channel_names
     from . import provider_list_profile
     from . import tvmaze_programme_fill
     from . import provider_logo_policy
@@ -81,6 +81,7 @@ else:
     import verified_guide_connections
     import market_name_guide_connections
     import channel_groups
+    import channel_names
     import provider_list_profile
     import tivimate_guide_health
     import provider_logo_policy
@@ -385,6 +386,7 @@ class MappingRow:
     metadata_evidence: dict[str, Any] = field(default_factory=dict)
     runtime_epg_id: str = ""
     channel_group: dict[str, Any] | None = None
+    display_name: str = ""
     # When this stream first carried its present name, and the last time it did not
     # (event_name_history).  Unknown for names whose time does not depend on it.
     name_seen_epoch: int | None = None
@@ -4852,11 +4854,13 @@ def apply_channel_groups(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
     catalog_ids: Iterable[str], now_epoch: int,
 ) -> tuple[list[MappingRow], dict[str, Any]]:
-    """Mark the streams that are the same channel (see channel_groups).
+    """Mark the streams that are the same channel and give each its name for the
+    viewer (see channel_groups and channel_names).
 
-    Only app metadata changes. Every stream keeps its own row, ID and guide,
-    so the XMLTV output is the same with or without this step.
+    Only app metadata changes. Every stream keeps its own row, ID, guide and
+    provider name, so the XMLTV output is the same with or without this step.
     """
+    catalog_ids = tuple(catalog_ids)
     catalog = provider_list_profile.GuideCatalog.from_ids(catalog_ids)
     published = [row for row in rows if row.runtime_eligible]
     profiles = provider_list_profile.profiles_by_server(
@@ -4884,17 +4888,23 @@ def apply_channel_groups(
         server_id: channel_groups.group_channels(found, profiles[server_id])
         for server_id, found in by_server.items()
     }
-    output = [
-        replace(row, channel_group=groups[row.server_id][row.stream_id].payload())
-        if row.runtime_eligible and row.stream_id in groups[row.server_id] else row
-        for row in rows
-    ]
+    names = channel_names.names_by_server(by_server, profiles, groups, catalog_ids)
+    output = []
+    for row in rows:
+        if row.runtime_eligible:
+            name = names[row.server_id][row.stream_id]
+            group = groups[row.server_id].get(row.stream_id)
+            row = replace(row, display_name=name,
+                          channel_group=group.payload() | {"name": name} if group else row.channel_group)
+        output.append(row)
     return output, {
         "policyVersion": channel_groups.POLICY_VERSION,
+        "namePolicyVersion": channel_names.POLICY_VERSION,
         "servers": {
             server_id: {
                 "streams": len(by_server[server_id]), "groupedStreams": len(found),
                 "groups": len({item.group_id for item in found.values()}),
+                "cleanedNames": sum(names[server_id][row.stream_id] != row.name for row in by_server[server_id]),
             } for server_id, found in sorted(groups.items())
         },
     }
@@ -6136,6 +6146,8 @@ def write_metadata_json(
                 "personalizationEligibleDimensions": eligible_dimensions,
                 **metadata,
             }
+            if row.display_name and row.display_name != row.channel_name:
+                payload["displayName"] = row.display_name
             if row.runtime_synthetic_reason:
                 payload["guideFallbackReason"] = row.runtime_synthetic_reason
             if row.channel_group:
