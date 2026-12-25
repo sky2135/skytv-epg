@@ -844,6 +844,13 @@ def _platforms(values: object, *, cached: bool = False) -> list[dict[str, str]]:
     return result
 
 
+def _original_language(value: Any) -> str | None:
+    """A language as everybody else writes it: TMDB has codes of its own for Cantonese and Norwegian."""
+    if not isinstance(value, str) or not re.fullmatch(r"[a-z]{2,3}", value):
+        return None
+    return {"cn": "zh", "nb": "no", "nn": "no"}.get(value, value)
+
+
 def _empty(identifier: str | None, status: str = "unavailable") -> dict[str, Any]:
     return {
         "tmdbId": identifier, "matchStatus": status, "overview": None,
@@ -872,9 +879,7 @@ def _metadata(details: Mapping[str, Any], kind: str, match_status: str) -> dict[
         "adult": details.get("adult") if isinstance(details.get("adult"), bool) else None,
     })
     result["serviceEvidence"] = service_evidence(details, kind)
-    language = details.get("original_language")
-    if isinstance(language, str) and re.fullmatch(r"[a-z]{2,3}", language):
-        result["originalLanguage"] = language
+    result["originalLanguage"] = _original_language(details.get("original_language"))
     genres = details.get("genres")
     result["genres"] = _strings([genre.get("name") for genre in genres[:40] if isinstance(genre, dict)] if isinstance(genres, list) else [])
     if kind == "movie":
@@ -931,9 +936,7 @@ def _cached_metadata(data: object) -> dict[str, Any] | None:
         result[field] = _text(data.get(field), limit)
     for field in ("releaseDate", "lastAirDate"):
         result[field] = _date(data.get(field))
-    language = data.get("originalLanguage")
-    if isinstance(language, str) and re.fullmatch(r"[a-z]{2,3}", language):
-        result["originalLanguage"] = language
+    result["originalLanguage"] = _original_language(data.get("originalLanguage"))
     for field in ("genres", "directors"):
         result[field] = _strings(data.get(field), 10 if field == "directors" else 40)
     for field, size in (("posterUrl", "w500"), ("backdropUrl", "w1280")):

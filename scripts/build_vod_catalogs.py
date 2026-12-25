@@ -124,6 +124,7 @@ LANGUAGE_NAMES = {
     "spanish": "es",
     "swahili": "sw",
     "swedish": "sv",
+    "tagalog": "tl",
     "tamil": "ta",
     "telugu": "te",
     "thai": "th",
@@ -133,6 +134,8 @@ LANGUAGE_NAMES = {
     "vietnamese": "vi",
 }
 LANGUAGE_CODES = frozenset(LANGUAGE_NAMES.values()) | {"mul", "und"}
+# "ENGLISH | HINDI DUBBED": films made in English that speak Hindi.
+_DUBBED_INTO_RE = re.compile(rf"(?<![a-z])({'|'.join(LANGUAGE_NAMES)})[\s_-]+dub(?:bed)?(?![a-z])")
 
 KNOWN_GENRES = {
     "action": "action",
@@ -888,7 +891,7 @@ def normalize_languages(
     values = list(_flatten_values(raw))
     # A provider category is acceptable evidence only when it explicitly names
     # a language; country/market alone never implies one.
-    values.append(category_name)
+    values.append(" / ".join(_DUBBED_INTO_RE.findall(category_name.casefold())) or category_name)
     output: list[str] = []
     saw_multilingual = False
     for value in values:

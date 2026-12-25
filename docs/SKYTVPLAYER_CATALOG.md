@@ -130,7 +130,8 @@ withheld from the app catalog so they cannot join unrelated trending records.
 The release validator rejects known wrong IDs and lost reviewed facts.
 
 `language` and `languages` classify the provider version. TMDB's
-`originalLanguage` describes the work's original language. Series use the
+`originalLanguage` describes the work's original language, in the standard code:
+TMDB's own `cn` for Cantonese is published as `zh`. Series use the
 reviewed provider naming convention in this order:
 
 1. Explicit `audio_languages` or `audio_language` evidence takes precedence.
@@ -163,8 +164,16 @@ reviewed provider naming convention in this order:
 An `ENGLISH | AMAZON PRIME` folder cannot override a Hindi edition or a verified
 Hindi original under this convention. The original display title and category
 remain unchanged. Naming-based classification is not a probe of playable audio
-tracks; the app must not invent additional language options from it. Movie
-language classification is unchanged by these series rules.
+tracks; the app must not invent additional language options from it.
+
+Movies follow the same order, with one more step before 4: the words of their
+category. `Rose (2026) [GER]` in `VOD | English 2026` is German, because the
+title says so. Without such a label the category decides. `ENGLISH | HINDI
+DUBBED` holds English films that speak Hindi, so only Hindi counts. A foreign
+film in `ENGLISH 1999-2020` counts as its own language and English, because the
+copy may be dubbed or subtitled; a Telugu film in `TAMIL | 2023` is Tamil only,
+as those are dubbed. A film with fewer than ten votes and exactly the provider's
+name doesn't add a language: too often it is a namesake.
 
 ### Categories that stand for a network
 
@@ -214,8 +223,8 @@ log says how many titles of each server keep them.
 ### Provider language conventions
 
 `scripts/category_language.py` reads each provider's own conventions in one
-pass, without naming any provider. Between steps 2 and 4 above (and for movies
-whose category names no language word) it uses, in this order:
+pass, without naming any provider. Between steps 2 and 4 above it uses, in this
+order (for movies the category's own language words come right after 1):
 
 1. A short code in front of titles (`DE - Avatar`, `AR - Lingaa`, `TM - Jailer`)
    when the provider puts one on at least 30% of titles. Each code is learned
@@ -249,6 +258,15 @@ take `provider_audio` (one language) or `provider_multilingual` (two), never a
 complete list. Codes and tags for languages the app cannot show yet (`BG`, `AL`,
 `EXYU`) stay `und` and are printed by the build as the queue for an assisted
 second stage.
+
+Pakistani categories (`Pakistani Dramas`, `PK | FILMS`) say Urdu, except for
+Turkish, Hindi and Punjabi works, which keep their own language. TMDB calls one
+Pakistani drama in six English or Arabic, so no other original counts there.
+
+A provider can shorten languages behind a title in its own way: `[FRN]`, `[JAP]`,
+`[TAG]`. Three capital letters no standard knows are read when they abbreviate a
+language's name and at least 80% of the identified titles that carry them (five
+or more) were made in it.
 
 Behind a title, `(ES)` normally names the language of that copy. A provider with
 codes in front can write the country of the work there instead:
