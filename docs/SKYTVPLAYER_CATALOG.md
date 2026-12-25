@@ -282,6 +282,46 @@ server, they take its description, unless the provider has its own
 (`scripts/vod_loose_episodes.py`). They stay movies without a TMDB ID, because the
 number of a show is another work's among the movies, and they don't take its date.
 
+### Films told by the length of their file
+
+A lookup by name and year often finds an unknown short film: `Oculus (2013)` is a
+Dutch short of 14 minutes, and also the horror film of 104 minutes that TMDB dates
+2014. The provider knows how long its file runs, and
+`scripts/vod_file_lengths.py` compares that with TMDB. It asks the providers about
+the movies that show a film of under 40 minutes first, then about movies without
+details, the newest first, for 150 seconds per server and build. What a file said
+is kept in the private build cache (`file-lengths/`) as long as its title stays the
+same, and a file that said nothing is asked again after 30 days. Only a length that
+the provider measured counts, which its answer shows by a bit rate or a picture size.
+
+- A file of an hour or more, at least twice as long as the film shown, holds another
+  film. A movie without details can be any film.
+- The film must run as long as the file, within three minutes or 5%. The
+  provider's own ID counts first when the year agrees as well. Otherwise it is the
+  film with exactly the name of the title, or with a subtitle behind it, from the
+  same year or the one before or after; one that agrees to the minute goes before
+  one that does not. A film of the year before or after with under ten votes must
+  agree to the minute or be in a language that is at home in the category (as
+  above). Of two that fit, only one with 20 votes and ten times those of the other
+  counts, and a film of that year without a running time leaves the choice open
+  when as many people know it.
+- A film of another year must agree to the minute, be in a language that is at
+  home in the category and have been out when the server got the title. For a
+  title without a year the language is enough, or that no other film has the name.
+  With more than eight films of that name nothing is chosen.
+- Two films rarely share a name of 16 letters or more, so its year and language don't
+  matter: *The Painter and the Thief (2013)* runs for 107 minutes and is the
+  documentary of 2020.
+- When nothing fits, the movie loses the details of the short film. A short with ten
+  votes and a name of its own stays: *Cat Burglar* is interactive, and its file holds
+  every ending. So does one with a long name that no other film has: TMDB says that
+  *UFC 288: Sterling vs. Cejudo* runs for 3 minutes.
+- Copies of the same name, year and wrong film follow, also those whose file nobody
+  could read. A film with under 50 votes must be at home in their category.
+
+`--file-film-requests` is the most that one build may ask TMDB for these films;
+without it no file is read.
+
 ### Titles that wait for a new lookup
 
 A title's details are stored under its name, year, ID and picture. When a
