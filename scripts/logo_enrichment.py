@@ -244,12 +244,14 @@ class RegistryLogoIndex:
         """
         from channel_metadata_enrichment import COUNTRY_REGIONS, normalize_name
         wanted = normalize_name(name)
-        plain = re.sub(r"\s+\d+$", "", name)
-        if plain != name and self.registry.by_name.get(normalize_name(plain)) and not self.brand(plain, countries):
-            return None  # Fox Sports belongs to several companies, so Fox Sports 2 does too
         records = [self.registry.records[channel] for channel in self.registry.by_name.get(wanted, ())
                    if channel in self.by_channel]
         named = [record for record in records if normalize_name(record.name) == wanted] or records
+        plain = re.sub(r"\s+\d+$", "", name)
+        if plain != name:  # the Fox Sports 2 of another company than the other Fox Sports is not theirs
+            brand = {company for channel in self.registry.by_name.get(normalize_name(plain), ())
+                     for company in self.registry.records[channel].companies}
+            named = [record for record in named if not brand or not record.companies or brand.intersection(record.companies)]
         homes: dict[str, set[str]] = defaultdict(set)
         for record in records:
             for company in record.companies:

@@ -29,6 +29,32 @@ explicitly. Permanent failed image checks are withheld; temporary network
 failures remain visible as unverified. Image checks are bounded and cached,
 so some URLs can remain unchecked until a later refresh.
 
+## A logo by the channel's own name
+
+A channel without a guide has no listing to take a logo from, and its whole
+name, `IT - CINE 34 ᴴᴰ`, stands in no public list. Where no other source has a
+logo, `scripts/channel_logos.py` takes the list's labels and marks off
+([CHANNEL_NAMES.md](CHANNEL_NAMES.md)), asks which country the list means
+([CHANNEL_COUNTRIES.md](CHANNEL_COUNTRIES.md)) and looks up, in this order:
+
+1. The guide source's listing of that name in that country, for its logo only.
+2. The one channel of that name in that country in the public registry.
+3. For a name that the lists have in at least five countries, the registry's
+   channels of that name anywhere. One company must own them in two countries,
+   and nobody else more of them, or no second owner may be known. `Animal
+   Planet` is such a brand. `UTV` is another company's channel in every country.
+   From eight countries on, the American or British logo will do where the
+   owners differ, as with `National Geographic`. A logo from the same part of
+   the world comes first. A numbered channel, `Fox Sports 2`, must belong to
+   a company that has the brand without the number.
+
+Names of general words only, such as `Sport 1`, are never brands. Such a logo
+fills a gap: it never replaces the provider's own icon and says nothing about
+the guide. `logoProvenance.match` is then `own_name_and_country` or
+`own_name_in_many_countries`.
+
+## Guides, files and checks
+
 Exact registry spelling aliases can improve EPGShare matching only when a
 single same-country EPG identity exists. Canonical/relaxed collisions,
 different editions and competing source IDs block the alias. The existing

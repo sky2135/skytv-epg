@@ -107,11 +107,12 @@ class RegistryBrandTests(unittest.TestCase):
         self.assertIsNone(self.brand(index, "utv", 7))
         self.assertIsNone(self.brand(index, "atv", 12))
 
-    def test_a_numbered_channel_is_a_brand_only_if_its_brand_is_one(self):
+    def test_a_numbered_channel_must_be_of_the_company_that_owns_the_brand(self):
         index = self.index(
-            ("FoxSports.br", "Fox Sports", ["Disney"], None, []), ("FoxSports.nl", "Fox Sports", ["Eredivisie"], None, []),
+            ("FoxSports.br", "Fox Sports", ["Disney"], None, []), ("FoxSports.nl", "Fox Sports", ["Disney"], None, []),
             ("FoxSports2.us", "Fox Sports 2", ["Fox Sports Media"], None, []),
             ("HBO.us", "HBO", ["Warner"], None, []), ("HBO.pl", "HBO", ["Warner"], None, []), ("HBO3.pl", "HBO 3", ["Warner"], None, []))
+        self.assertEqual(self.brand(index, "fox sports", 6), "FoxSports.br")
         self.assertIsNone(self.brand(index, "fox sports 2", 6))
         self.assertEqual(self.brand(index, "hbo 3", 6), "HBO3.pl")
 

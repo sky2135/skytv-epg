@@ -45,6 +45,10 @@ def main():
         and (hit := own_name_logo(names[key], {}, {}, registry, many.get(names[key].name, 0))) and "the same name in" in hit[0])
     for (name, countries, note), rows in brands.most_common():
         print("WIDE", json.dumps([name, countries, rows, note], ensure_ascii=False))
+    from channel_metadata_enrichment import normalize_name
+    for name in ("fox sports", "fox sports 2", "dazn", "dazn 5", "hbo", "hbo 3", "history", "history 2", "cinemax 2", "eurosport 2"):
+        print("WHO", name, json.dumps([[channel, *registry.registry.records[channel].companies] for channel in sorted(
+            registry.registry.by_name.get(normalize_name(name), ()))][:12], ensure_ascii=False))
     random.seed(23)
     chosen = sorted(key for key in missing if key in names and names[key].name in many)
     for key in random.sample(chosen, min(500, len(chosen))):
