@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -123,6 +125,10 @@ class PreparedComponentTests(unittest.TestCase):
                           expected_servers=SERVERS)
         with self.assertRaises(resume.SeriesResumePublicationError):
             resume.validate_optional_graphs(self.last_good, expected_servers=SERVERS)
+        # Nor the live guide, which goes online beside them.
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(resume.main(["validate", "--published", "--app-dir", str(self.last_good),
+                                          "--server", *SERVERS]), 0)
         online = bytes_map(self.last_good)
         self.prepare(enabled=True)
         app = self.output / "snapshot/files/skytvplayer"

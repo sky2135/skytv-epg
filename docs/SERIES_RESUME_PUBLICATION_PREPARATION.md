@@ -18,6 +18,8 @@ accepted. All ordinary source bytes/times remain unchanged.
 optional graph and permits absence. Add `--require-lookup` to require all expected
 servers. This supplements ordinary checks in `check_publication.sh vod` and `all`;
 the permissive ordinary validator and existing publish lock/restorers are unchanged.
+`all` adds `--published`: an earlier build may have made the graphs that the live
+guide goes online with, so they only have to be whole.
 
 `app_catalog_closure.py` retains explicitly selected COMPLETE current and last-good
 current graphs, including external episodes. A small catalogue-only retention record

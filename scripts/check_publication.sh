@@ -34,9 +34,13 @@ if [[ "$component" != live ]]; then
   if [[ "$component" == all ]]; then app_check+=(--epg-dir public/EPG); fi
   "${app_check[@]}"
   # Optional remains compatible when absent; every advertised graph is strict.
-  python scripts/series_resume_publication.py validate --app-dir public/skytvplayer
+  # The live guide goes online beside the lists that are there already. Those were compared with their source by the
+  # build that made them ("vod"). Today's rules may be others, and must not keep the live guide from being published.
+  made=()
+  if [[ "$component" == all ]]; then made=(--published); fi
+  python scripts/series_resume_publication.py validate --app-dir public/skytvplayer "${made[@]}"
   python scripts/opensubtitles_links.py validate --output-dir public/skytvplayer
-  python scripts/library_files.py validate --app-dir public/skytvplayer
+  python scripts/library_files.py validate --app-dir public/skytvplayer "${made[@]}"
   python scripts/show_extras.py validate --app-dir public/skytvplayer
 fi
 while IFS= read -r -d '' file; do gzip -t "$file"; done < <(find public -type f -name '*.gz' -print0)
