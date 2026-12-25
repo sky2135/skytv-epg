@@ -1,11 +1,13 @@
 # Sources that list their programmes at the wrong time
 
-Two kinds were found in EPGShare. Both are corrected in every build, right after
+Three kinds were found in EPGShare. All are corrected in every build, right after
 the EPGShare rows are read and before any channel is connected to a guide:
 
 * beIN's Middle East listing, all IDs that end in `.bein`, with an error that
   changes daily (`scripts/source_clock.py`, the next two sections);
-* listings with a fixed error (`scripts/listing_clocks.py`, the last section).
+* listings with a fixed error (`scripts/listing_clocks.py`);
+* listings that print an evening twice and are a day late from there on (the
+  same file, the last section).
 
 A provider's own guide with a wrong clock is found by comparing it with
 EPGShare's guide of the same channel. See
@@ -61,3 +63,26 @@ stood a fixed time off, on every channel that another listing also carries:
 a build moves a listing only when at least two channels, and 80% of those that
 can be compared, show the same error in that build. If the website is
 repaired, the correction stops by itself.
+
+## Listings that are a day late from some evening on
+
+On 25 December 2026, 58 listings of Norway's source (`.no`) broke off in the
+evening of the 24th. TVNorge had "Brille" from 21:45 until 15:30 the next day.
+Then the evening of the 24th came again, up to "Brille", and behind it the
+programmes of the 25th under the date of the 26th. So today's guide was one
+programme of 18 hours, and tomorrow's was today's. Afterwards NRK1 agreed with
+Sweden's listing of it to the minute.
+
+`repeated_day` finds this in the listing itself: at least 12 hours without a new
+programme, and then at least 4 programmes that all stood there a day earlier, up
+to the one that was on when the listing broke off. A channel that repeats its
+programmes every day says nothing.
+
+`late_days` proves it with the same channel in any other listing. 11 of the 58
+have one (NRK1 in Sweden's, Discovery and MTV in Denmark's), all show the
+programmes a day earlier, and none contradicts. Three such channels speak for
+the others of their country that broke off in the same way. If more than one in
+ten contradicts, only the proven ones are corrected.
+
+`close_repeated_days` takes the second evening out and moves the rest back a
+day. `repeatedDays` in the build's source provenance holds the counts.

@@ -553,6 +553,14 @@ class GuideCatalog:
         market, words = parsed
         return frozenset(self.spelled.get(market, {}).get(shortened_names.tokens(words), ()))
 
+    def same_name_anywhere(self, guide_id: str) -> frozenset[str]:
+        """Every ID with this whole name in any country: "NRK1.dk" for "NRK1.Norway.(NO,nb-NO).no"."""
+        market, words = self.ids.get(guide_id, ("", ()))
+        return frozenset(
+            epg_id for name in (words, words[:-1])
+            for listed in [self.exact.get("".join(name), {})] if guide_id in listed.get(market, ())
+            for ids in listed.values() for epg_id in ids)
+
     def shortened(self, market: str, words: Sequence[str], *, slack: int = 0) -> frozenset[str]:
         """The country's one channel of this name when either side shortens it.
 

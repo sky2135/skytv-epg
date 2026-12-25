@@ -5406,6 +5406,49 @@ def correct_listing_clocks(
     return {name: counts for name, (_, _, counts) in found.items()}
 
 
+def close_repeated_days(
+    connection: sqlite3.Connection, catalog_ids: Iterable[str],
+) -> dict[str, dict[str, int]]:
+    """Take out an evening that a listing prints twice, and move what follows back a day.
+
+    ``listing_clocks.late_days`` finds and proves it in every build. beIN's
+    listing has its own correction in ``source_clock``.
+    """
+    catalog = provider_list_profile.GuideCatalog.from_ids(catalog_ids)
+
+    @lru_cache(maxsize=None)
+    def schedule(channel: str) -> tuple[tuple[int, int, str], ...]:
+        return tuple(connection.execute(
+            "SELECT start_epoch, stop_epoch, title FROM programmes "
+            "WHERE source_key='epgshare01' AND channel_key=? ORDER BY start_epoch, stop_epoch, title",
+            (channel,),
+        ))
+
+    broken_off = [channel for (channel,) in connection.execute(
+        "SELECT DISTINCT channel_key FROM (SELECT channel_key, start_epoch, LEAD(start_epoch) OVER "
+        "(PARTITION BY channel_key ORDER BY start_epoch) AS following FROM programmes "
+        "WHERE source_key='epgshare01') WHERE following - start_epoch >= ? ORDER BY channel_key",
+        (listing_clocks.BREAK,),
+    ) if source_clock.source_of(channel) not in source_clock.WATCHED_SOURCES]
+    late, counts = listing_clocks.late_days(broken_off, catalog.same_name_anywhere, schedule)
+    for channel, day in late.items():
+        connection.execute(
+            "DELETE FROM programmes WHERE source_key='epgshare01' AND channel_key=? "
+            "AND start_epoch BETWEEN ? AND ?", (channel, day.since, day.until))
+        source_clock.move_programmes(connection, (channel,), -listing_clocks.DAY, since=day.until + 1)
+        # What was on when the listing broke off ran until the next day there.
+        last = day.until - listing_clocks.DAY
+        (following,), = connection.execute(
+            "SELECT MIN(start_epoch) FROM programmes "
+            "WHERE source_key='epgshare01' AND channel_key=? AND start_epoch>?", (channel, last))
+        connection.execute(
+            "UPDATE OR REPLACE programmes SET stop_epoch=? "
+            "WHERE source_key='epgshare01' AND channel_key=? AND start_epoch=? AND stop_epoch>?",
+            (following, channel, last, following))
+    connection.commit()
+    return counts
+
+
 def connect_west_feeds(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
     finders: Mapping[str, guide_repair.GuideFinder], now_epoch: int,
@@ -8512,6 +8555,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 connection, read_guide_catalog_ids(args.all_source_catalog_file))
             source_provenance["listingClocks"] = listing_errors
             print("Checked guide listings with a wrong hour: " + json_compact(listing_errors), flush=True)
+            repeated_days = close_repeated_days(connection, read_guide_catalog_ids(args.all_source_catalog_file))
+            source_provenance["repeatedDays"] = repeated_days
+            print("Checked guide listings that print an evening twice: " + json_compact(repeated_days), flush=True)
         source_clocks = apply_source_clock_corrections(rows, connection)
         source_provenance["sourceClocks"] = source_clocks
         print("Checked guide source clocks: " + json_compact(source_clocks), flush=True)

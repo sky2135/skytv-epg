@@ -11,6 +11,7 @@ The order in `main()` of `scripts/build_epg_streaming.py`:
 | Step | What it does | Rules |
 | --- | --- | --- |
 | `correct_listing_clocks` | moves EPGShare listings that stand a fixed number of hours off | [sources at the wrong time](SOURCE_CLOCKS.md) |
+| `close_repeated_days` | takes out an evening that a listing prints twice and moves the rest back a day | [sources at the wrong time](SOURCE_CLOCKS.md) |
 | `drop_borrowed_listings` | takes the programmes off EPGShare listings that show another channel's | [whose programmes a guide shows](PROVIDER_GUIDE_OWNERS.md) |
 | `apply_guide_repairs` | gives a channel its own guide where the present one is empty or another's | `scripts/guide_repair.py` |
 | `lengthen_short_guides` | fills a guide that ends soon up to 36 hours, and moves a provider's guide that stands hours off | `scripts/guide_lengthening.py` |
