@@ -813,10 +813,12 @@ class NameReader:
         text = " ".join(text.split()).lstrip(" ·:;,-–—•)]}/").rstrip(" ·:;,-–—•/")
         if found := re.search(r"\(([^()]*(?:\([^()]*\)[^()]*)*)\)?$", text):
             before = text[:found.start()].rstrip()
-            repeat, _, inner = found.group(1).rstrip(" )").partition("(")     # "LA vs. NY (LA vs. NY (ESP))"
+            repeat = re.sub(r"\([^()]*\)?", " ", found.group(1))     # "Queens (NY) vs Bay - Men's (Queens (NY) vs Bay)"
             if before and _words(repeat) and (
                     set(_words(repeat)) <= set(_words(before)) or _VERSUS.search(repeat) and _VERSUS.search(before)):
-                text = f"{before} ({inner})" if inner else before
+                news = [note for note in re.findall(r"\(([^()]+)", found.group(1))      # "LA vs. NY (LA vs. NY (ESP))"
+                        if not set(_words(note)) <= {*_words(before), *_US_STATES}]
+                text = " ".join([before, *(f"({note.strip()})" for note in news)])
         if found := re.match(r"([^:·]{2,30})[:·]\s*(?=\S)", text):
             topic = found.group(1).strip()
             said = _words(topic)
