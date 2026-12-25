@@ -134,32 +134,50 @@ def _prepare_catalog(server_id, kind, source, config=None):
         normalized[position] = apply_reviewed_correction(server_id, kind, base)
         normalized[position]["contentId"] = f"{server_id}:{kind}:{base['id']}"
     return {"normalized": normalized, "raw_rows": raw_rows, "details": details,
-            "corrections": corrections}
+            "corrections": corrections, "blockedPictureHost": host or ""}
 
 
-def _known_id(item: Mapping[str, Any], title: str) -> str:
-    """One short note per title: these files hold every title of a server."""
-    return f"{item['tmdbId']}:{hashlib.sha256(title.encode('utf-8')).hexdigest()[:12]}"
+def _title_mark(title: str) -> str:
+    return hashlib.sha256(title.encode("utf-8")).hexdigest()[:12]
 
 
-def _restore_known_ids(prepared: Mapping[str, Any], items: Mapping[str, Any]) -> int:
-    """Give a title back the TMDB ID its provider used to send with it.
+def _known_note(tmdb_id: str | None, title: str, picture: str | None) -> str:
+    """The ID and picture a provider sent with a title, in one short note: these files hold every title of a server."""
+    path = poster_identity({"artwork": {"posterUrl": picture}})
+    return f"{tmdb_id or ''}:{_title_mark(title)}:{path or picture or ''}"
+
+
+def _known(saved: Mapping[str, Any], title: str, blocked_host: str = "") -> tuple[str | None, str | None]:
+    """The ID and picture noted for a record, as long as it still has the same title: a provider reuses record numbers."""
+    tmdb_id, mark, picture = (str(saved.get("knownId") or "").split(":", 2) + ["", ""])[:3]
+    if mark != _title_mark(title):
+        return None, None
+    return (tmdb_id if re.fullmatch(r"[1-9][0-9]{0,11}", tmdb_id) else None,
+            vod.normalize_artwork_url(picture, tmdb_size="w500", blocked_hostname=blocked_host))
+
+
+def _restore_dropped(prepared: Mapping[str, Any], items: Mapping[str, Any]) -> tuple[int, int]:
+    """Give a title back the TMDB ID and the picture its provider used to send with it.
 
     A provider can drop every ID and picture from its list overnight. An ID
-    that was accepted before is offered again as the provider's own, for the
-    same record with the same title only: a provider reuses record numbers.
-    Titles found by search are not kept here, so those can still improve.
+    that was accepted before is offered again as the provider's own. The
+    picture goes with it, because the details of a title are stored under both:
+    with the ID alone, 29,000 movies lost theirs on 24 December.
+    An ID found by search is not kept here, so those titles can still improve.
     """
-    restored = 0
+    ids = pictures = 0
     for item in prepared["normalized"]:
-        if item["tmdbId"] is not None or prepared["corrections"].get(item["id"]) is not None:
+        if prepared["corrections"].get(item["id"]) is not None:
             continue
-        note = items.get(item["contentId"], {}).get("knownId")
-        tmdb_id = str(note).split(":")[0]
-        if re.fullmatch(r"[1-9][0-9]{0,11}", tmdb_id) and note == _known_id({"tmdbId": tmdb_id}, item["title"]):
+        tmdb_id, picture = _known(items.get(item["contentId"], {}), item["title"], prepared["blockedPictureHost"])
+        if item["tmdbId"] is None and tmdb_id:
             item["tmdbId"] = tmdb_id
-            restored += 1
-    return restored
+            ids += 1
+        # The picture of one film must not vouch for another.
+        if item["artwork"]["posterUrl"] is None and picture and (not tmdb_id or item["tmdbId"] == tmdb_id):
+            item["artwork"]["posterUrl"] = picture
+            pictures += 1
+    return ids, pictures
 
 
 def _matching_item(item, row, kind, evidence):
@@ -421,7 +439,7 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
     movie = kind == "movie"
     if prepared is None:
         prepared = _prepare_catalog(server_id, kind, source, config)
-        _restore_known_ids(prepared, state["items"])
+        _restore_dropped(prepared, state["items"])
     normalized, raw_rows, details = (prepared[key] for key in ("normalized", "raw_rows", "details"))
     baseline = not bool(state.get("initialized"))
     result = []
@@ -445,6 +463,7 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
         row = raw_rows.get(provider_id, {})
         sources = vod._nested_sources(row, details.get(provider_id, {}))
         item = dict(base)
+        provider_picture = base["artwork"]["posterUrl"]  # The details below take its place.
         item["contentId"] = content_id
         item["providerStreamId" if movie else "providerSeriesId"] = provider_id
         item["firstSeenAt"] = old.get("firstSeenAt") or now
@@ -505,8 +524,15 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
         for name in ("posterUrl", "backdropUrl"):
             item["artwork"][name] = metadata.get(name) or item["artwork"][name]
         next_state = {"firstSeenAt": item["firstSeenAt"], "addedAt": item["addedAt"]}
-        if item["metadataMatch"] == "matched_id" and not correction:
-            next_state["knownId"] = _known_id(item, base["title"])
+        if not correction and not rejected_identity:
+            # An ID that was not looked up this time was not refused either: an earlier yes still counts.
+            accepted = item["metadataMatch"] == "matched_id" or (
+                item["metadataMatch"] == "unavailable" and base["tmdbId"] == _known(old, base["title"])[0])
+            # Of a title with details the picture is only worth keeping when it helps to find them.
+            picture = provider_picture if not verified_external or poster_identity(
+                {"artwork": {"posterUrl": provider_picture}}) else None
+            if picture or accepted and base["tmdbId"]:
+                next_state["knownId"] = _known_note(base["tmdbId"] if accepted else None, base["title"], picture)
         # Languages are settled after the loop, once the provider's own
         # title-code and category conventions have been learned in one pass.
         language_verified = verified_external or bool(
@@ -1241,9 +1267,10 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
             known = load_state(cache / f"{server_id}_inventory.json")["items"]
             for kind in ("movie", "series"):
                 prepared = _prepare_catalog(server_id, kind, source, config)
-                restored = _restore_known_ids(prepared, known)
-                if restored:
-                    print(f"{server_id} {kind}: the provider dropped {restored:,} TMDB IDs; using the known ones.")
+                ids, pictures = _restore_dropped(prepared, known)
+                if ids or pictures:
+                    print(f"{server_id} {kind}: the provider dropped {ids:,} TMDB IDs and {pictures:,} pictures; "
+                          "using the known ones.")
                 prepared_groups[(server_id, kind)] = prepared
             del known
         groups = [{"serverId": server_id, "kind": kind, "prepared": prepared_groups[(server_id, kind)]}
