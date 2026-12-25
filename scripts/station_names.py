@@ -14,10 +14,18 @@ and has no guide without one. Providers often leave the city out ("7 MATE HD").
 Sydney and Melbourne share one time zone and, on 25 December 2026, the same
 programmes at the same times on every channel but 9Life and 9Rush. A name
 without a city therefore means Sydney's guide, except for those two.
+
+Elsewhere the source lists a network once, although viewers get it as one
+station per region ("WDR Köln", "Las Estrellas Acapulco"). The stations show the
+network's programmes all day except for the local news. Compared on 25 December
+2026: two regions of BBC One agree 99 % of the time and ITV1 with Ulster's UTV
+96 %, Globo in Rio and São Paulo 89 %; Azteca Uno and Las Estrellas have a feed
+for Baja California that is the national one two hours later, to the minute.
 """
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from itertools import product
 
 # Network -> the source's name, joined and without "DT" -> places, as written.
 _CANADA: Mapping[str, Mapping[str, str]] = {
@@ -98,6 +106,77 @@ _AUSTRALIA_CHANNELS: Mapping[str, str] = {
     "skythoroughbredcentral": "thoroughbred central|sky racing thoroughbred central",
     "tvsn": "tvsn shopping",
 }
+# Country, networks (the source's name -> as viewers write it), their regions.
+# Stations with programmes of their own are left out, and places whose clock
+# differs from the network's, unless the source has the feed they get.
+_MEXICO = (
+    "acapulco|aguascalientes|altamira|campeche|cdmx|celaya|chilpancingo|chimalhuacan|ciudad de mexico|"
+    "ciudad victoria|coatzacoalcos|colima|cordoba|cuernavaca|durango|ecatepec|guadalajara|irapuato|ixtapaluca|"
+    "leon|manzanillo|matamoros|melchor ocampo|merida|metro|mexico|monclova|monterrey|morelia|nuevo laredo|oaxaca|"
+    "orizaba|pachuca|piedras negras|poza rica|puebla|puerto vallarta|queretaro|reynosa|saltillo|san juan del rio|"
+    "san luis potosi|tampico|tapachula|tehuacan|tlaxcala|toluca|torreon|tulancingo|tuxtla gutierrez|uruapan|"
+    "veracruz|victoria|villahermosa|xalapa|zacatecas|zapopan"
+)
+_REGIONS: Sequence[tuple[str, Mapping[str, str], str]] = (
+    ("uk", {"itv1": "itv|itv 1"},
+     "anglia|border|border scotland|carlton|central|central west|channel|channel islands|cymru wales|granada|"
+     "london|meridian|meridian south|tyne tees|wales|west|west country|yorkshire|yorkshire west"),
+    ("uk", {"channel4": "channel 4"},
+     "london|midlands|midlands and west|north|northern ireland|scotland|south|south and east|wales"),
+    ("de", {"wdr": "wdr|wdr fernsehen"},
+     "aachen|bielefeld|bonn|dortmund|duisburg|dusseldorf|essen|koln|munster|siegen|wuppertal"),
+    ("de", {"ndr": "ndr|ndr fernsehen|ndr fs"},
+     "hamburg|mecklenburg vorpommern|niedersachsen|schleswig holstein|hh|mv|nds|sh"),
+    ("de", {"mdr": "mdr|mdr fernsehen"}, "sachsen|sachsen anhalt|thuringen"),
+    ("de", {"rbb": "rbb|rbb fernsehen", "br": "br|br fernsehen"}, "berlin|brandenburg|nord|sud"),
+    ("de", {"rtl": "rtl", "sat1": "sat 1"},
+     "bayern|bremen and niedersachsen|hamburg and schleswig holstein|hessen|niedersachsen and bremen|nord|"
+     "nordrhein westfalen|nrw|rhein neckar|rheinland pfalz|rheinland pfalz and hessen|west"),
+    ("fr", {"france3": "france 3"},
+     "alpes|alsace|aquitaine|auvergne|bourgogne|bretagne|centre|champagne ardenne|cote d azur|franche comte|"
+     "grand est|hauts de france|ile de france|languedoc roussillon|limousin|lorraine|midi pyrenees|"
+     "nord pas de calais|normandie|nouvelle aquitaine|occitanie|paris|paris ile de france|pays de la loire|"
+     "picardie|poitou charentes|provence alpes|rhone alpes"),
+    ("it", {"rai3": "rai 3"},
+     "abruzzo|basilicata|calabria|campania|emilia romagna|friuli venezia giulia|lazio|liguria|lombardia|marche|"
+     "molise|piemonte|puglia|sardegna|sicilia|toscana|umbria|valle d aosta|veneto"),
+    ("no", {"nrk1norway": "nrk1"},
+     "buskerud|finnmark|hordaland|innlandet|midtnytt|more og romsdal|nordland|nordnytt|rogaland|sogn og fjordane|"
+     "sorlandet|telemark|troms|troms og finnmark|trondelag|vestfold|vestfold og telemark|vestland|vestlandsrevyen|"
+     "ostfold|ostlandet|ostlandssendingen"),
+    ("se", {"svt1": "svt 1"},
+     "blekinge|dalarna|gavleborg|halland|helsingborg|jamtland|jonkoping|norrbotten|orebro|ost|skane|smaland|"
+     "sodertalje|sormland|stockholm|uppsala|varmland|vast|vasterbotten|vasternorrland|vastmanland"),
+    ("br", {"saopaulospglobo": "globo|globo tv|tv globo|rede globo"},
+     "sp|sao paulo|eptv|eptv campinas|eptv ribeirao preto|eptv sao carlos|campinas|tem bauru|tem sorocaba|"
+     "tribuna santos|vanguarda"),
+    ("br", {"globo": "globo|globo tv|tv globo|rede globo"},
+     "bahia|belo horizonte|brasilia|cabugi|curitiba|df|florianopolis|fortaleza|inter tv|inter tv cabugi|minas|"
+     "minas gerais|natal|nordeste|nsc|nsc tv|nsc florianopolis|porto alegre|rbs|rbs tv|rbs tv pelotas|"
+     "rbs porto alegre|rbs tv porto alegre|recife|rio|rio de janeiro|rj|rpc|rpc tv|rpc curitiba|salvador|"
+     "verdes mares|verdes mares fortaleza"),
+    # Record's and Band's other stations have hours of programmes of their own.
+    ("br", {"saopaulosprecord": "record|record tv|rede record", "saopaulospband": "band|band tv"}, "sp|sao paulo"),
+    ("mx", {"canalaztecauno": "azteca uno|azteca 1|tv azteca uno",
+            "azteca7xhlatnuevolaredomx": "azteca 7|azteca siete|tv azteca 7",
+            "canal2demexicocanallasestrellasxew": "las estrellas|canal de las estrellas"}, _MEXICO),
+    ("mx", {"canalaztecauno2horas": "azteca uno|azteca 1|tv azteca uno",
+            "canaldelasestrellas2horasmexicoxew": "las estrellas|canal de las estrellas"},
+     "ensenada|mexicali|tecate|tijuana|2 horas|2hr"),
+    ("mx", {"canaltvunam": "tv unam"}, _MEXICO + "|nogales"),  # one live programme for the whole country
+)
+_CHANNELS: Mapping[str, Mapping[str, str]] = {
+    "uk": {
+        "itv1": "itv", "stvcentral": "stv central west|stv west|stv glasgow|stv edinburgh",
+        "stvnorth": "stv aberdeen|stv dundee|stv grampian",
+        # The programmes made in Cambridge and Oxford ended in 2022.
+        "bbconeeasthd": "bbc one cambridge", "bbconesth": "bbc one oxford",
+        "bbconeyandl": "bbc one yk li|bbc one yorkshire and lincolnshire|bbc one yorks and lincs|bbc one hull",
+    },
+    "de": {"swrsr": "sr|sr fernsehen|swr saarland"},  # Saarland's edition, not that of Stuttgart or Mainz
+    "mx": {"azteca7xhlatnuevolaredomx": "azteca 7|azteca siete|tv azteca 7"},
+    "pl": {"tvp3gorzowwielkopolski": "tvp 3 gorzow|tvp 3 gorzow wlkp"},
+}
 # The source's own name for these is another channel's name: "ICI.Tele.ca2" is
 # Montréal's ICI Télévision, and "CNN.International.ae" carries France 24.
 _MISLEADING: Mapping[str, frozenset[str]] = {
@@ -119,10 +198,26 @@ def _names_by_id() -> dict[str, dict[str, tuple[tuple[str, ...], ...]]]:
             without = [""] if city == "sydney" and listed not in _CITY_DECIDES else []
             found["au"].setdefault(listed + city, []).extend(
                 f"{name} {place}" for name in names.split("|") for place in (*places.split("|"), *without))
+    for market, stations in _CHANNELS.items():
+        for listed, names in stations.items():
+            found.setdefault(market, {}).setdefault(listed, []).extend(names.split("|"))
+    for market, networks, regions in _REGIONS:
+        for listed, names in networks.items():
+            stations = found.setdefault(market, {})
+            for name, region in product(names.split("|"), regions.split("|")):
+                for place in dict.fromkeys((region, region.replace(" and ", " und "))):
+                    stations.setdefault(listed, []).append(f"{name} {place}")
+                    stations.setdefault(listed + "plus1", []).extend(
+                        (f"{name} {place} plus 1", f"{name} plus 1 {place}"))
     return {
-        market: {listed: tuple(tuple(name.split()) for name in names) for listed, names in stations.items()}
+        market: {listed: tuple(_as_read(name) for name in names) for listed, names in stations.items()}
         for market, stations in found.items()
     }
+
+
+def _as_read(name: str) -> tuple[str, ...]:
+    """The words that `provider_list_profile` makes of a name: east is the rule."""
+    return tuple("pacific" if word == "west" else word for word in name.split() if word != "east")
 
 
 _NAMES = _names_by_id()
