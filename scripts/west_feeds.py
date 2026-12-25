@@ -117,7 +117,8 @@ def find(rows: Mapping[Any, ListedChannel], listed: Collection[str]) -> dict[Any
         found = [*profile.candidates(east), *sorted(profile.catalog.same_name(guide_id)),
                  *sorted(guides[east.words], key=lambda item: (-guides[east.words][item], item))[:1]]
         easts = [epg_id for epg_id in dict.fromkeys(found)
-                 if provider_list_profile.guide_market(epg_id) == _MARKET and not _is_west(epg_id)]
+                 if provider_list_profile.guide_market(epg_id) == _MARKET and not _is_west(epg_id)
+                 and not provider_list_profile.parse_streaming_id(epg_id)]  # one feed for all of America
         own = [epg_id for epg_id in profile.candidates(reading) if _is_west(epg_id)]
         for east_id in easts:
             own += _own_listings(profile.catalog, east_id)
