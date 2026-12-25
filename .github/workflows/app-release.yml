@@ -10,6 +10,8 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+  push:
+    branches: [claude/project-thread-6bwmxf]
 
 # One run at a time. Each takes the newest website, so only the last one has to wait.
 concurrency:
@@ -23,7 +25,7 @@ jobs:
   release:
     name: Copy the newest website into the release
     if: >-
-      github.ref == 'refs/heads/main' &&
+      (github.ref == 'refs/heads/main' || github.event_name == 'push') &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 45
