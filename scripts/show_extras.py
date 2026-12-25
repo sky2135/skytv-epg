@@ -6,7 +6,8 @@ the title lists are large. But a service knows each language and each upload as
 a show of its own. These files add what the lists know about all of them:
 
 * the one picture of each episode for every language (scripts/shared_pictures.py);
-* the seasons that only another upload has (scripts/split_seasons.py).
+* the seasons that only another upload has (scripts/split_seasons.py);
+* the names of episodes that it lists only by number (scripts/episode_names.py).
 
 ``skytvplayer/show-extras/`` holds 256 files. A show is in ``shows_NNN.json.gz``,
 where NNN is its TMDB ID modulo 256 in three digits, so an app finds it without
@@ -32,6 +33,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_skytvplayer_catalog as catalog
 import build_vod_catalogs as vod
 from category_language import CategoryLanguageResolver, _fold, _language_word
+import episode_names
+from season_numbering import Season, read_seasons
 from shared_pictures import EPISODE_PICTURE, SHOW_PICTURE_USES, Episode
 from split_seasons import seasons_elsewhere
 
@@ -99,9 +102,11 @@ def _folder_language(resolver: CategoryLanguageResolver, name: str) -> tuple[str
     return () if codes == ("en",) else codes
 
 
-def collect(app_dir: Path) -> dict[str, dict[str, dict]]:
+def collect(app_dir: Path, names: Mapping[str, episode_names.ListedShow]) -> dict[str, dict[str, dict]]:
     """The extras of each show in the published lists, by TMDB ID, and the pictures its entries have there."""
     pictures: dict[str, dict[str, Pictures]] = {}
+    numbered: dict[str, dict[str, dict[int, Season]]] = {}
+    unlisted: set[str] = set()
     seasons: dict[str, dict[str, dict[int, str]]] = {}
     folders = CategoryLanguageResolver()
     for server in _index(app_dir)["servers"]:
@@ -110,14 +115,19 @@ def collect(app_dir: Path) -> dict[str, dict[str, dict]]:
             for item in catalog.read_artifact(app_dir, shard)["items"]:
                 if not item.get("tmdbId"):
                     continue
+                show = str(item["tmdbId"])
+                pictures.setdefault(show, {})
                 episodes = item["episodes"] or [episode for reference in item.get("episodeFiles") or []
                                                 for episode in catalog.read_artifact(app_dir, reference)["items"]]
-                if episodes:
-                    show = str(item["tmdbId"])
-                    pictures.setdefault(show, {})[item["contentId"]] = entry_pictures(episodes)
-                    # A folder can know more about the sound than the language that the title is listed under.
-                    language = (*sorted(item["languages"]), "in", *_folder_language(folders, item["category"]["name"] or ""))
-                    uploads.setdefault((show, language), {})[item["contentId"]] = episodes
+                if not episodes:
+                    unlisted.add(show)
+                    continue
+                pictures[show][item["contentId"]] = entry_pictures(episodes)
+                if show in names:
+                    numbered.setdefault(show, {})[item["contentId"]] = read_seasons(episodes)
+                # A folder can know more about the sound than the language that the title is listed under.
+                language = (*sorted(item["languages"]), "in", *_folder_language(folders, item["category"]["name"] or ""))
+                uploads.setdefault((show, language), {})[item["contentId"]] = episodes
         for (show, _language), entries in uploads.items():
             if len(entries) > 1:
                 seasons.setdefault(show, {}).update(seasons_elsewhere(entries))
@@ -127,6 +137,8 @@ def collect(app_dir: Path) -> dict[str, dict[str, dict]]:
         if seasons.get(show):
             extras["seasons"] = {content_id: {str(number): owner for number, owner in found.items()}
                                  for content_id, found in seasons[show].items()}
+        if show in names:
+            extras.update(episode_names.name_parts(names[show], numbered.get(show, {}), show in unlisted))
         result[show] = {"extras": extras, "entries": entries}
     return result
 
@@ -135,12 +147,13 @@ def _index(app_dir: Path) -> dict:
     return vod._read_bounded_json(app_dir / "index.json", vod.MAX_INDEX_BYTES, "App index")
 
 
-def publish(app_dir: Path) -> dict[str, int]:
+def publish(app_dir: Path, names: Mapping[str, episode_names.ListedShow] | None = None) -> dict[str, int]:
     directory = app_dir / DIRECTORY
     shutil.rmtree(directory, ignore_errors=True)
     files: list[dict[str, dict]] = [{} for _ in range(FILE_COUNT)]
-    counts = dict.fromkeys(("shows", "pictures", "entries", "entriesThatDiffer", "entriesWithMoreSeasons", "bytes"), 0)
-    for tmdb_id, show in collect(app_dir).items():
+    counts = dict.fromkeys(("shows", "pictures", "entries", "entriesThatDiffer", "entriesWithMoreSeasons",
+                            "names", "bytes"), 0)
+    for tmdb_id, show in collect(app_dir, names or {}).items():
         extras, entries = show["extras"], show["entries"]
         if not extras:
             continue
@@ -153,6 +166,7 @@ def publish(app_dir: Path) -> dict[str, int]:
         counts["entries"] += len(entries)
         counts["entriesThatDiffer"] += len(extras.get("otherwise", {}))
         counts["entriesWithMoreSeasons"] += len(extras.get("seasons", {}))
+        counts["names"] += sum(map(len, extras.get("names", {}).values()))
     try:
         directory.mkdir()
         references = []
@@ -166,7 +180,8 @@ def publish(app_dir: Path) -> dict[str, int]:
             counts["bytes"] += len(data)
         catalog.atomic_json(directory / "index.json", {
             "schemaVersion": SCHEMA_VERSION, "generatedAt": _index(app_dir)["generatedAt"], "fileCount": FILE_COUNT,
-            "showCount": counts["shows"], "pictureCount": counts["pictures"], "files": references})
+            "showCount": counts["shows"], "pictureCount": counts["pictures"], "nameCount": counts["names"],
+            "files": references})
         validate(app_dir)
     except BaseException:
         shutil.rmtree(directory, ignore_errors=True)
@@ -184,7 +199,7 @@ def validate(app_dir: Path) -> None:
             or [reference["file"] for reference in index["files"]] != names
             or {path.name for path in directory.iterdir()} != {"index.json", *names}):
         raise ExtrasError("The list of files is not complete.")
-    shows = pictures = 0
+    shows = pictures = names = 0
     for number, reference in enumerate(index["files"]):
         data = (directory / reference["file"]).read_bytes()
         if len(data) != reference["compressedBytes"] or hashlib.sha256(data).hexdigest() != reference["sha256"]:
@@ -196,7 +211,7 @@ def validate(app_dir: Path) -> None:
             raise ExtrasError("A file holds other shows than its name says.")
         shows += len(content["shows"])
         for show in content["shows"].values():
-            if not show or not show.keys() <= {"pictures", "otherwise", "seasons"}:
+            if not show or not show.keys() <= {"pictures", "otherwise", "seasons", "names", "last", "running", "numbered"}:
                 raise ExtrasError("A show holds something the format does not know.")
             found = [name for season in show.get("pictures", {}).values() for name in season.values()]
             replaced = [name for entry in show.get("otherwise", {}).values()
@@ -207,7 +222,9 @@ def validate(app_dir: Path) -> None:
                    for content_id, seasons in show.get("seasons", {}).items() for owner in seasons.values()):
                 raise ExtrasError("A season is named from another server, or from the entry itself.")
             pictures += len(found)
-    if (shows, pictures) != (index["showCount"], index["pictureCount"]):
+            names += episode_names.check_parts(show)
+    # A list of files made before the names counts none.
+    if (shows, pictures, names) != (index["showCount"], index["pictureCount"], index.get("nameCount", 0)):
         raise ExtrasError("The files hold other numbers than their index says.")
 
 
@@ -215,10 +232,11 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=("publish", "validate"))
     parser.add_argument("--app-dir", type=Path, default=Path("public/skytvplayer"))
+    parser.add_argument("--episode-names", type=Path, default=episode_names.DEFAULT_CACHE)
     args = parser.parse_args(argv)
     try:
         if args.command == "publish":
-            print("Show extras: " + json.dumps(publish(args.app_dir)))
+            print("Show extras: " + json.dumps(publish(args.app_dir, episode_names.load(args.episode_names))))
         else:
             validate(args.app_dir)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, vod.CatalogBuildError) as error:

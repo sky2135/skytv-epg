@@ -12,6 +12,7 @@ for source in (ROOT / "scripts", ROOT / "tests"):
         sys.path.insert(0, str(source))
 
 import build_skytvplayer_catalog as catalog
+from episode_names import DEFAULT_CACHE, ListedSeason, ListedShow, save
 import show_extras as extras
 from shared_pictures import EPISODE_PICTURE, SharedPictures
 
@@ -34,7 +35,7 @@ class ShowExtrasTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.app = Path(temporary.name) / "skytvplayer"
 
-    def site(self, *shows):
+    def site(self, *shows, names=None):
         self.app.mkdir(parents=True, exist_ok=True)
         servers = []
         for server_id in sorted({item["contentId"].split(":")[0] for item in shows}):
@@ -45,7 +46,7 @@ class ShowExtrasTests(unittest.TestCase):
             servers.append({"serverId": server_id, "series": catalog.write_dataset(
                 self.app, server_id, "series", items, "2026-12-25T10:00:00Z")})
         catalog.atomic_json(self.app / "index.json", {"generatedAt": "2026-12-25T10:00:00Z", "servers": servers})
-        return extras.publish(self.app)
+        return extras.publish(self.app, names)
 
     def file(self, number):
         return json.loads(gzip.decompress((self.app / extras.DIRECTORY / f"shows_{number}.json.gz").read_bytes()))
@@ -111,6 +112,21 @@ class ShowExtrasTests(unittest.TestCase):
         found = self.file(222)["shows"][LOKI]
         self.assertEqual([["a.jpg", "b.jpg", "c.jpg"]] * 2 + [["b.jpg", "c.jpg"]], [
             [extras.picture_name(found, item["contentId"], 2, at) for at in range(1, len(item["episodes"]) + 1)] for item in shows])
+
+    def test_the_names_of_episodes_that_a_service_only_numbers(self):
+        known = {LOKI: ListedShow("2026-12-25", False, {2: ListedSeason(3, {1: "Ouroboros", 2: "Breaking Brad", 3: "1893"})}),
+                 "7": ListedShow("2026-12-25", False, {1: ListedSeason(1, {1: "Pilot"})})}
+        without_episodes = {**show("server_2:series:8", [], tmdb_id="7"), "episodes": []}
+        counts = self.site(show("server_1:series:1", ["one.jpg", None, None]), without_episodes, names=known)
+        self.assertEqual({"pictures": {"2": {"1": "one.jpg"}}, "last": {"2": 3},
+                          "names": {"2": {"1": "Ouroboros", "2": "Breaking Brad", "3": "1893"}}}, self.file(222)["shows"][LOKI])
+        self.assertEqual({"7": {"names": {"1": {"1": "Pilot"}}, "last": {"1": 1}}},
+                         json.loads(gzip.decompress((self.app / extras.DIRECTORY / "shows_007.json.gz").read_bytes()))["shows"])
+        self.assertEqual((2, 1, 4), (counts["shows"], counts["pictures"], counts["names"]))
+        cache = self.app.parent / DEFAULT_CACHE.name
+        save(cache, {"7": known["7"]})
+        self.assertEqual(0, extras.main(["publish", "--app-dir", str(self.app), "--episode-names", str(cache)]))
+        self.assertEqual(1, json.loads((self.app / extras.DIRECTORY / "index.json").read_text())["nameCount"])
 
     def test_a_publish_without_the_feed_is_valid_and_a_damaged_one_is_not(self):
         self.site(show("server_1:series:1", ["one.jpg"]))
