@@ -1716,6 +1716,7 @@ def apply_provider_event_title_overrides(
         overlaid.append(current_row)
     return overlaid, {
         "inventoryRows": len(inventory),
+        "inventoryServers": sorted({server_id for server_id, _ in inventory}),
         "appliedRows": sum(applied_by_family.values()),
         "families": dict(sorted(applied_by_family.items())),
         "runtimeSyntheticRows": sum(runtime_synthetic_by_family.values()),
@@ -6146,6 +6147,7 @@ def write_metadata_json(
     generated_at: int,
     mapping_sha256: str,
     icon_overrides: IconOverrides,
+    names_read_at: int | None = None,
 ) -> dict[str, Any]:
     # Public metadata follows the same approval boundary as schedule output.
     # `enabled` alone is not approval: REVIEW/ignored rows and Server 1 native
@@ -6164,6 +6166,10 @@ def write_metadata_json(
         output.write(',"serverId":' + json_compact(rows[0].server_id))
         output.write(',"serverLabel":' + json_compact(rows[0].server_label))
         output.write(',"generatedAt":' + str(int(generated_at)))
+        if names_read_at is not None:
+            # The names below are the provider's names of this moment. SKytv reads
+            # an event from a channel's name when it has a newer one.
+            output.write(',"namesReadAt":' + str(int(names_read_at)))
         output.write(',"mappingSha256":' + json_compact(mapping_sha256))
         output.write(
             ',"filterSemantics":'
@@ -6914,6 +6920,7 @@ def build_server(
     source_provenance: Mapping[str, Any],
     minimum_coverage: float,
     provider_links: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
+    names_read_at: int | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     server_rows = [row for row in rows if row.server_id == server_id]
     if not server_rows:
@@ -6983,6 +6990,7 @@ def build_server(
         generated_at=generated_at,
         mapping_sha256=mapping_sha,
         icon_overrides=icon_overrides,
+        names_read_at=names_read_at,
     )
     validate_gzip(metadata_path)
     live_sports_result = write_live_sports_feed(
@@ -7929,6 +7937,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     provider_event_title_overlays: dict[str, Any] = {
         "inventoryRows": 0,
+        "inventoryServers": [],
         "appliedRows": 0,
         "families": {},
         "runtimeSyntheticRows": 0,
@@ -7975,6 +7984,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             rows,
             event_name_history.read_history(args.event_name_history, now=generated_at),
             now=generated_at,
+            read_servers=provider_event_title_overlays["inventoryServers"],
         )
         try:
             rows, provider_links, playlist_link_summary = provider_guide_links.apply_provider_playlist_aliases(
@@ -8392,6 +8402,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 source_provenance=source_provenance,
                 minimum_coverage=args.minimum_coverage,
                 provider_links=provider_links,
+                names_read_at=(
+                    generated_at if server_id in provider_event_title_overlays["inventoryServers"] else None
+                ),
             )
             tivimate_builds.append(
                 {

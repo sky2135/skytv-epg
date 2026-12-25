@@ -54,6 +54,7 @@ class RenamedChannelTests(unittest.TestCase):
             [sheet_row("1", "EPL 01 | Arsenal vs Everton (Sun 14:00 UK)", EPL, epg_id="Arsenal.epl")],
             [("1", "03. EPL 01 | Brentford vs Newcastle United (Sat 12:30 UK)", EPL)], withheld={"1"},
         )
+        self.assertEqual(stats["inventoryServers"], ["server_2"])
         row = rows["1"]
         self.assertTrue(row.runtime_eligible)
         self.assertEqual(row.channel_name, "03. EPL 01 | Brentford vs Newcastle United (Sat 12:30 UK)")
@@ -137,6 +138,9 @@ class NameHistoryTests(unittest.TestCase):
         return list(build([sheet_row("1", "EPL 01 | Old vs Older (Sun 14:00 UK)", EPL)],
                           [("1", name, EPL)], withheld={"1"})[0].values())
 
+    def date_names(self, rows, previous, *, now, read_servers=("server_2",)):
+        return history.date_names(rows, previous, now=now, read_servers=read_servers)
+
     def published(self, payload):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / history.FILE_NAME
@@ -147,21 +151,21 @@ class NameHistoryTests(unittest.TestCase):
         return runner.synthetic_programme_title(row, reference_epoch=at)
 
     def test_a_first_build_knows_no_age_and_gives_no_time(self):
-        dated, payload = history.date_names(self.rows(), None, now=NOW)
+        dated, payload = self.date_names(self.rows(), None, now=NOW)
         self.assertEqual((dated[0].name_seen_epoch, dated[0].name_absent_epoch), (NOW, None))
         self.assertEqual(self.title(dated[0], NOW), "Ipswich Town vs Brentford (Sat 15:00 UK, date not given)")
         # The names of the channels stay out of the file.
         self.assertNotIn(b"Brentford", history.history_bytes(payload))
 
     def test_a_new_name_gets_its_day_and_keeps_it(self):
-        _, monday = history.date_names(self.rows("EPL 01 | Old vs Older (Sun 14:00 UK)"), None, now=NOW - 4 * DAY)
-        rows, friday = history.date_names(self.rows(), self.published(monday), now=NOW)
+        _, monday = self.date_names(self.rows("EPL 01 | Old vs Older (Sun 14:00 UK)"), None, now=NOW - 4 * DAY)
+        rows, friday = self.date_names(self.rows(), self.published(monday), now=NOW)
         self.assertEqual(self.title(rows[0], NOW),
                          "Next game: Ipswich Town vs Brentford on Dec 26, 2026 10:00 AM EST")
         event = runner.decode_synthetic_event_title(rows[0], reference_epoch=NOW)
         self.assertEqual((event.start_epoch, event.timing_status), (self.KICK_OFF, "scheduled"))
         # A week later the same name still means the game that has been played.
-        later, _ = history.date_names(self.rows(), self.published(friday), now=NOW + 6 * DAY)
+        later, _ = self.date_names(self.rows(), self.published(friday), now=NOW + 6 * DAY)
         event = runner.decode_synthetic_event_title(later[0], reference_epoch=NOW + 6 * DAY)
         self.assertEqual(event.start_epoch, self.KICK_OFF)
         self.assertEqual(self.title(later[0], NOW + 6 * DAY), "No upcoming event announced")
@@ -169,19 +173,38 @@ class NameHistoryTests(unittest.TestCase):
     def test_a_name_that_stays_for_more_than_a_week_is_over(self):
         for name in (self.NAME, "NCAAB 10 Utah at California 10PM"):
             with self.subTest(name=name):
-                _, payload = history.date_names(self.rows(name), None, now=NOW)
-                sixth, payload = history.date_names(self.rows(name), self.published(payload), now=NOW + 6 * DAY)
+                _, payload = self.date_names(self.rows(name), None, now=NOW)
+                sixth, payload = self.date_names(self.rows(name), self.published(payload), now=NOW + 6 * DAY)
                 self.assertIn("date not given", self.title(sixth[0], NOW + 6 * DAY))
-                ninth, _ = history.date_names(self.rows(name), self.published(payload), now=NOW + 9 * DAY)
+                ninth, _ = self.date_names(self.rows(name), self.published(payload), now=NOW + 9 * DAY)
                 self.assertEqual(self.title(ninth[0], NOW + 9 * DAY), "No upcoming event announced")
+
+    def test_a_provider_that_does_not_answer_teaches_nothing(self):
+        """The build then has the Sheet's names only and leaves renamed channels out.
+
+        The name below may have stood there all the time, so it is not new in the
+        next build that reads the list again.
+        """
+        _, first = self.date_names(self.rows(), None, now=NOW - 3 * DAY)
+        silent, second = self.date_names(
+            self.rows("NFL | 14 - 4:25pm 49ers at Chiefs"), self.published(first), now=NOW - DAY, read_servers=())
+        self.assertEqual((silent[0].name_seen_epoch, silent[0].name_absent_epoch), (None, None))
+        self.assertEqual(second, first)
+        rows, _ = self.date_names(self.rows(), self.published(second), now=NOW)
+        self.assertEqual((rows[0].name_seen_epoch, rows[0].name_absent_epoch), (NOW - 3 * DAY, None))
+        _, never_read = self.date_names(self.rows(), None, now=NOW - DAY, read_servers=())
+        rows, _ = self.date_names(self.rows(), self.published(never_read), now=NOW)
+        self.assertEqual((rows[0].name_seen_epoch, rows[0].name_absent_epoch), (NOW, None))
 
     def test_unreadable_history_counts_as_none(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "event_names.json"
             self.assertIsNone(history.read_history(path, now=NOW))
-            for text in ("", "[]", "{}", '{"schemaVersion":1,"listReadAt":%d,"names":{}}' % (NOW + 5),
-                         '{"schemaVersion":1,"listReadAt":5,"names":{"server_2":{"1":["x"]}}}',
-                         '{"schemaVersion":1,"listReadAt":5,"names":{"server_2":{"1":["x",5,9]}}}'):
+            for text in ("", "[]", "{}", '{"schemaVersion":2,"listReadAt":5,"names":{}}',
+                         '{"schemaVersion":2,"listReadAt":{"server_2":%d},"names":{"server_2":{}}}' % (NOW + 5),
+                         '{"schemaVersion":2,"listReadAt":{},"names":{"server_2":{}}}',
+                         '{"schemaVersion":2,"listReadAt":{"server_2":5},"names":{"server_2":{"1":["x"]}}}',
+                         '{"schemaVersion":2,"listReadAt":{"server_2":5},"names":{"server_2":{"1":["x",5,9]}}}'):
                 with self.subTest(text=text):
                     path.write_text(text)
                     self.assertIsNone(history.read_history(path, now=NOW))
