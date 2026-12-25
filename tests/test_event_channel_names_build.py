@@ -65,7 +65,7 @@ class RenamedChannelTests(unittest.TestCase):
         self.assertTrue(row.uses_local_synthetic)
         self.assertEqual(
             runner.synthetic_programme_title(row, reference_epoch=NOW),
-            "Brentford vs Newcastle United (Sat 12:30 UK)",
+            "Brentford vs Newcastle United (Sat 12:30 UK, date not given)",
         )
 
     def test_a_renamed_ordinary_channel_starts_as_a_placeholder_that_may_find_its_guide(self):
@@ -149,7 +149,7 @@ class NameHistoryTests(unittest.TestCase):
     def test_a_first_build_knows_no_age_and_gives_no_time(self):
         dated, payload = history.date_names(self.rows(), None, now=NOW)
         self.assertEqual((dated[0].name_seen_epoch, dated[0].name_absent_epoch), (NOW, None))
-        self.assertEqual(self.title(dated[0], NOW), "Ipswich Town vs Brentford (Sat 15:00 UK)")
+        self.assertEqual(self.title(dated[0], NOW), "Ipswich Town vs Brentford (Sat 15:00 UK, date not given)")
         # The names of the channels stay out of the file.
         self.assertNotIn(b"Brentford", history.history_bytes(payload))
 
@@ -166,6 +166,15 @@ class NameHistoryTests(unittest.TestCase):
         self.assertEqual(event.start_epoch, self.KICK_OFF)
         self.assertEqual(self.title(later[0], NOW + 6 * DAY), "No upcoming event announced")
 
+    def test_a_name_that_stays_for_more_than_a_week_is_over(self):
+        for name in (self.NAME, "NCAAB 10 Utah at California 10PM"):
+            with self.subTest(name=name):
+                _, payload = history.date_names(self.rows(name), None, now=NOW)
+                sixth, payload = history.date_names(self.rows(name), self.published(payload), now=NOW + 6 * DAY)
+                self.assertIn("date not given", self.title(sixth[0], NOW + 6 * DAY))
+                ninth, _ = history.date_names(self.rows(name), self.published(payload), now=NOW + 9 * DAY)
+                self.assertEqual(self.title(ninth[0], NOW + 9 * DAY), "No upcoming event announced")
+
     def test_unreadable_history_counts_as_none(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "event_names.json"
@@ -179,6 +188,7 @@ class NameHistoryTests(unittest.TestCase):
 
     def test_only_names_that_need_an_age_are_remembered(self):
         for name, needed in ((self.NAME, True), ("NFL | 06 - 12/26 8pm Commanders at Vikings", True),
+                             ("NFL | 14 - 4:25pm 49ers at Chiefs", True),
                              ("Red vs Blue Sat 26 Dec 3pm UK", False), ("UK: BBC ONE HD", False),
                              ("US (ESPN+ 001) | Red vs Blue (2026-12-26 19:00:00)", False)):
             with self.subTest(name=name):

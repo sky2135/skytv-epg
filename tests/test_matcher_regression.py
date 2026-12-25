@@ -267,6 +267,8 @@ class MatcherIntegrityTests(unittest.TestCase):
             ("verifiedGuideConnectionsSha256", "scripts/verified_guide_connections.py"),
             ("tivimateGuideHealthSha256", "scripts/tivimate_guide_health.py"),
             ("providerEventGuideSha256", "scripts/provider_event_guide.py"),
+            ("eventNameClockSha256", "scripts/event_name_clock.py"),
+            ("eventNameHistorySha256", "scripts/event_name_history.py"),
             ("providerPresentationSha256", "scripts/provider_presentation.py"),
             ("automationConfigSha256", "scripts/automation_config.py"),
             ("freshnessCheckerSha256", "scripts/check_epg_freshness.py"),

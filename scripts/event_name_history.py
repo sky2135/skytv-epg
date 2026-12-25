@@ -42,9 +42,9 @@ class NameHistory:
 
 def needs_age(name: str) -> bool:
     """Whether the day in ``name`` can only be told from the name's age."""
-    return any(
-        time.has_day and time.year is None and (time.relative or time.weekday is None)
-        for time in event_name_clock.read_name_times(name)
+    times = event_name_clock.read_name_times(name)
+    return any(time.year is None and (time.relative or time.weekday is None) for time in times) and not any(
+        time.day is not None and time.year is not None for time in times
     )
 
 

@@ -3459,7 +3459,7 @@ class SyntheticGuideTests(unittest.TestCase):
                 "|NA| USA NFL",
                 "PPV.EVENTS.Dummy.us",
                 "event",
-                "Patriots at Bills (1 PM)",
+                "Patriots at Bills (1 PM, date not given)",
             ),
             (
                 "(FLSP 001) | bikes: Tour of Langkawi",

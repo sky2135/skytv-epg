@@ -3,7 +3,8 @@
  "now": "2026-12-25T10:00:00Z",
  "ages": {
   "new": "first seen at now, last known absent one day before",
-  "unknown": "nobody knows how long the name has stood there"
+  "unknown": "nobody knows how long the name has stood there",
+  "old": "first seen nine days before now, not known when it was absent"
  },
  "easternMarket": "the channel belongs to the US or Canada, so a clock without a zone is Eastern and 12/26 is month first",
  "cases": [
@@ -124,7 +125,7 @@
    "name": "Matchroom Event 05: British Open 2024 - Day 4 - T1 | The Centaur, Cheltenham | snooker | Thu 26 Sep 12:00:00 PM",
    "age": "new",
    "status": "past",
-   "words": "Thu 26 Sep 12:00:00 PM",
+   "words": "Thu 26 Sep 12:00 PM",
    "title": "British Open 2024 - Day 4 - T1 | The Centaur, Cheltenham | snooker"
   },
   {
@@ -139,7 +140,7 @@
    "name": "WNBA 1 Connecticut Sun @ Indiana Fever start:2025-05-31 00:30:00 stop:2025-05-31 02:30:00",
    "age": "new",
    "status": "past",
-   "words": "2025-05-31 00:30:00 // 2025-05-31 02:30:00",
+   "words": "2025-05-31 00:30 // 2025-05-31 02:30",
    "title": "Connecticut Sun @ Indiana Fever"
   },
   {
@@ -365,6 +366,29 @@
    "status": "past",
    "words": "Sat 19th 11:30 PM",
    "title": "Round 2 - Game 5: KGN @ BAR"
+  },
+  {
+   "name": "03. EPL 01 | Brentford vs Newcastle United (Sat 12:30 UK)",
+   "age": "old",
+   "status": "past",
+   "words": "Sat 12:30 UK",
+   "title": "Brentford vs Newcastle United"
+  },
+  {
+   "name": "NCAAB 10 Utah at California 10PM",
+   "age": "old",
+   "easternMarket": true,
+   "status": "past",
+   "words": "10 PM",
+   "title": "Utah at California"
+  },
+  {
+   "name": "NFL  | 06 - 12/26 8pm Commanders at Vikings",
+   "age": "old",
+   "easternMarket": true,
+   "status": "open",
+   "words": "12/26 8 PM",
+   "title": "Commanders at Vikings"
   }
  ]
 }

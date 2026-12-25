@@ -14,7 +14,7 @@ beside it. Two things are never guessed.
   from the time the name first appeared. An old name must not turn into next
   week's game, so the caller says when the name was first seen and when it was
   last known to be absent. If one such day went by in between, the day stays
-  open.
+  open. Once the name has stood there for more than a week, its event is over.
 * Which clock is meant. Without a zone in the name the caller may offer the
   market's own zone; without that the event gets no start time. It is still
   called over once its day has passed everywhere on earth.
@@ -33,8 +33,11 @@ from zoneinfo import ZoneInfo
 NEARBY_DAYS = 31
 # How long an event is counted as running when its name gives no end.
 RUNNING_SECONDS = 3 * 3600
-# A wall clock is within this many hours of UTC everywhere on earth.
-WIDEST_OFFSET_HOURS = 14
+# A name without a date is written at most a week before its event.
+WRITTEN_AHEAD_SECONDS = 8 * 86400
+# A wall clock is within 14 hours of UTC everywhere on earth. One day after a
+# clock of unknown zone its event is over, with ten hours left for the event.
+OVER_EVERYWHERE_SECONDS = 24 * 3600
 MAX_FUTURE_DAYS = 550
 # Providers write a day like 2098-12-31 on a channel that has no event.
 NO_EVENT_YEAR = 2090
@@ -191,6 +194,7 @@ def _clock_parts(match: re.Match[str]) -> tuple[int, int] | None:
 def _words(text: str) -> str:
     """The provider's own words for a time, without the marks around them."""
     text = " ".join(re.sub(r"[()\[\]|@]", " ", text).split()).strip(" ,;:/–—-")
+    text = re.sub(r"(\d:[0-5]\d):[0-5]\d", r"\1", text)
     text = re.sub(r"(?<!\d)(\d{1,2})([0-5]\d)\s*(?=[ap]\.?m\b)", r"\1:\2", text, flags=re.I)
     return re.sub(r"(?<=\d)\s*([ap])\.?m\b\.?", lambda half: f" {half.group(1).upper()}M", text, flags=re.I)
 
@@ -407,8 +411,9 @@ def _resolve(
     if zone is None and not time.zone and default_zone:
         zone, only = ZoneInfo(default_zone), ""
     if time.relative:
+        unsettled = "past" if seen is not None and now - seen > WRITTEN_AHEAD_SECONDS else "open"
         if time.weekday is None:
-            return "open", None, zone, only
+            return unsettled, None, zone, only
         if time.day:
             around = datetime.fromtimestamp(reference, timezone.utc).date()
             if not any(
@@ -418,11 +423,11 @@ def _resolve(
                 # No Saturday the 19th in the coming month: that day is over.
                 return "past", None, zone, only
         if time.hour is None or zone is None or seen is None or absent is None:
-            return "open", None, zone, only
+            return unsettled, None, zone, only
         first = _coming_day(time, absent, zone, only)
         second = _coming_day(time, seen, zone, only)
         if first is None or first != second:
-            return "open", None, zone, only
+            return unsettled, None, zone, only
         return "scheduled", first, zone, only
     near = datetime.fromtimestamp(reference, zone or timezone.utc).date()
     dates = _dates_of(time, near, month_first)
@@ -440,7 +445,7 @@ def _resolve(
     if zone is None or time.hour is None:
         hour, minute = (23, 59) if time.hour is None else (time.hour, time.minute)
         latest = datetime(day.year, day.month, day.day, hour, minute, tzinfo=timezone.utc).timestamp()
-        if latest + (WIDEST_OFFSET_HOURS + 24) * 3600 < now and (day - near).days <= NEARBY_DAYS:
+        if latest + OVER_EVERYWHERE_SECONDS < now and (day - near).days <= NEARBY_DAYS:
             return "past", None, zone, only
         return "open", None, zone, only
     moment = _instant(day, time.hour, time.minute, zone, only)
@@ -485,7 +490,8 @@ def event_time(
         # "Jun 07 7:30AM ET (2026-06-07 07:30:00)": one of the two gives the year.
         dated = [time if time.year or time.relative else replace(time, year=next(iter(years))) for time in dated]
     if not dated:
-        return EventTime("open", " // ".join(dict.fromkeys(time.words for time in usable)))
+        old = seen is not None and now - seen > WRITTEN_AHEAD_SECONDS
+        return EventTime("past" if old else "open", " // ".join(dict.fromkeys(time.words for time in usable)))
     clocked = [time for time in dated if time.hour is not None]
     readable = clocked or dated
     results = [
@@ -517,6 +523,11 @@ def event_time(
     return EventTime("past" if all(result[1] == "past" for result in named) else "open", words)
 
 
+def gives_a_date(text: str) -> bool:
+    """Whether the times in ``text`` name a date, not only a weekday or a clock."""
+    return any(time.has_day and not time.relative for time in read_name_times(text))
+
+
 def names_an_event(text: str) -> bool:
     """Whether a name gives an event's day and clock, as no ordinary channel does."""
     return any(
@@ -525,4 +536,6 @@ def names_an_event(text: str) -> bool:
     )
 
 
-__all__ = ["EventTime", "NameTime", "event_time", "event_title", "names_an_event", "read_name_times"]
+__all__ = [
+    "EventTime", "NameTime", "event_time", "event_title", "gives_a_date", "names_an_event", "read_name_times",
+]

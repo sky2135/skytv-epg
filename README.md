@@ -53,6 +53,10 @@ India's schedule) when the right one is current. To see how the engine reads a
 list it has never met, without touching the Sheet or the site, run
 `python3 scripts/read_provider_list.py --guide-catalog epg_ripper_ALL_SOURCES1.txt --list new_provider.m3u --out refined.csv`.
 
+Channels named after a single game get their guide from that name, and a stream
+whose name changes starts again as a new channel. See
+[docs/EVENT_CHANNEL_NAMES.md](docs/EVENT_CHANNEL_NAMES.md).
+
 Each server also publishes `EPG/server_X_live_sports.json`, a small list of the
 sports events in its guide from three hours before the build to 30 hours after
 it. Games are merged across channels and list every stream that carries them,

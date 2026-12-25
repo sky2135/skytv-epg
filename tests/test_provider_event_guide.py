@@ -352,7 +352,7 @@ class ProviderEventGuideTests(unittest.TestCase):
                 result = self.parse(label)
                 self.assertIsNone(result.start_epoch)
                 self.assertEqual(result.timing_evidence, "unknown_timezone")
-                self.assertEqual(result.time_label, label[-20:-1])
+                self.assertEqual(result.time_label, label[-20:-4])
         self.assertEqual(self.parse("PL+ 009| Red v Blue (2026-08-29 11:20:00)").timing_status, "past")
 
     def test_configured_iso_offset_leaves_human_dates_and_default_calls_unchanged(self):

@@ -2630,10 +2630,6 @@ def decode_synthetic_event_title(
     )
 
 
-# Any provider wall clock is within this many hours of UTC.
-_MAX_UTC_OFFSET_HOURS = 14
-
-
 def _dated_slot_payload_text(payload: str) -> str:
     """Undo the provider's underscore separators without adding words."""
 
@@ -2674,17 +2670,10 @@ def _decode_dated_event_slot(
         naive = datetime.strptime(dated.stamp, "%Y-%m-%d %H:%M:%S").replace(
             tzinfo=timezone.utc
         )
-        latest_end = int(naive.timestamp()) + (
-            _MAX_UTC_OFFSET_HOURS + provider_event_guide.MAX_EXPLICIT_EVENT_SECONDS // 3600
-        ) * 3600
-        if latest_end < reference_epoch:
+        if naive.timestamp() + event_name_clock.OVER_EVERYWHERE_SECONDS < reference_epoch:
             return SyntheticEventTitle(
-                name,
-                start_epoch=int(naive.timestamp()) - _MAX_UTC_OFFSET_HOURS * 3600,
-                time_label=f"{naive.strftime('%b')} {naive.day}, {naive.year} (provider local time)",
-                explicit_end_epoch=latest_end - provider_event_guide.MAX_EXPLICIT_EVENT_SECONDS,
-                timing_status="scheduled",
-                timing_evidence="provider_date_past_in_every_timezone",
+                name, time_label=dated.stamp[:16],
+                timing_status="past", timing_evidence="day_has_passed",
             )
         return SyntheticEventTitle(
             name, time_label=dated.stamp[:16], timing_evidence="unknown_timezone"
@@ -2718,10 +2707,12 @@ def _event_programme_details(
             if event.timing_status not in {"no_event", "off_air", "tba"}
             else "Check this channel again for the next announced event."
         )
-        # The provider's own words for a time that is not certain.
-        return clean_text(
-            f"{event.name} ({event.time_label})" if event.time_label else event.name, 240
-        ), description
+        # The provider's own words for a time that is not certain. Names stay up
+        # long after the game, so a clock without a date must not read as today's.
+        words = event.time_label
+        if words and not event_name_clock.gives_a_date(words):
+            words += ", date not given"
+        return clean_text(f"{event.name} ({words})" if words else event.name, 240), description
     announced = f"{event.name} on {event.time_label}"
     event_end = event.explicit_end_epoch or (
         event.start_epoch + event_window_hours * 3600

@@ -30,7 +30,10 @@ class SharedCaseTests(unittest.TestCase):
         now = epoch(CONTRACT["now"])
         for case in CONTRACT["cases"]:
             with self.subTest(name=case["name"], age=case["age"]):
-                age = {"seen": now, "absent": now - 86400} if case["age"] == "new" else {}
+                age = {
+                    "new": {"seen": now, "absent": now - 86400},
+                    "old": {"seen": now - 9 * 86400}, "unknown": {},
+                }[case["age"]]
                 found = read(case["name"], now=now, eastern=case.get("easternMarket", False), **age)
                 if case["status"] == "none":
                     self.assertIsNone(found)
@@ -45,17 +48,24 @@ class SharedCaseTests(unittest.TestCase):
 
 class WeekdayTests(unittest.TestCase):
     NAME = "03. EPL 01 | Brentford vs Newcastle United (Sat 12:30 UK)"
-    KICK_OFF = epoch("2026-12-26T12:30:00Z")
+    KICK_OFF = epoch("2026-12-26T12:30:00Z")  # of a name written in the week before
 
     def test_the_owners_two_channels(self):
-        """Server 2, LIVE | EPL Events, 25 December 2026, both without a guide."""
-        now = epoch("2026-12-25T05:06:00Z")
+        """Server 2, LIVE | EPL Events, seen by the owner on Friday, 25 December 2026.
+
+        Both games had been played on the Saturday before; the provider had not
+        renamed the channels yet.
+        """
         for name, start in (
-            (self.NAME, "2026-12-26T12:30:00Z"),
-            ("01. EPL | Goal Rush Match Day # 16 (Sat 15:00 UK)", "2026-12-26T15:00:00Z"),
+            (self.NAME, "2026-12-19T12:30:00Z"),
+            ("01. EPL | Goal Rush Match Day # 16 (Sat 15:00 UK)", "2026-12-19T15:00:00Z"),
         ):
-            found = read(name, now=now, seen=now, absent=now - 43200)
-            self.assertEqual((found.status, found.start_epoch), ("scheduled", epoch(start)))
+            with self.subTest(name=name):
+                photo = epoch("2026-12-25T05:06:00Z")
+                self.assertEqual(read(name, now=photo).status, "open")
+                named = epoch("2026-12-17T09:00:00Z")
+                known = read(name, now=photo, seen=named, absent=named - 43200)
+                self.assertEqual((known.status, known.start_epoch), ("scheduled", epoch(start)))
 
     def test_an_old_name_never_becomes_next_weeks_game(self):
         seen = epoch("2026-12-22T09:00:00Z")

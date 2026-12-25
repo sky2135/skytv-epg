@@ -57,7 +57,7 @@
   "freshnessCheckerSha256": "958dfff36996fb9f43f3a395cbefed7682024be58be779ee087d41a3925ba01c",
   "freshnessWorkflowSha256": "81198f48714652186ead9ca2deb4da78b09e4cf23a1306b5a2ce3512088f17e5",
   "ciWorkflowSha256": "8fd5ee3082a43510ee71b7bb5330512deaa5a1c7022b622cab098086b8fbc116",
-  "providerEventGuideSha256": "a7668bba3b51e43f489545ee39b0f76909c607140760393e9b0f34bee91f4032",
+  "providerEventGuideSha256": "41abfee18eabbc20d8b91d9882fb5187d4a139bb326df52fc98c2321d543aa49",
   "providerPresentationSha256": "5e57ea648ea7a76c5a086bace30aa0cd4b63f5d4b2dc647b206d999792c513d2",
   "channelMetadataEnrichmentSha256": "d1cd8be30220efa54bf4f0b2d105ecc8010cd95589fae588783ac8cdee15f536",
   "registryScheduleAliasesSha256": "168c00ed6d38b94bf8bb52676aa2ae7b7318b92bf0c0e38870af9d64a269f4a6",
@@ -123,5 +123,7 @@
   "vodServicesSha256": "3ee4a676c44d7f20f3cffba777ede10048401850951bb4df97fcc78255c17f5a",
   "categoryLanguageSha256": "1739d8e93b5b44ce604ec1c57e7f345b3ce01bad5828cec6b141cc8d5b117b9d",
   "providerListProfileSha256": "42f9b8fb86e0b5b4f4a4874fbdf025939d1645002e1efc1589aa5117d511ca1a",
-  "sourceClockSha256": "dba46749fda04d49b1e236f8ed5bac30960c43b6758f5fb3a06eb52543fd73d9"
+  "sourceClockSha256": "dba46749fda04d49b1e236f8ed5bac30960c43b6758f5fb3a06eb52543fd73d9",
+  "eventNameClockSha256": "d1835176b912bc510adf46debe3ba9edf6e7fb2475ecc02b7e43a91290b3a71b",
+  "eventNameHistorySha256": "e8f3be9604fa8118d5cfd1e4df8c1c816318698e7c84754e6f77f7e4bf251332"
 }
