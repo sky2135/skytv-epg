@@ -1,0 +1,51 @@
+# The name a viewer reads
+
+Providers dress their channel names up: `|UK| SKY SPORTS NEWS ᶠᴴᴰ`,
+`US abc 7 (WABC) New York`, `24/7: Friends`. The guide build works out each
+channel's own name, and every app shows that. Apps do not work it out for
+themselves.
+
+`EPG/server_X_metadata.json.gz`, `streamMetadata.<stream ID>`:
+
+```json
+{"channelName": "|UK| SKY SPORTS NEWS ᶠᴴᴰ", "displayName": "Sky Sports News"}
+```
+
+`channelName` is the provider's text, unchanged. `displayName` is left out where
+it would be the same. A channel with several sources has one name, which also
+stands in its `channelGroup.name`.
+
+## What apps must do
+
+- **Check the name first.** Providers rename event channels during the day and
+  reuse stream IDs. Use `displayName` only while the server's current name still
+  equals `channelName`; otherwise clean the current name in the app.
+- **Only for the screen.** Matching, saved favourites, history and hidden
+  channels go by stream ID and the provider's own name.
+- **Search finds both**, the shown name and the provider's.
+
+TiviMate reads the provider's names and is unchanged.
+
+## Rules
+
+`scripts/channel_names.py`, with what `provider_list_profile` learned about the
+list: a label is what many different names of the list stand behind.
+
+| Provider | Shown | Why |
+| --- | --- | --- |
+| `PL \| Canal+ \| Eurosport 1 HD` | Eurosport 1 | labels, packages and picture quality go |
+| `OSN - KIDS UHD` | OSN Kids | a general word keeps its brand |
+| `UK: BBC ONE (SCOTLAND)` | BBC One Scotland | a region, `+1`, West, a language or a number stays |
+| `US abc 7 (WABC) New York` | ABC 7 New York | network, number, city |
+| `US PBS (WNMU) MI` | PBS WNMU MI | the call sign stays only where nothing else names the station |
+| `US (ESPN+ 154) \| NHL: OTT vs. BOS (OTT vs. BOS) (2026-10-05 19:30:40)` | ESPN+ 154: NHL: OTT vs. BOS | a slot, then its event without time stamp and repeats |
+| `##### UK - UNITED KINGDOM #####` | — United Kingdom — | a heading in the list |
+| `TR: TRT BELGESEL HD` | TRT Belgesel | capitals as other names and the guide catalogue write them |
+
+**Two channels never lose what tells them apart.** Where two channels of one
+category would read the same, each gets back what its provider tells them apart
+by, behind a dot: `HBO · Canal+`, `Sport 1 · Germany`, `Comedy TV · 4K`. If their
+texts do not differ in anything, they keep the same name.
+
+More examples are in `tests/test_channel_names.py`. If a name reads wrong, look
+for the rule that would mend all names like it, and add the example there.
