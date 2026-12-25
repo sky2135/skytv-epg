@@ -259,6 +259,11 @@ jobs:
             --previous-app-dir .build/resume-last-good/files/skytvplayer \
             || { echo '::warning::The small title files were not published.'; rm -rf public/skytvplayer/library; }
 
+      - name: Keep the last good lists when many titles lose their picture at once
+        run: >-
+          python scripts/check_vod_losses.py --app-dir public/skytvplayer
+          --previous-app-dir .build/resume-last-good/files/skytvplayer
+
       - name: Restore English subtitle links
         continue-on-error: true
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
