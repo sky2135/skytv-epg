@@ -29,6 +29,7 @@ from vod_series import enrich_series
 from vod_series_language import classify_series_language
 from category_language import ProviderLanguageProfile
 from series_original_language import EnglishOriginals
+from shared_pictures import SharedPictures, share_artwork
 from vod_reviewed_corrections import apply_reviewed_correction, correction_for
 from vod_resolution_queue import ResolutionQueue
 from vod_provider_evidence import MovieEvidenceCollector
@@ -322,10 +323,11 @@ class _PacedTmdbSession(requests.Session):
 
 
 class _PrefetchedMetadata:
-    def __init__(self, results, resolution_queue, identified_shows=()):
+    def __init__(self, results, resolution_queue, identified_shows=(), show_ids=None):
         self.results = results
         self.resolution_queue = resolution_queue
         self.identified_shows = identified_shows
+        self.show_ids = show_ids or {}
 
     def enrichment_priority(self, _item, _kind):
         return 0
@@ -343,7 +345,7 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue,
     factory = client_factory or TmdbClient
     session_factory = session_factory or _PacedTmdbSession
     owners, jobs = {}, [[] for _ in groups]
-    seen = set()
+    seen, show_keys = set(), {}
     record_count = 0
     for position, group in enumerate(groups):
         prepared, kind = group["prepared"], group["kind"]
@@ -351,6 +353,8 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue,
             item = _matching_item(base, prepared["raw_rows"].get(base["id"], {}), kind, evidence)
             key = _metadata_result_key(item, kind, resolution_queue)
             record_count += 1
+            if kind == "series":
+                show_keys[item["contentId"]] = key
             owner = owners.setdefault(key[0], position)
             if key not in seen:
                 seen.add(key)
@@ -424,7 +428,9 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue,
     shows = [(item["title"], results[key]) for work in ranked for key, item, kind, _priority in work if kind == "series"]
     return _PrefetchedMetadata(results, resolution_queue, [
         (title, metadata["originalLanguage"], metadata.get("releaseDate")) for title, metadata in shows
-        if metadata.get("matchStatus", "").startswith("matched_") and metadata.get("originalLanguage")])
+        if metadata.get("matchStatus", "").startswith("matched_") and metadata.get("originalLanguage")],
+        {content_id: results[key].get("tmdbId") for content_id, key in show_keys.items()
+         if results[key].get("matchStatus", "").startswith("matched_")})
 
 
 def make_items(server_id: str, kind: str, source: Mapping[str, Any],
@@ -1294,6 +1300,13 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
     tmdb_limit = client.max_requests
     groups_remaining = len(sources) * 2
     dates_left, date_seconds = release_date_limit, 0
+    pictures = SharedPictures()
+    if prefetched is not None and episode_results is not None:
+        # A show can take pictures from a server that is built later, so every server's come first.
+        for (server_id, _source, _config), (episodes, _stats) in zip(sources, episode_results):
+            for provider_id, rows in episodes.items():
+                content_id = f"{server_id}:series:{provider_id}"
+                pictures.add(content_id, prefetched.show_ids.get(content_id), rows)
     for position, (server_id, source, config) in enumerate(sources):
         state_path = cache / f"{server_id}_inventory.json"
         state = load_state(state_path)
@@ -1333,6 +1346,11 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
             date_seconds += time.monotonic() - dates_started
             print(f"{server_id} movie: {settled['corrected']:,} of {settled['checked']:,} checked films came out "
                   f"well before TMDB's date; {settled['waiting']:,} still to check.")
+        artwork = share_artwork(movies) + share_artwork(series)
+        shared = pictures.share(series)
+        print(f"{server_id} pictures: {artwork:,} posters and backgrounds now the same for every entry of a title; "
+              f"{shared['filled']:,} missing episode pictures found in another entry, {shared['shared']:,} taken from one "
+              f"and {shared['original']:,} moved to TMDB's own address, of {shared['episodes']:,} episodes.")
         write_episode_files(output, server_id, series, now)
         live_ids = {item["contentId"] for item in movies + series}
         state["items"] = {key: value for key, value in state["items"].items() if key in live_ids}

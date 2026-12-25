@@ -36,6 +36,10 @@ copy, so what the server says about one of them is left out: a code in front
 language and picture words (`(Tam, Tel)`, `| HINDI`). Other brackets are part of
 the name. An app may mark a card whose only copies are cinema recordings.
 
+**Artwork:** the copies of a title share one poster, one background and one
+picture for each episode, so an app downloads them once for all languages. The
+guide settles which ([EPISODE_PICTURES.md](EPISODE_PICTURES.md)).
+
 **Order of languages:** the viewer's languages as they chose them, then the
 film's original language, then by name.
 

@@ -259,6 +259,12 @@ jobs:
             --previous-app-dir .build/resume-last-good/files/skytvplayer \
             || { echo '::warning::The small title files were not published.'; rm -rf public/skytvplayer/library; }
 
+      - name: Publish the pictures of episodes in small files by show
+        # Optional feed: without it the app shows the service's own pictures.
+        run: |
+          python scripts/episode_pictures.py publish --app-dir public/skytvplayer \
+            || { echo '::warning::The episode pictures were not published.'; rm -rf public/skytvplayer/episode-pictures; }
+
       - name: Restore English subtitle links
         continue-on-error: true
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
