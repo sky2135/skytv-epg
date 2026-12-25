@@ -113,7 +113,7 @@ _COUNTRY_NAMES: Mapping[str, str] = {
     "it": "Italy", "mt": "Malta", "pl": "Poland", "cz": "Czechia", "sk": "Slovakia", "hu": "Hungary",
     "ro": "Romania", "bg": "Bulgaria", "gr": "Greece", "cy": "Cyprus", "tr": "Turkey", "al": "Albania",
     "rs": "Serbia", "hr": "Croatia", "ba": "Bosnia", "se": "Sweden", "no": "Norway", "dk": "Denmark",
-    "fi": "Finland", "ua": "Ukraine", "lv": "Latvia", "lt": "Lithuania", "il": "Israel", "is": "Iceland",
+    "fi": "Finland", "ua": "Ukraine", "ru": "Russia", "lv": "Latvia", "lt": "Lithuania", "il": "Israel", "is": "Iceland",
     "ae": "Arabic", "br": "Brazil", "mx": "Mexico", "ar": "Argentina", "cl": "Chile", "co": "Colombia",
     "pe": "Peru", "ec": "Ecuador", "uy": "Uruguay", "cr": "Costa Rica", "pa": "Panama", "sv": "El Salvador",
     "do": "Dominican Republic", "jm": "Jamaica", "bb": "Barbados", "za": "South Africa", "ng": "Nigeria",
@@ -122,8 +122,8 @@ _COUNTRY_NAMES: Mapping[str, str] = {
 }
 # Countries whose own channels are marked with a neighbour's language: "Historia (FR)".
 _SPOKEN_NEXT_DOOR: Mapping[str, frozenset[str]] = {
-    "ca": frozenset({"fr", "in"}), "be": frozenset({"fr", "nl", "de"}), "ch": frozenset({"de", "fr", "it"}),
-    "lu": frozenset({"fr", "de"}), "us": frozenset({"es", "in", "ae"}),
+    "ca": frozenset({"fr", "in", "ru"}), "be": frozenset({"fr", "nl", "de"}), "ch": frozenset({"de", "fr", "it"}),
+    "lu": frozenset({"fr", "de"}), "us": frozenset({"es", "in", "ae", "ru"}),
 }
 
 
@@ -937,7 +937,7 @@ class NameReader:
                     for word in spoken):
                 dropped.append(text)                                # "Disney Channel Português [PT]"
                 return ""
-            return _COUNTRY_NAMES[market[0]] if len(key) < 4 else text  # "The Office (UK)"
+            return _COUNTRY_NAMES.get(market[0], text) if len(key) < 4 else text  # "The Office (UK)"
         shout = _is_shouting(text) and len(words) == 1 and not _is_shouting(row.name)
         if key in {"west", "pacific", "alt", "alternate"} or re.fullmatch(r"\+ ?\d+ ?[hH]?", text):
             return text
