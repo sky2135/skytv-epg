@@ -7,7 +7,13 @@ this fallback additionally requires independent poster or bound external proof.
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import date
+
+try:
+    from .vod_series_language import language_word
+except ImportError:
+    from vod_series_language import language_word
 
 MAX_TITLE_CHARACTERS = 2048
 MAX_DECORATIONS = 12
@@ -56,8 +62,7 @@ TRAILING_TAG_TAIL = re.compile(
     rf"(?P<head>.*?\S)\s*(?P<year>\((?:19|20)\d{{2}}\)|\[(?:19|20)\d{{2}}\])"
     rf"(?P<tags>(?:\s*[+,/&]?\s*(?:{TRAILING_TAGS}|{TAIL_LANGUAGES})(?![\w.-]))+)"
     r"\s*[•.,]*\s*\Z", re.I)
-# A stray bullet after a closing wrapper, e.g. "Film (2023) •". A trailing
-# apostrophe is deliberately not treated as decoration.
+# A stray bullet after a closing wrapper, e.g. "Film (2023) •".
 WRAPPER_JUNK = re.compile(r"(?P<head>.*[)\]])\s*•+\s*\Z")
 # A provider sometimes repeats the display year: "Film (2009) (2009)" or
 # "Film 2013 2013 (2013)". Only an identical repeated year is collapsed.
@@ -81,10 +86,11 @@ TECHNICAL_LABELS = frozenset({
     "multi", "multiaudio", "dualaudio", "multilanguage", "multilanguages",
     "multisub", "multisubs", "multisubtitles", "vostfr",
 })
-LEGACY_DECORATOR = re.compile(
+LEGACY_LABEL = (
     r"(?:4K|FHD|UHD|HD|SD|CAM|HDCAM|HDTS|HDTC|TS|TC|DUBBED|"
-    r"(?:HINDI|MARATHI|TAMIL|TELUGU|ENGLISH|PUNJABI)(?:\s+DUBBED)?)\Z", re.I
+    r"(?:HINDI|MARATHI|TAMIL|TELUGU|ENGLISH|PUNJABI)(?:\s+DUBBED)?)"
 )
+LEGACY_DECORATOR = re.compile(LEGACY_LABEL + r"\Z", re.I)
 WRAPPED_YEAR = re.compile(r"\((?:19|20)\d{2}\)|\[(?:19|20)\d{2}\]")
 BARE_YEAR = re.compile(r"\s+(?:19|20)\d{2}\s*\Z")
 TAIL_WRAPPER = re.compile(r"(?:\(([^()]*)\)|\[([^\[\]]*)\])\s*\Z")
@@ -133,6 +139,45 @@ LEGACY_TAIL = re.compile(r"(?:\s*(?:\[(?:4K|FHD|UHD|HD|SD|CAM|HDCAM|HDTS|HDTC|TS
                          r"|\((?:4K|FHD|UHD|HD|SD|CAM|HDCAM|HDTS|HDTC|TS|TC|DUBBED)\)))+", re.I)
 FILE_NAME = re.compile(r"((?:[A-Z0-9+]{2,4}\s+[-|]\s+)?)(.+)")
 DOTTED_YEAR = re.compile(r"(?P<head>[^\s.]+(?:\.[^\s.]+)*)\.(?P<year>(?:19|20)\d{2})\Z")
+
+# -- Marks around the year -------------------------------------------------
+# A provider often writes more there than the year: "Leo (2023)'", "Vettai (2012)
+# (Tamil", "Fear(2025)(HD)(Kanada)", "Wasp (2025) Lektor (AI)", "Rango (2011)(D)".
+# The year is read when every word behind it only says how this copy sounds or
+# looks, or whose it is. "(Main Card)", "(Prelims)", "Part 2" or a lone number is
+# one part of an event or a work, which must not take the identity of the whole.
+# "D" is dubbed in the Greek and Bulgarian lists, "AI" a machine's voice-over.
+SOUND_WORDS = frozenset((
+    "audio audo dual multi dub dubs dubbed dubbing dublado sub subs subbed subtitle subtitles subtitled subfr engsub "
+    "vostfr vstfr vsfr vtfr vost vosta vf vff vfq d ai lektor ivo napisy original org version virsion bez dialogow "
+    "language languages telgue teugu castellano geo geos l extended extendida uncut remastered backup print clean "
+    "predvd hdam bq telesync telecine").split())
+COPY_WORDS = SOUND_WORDS | frozenset((
+    "film movie kino teatr koncert dokument dokumentalny animacja dla doroslych dzieci polski shqiptar makedonski "
+    "netflix hbo max amazon prime video apple tv disney hulu paramount peacock viaplay canal skyshowtime movistar tvp vod fox"
+).split())
+# Words of an event's parts, and capitals that are no country or language code.
+PART_WORDS = frozenset((
+    "card prelims preliminaries early main event ppv part vol volume chapter episode ep season night day week round "
+    "final semifinal quarterfinal highlights countdown kickoff weigh red carpet press conference show race qualifying "
+    "sprint practice match ufc wwe nxt raw aew ecw mma ksw nba nfl nhl mlb vip").split())
+MARK_PUNCTUATION = r"\s.,:;!?'\"`\u00b4\u2018\u2019\u201c\u201d\u2022|/&+_()\[\]{}-"
+CLOSED_YEAR = r"[(\[{]\s*(?P<year>(?:19|20)\d{2})\s*[)\]}]"
+# The main parser reads these itself: "Movie (2025) [HD]", "Morbius - (2022)".
+YEAR_READ_ALREADY = re.compile(rf".*\S\s*(?:\((?:19|20)\d{{2}}\)|\[(?:19|20)\d{{2}}\])"
+                               rf"(?:\s*(?:\[{LEGACY_LABEL}\]|\({LEGACY_LABEL}\)))*\s*-*\s*\Z", re.I)
+YEAR_REPEATED = re.compile(r"(?P<head>.*[^\W\d_](?:-(?P<bare>(?:19|20)\d{2})|[\s-]*\((?P<wrapped>(?:19|20)\d{2})\)))"
+                           r"\s*\((?P<year>(?P=bare)|(?P=wrapped))\)\Z")
+YEAR_WITH_MARKS = re.compile(rf"(?P<head>.*\S)\s*{CLOSED_YEAR}(?P<tail>.*)\Z")
+# One bracket is missing: "Ayngaran 2022),", "Underworld - (2011".
+YEAR_HALF_CLOSED = re.compile(r"(?P<head>.*\S)(?:\s*[(\[{]\s*(?P<open>(?:19|20)\d{2})|\s(?P<close>(?:19|20)\d{2})\s*[)\]}])"
+                              rf"(?P<tail>[{MARK_PUNCTUATION}]*)\Z")
+# "Zero -2018", "1920 - 2008 | Hindi", "Lucky - 2026 | Hindi | TS".
+YEAR_DASHED = re.compile(r"(?P<head>.*[^\s-])\s+-\s*(?P<year>(?:19|20)\d{2})(?P<tail>(?:\s*\|[^|]*)*)\Z")
+YEAR_FIRST = re.compile(rf"(?P<label>(?:[A-Z]{{2,3}}\s+[-|]\s+)?){CLOSED_YEAR}\s*(?P<head>[^\s(\[{{].*)\Z")
+LABEL_BEFORE_YEAR = re.compile(rf"(?P<head>.*\S)\s*[(\[](?P<label>[^()\[\]]{{1,24}})[)\]]\s*{CLOSED_YEAR}\Z")
+PICTURE_BEFORE_YEAR = re.compile(
+    rf"(?P<head>.*\S)\s+(?:FHD|UHD|HEVC|HDCAM|HDTS|HQ-?(?:720|1080)p?|(?:720|1080|2160)p)\s*{CLOSED_YEAR}\Z")
 
 
 def _known_label(label: str) -> str | None:
@@ -300,6 +345,72 @@ def _trailing_tags(title: str) -> str | None:
     return f"{match.group('head').rstrip()} {match.group('year')}"
 
 
+def _copy_marks(text: str, words: frozenset[str] = COPY_WORDS) -> bool:
+    """Whether every word only describes this copy: its language, sound, picture or service."""
+    text = re.sub(r"\b[257][.][01]\b|\b1[268]\+", " ", text)  # sound channels, age
+    for word in re.split(rf"[{MARK_PUNCTUATION}]+", text):
+        plain = "".join(character for character in unicodedata.normalize("NFKD", word.casefold())
+                        if not unicodedata.combining(character))
+        if (word and plain not in words and plain not in LANGUAGE_LABELS and not language_word(word)
+                and not re.fullmatch(RELEASE_WORD, word, re.I)):
+            return False
+    return True
+
+
+def _marks_after_year(tail: str) -> bool:
+    """Whether what stands behind the year leaves the work itself unchanged."""
+    if _copy_marks(tail) or re.fullmatch(r"[A-Za-z]", tail):  # "Section 31 (2025)n"
+        return True
+    outside = re.sub(r"\([^()]*\)|\[[^\[\]]*\]", " ", tail)
+    groups = [left or right for left, right in re.findall(r"\(([^()]*)\)|\[([^\[\]]*)\]", tail)]
+    if not _copy_marks(outside):
+        return re.fullmatch(r"\s*[A-Z]{2,3}\s*", tail) is not None and tail.strip().casefold() not in PART_WORDS
+    unknown = [group.strip() for group in groups if not _copy_marks(group)]
+    known = [word for group in groups if _copy_marks(group) for word in group.split()]
+    if len(unknown) != 1:
+        return False
+    if re.fullmatch(r"[A-Z]{2,3}(?:[+/,][A-Z]{2,3})*", unknown[0]):  # "[PAK]", "[ARB+ENG]"
+        return not PART_WORDS.intersection(re.split(r"[+/,]", unknown[0].casefold()))
+    # The film's other name beside its language: "Bitter Coffee (2024) (Ac\u0131 Kahve) (Turkish)".
+    words = unknown[0].casefold().split()
+    return (any(language_word(word) for word in known)
+            and not PART_WORDS.intersection(words)
+            and all(character.isalpha() or character in " '-" for character in unknown[0]))
+
+
+def _marks_around_year(title: str) -> str | None:
+    """Bring a year that stands among other marks into the form "Name (Year)"."""
+    def named(text: str, year: str) -> str | None:
+        # The year once more, or a dash left alone: "Loha-(1990) (1990)", "Mili-1975 (1975)".
+        name = re.sub(rf"(?:(?<=[^\W\d_])-{year}|[\s-]*[(\[]{year}[)\]]|\s+[-\u2013|]+)+\s*\Z", "", text)
+        usable = (any(character.isalnum() for character in name) and int(year) <= date.today().year + 1
+                  and name.rstrip(" -|") not in PREFIX_LABELS)  # "PK - 2014" may be a film called "2014".
+        return name if usable else None
+
+    match = YEAR_FIRST.fullmatch(title)
+    if match and not WRAPPED_YEAR.search(match.group("head")) and not _copy_marks(match.group("head")):
+        return f"{match.group('label')}{match.group('head')} ({match.group('year')})"
+    match = PICTURE_BEFORE_YEAR.fullmatch(title) or LABEL_BEFORE_YEAR.fullmatch(title)
+    label = match.groupdict().get("label") if match else None
+    if match and (label is None or re.search(r"[^\W\d_]{4}|sub|dub|cam|\b[hl]q\b|\b[fu]?hd\b|\bvf", label, re.I)
+                  and _copy_marks(label, SOUND_WORDS)):  # "Rocky (Eng) (1976)": a bare code may be part of the name
+        name = named(match.group("head"), match.group("year"))
+        return f"{name} ({match.group('year')})" if name else None
+    if YEAR_READ_ALREADY.fullmatch(title):
+        match = YEAR_REPEATED.fullmatch(title)
+        name = named(match.group("head"), match.group("year")) if match else None
+        return f"{name} ({match.group('year')})" if name else None
+    for pattern in (YEAR_WITH_MARKS, YEAR_HALF_CLOSED, YEAR_DASHED):
+        match = pattern.fullmatch(title)
+        if match and _marks_after_year(match.group("tail")):
+            parts = match.groupdict()
+            year = parts.get("year") or parts.get("open") or parts.get("close")
+            name = named(match.group("head"), year)
+            read = f"{name} - {year}" if pattern is YEAR_DASHED else f"{name} ({year})"
+            return read if name and read != title else None
+    return None
+
+
 def _language_only(label: str) -> bool:
     parts = re.split(r"\s*[+,/&]\s*", label.strip().casefold())
     return bool(parts) and all(part in SERIES_LANGUAGE_LABELS for part in parts)
@@ -328,6 +439,9 @@ def _preprocess_flags(title: str, source_year: str | None, kind: str | None) -> 
     classifier_pattern = ARABIC_CLASSIFIERS.get(kind or "")
     arabic_context = classifier_pattern is not None and re.match(r"^AR\s+[-|]\s+", original) is not None
     new_rule, prefix_changed, classifier_removed = current != original, False, False
+    edits = [_repeated_year, _trailing_tags]
+    if sum(map(original.count, "([{|")) <= MAX_DECORATIONS:  # the bound below holds for it as well
+        edits.append(_marks_around_year)
     for _ in range(MAX_DECORATIONS):
         if arabic_context:
             classifier = classifier_pattern.match(current)
@@ -366,7 +480,7 @@ def _preprocess_flags(title: str, source_year: str | None, kind: str | None) -> 
         if junk and _year_context(junk.group("head"), source_year):
             current, new_rule = junk.group("head").rstrip(), True
             continue
-        for edit in (_repeated_year, _trailing_tags):
+        for edit in edits:
             candidate = edit(current)
             if candidate is not None:
                 break

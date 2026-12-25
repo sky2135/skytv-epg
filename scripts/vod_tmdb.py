@@ -139,8 +139,8 @@ MOVIE_BARE_LANGUAGE = re.compile(rf"\s+(?:{MOVIE_LANGUAGE})(?:\s+DUBBED)?\s*$", 
 MOVIE_TAG_AFTER_YEAR = re.compile(
     rf"((?:19|20)\d{{2}}[\)\]]?)\s*(?:{MOVIE_LANGUAGE_LIST}|{PROVIDER_QUALITY})\s*$", re.I,
 )
-# A stray full stop after a closing bracket: "Abigail (2024) (Hindi).".
-# (A trailing quote is deliberately not equivalent; see the identity tests.)
+# A stray full stop after a closing bracket: "Abigail (2024) (Hindi).". Other
+# marks around the year are read in vod_title_cleanup._marks_around_year.
 MOVIE_TRAILING_JUNK = re.compile(r"(?<=[\)\]])[\s.]+$")
 # Release-style names: "Killer.Rental.2025", "Me.Myself.and.The.Void.2023 HDCAM".
 MOVIE_DOTTED_NAME = re.compile(r"^[^\s.]+(?:\.[^\s.]+){2,}(?=\s|$)")
