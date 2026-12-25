@@ -69,6 +69,7 @@ _QUALITY_OF: Mapping[str, str] = {
     }.items() for word in words.split()
 }
 _SPARE = frozenset({"backup", "bk", "bkp", "alt", "test"})
+_SPARE_NUMBER = re.compile(r"(?i)([(\[]\s*(?:backup|bkp?))[ -]*\d+(?=\s*[)\]])")   # "(BK-2)", not channel 2
 # Notes in one list ("HBO RAW", "VIP HBO"), names in another ("WWE RAW", "ViP
 # Serial"). They count as notes where a category has names with and without them.
 _DOUBTFUL_NOTES = ("raw", "vip")
@@ -177,7 +178,7 @@ def _plain_quality(name: str) -> str:
 
 def _readable(row: SourceRow, notes: frozenset[tuple[str, str]]) -> str:
     """The row's name, written so that the profile reads its notes and words right."""
-    name = _plain_quality(row.name)
+    name = _SPARE_NUMBER.sub(r"\1", _plain_quality(row.name))
     # Glued to its neighbour a word is part of the name; spacing does not matter
     # to the identity. Small raised letters are always a note.
     if (row.category, "raw") not in notes and "raw" in row.name.casefold():

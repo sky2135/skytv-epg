@@ -13,7 +13,7 @@ do not work this out for themselves.
 | Field | Meaning |
 | --- | --- |
 | `id` | The channel. Streams with the same `id` on the same server are the same channel. Do not read anything into its text. |
-| `name` | The channel's own name, without country labels or picture quality. |
+| `name` | The name a viewer reads, the same as `displayName` ([CHANNEL_NAMES.md](CHANNEL_NAMES.md)). |
 | `quality` | `4k`, `fhd`, `hd`, `sd`, or empty when the provider does not say. The last mark in a name counts: `8K - BEIN SPORTS 1 SD` is `sd`. |
 | `order` | 1 is tried first: best picture, then a stream with a real guide; backups last. |
 | `size` | How many streams the channel has. |
@@ -54,7 +54,8 @@ Joined only inside one category:
 
 Kept apart: other countries, languages (`Colors Marathi`), regions (`BBC One
 Scotland`), coasts (`HBO West`; plain `HBO` is the US east feed), `+1`, numbers,
-source letters in brackets (`beIN 1 (F)`), numbered streams of one event
+source letters in brackets (`beIN 1 (F)`), the number of a spare (`M. LALIGA
+(BK-2)` is not channel 2), numbered streams of one event
 (`01. Festival`, `02. Festival`), adult from ordinary, and events, pay-per-view
 and radio.
 

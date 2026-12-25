@@ -56,6 +56,11 @@
         "contentRating": {"type": ["string", "null"]},
         "channelRole": {"type": ["string", "null"]},
         "tags": {"$ref": "common.schema.json#/$defs/stringSet"},
+        "displayName": {
+          "description": "The name a viewer reads; absent where it is the same as channelName. See docs/CHANNEL_NAMES.md.",
+          "type": "string",
+          "minLength": 1
+        },
         "channelGroup": {
           "description": "Present when two or more streams of this server are the same channel. See docs/CHANNEL_GROUPS.md.",
           "type": "object",
