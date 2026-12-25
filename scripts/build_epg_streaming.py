@@ -57,6 +57,7 @@ if __package__:
     from . import provider_logo_policy
     from . import live_genre_evidence
     from . import live_sports_feed
+    from . import source_clock
 else:
     from channel_metadata_enrichment import ChannelRegistry, RegistryError, enrich_metadata
     from logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
@@ -76,6 +77,7 @@ else:
     import provider_logo_policy
     import live_genre_evidence
     import live_sports_feed
+    import source_clock
 
 
 PIPELINE_VERSION = "1.0"
@@ -99,6 +101,7 @@ RESERVED_EFFECTIVE_QUARANTINE_REASONS = frozenset(
 )
 PROVIDER_EVENT_RUNTIME_REASON = "providerEventInventory"
 GROUP_HEADER_RUNTIME_REASON = "providerGroupHeader"
+SOURCE_CLOCK_RUNTIME_REASON = "sourceClockUnproven"
 # Source clock for provider ISO timestamps that omit their own time zone, as in
 # "start:2026-10-16 01:00:00".  A stamp in parentheses after an event name is
 # Eastern time on every server (provider_event_guide).
@@ -4417,6 +4420,28 @@ def usable_epgshare_schedule_ids(
             and item["first"] <= now_epoch + 6 * 3600 and item["last"] >= now_epoch + 6 * 3600}
 
 
+def apply_source_clock_corrections(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection,
+) -> dict[str, Any]:
+    """Correct EPGShare sources that publish their schedule at the wrong time.
+
+    Runs before anything looks at programme times.  ``source_clock`` moves the
+    channels whose right time the games prove.  The schedules of the source's
+    other channels are dropped, and those channels keep a placeholder.
+    """
+
+    sources, unproven = source_clock.correct_sources(connection)
+    placeholders = 0
+    for row in rows:
+        if (
+            row.runtime_eligible and row.source_key == "epgshare01"
+            and row.schedule_channel_key in unproven
+        ):
+            row.runtime_synthetic_reason = SOURCE_CLOCK_RUNTIME_REASON
+            placeholders += 1
+    return {"sources": sources, "placeholderRows": placeholders}
+
+
 _REUSE_MARKET_RE = re.compile(
     r"^\s*\(?([a-z]{2,4}(?:-[a-z]{2,5})?)\)?\s*(?::|\|+|\s-\s)\s*(.+)$"
 )
@@ -6485,10 +6510,16 @@ def build_server(
         for row in mapped_rows
         if row.runtime_synthetic_reason == PROVIDER_EVENT_RUNTIME_REASON
     )
+    source_clock_synthetic_streams = sum(
+        1
+        for row in mapped_rows
+        if row.runtime_synthetic_reason == SOURCE_CLOCK_RUNTIME_REASON
+    )
     synthetic_guide_streams = (
         dummy_guide_streams
         + panel_outage_synthetic_streams
         + provider_event_synthetic_streams
+        + source_clock_synthetic_streams
     )
     source_policy = (
         (
@@ -7562,6 +7593,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             ),
         }
 
+        source_clocks = apply_source_clock_corrections(rows, connection)
+        source_provenance["sourceClocks"] = source_clocks
+        print("Checked guide source clocks: " + json_compact(source_clocks), flush=True)
         rows, reviewed_connections = apply_reviewed_guide_connections(
             rows, connection, now_epoch=generated_at, provider_links=provider_links,
         )
