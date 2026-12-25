@@ -1,0 +1,158 @@
+import json
+import sys
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import event_name_clock as clock  # noqa: E402
+
+CONTRACT = json.loads((ROOT / "contracts/event_names_cases.json").read_text(encoding="utf-8"))
+
+
+def epoch(text):
+    return int(datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp())
+
+
+def read(name, *, now, seen=None, absent=None, eastern=False):
+    return clock.event_time(
+        clock.read_name_times(name), now=now, seen=seen, absent=absent,
+        default_zone="America/New_York" if eastern else "", month_first=True if eastern else None,
+    )
+
+
+class SharedCaseTests(unittest.TestCase):
+    """The names SKytv reads the same way on the device."""
+
+    def test_every_shared_case(self):
+        now = epoch(CONTRACT["now"])
+        for case in CONTRACT["cases"]:
+            with self.subTest(name=case["name"], age=case["age"]):
+                age = {"seen": now, "absent": now - 86400} if case["age"] == "new" else {}
+                found = read(case["name"], now=now, eastern=case.get("easternMarket", False), **age)
+                if case["status"] == "none":
+                    self.assertIsNone(found)
+                    continue
+                self.assertEqual(found.status, case["status"])
+                self.assertEqual(found.words, case["words"])
+                self.assertEqual(found.start_epoch, epoch(case["start"]) if "start" in case else None)
+                self.assertEqual(found.end_epoch, epoch(case["end"]) if "end" in case else None)
+                times = clock.read_name_times(case["name"])
+                self.assertEqual(clock.event_title(case["name"], times), case["title"])
+
+
+class WeekdayTests(unittest.TestCase):
+    NAME = "03. EPL 01 | Brentford vs Newcastle United (Sat 12:30 UK)"
+    KICK_OFF = epoch("2026-12-26T12:30:00Z")
+
+    def test_the_owners_two_channels(self):
+        """Server 2, LIVE | EPL Events, 25 December 2026, both without a guide."""
+        now = epoch("2026-12-25T05:06:00Z")
+        for name, start in (
+            (self.NAME, "2026-12-26T12:30:00Z"),
+            ("01. EPL | Goal Rush Match Day # 16 (Sat 15:00 UK)", "2026-12-26T15:00:00Z"),
+        ):
+            found = read(name, now=now, seen=now, absent=now - 43200)
+            self.assertEqual((found.status, found.start_epoch), ("scheduled", epoch(start)))
+
+    def test_an_old_name_never_becomes_next_weeks_game(self):
+        seen = epoch("2026-12-22T09:00:00Z")
+        for now in ("2026-12-23T09:00:00Z", "2026-12-26T13:00:00Z", "2027-01-01T09:00:00Z", "2027-06-01T09:00:00Z"):
+            with self.subTest(now=now):
+                found = read(self.NAME, now=epoch(now), seen=seen, absent=seen - 3600)
+                self.assertEqual(found.start_epoch, self.KICK_OFF)
+
+    def test_a_saturday_between_two_reads_leaves_the_day_open(self):
+        found = read(self.NAME, now=epoch("2026-12-28T09:00:00Z"),
+                     seen=epoch("2026-12-28T09:00:00Z"), absent=epoch("2026-12-25T09:00:00Z"))
+        self.assertEqual((found.status, found.start_epoch), ("open", None))
+        self.assertEqual(found.words, "Sat 12:30 UK")
+
+    def test_a_name_first_seen_during_its_game(self):
+        found = read(self.NAME, now=self.KICK_OFF + 3600, seen=self.KICK_OFF + 3600, absent=self.KICK_OFF - 86400)
+        self.assertEqual(found.start_epoch, self.KICK_OFF)
+
+    def test_unknown_age_gives_no_start(self):
+        self.assertEqual(read(self.NAME, now=self.KICK_OFF - 86400).status, "open")
+
+    def test_uk_clock_follows_british_summer_time(self):
+        seen = epoch("2026-08-28T09:00:00Z")
+        found = read(self.NAME, now=seen, seen=seen, absent=seen - 3600)
+        self.assertEqual(found.start_epoch, epoch("2026-08-29T11:30:00Z"))
+
+    def test_a_missing_or_doubled_wall_clock_stays_open(self):
+        for seen, name in (
+            ("2026-03-27T09:00:00Z", "Red vs Blue (Sun 01:30 UK)"),  # clocks go forward at 01:00
+            ("2026-10-23T09:00:00Z", "Red vs Blue (Sun 01:30 UK)"),  # and back at 02:00
+        ):
+            now = epoch(seen)
+            self.assertEqual(read(name, now=now, seen=now, absent=now - 3600).status, "open")
+
+
+class DateTests(unittest.TestCase):
+    NOW = epoch("2026-12-25T10:00:00Z")
+
+    def test_a_sibling_stamp_gives_the_year(self):
+        found = read("US (ESPN+ 001) | Main Feed Jun 07 7:30AM ET (2026-06-07 07:30:00)", now=self.NOW, eastern=True)
+        self.assertEqual(found.start_epoch, epoch("2026-06-07T11:30:00Z"))
+
+    def test_new_year_rolls_over_only_for_a_known_new_name(self):
+        name = "Red vs Blue 02/01 19:00 UK"
+        self.assertEqual(read(name, now=self.NOW).status, "open")
+
+    def test_two_orders_of_a_numeric_date(self):
+        now = epoch("2026-09-01T10:00:00Z")
+        age = {"seen": now, "absent": now - 3600}
+        self.assertEqual(read("Red vs Blue 09/11 8pm ET", now=now, eastern=True, **age).start_epoch,
+                         epoch("2026-09-12T00:00:00Z"))
+        # The 9th of November or the 11th of September: not said.
+        self.assertEqual(read("Red vs Blue 09/11 8pm ET", now=now, **age).status, "open")
+
+    def test_season_bound_zone_words_must_fit_the_season(self):
+        self.assertEqual(read("Red vs Blue Sat 26 Dec 2026 3pm EDT", now=self.NOW).status, "open")
+        self.assertEqual(read("Red vs Blue Sat 26 Dec 2026 3pm EST", now=self.NOW).start_epoch,
+                         epoch("2026-12-26T20:00:00Z"))
+
+    def test_a_past_date_needs_no_zone(self):
+        self.assertEqual(read("Red vs Blue | 11-09-2023 9:00pm", now=self.NOW).status, "past")
+
+    def test_clocks_that_disagree_give_no_start(self):
+        found = read("Red vs Blue // UK Sat 26 Dec 7:45pm // ET Sat 26 Dec 1:45pm", now=self.NOW)
+        self.assertEqual((found.status, found.start_epoch), ("open", None))
+
+
+class EventNameTests(unittest.TestCase):
+    def test_ordinary_channels_are_not_events(self):
+        for name in (
+            "UK: BBC ONE HD", "24/7: FRIENDS", "US | ABC 7 NEWS", "NDTV 24x7", "ITV2 +1", "RADIO 98.5 FM",
+            "US: NBC 4 (WRC) WASHINGTON", "FOX 32 CHICAGO", "Studio 10.30", "4K 2160P TEST", "SUN TV HD",
+            "THE SUN CHANNEL", "1:1 SPORTS", "MAY TV", "MARCH MADNESS 24/7", "SAT 1 GOLD", "DE: SAT.1 HD",
+        ):
+            with self.subTest(name=name):
+                self.assertFalse(clock.names_an_event(name))
+
+    def test_a_day_with_a_clock_is_an_event(self):
+        for name in (
+            "WRC: Rally Italia Sardegna: Stage 16 Oct 04 05:43 AM", "Red vs Blue (Sat 15:00 UK)",
+            "TrillerTV-CMLL CMLL: World Womens Championship 2025 - Fri,17 Oct 22:10 ET",
+        ):
+            with self.subTest(name=name):
+                self.assertTrue(clock.names_an_event(name))
+
+    def test_titles(self):
+        for name, title in (
+            ("UFC 325: Volkanovski vs Lopes (Sat 10PM)", "UFC 325: Volkanovski vs Lopes"),
+            ("PPV EVENT 01: Red vs Blue (Sat 10PM)", "Red vs Blue"),
+            ("BTN+ 1 HD (D): B1G+ | Field Hockey | Ball State at Michigan State | Tue 14 Oct 13:00",
+             "B1G+ | Field Hockey | Ball State at Michigan State"),
+            ("NHL NY ISLANDERS - NASHVILLE | Sun 01 Feb 01:05 | 8K EXCLUSIVE | SE: VIAPLAY PPV 50",
+             "NHL NY ISLANDERS - NASHVILLE"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(clock.event_title(name, clock.read_name_times(name)), title)
+
+
+if __name__ == "__main__":
+    unittest.main()

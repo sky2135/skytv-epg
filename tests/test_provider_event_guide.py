@@ -101,7 +101,7 @@ class ProviderEventGuideTests(unittest.TestCase):
         self.assertEqual(unknown.timing_evidence, "unknown_timezone")
         known = self.parse("ESPNPLAY 001 | Red vs Blue Oct 15 7:00PM", family="us_espn_play")
         self.assertEqual(known.start_epoch, epoch(2026, 10, 15, 23))
-        legacy = self.parse("PPV EVENT 01: Red vs Blue (2026-10-15 19:00:00)")
+        legacy = self.parse("PPV EVENT 01: Red vs Blue (2026-10-15 19:00:00)", family="ppv_event")
         self.assertEqual(legacy.start_epoch, epoch(2026, 10, 15, 23))
         for zone in ("PDT", "JST", "HST", "KST", "SGT", "NZST", "jst", "ET+4", "Asia/Tokyo"):
             with self.subTest(zone=zone):
@@ -325,22 +325,35 @@ class ProviderEventGuideTests(unittest.TestCase):
     def test_configured_iso_offset_never_moves_a_lone_parenthesized_stamp(self):
         # Provider names of December 2026. The guides of other channels list the
         # same games at these Eastern times.
-        for label, expected in (
+        for label, family, expected in (
             ("US (ESPN+ 010) | Football: San Diego St vs. UNLV (San Diego St vs. UNLV) (2026-12-24 19:00:00)",
-             epoch(2026, 12, 25, 0)),
+             "us_espn_plus", epoch(2026, 12, 25, 0)),
             ("US (ESPN+ 019) | Basketball: Spurs vs. Knicks (Spurs vs. Knicks) (2026-12-25 12:00:05)",
-             epoch(2026, 12, 25, 17, 0, 5)),
+             "us_espn_plus", epoch(2026, 12, 25, 17, 0, 5)),
             ("(FLSP 304) | FloGrappling: IBJJF Kids INTL Las Vegas (Mat 26) (2026-12-12 12:30:40)",
-             epoch(2026, 12, 12, 17, 30, 40)),
+             "flosports", epoch(2026, 12, 12, 17, 30, 40)),
             ("US (Flo 780) | [Hockey|2025 Tahoe Knight Monsters vs Idaho Steelheads Away] (2025-11-01 21:10:05)",
-             epoch(2025, 11, 2, 1, 10, 5)),
+             "us_flo", epoch(2025, 11, 2, 1, 10, 5)),
         ):
             with self.subTest(label=label):
-                result = self.parse(label, naive_iso_timezone="+01:00")
+                result = self.parse(label, family=family, naive_iso_timezone="+01:00")
                 self.assertEqual(result.start_epoch, expected)
                 self.assertEqual(result.timing_status, "scheduled")
                 self.assertEqual(result.timezone, "America/New_York")
-                self.assertEqual(result, self.parse(label))
+                self.assertEqual(result, self.parse(label, family=family))
+
+    def test_a_lone_stamp_outside_the_us_and_canada_names_no_clock(self):
+        # "PL+" writes UTC, ten minutes before the UK kick-off; "AU (STAN" Sydney time.
+        for label in (
+            "PL+ 019| Ipswich Town v Brentford (2026-10-17 13:50:00)",
+            "UK (MAX 006) | Shenzhen Open | Final | Evening Session (2026-10-17 11:30:00)",
+        ):
+            with self.subTest(label=label):
+                result = self.parse(label)
+                self.assertIsNone(result.start_epoch)
+                self.assertEqual(result.timing_evidence, "unknown_timezone")
+                self.assertEqual(result.time_label, label[-20:-1])
+        self.assertEqual(self.parse("PL+ 009| Red v Blue (2026-08-29 11:20:00)").timing_status, "past")
 
     def test_configured_iso_offset_leaves_human_dates_and_default_calls_unchanged(self):
         for label in ("Oct16 1:00AM", "(10.16 1:00AM)"):
@@ -348,7 +361,7 @@ class ProviderEventGuideTests(unittest.TestCase):
                 result = self.parse("US (ESPN+ 001) | Red vs Blue " + label, naive_iso_timezone="+01:00")
                 self.assertEqual(result.start_epoch, epoch(2026, 10, 16, 5))
         label = "PPV EVENT 01: Red vs Blue 2026-10-15T07:00:00Z (2026-10-15 07:00:00)"
-        self.assertEqual(self.parse(label).timing_status, "ambiguous")
+        self.assertEqual(self.parse(label, family="ppv_event").timing_status, "ambiguous")
         configured = self.parse(label, naive_iso_timezone="+01:00")
         self.assertEqual(configured.start_epoch, epoch(2026, 10, 15, 7))
         self.assertEqual(configured.time_label, "Oct 15, 2026 3:00 AM EDT")
@@ -443,7 +456,8 @@ class ProviderEventGuideTests(unittest.TestCase):
 
     def test_nfl_clock_without_a_date_never_gets_a_scheduled_epoch(self):
         result = self.parse("NFL |01-TNF 8:15pm Eagles at Bears", family="league_event", category="NFL")
-        self.assertEqual(result.name, "TNF 8:15pm Eagles at Bears")
+        self.assertEqual(result.name, "Eagles at Bears")
+        self.assertEqual(result.time_label, "TNF 8:15 PM")
         self.assertEqual(result.timing_status, "unscheduled")
         self.assertIsNone(result.start_epoch)
         self.assertIsNone(result.explicit_end_epoch)

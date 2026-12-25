@@ -31,12 +31,13 @@ import time
 import unicodedata
 import xml.parsers.expat as expat
 from collections import Counter, defaultdict
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from itertools import chain
 from pathlib import Path
-from typing import Any, BinaryIO, Iterable, Iterator, Mapping, Sequence
+from typing import Any, BinaryIO, Iterable, Iterator, Mapping, NamedTuple, Sequence
 from urllib.parse import quote, urljoin, urlparse
 
 import requests
@@ -47,6 +48,7 @@ if __package__:
     from .logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
     from .epg_selection_spool import SpoolError, copy_and_open_verified_spool
     from .epg_programme_details import details_json, parse_details_json, xmltv_programme_details
+    from . import event_name_clock, event_name_history
     from . import provider_event_guide, provider_event_slots, provider_presentation
     from . import private_panel_cache
     from . import provider_guide_links, verified_guide_connections, tivimate_guide_health
@@ -62,6 +64,8 @@ else:
     from logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
     from epg_selection_spool import SpoolError, copy_and_open_verified_spool
     from epg_programme_details import details_json, parse_details_json, xmltv_programme_details
+    import event_name_clock
+    import event_name_history
     import provider_event_guide
     import provider_event_slots
     import provider_presentation
@@ -98,10 +102,14 @@ RESERVED_EFFECTIVE_QUARANTINE_REASONS = frozenset(
     {EFFECTIVE_QUARANTINE_REASON, LEGACY_EFFECTIVE_QUARANTINE_REASON}
 )
 PROVIDER_EVENT_RUNTIME_REASON = "providerEventInventory"
+RENAMED_CHANNEL_REASON = (
+    "Read again under the provider's current name; nothing of the stream's "
+    "earlier channel is kept."
+)
 GROUP_HEADER_RUNTIME_REASON = "providerGroupHeader"
 # Source clock for provider ISO timestamps that omit their own time zone, as in
-# "start:2026-10-16 01:00:00".  A stamp in parentheses after an event name is
-# Eastern time on every server (provider_event_guide).
+# "start:2026-10-16 01:00:00".  A stamp in parentheses after an event name
+# belongs to the event's service instead (provider_event_guide).
 PROVIDER_EVENT_NAIVE_ISO_TIMEZONES = {"server_3": "+01:00"}
 PROVIDER_EVENT_REVIEW_ACTIONS = frozenset(
     {"REVIEW", "UNMATCHED", "NO_EPG", "UNRESOLVED"}
@@ -358,6 +366,10 @@ class MappingRow:
     metadata_evidence: dict[str, Any] = field(default_factory=dict)
     runtime_epg_id: str = ""
     channel_group: dict[str, Any] | None = None
+    # When this stream first carried its present name, and the last time it did not
+    # (event_name_history).  Unknown for names whose time does not depend on it.
+    name_seen_epoch: int | None = None
+    name_absent_epoch: int | None = None
 
     @property
     def schedule_channel_key(self) -> str:
@@ -1352,10 +1364,62 @@ def parse_mapping_csv(
     return rows
 
 
+def channel_under_current_name(
+    row: MappingRow, *, name: str, category_name: str, category_id: str,
+    channel_number: str, channel_registry: ChannelRegistry | None = None,
+) -> MappingRow | None:
+    """A withheld stream as the channel its provider lists today, or None.
+
+    A changed name withholds the Sheet's row, because the guide, facts and logo
+    on it belong to the channel the stream used to be. None of that comes back
+    here: the stream starts again as a placeholder under the current name, and
+    the name-based steps may then find a guide of its own. Event channels take
+    a new name every match week, so without this they stay empty for good.
+
+    A stream that was adult and is not named so today stays withheld.
+    """
+    epg_id = f"provider.renamed.{row.synthetic_identity}.local"
+    raw = {
+        "server_id": row.server_id, "stream_id": row.stream_id,
+        "channel_name": name, "canonical_name": name,
+        "category_id": category_id, "category_name": category_name,
+        "channel_number": channel_number, "action": "AUTO_DUMMY",
+        "source": "dummy", "epg_feed": "DUMMY_CHANNELS", "epg_id": epg_id,
+    }
+    metadata = build_metadata(raw, row.row_number)
+    evidence: dict[str, Any] = {}
+    if channel_registry is not None:
+        metadata, evidence = enrich_metadata(raw, metadata, channel_registry)
+    if "adult" in {row.metadata.genre, row.metadata.content_rating} and metadata.genre != "adult":
+        return None
+    return MappingRow(
+        row_number=row.row_number, server_id=row.server_id, server_label=row.server_label,
+        stream_id=row.stream_id, enabled=True, channel_name=name, canonical_name=name,
+        category_id=category_id, category_name=category_name, channel_number=channel_number,
+        action="AUTO_DUMMY", requested_source="dummy", effective_source="dummy",
+        epg_feed="DUMMY_CHANNELS", epg_id=epg_id, logo_url="", sort_priority=1000,
+        reason=RENAMED_CHANNEL_REASON, notes="", metadata=metadata, metadata_evidence=evidence,
+    )
+
+
+class _ListedChannel(NamedTuple):
+    """One stream as the provider's list of this run names it."""
+
+    name: str
+    category_name: str
+    playlist_names: tuple[str, ...]
+    playlist_id: str
+    category_id: str
+    channel_number: str
+
+
 def apply_provider_event_title_overrides(
     rows: Sequence[MappingRow],
     inventory_content: bytes,
     selected_servers: set[str],
+    *,
+    withheld_keys: Collection[tuple[str, str]] = (),
+    channel_registry: ChannelRegistry | None = None,
 ) -> tuple[list[MappingRow], dict[str, Any]]:
     """Overlay current event payloads for exact, stable provider slot IDs.
 
@@ -1366,6 +1430,11 @@ def apply_provider_event_title_overrides(
     qualifies only for the same numbered slot/category, or an unchanged
     descriptive event name outside quarantine. Authenticated playlist aliases
     link the provider's independently rotating M3U label to that same slot.
+
+    ``withheld_keys`` are the streams that only the name-change quarantine took
+    out of the build. They return as new channels under their current names
+    (channel_under_current_name). An event's name also outranks the guide of an
+    ordinary channel that an automatic match gave the stream.
     """
 
     if len(inventory_content) > MAX_PROVIDER_INVENTORY_BYTES:
@@ -1381,7 +1450,7 @@ def apply_provider_event_title_overrides(
         raise BuildError(
             "Provider inventory title overlay is missing: " + ", ".join(missing)
         )
-    inventory: dict[tuple[str, str], tuple[str, str, tuple[str, ...], str]] = {}
+    inventory: dict[tuple[str, str], _ListedChannel] = {}
     for row_number, raw in enumerate(reader, start=2):
         if row_number > MAX_MAPPING_ROWS + 1:
             raise BuildError("Provider inventory title overlay has too many rows.")
@@ -1423,22 +1492,29 @@ def apply_provider_event_title_overrides(
             or playlist_id != clean_identifier(playlist_id, 300)
         ):
             playlist_names, playlist_id = (), ""
-        inventory[key] = (channel_name, category_name, playlist_names, playlist_id)
+        inventory[key] = _ListedChannel(
+            channel_name, category_name, playlist_names, playlist_id,
+            clean_text(raw.get("category_id", ""), 120),
+            clean_text(raw.get("channel_number", ""), 40),
+        )
 
     playlist_id_counts = Counter(
-        (key[0], item[3]) for key, item in inventory.items() if item[3]
+        (key[0], item.playlist_id) for key, item in inventory.items() if item.playlist_id
     )
     applied_by_family: Counter[str] = Counter()
     runtime_synthetic_by_family: Counter[str] = Counter()
     group_header_rows = 0
     playlist_alias_rows = 0
+    renamed_rows: Counter[str] = Counter()
+    event_name_rows = 0
+    withheld = frozenset(withheld_keys)
     overlaid: list[MappingRow] = []
     for row in rows:
         current = inventory.get((row.server_id, row.stream_id))
         if current is None:
             overlaid.append(row)
             continue
-        current_name, current_category, playlist_names, playlist_id = current
+        current_name, current_category, playlist_names, playlist_id, *_ = current
         header_evidence = {
             "enabled": row.enabled,
             "action": row.action,
@@ -1482,6 +1558,40 @@ def apply_provider_event_title_overrides(
             row.category_name,
             current_category,
         )
+        if (
+            not same_slot
+            and row.reason == EFFECTIVE_QUARANTINE_REASON
+            and (row.server_id, row.stream_id) in withheld
+        ):
+            renamed = channel_under_current_name(
+                row, name=current_name, category_name=current_category,
+                category_id=current.category_id, channel_number=current.channel_number,
+                channel_registry=channel_registry,
+            )
+            if renamed is not None:
+                renamed_rows[row.server_id] += 1
+                row = renamed
+                same_slot = provider_event_slots.event_slot_identity(
+                    current_name, current_category
+                ) is not None
+        elif (
+            not same_slot
+            and row.runtime_eligible
+            and row.action.upper() == "AUTO_EPGSHARE"
+            and not row.uses_local_synthetic
+            and event_name_clock.names_an_event(row.channel_name)
+        ):
+            event_name_rows += 1
+            row = replace(
+                row,
+                action="AUTO_DUMMY",
+                requested_source="dummy",
+                effective_source="dummy",
+                epg_feed="DUMMY_CHANNELS",
+                epg_id=f"provider.event.{row.synthetic_identity}.local",
+                runtime_synthetic_reason=PROVIDER_EVENT_RUNTIME_REASON,
+                metadata=replace(row.metadata, channel_role="event"),
+            )
         descriptive_family = provider_event_slots.descriptive_event_family(
             current_name, current_category
         )
@@ -1581,6 +1691,8 @@ def apply_provider_event_title_overrides(
         ),
         "groupHeaderRows": group_header_rows,
         "playlistAliasRows": playlist_alias_rows,
+        "renamedRows": dict(sorted(renamed_rows.items())),
+        "eventNameRows": event_name_rows,
         "sha256": hashlib.sha256(inventory_content).hexdigest(),
     }
 
@@ -1630,6 +1742,7 @@ def validate_private_mapping_snapshots(
         for server_id in sorted(selected_servers)
     }
     changed_keys: list[list[str]] = []
+    withheld_keys: set[tuple[str, str]] = set()
     for authoritative, effective in zip(
         authoritative_rows, effective_rows, strict=True
     ):
@@ -1663,6 +1776,7 @@ def validate_private_mapping_snapshots(
         stats["quarantined_rows"] += 1
         if authoritative.runtime_eligible:
             stats["quarantined_authoritative_runnable_rows"] += 1
+            withheld_keys.add((authoritative.server_id, authoritative.stream_id))
         else:
             stats["quarantined_already_ineligible_rows"] += 1
         changed_keys.append([authoritative.server_id, authoritative.stream_id])
@@ -1688,6 +1802,9 @@ def validate_private_mapping_snapshots(
         "authoritative_rows": len(authoritative_rows),
         "effective_rows": len(effective_rows),
         "servers": server_stats,
+        # Streams that would be published but for the quarantine. Private: not
+        # part of the manifest or any summary.
+        "withheld_keys": frozenset(withheld_keys),
     }
 
 
@@ -2400,6 +2517,7 @@ def _synthetic_event_like(row: MappingRow) -> bool:
             row.channel_name, row.category_name
         ))
         or provider_event_slots.dated_event_slot(row.channel_name) is not None
+        or event_name_clock.names_an_event(row.channel_name)
         or row.metadata.genre == "events"
         or row.metadata.channel_role in {"event", "ppv"}
         or "ppv.events" in epg_id
@@ -2500,6 +2618,8 @@ def decode_synthetic_event_title(
         family=identity[0] if identity else "",
         category=row.category_name,
         naive_iso_timezone=PROVIDER_EVENT_NAIVE_ISO_TIMEZONES.get(row.server_id, ""),
+        seen_epoch=row.name_seen_epoch,
+        absent_epoch=row.name_absent_epoch,
     )
     return (
         decoded if decoded.timing_status in {"no_event", "off_air", "tba"}
@@ -2507,9 +2627,6 @@ def decode_synthetic_event_title(
     )
 
 
-# Markets whose dated slot clocks are known not to follow the legacy Eastern
-# assumption for parenthesized provider stamps.  Their times fail closed.
-_DATED_SLOT_UNCERTAIN_CLOCK_RE = re.compile(r"^\(?\s*AU\s*\)?(?=\s|\(|$)", re.I)
 # Any provider wall clock is within this many hours of UTC.
 _MAX_UTC_OFFSET_HOURS = 14
 
@@ -2532,9 +2649,10 @@ def _decode_dated_event_slot(
 
     The slot wrapper (market, service and slot number) is presentation only.
     An empty payload or the provider's far-future sentinel date means the slot
-    has no event.  Clocks for markets with known non-Eastern stamps never get
-    an epoch unless the date is in the past in every time zone, in which case
-    the event is certainly over.
+    has no event.  A stamp names no zone. In US and Canadian slots it is
+    Eastern time; elsewhere it is not one clock ("PL+" and "UK (MAX" write UTC,
+    "AU (STAN" Sydney time), so there it gives a start only once its day has
+    passed in every time zone, in which case the event is certainly over.
     """
 
     if dated.empty:
@@ -2544,7 +2662,7 @@ def _decode_dated_event_slot(
             timing_evidence="provider_empty_slot",
         )
     payload = _dated_slot_payload_text(dated.payload)
-    if _DATED_SLOT_UNCERTAIN_CLOCK_RE.match(dated.wrapper):
+    if not provider_event_guide.is_eastern_market(dated.wrapper, category=row.category_name):
         name = _smart_synthetic_title(
             provider_event_guide.parse_provider_event(
                 payload, reference_epoch=reference_epoch
@@ -2565,7 +2683,9 @@ def _decode_dated_event_slot(
                 timing_status="scheduled",
                 timing_evidence="provider_date_past_in_every_timezone",
             )
-        return SyntheticEventTitle(name, timing_evidence="unknown_timezone")
+        return SyntheticEventTitle(
+            name, time_label=dated.stamp[:16], timing_evidence="unknown_timezone"
+        )
     decoded = provider_event_guide.parse_provider_event(
         f"{payload} ({dated.stamp})",
         reference_epoch=reference_epoch,
@@ -2584,20 +2704,28 @@ def _event_programme_details(
     start_epoch: int,
     event_window_hours: int = DEFAULT_SYNTHETIC_EVENT_WINDOW_HOURS,
 ) -> tuple[str, str]:
+    if event.timing_status == "past":
+        return "No upcoming event announced", (
+            f"Last announced event: {event.name} ({event.time_label}). "
+            "Check this channel again for the next event."
+        )
     if event.start_epoch is None:
         description = (
             "Provider event information. A reliable date and time have not been supplied."
             if event.timing_status not in {"no_event", "off_air", "tba"}
             else "Check this channel again for the next announced event."
         )
-        return event.name, description
+        # The provider's own words for a time that is not certain.
+        return clean_text(
+            f"{event.name} ({event.time_label})" if event.time_label else event.name, 240
+        ), description
     announced = f"{event.name} on {event.time_label}"
     event_end = event.explicit_end_epoch or (
         event.start_epoch + event_window_hours * 3600
     )
     if start_epoch < event.start_epoch:
         kind = "game" if re.search(
-            r"\b(?:vs\.?|versus|at|x)\s+", event.name, re.I
+            r"\b(?:vs?\.?|versus|at|x)\s+|\s@\s", event.name, re.I
         ) else "event"
         return clean_text(f"Next {kind}: {announced}", 240), (
             f"Provider-announced event: {announced}. Times are shown with their time zone."
@@ -2839,7 +2967,7 @@ def insert_synthetic_guides(
                     title, description = _event_programme_details(
                         event, start_epoch=start, event_window_hours=event_hours
                     )
-                    if event.start_epoch is None and event.timing_status not in {"no_event", "off_air", "tba"}:
+                    if event.start_epoch is None and event.timing_status not in {"no_event", "off_air", "tba", "past"}:
                         description += f" Provider listing: {row.channel_name}"
                 else:
                     title = regular_title
@@ -7078,6 +7206,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "its guide title; mapping targets remain snapshot-bound."
         ),
     )
+    parser.add_argument(
+        "--event-name-history",
+        type=Path,
+        help=(
+            "The last published EPG/event_names.json: since when each event "
+            "channel has carried its name. A missing file leaves that open."
+        ),
+    )
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--all-source-url", default=DEFAULT_ALL_SOURCE_URL)
     source.add_argument("--all-source-file", type=Path)
@@ -7345,8 +7481,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         "runtimeSyntheticFamilies": {},
         "groupHeaderRows": 0,
         "playlistAliasRows": 0,
+        "renamedRows": {},
+        "eventNameRows": 0,
         "sha256": "",
     }
+    event_names: dict[str, Any] | None = None
     provider_links: dict[tuple[str, str], dict[str, Any]] = {}
     playlist_link_summary: dict[str, int] = {}
     provider_stream_logos: dict[tuple[str, str], str] = {}
@@ -7375,6 +7514,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             rows,
             inventory_content,
             selected_servers,
+            withheld_keys=(snapshot_validation or {}).get("withheld_keys", ()),
+            channel_registry=channel_registry,
+        )
+        rows, event_names = event_name_history.date_names(
+            rows,
+            event_name_history.read_history(args.event_name_history, now=generated_at),
+            now=generated_at,
         )
         try:
             rows, provider_links, playlist_link_summary = provider_guide_links.apply_provider_playlist_aliases(
@@ -7391,7 +7537,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             "unresolved event channel(s); verified "
             f"{provider_event_title_overlays['playlistAliasRows']:,} "
             "provider playlist alias set(s); added "
-            f"{provider_event_title_overlays['groupHeaderRows']:,} group-header welcome guide(s).",
+            f"{provider_event_title_overlays['groupHeaderRows']:,} group-header welcome guide(s); "
+            "started renamed channel(s) again under their current names: "
+            f"{json_compact(provider_event_title_overlays['renamedRows'])}; took ordinary guides off "
+            f"{provider_event_title_overlays['eventNameRows']:,} event name(s).",
             flush=True,
         )
     if any(
@@ -7419,9 +7568,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             if row.runtime_eligible and row.source_key == "epgshare01"
         }
         # Server 1 reserves every reviewed connection; other servers reserve
-        # per-team league guides. The spool builder reserves the same set.
+        # per-team league guides. The spool builder reserves the same set; it
+        # does not know the current names of channels that started again.
         wanted_epgshare.update(verified_guide_connections.selection_connection_ids(
-            rows, allow_review=True,
+            (row for row in rows if row.reason != RENAMED_CHANNEL_REASON), allow_review=True,
         ))
         if args.all_source_file:
             all_source_path = Path(args.all_source_file).resolve()
@@ -7838,6 +7988,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             inventory_availability["unavailableServers"] or unavailable_panel_servers
         )
         write_json(staging_public / "EPG" / "taxonomy.json", taxonomy_payload())
+        if event_names is not None:
+            (staging_public / "EPG" / event_name_history.FILE_NAME).write_bytes(
+                event_name_history.history_bytes(event_names)
+            )
         write_json(
             staging_public / "epg" / "index.json",
             {

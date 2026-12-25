@@ -3314,7 +3314,7 @@ class SyntheticGuideTests(unittest.TestCase):
                 "PPV EVENT 09: UAE Warriors 65 (11.15 9:00 AM ET)",
                 "PPV (LIVE ONLY MATCH TIME)",
                 "PPV.EVENTS.Dummy.us",
-                "UAE Warriors 65",
+                "UAE Warriors 65 (11.15 9:00 AM ET)",
             ),
             (
                 "US (ESPN+ 001) | the Memorial Tournament presented by Workday",
@@ -3459,7 +3459,7 @@ class SyntheticGuideTests(unittest.TestCase):
                 "|NA| USA NFL",
                 "PPV.EVENTS.Dummy.us",
                 "event",
-                "1 PM Patriots at Bills",
+                "Patriots at Bills (1 PM)",
             ),
             (
                 "(FLSP 001) | bikes: Tour of Langkawi",
