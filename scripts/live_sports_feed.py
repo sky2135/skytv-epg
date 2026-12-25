@@ -437,7 +437,7 @@ class FeedChannel:
     def guide(self) -> tuple[str, str]:
         """The guide's name and country: ("Sky.Sport.7", "nz")."""
 
-        guide = self.schedule.rpartition(":")[2]
+        guide = self.schedule.rpartition(":")[2].removesuffix(".openepg")  # as second_guide_source writes them
         name, dot, country = guide.rpartition(".")
         # EPGShare splits America's guides: "us2", "us_locals1".
         return (name, re.match(r"[a-z]*", country.casefold()).group()) if dot else (guide, "")

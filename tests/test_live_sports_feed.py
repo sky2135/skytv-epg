@@ -495,6 +495,9 @@ class RepeatTests(unittest.TestCase):
                                ("BeIn.Sports.HD.1.fr", 0)), [])
         # Two broadcasters of one country may both fill the night with the game of the evening ...
         self.assertEqual(hours(("Premier.uk", 0), ("Sky.uk", 0)), [])
+        # ... and so can one channel's lists of two sources. ".openepg" names the source, not a country.
+        self.assertEqual(hours(("RUGBY.za", 0), ("SS.Rugby.za.openepg", 0)), [])
+        self.assertEqual(hours(("Premier.uk", 3), ("DAZN.1.es.openepg", 3)), [3])
         # ... those of two countries only list it together when it is played.
         self.assertEqual(hours(("Premier.uk", 0), ("Now.hk", 3), ("DAZN.es", 3)), [3])
         # Or by chance: then others had it before.
