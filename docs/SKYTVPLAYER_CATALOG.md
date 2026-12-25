@@ -241,6 +241,38 @@ name (one word, or under 9 letters) also needs a work with 50 votes; a name of
 15 letters or more needs no category. The work's own picture settles it alone.
 The copy's own lookup, when it comes, takes precedence.
 
+### Indian films under another spelling
+
+Indian names have no fixed spelling in Latin letters, so a lookup by name misses
+many: "Nai Naveli" is *Nayyi Navelli* in TMDB. Short English names find a foreign
+film instead: *Luca* in a Malayalam category is not Pixar's. For the movies of all
+servers `scripts/vod_indian_films.py` asks TMDB for the lists of all Hindi, Tamil,
+Telugu and other Indian films since 1931, year by year, and compares the names
+itself: as written, by sound, by consonants, or up to the subtitle.
+
+A category is Indian when at least half of what is identified in it is, and only
+films in the languages at home there (as above) are compared. Titles with one code
+in front are a category of their own: `VOD - INDIA` also holds a thousand `ENG - `.
+
+- A title without details takes the film of its year. A film of the year before or
+  after needs a longer name, and so does a title without a year, whose film must
+  also be from the years which the category holds. Two films that fit give nothing,
+  unless one has 20 votes and ten times those of the other. Without the film's own
+  year a film that well known counts against the find in every Indian language. When
+  the provider's own ID is a film whose name agrees, that film counts, in any category.
+- A title with the details of a film that is foreign to the category takes the film
+  with the same name and year. One of another year takes its place only when the
+  foreign film has under 50 votes, or when a quarter of the known foreign films in
+  the category have an Indian namesake, and never when the film was made in India,
+  Pakistan, Bangladesh, Sri Lanka or Nepal.
+- A film that came out more than 30 days after the server got the title is another one,
+  and so is one of under 40 minutes without 10 votes: servers seldom have short films.
+
+The lists are kept for about a month, those of the last two years for four days, and
+nothing is compared before all are there. `--indian-film-requests` is the most that
+one build may ask; without it nothing is searched. The log says how many titles took
+the details of a film and how many still wait for them.
+
 ### Titles that wait for a new lookup
 
 A title's details are stored under its name, year, ID and picture. When a

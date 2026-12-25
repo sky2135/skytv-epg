@@ -9,7 +9,7 @@ if str(SCRIPTS) not in sys.path:
     sys.path.insert(0, str(SCRIPTS))
 
 from category_language import (  # noqa: E402
-    CategoryLanguageResolver, ProviderLanguageProfile, unresolved_tags,
+    CategoryLanguageResolver, ProviderLanguageProfile, title_code, unresolved_tags,
 )
 import build_skytvplayer_catalog as app  # noqa: E402
 from build_vod_catalogs import normalize_languages  # noqa: E402
@@ -365,7 +365,7 @@ class OtherProviderCodeTests(unittest.TestCase):
                                 ("4K-IT - Avatar", "it"), ("FR-HDR - Avatar", "fr"), ("IN-TL - Avatar", "ta")):
             with self.subTest(title=title):
                 self.assertEqual(profile.resolve(title, "MOVIES").codes, (language,))
-        self.assertIsNone(profile._prefix("[REC]"))
+        self.assertIsNone(title_code("[REC]"))
 
 
 class ShowFolderTests(unittest.TestCase):
