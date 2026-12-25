@@ -28,7 +28,7 @@
   "epgCatalogStreamSha256": "0e77837c4fcf0b3deb03b04c885ae88bd15528aa7391a03724966451b61dab2e",
   "epgSelectionSpoolSha256": "db332158d4bc7ebb985ceb6c3967e454f809ff5d4e475952ac23114a91bb6a1e",
   "sheetSeedExporterSha256": "c5530d0a2dd63c62b8ffafed102651859e0155fe9ba5b731d5ced1ab6e17d80b",
-  "workflowSha256": "949fbdd1da28dc53aa70425c65fb529165869a22576b6a7278a85451cd27bd31",
+  "workflowSha256": "eb2fdee9989be3c3dfaa5eeb3c332a35f424523d68bfd86eddf79ff5d4cb32a0",
   "channelInventoryRunnerSha256": "1b050e92da4ac63d1b1f4528c6b285a272b7a0c859b501bbe7a52ed53ebe28dd",
   "channelInventoryWorkflowSha256": "39fef0539a063dfd2155488872619a21773d57be6dc120545c5fe25e6e6cd31b",
   "channelInventoryRequirementsSha256": "c3f87ae71fc675e232634c04de3edc8545d233becbba1e357ca7afdbb8727154",
