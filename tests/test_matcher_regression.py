@@ -333,6 +333,7 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('vodServicesSha256', 'scripts/vod_services.py'),
             ('categoryLanguageSha256', 'scripts/category_language.py'),
             ('providerListProfileSha256', 'scripts/provider_list_profile.py'),
+            ('sourceClockSha256', 'scripts/source_clock.py'),
         ):
             with self.subTest(protected_file=relative_path):
                 self.assertEqual(
