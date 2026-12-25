@@ -34,6 +34,7 @@ POLICY_VERSION = 1
 
 # --- Letters ---------------------------------------------------------------
 _RAISED = str.maketrans("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ", "ABCDEFGHIJKLMNOPRSTUVWYZ")
+_RAISED_WORD = re.compile(r"(?<=\s)[ᴀ-ᵡʰ-ʸⱽⁿᶜᶠᶻꜰꜱ]{2,}(?!\S)")      # "EURO CINEMA 1 ⱽᴵᴾ ᴿᴬᵂ"
 _QUOTES = {ord("’"): "'", ord("`"): "'", ord("´"): "'", ord("‘"): "'"}
 # "ƧKЧ ƧPӨЯT": letters of other alphabets drawn as Latin ones.
 _DISGUISED = str.maketrans("ƧƨЧӨөЯЄИАВЕКМНОРСТУХІЈ", "SsYOoREИABEKMHOPCTYXIJ")
@@ -64,6 +65,8 @@ def written(name: object) -> str:
     text = profile._BALL.sub("o", text)
     text = profile._FLAG.sub(
         lambda found: "|" + "".join(chr(ord(c) - 0x1F1E6 + 65) for c in found.groups()) + "|", text)
+    if re.search(r"[A-Za-z]{2}", text):
+        text = _RAISED_WORD.sub(r"(\g<0>)", text)                            # a mark beside the name, as "(RAW)"
     text = "".join(
         " " if char.isspace() or 0x249C <= ord(char) <= 0x24E9 or char in "®©™" else char
         for char in text.translate(_RAISED | _QUOTES)
@@ -150,7 +153,7 @@ def _words(text: str) -> list[str]:
 
 
 def _is_shouting(text: str) -> bool:
-    letters = [char for char in text if char.lower() != char.upper()]
+    letters = [char for char in re.sub(r"(?<=\d)x(?=\d)", "", text) if char.lower() != char.upper()]    # "24x7"
     return len(letters) > 1 and all(char.isupper() for char in letters)
 
 
@@ -171,8 +174,8 @@ _BEGINS = frozenset(
     "ph pl pr ps q r rh s sc sch scr sh shr sj sk sl sm sn sp spl spr sr st str sv sw t th thr tr ts tw v vl vr w wh "
     "wr x xm xt z zh zl zv".split()) | {""}
 _ENDS = frozenset(
-    "b bb br bs c ch ck cks ct d dd dr ds dt f ff ft g gg gh gs h hr j jr k kh ks l ld lf lk ll lls lm lp ls lt lts m "
-    "mb mp ms n nch nd nds ng ngs nh nk nkh nn ns nt nth nts p ph pp ps pt q r rb rc rch rd rds rf rg rk rks rl rm rn "
+    "b bb bh br bs c ch ck cks ct d dd dh dr ds dt f ff ft g gg gh gs h hr j jr k kh ks l ld lf lk ll lls lm lp ls lt lts m "
+    "mb mp ms n nch nd nds ng ngh ngs nh nk nkh nn ns nt nth nts p ph pp ps pt q r rb rc rch rd rds rf rg rk rks rl rm rn "
     "rp rq rs rt rth rts s sch sh sk sm sp sr ss st t tch th tr ts tt tts tz v w wn wns ws x xt z zz".split()) | {""}
 
 
@@ -198,9 +201,13 @@ _SHORT_WORDS = frozenset(  # words of up to three letters that are no abbreviati
     "sun ten the to too top toy try two up us use war was way we wet who why win yes yet you zoo".split())
 
 
+_INSIDE = re.compile(r"(?<=[^\W\d_] )(?:Of|And)(?= [^\W\d_])|"
+                     r"(?:(?<= [Oo]f )|(?<= [IiOo]n )|(?<= [Tt]o )|(?<= [Aa]nd )|(?<=^[IiOo]n ))(?:The|A)(?= [^\W\d_])")
 _ONE_SPELLING = {
     "mr": "Mr", "mrs": "Mrs", "jr": "Jr", "st": "St", "vs": "vs", "itunes": "iTunes", "youtube": "YouTube"}
-_BEHIND_NUMBER = frozenset("TH ST ND RD S H AM PM".split())               # "13TH", "80S", "24H"
+_SHORTENED = frozenset(  # words cut short, which are no abbreviations of a channel: "St. Louis", "Ft Worth"
+    "ch chnl dr ft hr hrs jr lt mr mrs ms mt mty nd plnt pts rd sgt sr st th tr trvl vol vs wk".split())
+_BEHIND_NUMBER = frozenset("TH ST ND RD S H AM PM EME ÈME".split())       # "13TH", "80S", "24H", "13ÈME"
 
 
 def _lower(text: str) -> str:
@@ -227,6 +234,7 @@ class Spelling:
         self._spaced = frozenset(
             " ".join(word for word in name.casefold().split() if word not in _PICTURE) for name in names)
         self._forms: dict[str, Counter[str]] = defaultdict(Counter)
+        named = {word.casefold() for name in names for word in _LETTERS.findall(name)}
         # "DAZN 1" to "DAZN 90" have one vote. Teams' codes in events ("WAS @ VAN") have none.
         for shortest, texts in ((1, names), (4, events)):
             for text in {re.sub(r"\d+", "0", part) for text in texts for part in re.split(r"[()\[\]:|]", text)}:
@@ -235,13 +243,14 @@ class Spelling:
                 for word in words:  # in "beIN SPORTS 1" and "SPORTS 1" the capitals say nothing
                     if len(word) >= shortest and (spoken or not (word.isupper() or word.islower())):
                         self._forms[word.casefold()][word] += 1
+        self._from_events = frozenset(word for word in self._forms if word not in named)          # "PREM Rugby"
 
     @staticmethod
     def guide_names(guide_ids: Iterable[str]) -> list[str]:
         """The names in the guide catalogue: "Sky.Sports.News.HD.uk"."""
         return [re.sub(r"\.[a-z]{2}\d*\Z", "", str(guide_id)).replace(".", " ") for guide_id in guide_ids]
 
-    def _word(self, word: str, *, first: bool, loud: bool, station: bool = False) -> str:
+    def _word(self, word: str, *, first: bool, loud: bool, station: bool = False, title: bool = False) -> str:
         key = word.casefold()
         if key in _ONE_SPELLING:
             return _ONE_SPELLING[key]
@@ -253,7 +262,7 @@ class Spelling:
             return word
         capital = word[0] + _lower(word[1:])
         spoken = _can_be_said(word)
-        forms = self._forms.get(key)
+        forms = None if title and key in self._from_events else self._forms.get(key)
         if forms and not (spoken and len(word) > 3 and forms == {word.upper(): 1}):        # one name proves little
             upper = forms.get(word.upper(), 0)
             styled = {form: count for form, count in forms.items()  # "beIN", "truTV"
@@ -267,7 +276,7 @@ class Spelling:
             style = max(styled, key=lambda form: (styled[form], form), default="")
             if 3 * sum(styled.values()) >= forms.get(capital, 0) and (styled.get(style, 0) > 1 or style[:1].isupper()):
                 return style
-            return capital
+            return capital if spoken or capital in forms else word                  # one "bTV" makes no "Btv"
         if len(word) > 5 and key in self._pairs:                                        # "HBOMAX"
             return self._pairs[key][0]
         if len(word) > 5 and word.endswith("TV"):                                       # "PRIMATV"
@@ -275,7 +284,7 @@ class Spelling:
         # Where names are usually not in capitals, a short word in them means it: "INSP".
         initials = len(word) < 6 and word.endswith("TV")                                # "ESTV"
         return capital if key in _SHORT_WORDS or (
-            spoken and not initials and len(word) > (3 if loud else 4)) else word
+            spoken and not initials and len(word) > (2 if title else 3 if loud else 4)) else word
 
     def usual(self, text: str) -> int:
         """How often the rarest word of [text] stands in other names: "Da Vinci" before "Davinci"."""
@@ -317,22 +326,37 @@ class Spelling:
                 return self._word(word, first=True, loud=False) if clear or usual >= max(8, 5 * upper) else word
             if upper >= 5 and upper >= 5 * (sum(forms.values()) - upper) or re.fullmatch("[A-Z][a-z]?tv", word):
                 return word.upper()
+            if not found.start() and text[found.end():].startswith(" ") and len(word) < 4 and (
+                    word.casefold() not in _LEFT_SMALL and upper > 6 and 2 * upper > 5 * forms.get(word, 0)):
+                return word.upper()                                                    # "Ary Musik", "Et Now Swadesh"
+            if not _can_be_said(word.upper()) and word.casefold() not in _SHORTENED and (
+                    upper > 1 and upper >= 2 * forms.get(word, 0) or re.fullmatch("[^aeiouy]{2,3}|.+(?:bc|tvn?)", word.lower())):
+                return word.upper()                                                    # "Axn White", "Mnx", "Mh One"
             usual = self._word(word.upper(), first=True, loud=False) if forms else word
             return word if usual.isupper() else usual                                  # "Bein Sports 1"
-        return re.sub(r"(?<![^\W\d_])(?:[A-Z][a-z]{1,3}|[A-Z]{3,}|[a-z]{3,}|[A-Za-z]*[a-z][A-Z]+[A-Za-z]*)"
+        text = re.sub(r"(?<=\d)X(?=\d)", "x", text)                                       # "24X7"
+        text = _INSIDE.sub(lambda word: word.group().lower(), text)                       # "Sex And The City"
+        text = re.sub(r"(?<!\w)(?:\d+(?!(?:th|nd|rd|pm|km|kg|ft|mm|m)\b)[b-df-gj-np-rtv-z]{1,3}|[A-Z]\d+[a-z])(?!\w)",
+                      lambda word: word.group().upper(), text)                          # "9xm", "9x Jalwa", "B4u"
+        return re.sub(r"(?<![^\W\d_])(?:[A-Z][a-z]{1,3}|[A-Z]{3,}|[a-z]{3,}|[A-Za-z]*[a-z][A-Z]+[A-Za-z]*|[A-Z]{2,}[a-z]+)"
                       r"(?![^\W\d_])", evened,
                       re.sub(r"\b[Tt]v(?=\d|\b)", "TV", text))
 
-    def write(self, text: str, *, state: bool = False, station: bool = False, loud: bool = True) -> str:
+    def write(
+        self, text: str, *, state: bool = False, station: bool = False, loud: bool = True, title: bool = False,
+    ) -> str:
         """[text], which is all in capitals, as other names write it.
 
         [state]: its last word may be the code of an American state.
         [station]: it may hold a call sign, as "PBS KOCE CA".
         [loud]: the provider writes most names in capitals.
+        [title]: a show or a person, as "SINGER JAZ DHAMI", where a short word is seldom an abbreviation.
         """
         words = list(_LETTERS.finditer(text))
         if len(text) < 3 and text.isalpha():                                                 # "ER", "ET"
             return text
+        # "KADER KHAN MOVIES" is loud by itself, "INSP" is not.
+        shouted = sum(len(found.group()) > 3 and _can_be_said(found.group()) for found in words) > 1
         result, place = [], 0
         for number, found in enumerate(words):
             word = found.group()
@@ -350,7 +374,10 @@ class Spelling:
             else:
                 first = (number == 0 and (word != "Y" or not before) or not before.endswith(" ")    # "M*A*S*H"
                          or re.match(r" (?:TV|FM)\b", behind) is not None)
-                new = self._word(word, first=first, loud=loud, station=station)
+                new = self._word(word, first=first, station=station, title=title and len(words) > 1,
+                                 loud=loud or title or shouted and not (state and _CALL_SIGN.match(word)))
+            if word == "X" and before[-1:].isdigit() and behind[:1].isdigit():                    # "24X7"
+                new = "x"
             result += [text[place:found.start()], new]
             place = found.end()
         return "".join(result) + text[place:]
@@ -364,6 +391,7 @@ _WORD_DASH = re.compile(r"^([A-Z]{4,12})-(?=\w)")                  # "HINDI-ACTI
 _AREA_WORD = re.compile(r"^([A-Za-z]{4,})\s+(?=\S)")               # "Carib ESPN1"
 _GENRE_FIRST = re.compile(r"^([A-Za-z]+), ?(?=\S)(?![A-Z]{2}\b)")               # "RU: Cinema, Киносемья HD"
 _ALWAYS_ON = re.compile(r"^24\s*[/x]\s*7\b\s*", re.I)
+_ROLE = re.compile(r"(?i)(?:singer|actor|actress|director|web ?series) (?=.*[^\W\d_]{2})")
 _ALWAYS_ON_CATEGORY = re.compile(r"(?i)\b24\s*[/x]\s*7\b")
 _VERSUS = re.compile(r"(?i)\s(?:@|vs?\.?)\s")
 _DAY_FIRST = re.compile(  # "Sun_ 6/7 _ ESPN FC", with the full date behind it
@@ -437,6 +465,7 @@ class Reading:
     index: str = ""
     picture: str = ""
     heading: bool = False
+    title: bool = False            # a show or a person, from a category of 24/7 channels
     shouting: bool = False         # the provider wrote it in capitals only
 
 
@@ -456,6 +485,7 @@ class NameReader:
         alone: set[tuple[str, ...]] = set()
         genres: Counter[str] = Counter()
         areas: Counter[str] = Counter()
+        tongues: dict[str, Counter[str]] = defaultdict(Counter)
         dashed = Counter(word.group(1) for row in rows if (word := _WORD_DASH.match(self._split(row.name).text)))
         self.short_codes = sum(label.casefold() in profile._COUNTRY_INDEX for label in learned._space_labels) >= 8
         self.dashed = frozenset(word for word, count in dashed.items() if count >= 8)
@@ -469,6 +499,7 @@ class NameReader:
                 alone.add(words)
             for key in {_key(label) for label in labels}:
                 behind[key].add(words)
+                tongues[key][" ".join(sorted(_LANGUAGES & self._category_words(row.category)))] += 1
             first = _AREA_WORD.match(split.text[slice(*own[0])]) if own else None
             if first and _key(first.group(1)) in profile._AREA_WORDS:
                 areas[_key(first.group(1))] += 1
@@ -479,6 +510,11 @@ class NameReader:
                 before[f"({last[0]})"].add((*words, last[0]))
             if comma := _GENRE_FIRST.match(split.text[slice(*own[0])] if own else ""):
                 genres[_key(comma.group(1))] += 1
+        # "IN-KN" stands in front of the names in "INR | Kannada".
+        self.tongues = {
+            label: language.capitalize() for label, found in tongues.items()
+            if (language := max(found, key=found.__getitem__)) in _LANGUAGES
+            and found[language] >= 5 and 4 * found[language] >= 3 * sum(found.values())}
         known = learned.catalog.markets
         # Behind a package ("PL | Canal+ | Eurosport 1") stand channels known by
         # themselves; behind a brand ("MC Radio | Gospel") they are not.
@@ -555,7 +591,8 @@ class NameReader:
                 else:  # "Carib" in "INT | Caribbean"; "Asian (Hindi) Republic TV" in "US | Asian"
                     label = key in self.areas or not labels and any(
                         area in said and area != key and area.startswith(key) for area in _AREAS) or (
-                        key in said and piece[word.end():word.end() + 1] in "([" and piece[-1:] not in ")]")
+                        key in said and piece[word.end():word.end() + 1] in "([" and piece[-1:] not in ")]"
+                        and not groups._network(key))                             # "TELEMUNDO (KDEN) PARKER"
                 if label:
                     code = word
                     plain.append(word.group(1))
@@ -609,9 +646,15 @@ class NameReader:
             reading.country = next((found[0] for found in countries if len(found) == 1), "")
             reading.shouting = _is_shouting(reading.text)
             return reading
+        first = _key(text[slice(*own[0])])
+        if len(own) == 2 and (first in profile._COUNTRY_INDEX or first in profile._NO_FEED_WORDS) and (
+                _is_code(text[slice(*own[1])])):                     # "BD | BTV" in a list too short to teach its labels
+            labels.append(text[slice(*own.pop(0))])
         tail: list[str] = []
-        while len(own) > 1 and (  # "BLOOMBERG |US|", "MINIMAX | SI"
-                profile._COUNTRY_INDEX.get(_key(text[slice(*own[-1])])) or _is_code(text[slice(*own[-1])])):
+        title = bool(_ALWAYS_ON_CATEGORY.search(row.category)) or any(map(_ALWAYS_ON.match, labels))
+        while len(own) > 1 and (  # "BLOOMBERG |US|", "MINIMAX | SI", but "24/7 Narcos: Mexico"
+                profile._COUNTRY_INDEX.get(_key(text[slice(*own[-1])])) or _is_code(text[slice(*own[-1])])) and not (
+                title and text[own[-2][1]:own[-1][0]].strip() in {":", "-", "–"}):
             tail.append(text[slice(*own.pop())])
         begin, end = own[0][0], own[-1][1]
         behind = [note for note in split.notes if note.start >= begin and not any(
@@ -627,7 +670,7 @@ class NameReader:
             elif self._says_nothing(label, row.category):
                 reading.picture = f"{reading.picture} {label}".strip()
             elif not _ALWAYS_ON.match(label) and not set(_words(label)) <= profile._GENERIC:
-                names.append(label)
+                names.append(self.tongues.get(_key(label), label) if _is_code(label) else label)
         reading.index = split.index
         kept = self._kept_label([label for label in labels if label not in plain], [*lead, *plain],
                                 reading.text, row.category)
@@ -642,6 +685,7 @@ class NameReader:
         if game and _key(game.group(1)) in _LEAGUES:
             reading.text = f"{game.group().rstrip()}: {reading.text[game.end():]}"          # "WNBA 1 Sun @ Fever"
         reading.notes = (*reading.notes, *reversed(names))
+        reading.title = title
         reading.shouting = _is_shouting(reading.text)
         return reading
 
@@ -798,6 +842,12 @@ class NameReader:
             text = f"{word.group(1)} {text[word.end():]}"
         picture: list[str] = []
         dropped: list[str] = []
+        if re.match(r"(?i:YT) [^\W\d_]+ [^\W\d_]", text):                                  # "YT Bangla Sahib"
+            text = f"   {text[3:]}"
+            dropped.append("YouTube")
+        if (role := _ROLE.match(text)) and _ALWAYS_ON_CATEGORY.search(row.category):      # "SINGER BABBU MAAN"
+            text = " " * role.end() + text[role.end():]
+            dropped.append(role.group().strip().capitalize())
         pieces: list[str] = []
         place = 0
         spoken = set(_words("".join(
@@ -938,7 +988,8 @@ def _spelled(reading: Reading, spelling: Spelling, loud: bool) -> str:
     if not reading.shouting:
         return spelling.even(text)
     network = bool(groups._network((_words(text) or [""])[0]))
-    name = spelling.write(text, state=network or reading.country == "us", station=network, loud=loud)
+    name = spelling.write(
+        text, state=network or reading.country == "us", station=network, loud=loud, title=reading.title)
     if network and re.search(r"[a-z.] [A-Z]{2}$", name) and _lower(name[-2:]) in _US_STATES:
         name = f"{name[:-3]}, {name[-2:]}"                                             # "FOX 24 Fort Smith, AR"
     return name
@@ -1069,5 +1120,52 @@ def names_by_server(
     every = [reading for read in readings.values() for reading in read.values()]
     spelling = Spelling(
         [*(reading.text for reading in every), *Spelling.guide_names(guide_ids)], [reading.event for reading in every])
-    return {server_id: display_names(found, readings[server_id], joined.get(server_id, {}), spelling)
-            for server_id, found in rows.items()}
+    names = {server_id: display_names(found, readings[server_id], joined.get(server_id, {}), spelling)
+             for server_id, found in rows.items()}
+    return _agreed(names, readings, guide_ids, spelling)
+
+
+def _agreed(
+    names: Mapping[str, Mapping[str, str]], readings: Mapping[str, Mapping[str, Reading]], guide_ids: Iterable[str],
+    spelling: Spelling,
+) -> dict[str, dict[str, str]]:
+    """[names] with one use of capitals where lists and the guide write the same channel: "Euronews" for "EuroNews".
+
+    A name that a provider or the guide wrote in small letters too says more than one read from capitals only.
+    """
+    def key(text: str, country: str) -> tuple[str, str]:
+        return _lower(text), "" if len(text) > 3 else country or f"?{text}"            # "bTV" and "BTV" are two
+
+    votes: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
+    for server_id, found in names.items():
+        mine: dict[tuple[tuple[str, str], str], int] = {}
+        for stream_id, name in found.items():
+            form = (key(base := name.partition(" · ")[0], readings[server_id][stream_id].country), base)
+            mine[form] = max(mine.get(form, 0), 1 if readings[server_id][stream_id].shouting else 2)
+        for (channel, form), weight in mine.items():
+            votes[channel][form] += weight
+    forms: Counter[tuple[tuple[str, str], str]] = Counter()
+    for guide_id in set(guide_ids):
+        form = " ".join(_ONE_SPELLING.get(word.casefold(), word) for word in Spelling.guide_names([guide_id])[0].split()
+                        if word.casefold() not in _PICTURE)
+        country = re.search(r"\.([a-z]{2})\d*\Z", guide_id)
+        channel = key(form, country.group(1) if country else "")
+        if channel not in votes:
+            continue
+        if not form.isupper() and (evened := spelling.even(form)).casefold() == form.casefold():
+            form = evened
+        capitals = [word for word in _LETTERS.findall(form) if len(word) > 2 and word.isupper() and _can_be_said(word)]
+        small = {*re.findall(r"(?:(?<=[ -])|(?<=^))[a-z]{2,}(?![^\W\d_])", form)} - _LEFT_SMALL
+        if not small and len(capitals) < 2 and not any(len(word) > 3 for word in capitals) and (
+                not re.match(r"[a-z]{2,}\b", form)):
+            forms[channel, form] += 1                                # not "B4U KADAK", "Polsat JIM JAM", "fyi"
+    for (channel, form), count in forms.items():
+        votes[channel][form] += min(4, count + 1)
+
+    def best(name: str, country: str) -> str:
+        base, dot, note = name.partition(" · ")
+        forms = votes[key(base, country)]
+        return f"{max(forms, key=lambda form: (forms[form], form == base, form))}{dot}{note}"
+
+    return {server_id: {stream_id: best(name, readings[server_id][stream_id].country) for stream_id, name in found.items()}
+            for server_id, found in names.items()}
