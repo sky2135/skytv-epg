@@ -15,6 +15,11 @@ VOD generation timestamps remain intact. An invalid component cannot replace
 the current site. See [independent publication](docs/INDEPENDENT_PUBLICATION.md)
 for recovery and matching-cache behavior.
 
+After each publish the files of the apps are also copied to
+[one release](https://github.com/sky2135/skytv-epg/releases/tag/app-files),
+because GitHub limits the downloads of a website, not those of a release. See
+[the files of the apps on the release page](docs/APP_RELEASE_FILES.md).
+
 Native guides for servers 2 and 3 retry temporary failures with longer waits
 and honor provider retry deadlines. A last working guide is encrypted before
 being cached. During an outage, it can supply only exact channel IDs with
