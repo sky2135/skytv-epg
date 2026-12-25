@@ -6,7 +6,9 @@ readers, so a change on one side cannot quietly break the other:
 - **SKYtv Android app** reads compact JSON (`EPG/server_X_epg.json.gz` and its
   manifest, metadata and live sports files). JSON is used because it is much
   smaller than XMLTV.
-- **TiviMate** reads XMLTV (`epg/server_X_tivimate.xml.gz`).
+- **TiviMate** reads XMLTV (`epg/server_X_tivimate.xml.gz`). All channels come
+  first. The programmes of one channel stand in order of time, but not in one
+  piece: channels that share a guide take turns.
 
 Both are written from the same internal guide in one build, and the contract
 checks that they agree.
