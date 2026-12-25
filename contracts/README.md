@@ -53,5 +53,12 @@ The publish workflow runs it in report mode and publishes the result at
 `reports/contract_check.json`. Once real runs are clean it switches to
 `--enforce`, so a breaking build cannot replace the live guide.
 
+One part already blocks. The app takes a guide as a whole or not at all: it
+skips a programme that has no title or doesn't end after it starts, and when it
+then counts fewer than the manifest says, it keeps its old guide.
+`scripts/app_guide_check.py` applies the rules of the app's own reader to the
+guides of all three servers. `check_publication.sh` runs it when the live guide
+is built and again before every publish, and stops both.
+
 `tests/test_contracts.py` covers the checker, and the streaming build
 integration test runs it on real builder output.

@@ -12,7 +12,7 @@
   "iconLayerSha256": "c42f1e651603d4cf57fbb5520995bb01f55d2139bc174d311abfbb52052bc285",
   "productionRunnerSha256": "56dbadde8360bd177adfebcbcbe4fecd80044b8c9d6dded3bb06ef9da4a49ea3",
   "legacyProductionRunnerSha256": "56dbadde8360bd177adfebcbcbe4fecd80044b8c9d6dded3bb06ef9da4a49ea3",
-  "streamingRunnerSha256": "d37892b01cc1eb3c0d9d3725ea1c1db8ada7f96ee83534004594ac95233e8bcb",
+  "streamingRunnerSha256": "5df4e7dfe19a60245669058a92aa3eb1bf6bb187dc582d8828bcb3c5b4e4b0d0",
   "providerEventSlotsSha256": "bfe8716f5a103ed77d08d0f4b0597c0b22217e6c62d66760abf8400bd421f5c8",
   "iconOverrideGeneratorSha256": "b5265cdf2e289ff4561ae10a49437702ad9469e1096a565d7f95810eed9e27cf",
   "brandLogoCatalogSha256": "6db26647eb234a13795a6432c6ec36605f60441c8c203b2de6d53a920c1ea833",
@@ -88,7 +88,7 @@
   "publicationSnapshotsSha256": "4c60084accb1441a81cd9acba0b680b5b18e9965c5aa3740bb5791a52fdafdb5",
   "componentArtifactsSha256": "6363807ce396ac6981fa56bb7bfe9edd47df3587e3eace6ada60c3d3c8c03b34",
   "publicSecretScannerSha256": "1f7edf7aeca61475072f5e4860abf2d18f6f3d5be72b98cac852de42d317331d",
-  "publicationChecksSha256": "e15fd7b053be76a43992e18922da6a993e915febeceb94a5ac1f8bd383f1209a",
+  "publicationChecksSha256": "f14df675eaf14bb6afb675b2c040bb9925539ed3d537d202a166f4ccf11cabd1",
   "vodWorkflowSha256": "8e944e9833d0842cfd4fe8e22686a6ae18e7d2ed8a85d3247850b424b4e52d72",
   "componentPublisherWorkflowSha256": "6cdf2e3512ef1353052f55d1606bec04916926f31598417fcb3da9a6a21f927b",
   "vodPosterIndexSha256": "ff83ee6219a1683422027f385f39e0985af6ebc4a6806c11861b308bb7c54040",
@@ -133,5 +133,6 @@
   "doubledProgrammesSha256": "fef10672930dc4375a9406dd1af1e7e3f15ceabaf4cd1e09b3947595e0faece2",
   "providerGuideOwnerSha256": "0e5b1a9ba809569d8e553c76fbb455e6315ae458ecb20ee7093d0040299e7223",
   "broadcasterListingSha256": "669a79f0891e26fdba5bf2539900ea53b609e204227813960365e582b90fbefe",
-  "vodCopiesSha256": "4342faa8b377c6171add17d6b92b0a746874800ee01625f4caa360bd6fc2908f"
+  "vodCopiesSha256": "4342faa8b377c6171add17d6b92b0a746874800ee01625f4caa360bd6fc2908f",
+  "appGuideCheckSha256": "6437d3bd51ac8b20bdc11521b3777b0d3d518206cb3c98e1f48ae6d22f536b8c"
 }

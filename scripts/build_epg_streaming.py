@@ -45,6 +45,7 @@ import requests
 from lxml import etree
 
 if __package__:
+    from .app_guide_check import app_keeps
     from .channel_metadata_enrichment import ChannelRegistry, RegistryError, enrich_metadata
     from .logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
     from .epg_selection_spool import SpoolError, copy_and_open_verified_spool
@@ -67,6 +68,7 @@ if __package__:
     from . import listing_clocks
     from . import provider_guide_owner
 else:
+    from app_guide_check import app_keeps
     from channel_metadata_enrichment import ChannelRegistry, RegistryError, enrich_metadata
     from logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
     from epg_selection_spool import SpoolError, copy_and_open_verified_spool
@@ -5934,6 +5936,18 @@ def app_window_that_fits(
     return window_end
 
 
+def _app_programmes(schedule: Iterable[tuple[Any, ...]], channel_name: str) -> Iterator[tuple[tuple[Any, ...], str]]:
+    """Each programme with the title the app shows.
+
+    One without a title or a length stays out: the app skips it, finds fewer
+    programmes than the manifest counts, and throws the whole guide away.
+    """
+    for item in schedule:
+        title = sports_title_with_matchup(output_programme_title(item[2], channel_name), item[4])
+        if app_keeps((item[0], item[1], title)):
+            yield item, title
+
+
 def write_app_epg(
     *,
     destination: Path,
@@ -5994,14 +6008,14 @@ def write_app_epg(
         first_schedule = True
         for schedule_key in sorted(schedules, key=lambda value: (value.casefold(), value)):
             source_key, channel_key = schedules[schedule_key]
-            iterator = iter_schedule_rows(
+            iterator = _app_programmes(iter_schedule_rows(
                 connection,
                 source_key,
                 channel_key,
                 window_start=window_start,
                 window_end=window_end,
                 include_details=schema_version == RICH_APP_SCHEMA_VERSION,
-            )
+            ), schedule_names.get(schedule_key, ""))
             first_row = next(iterator, None)
             if first_row is None:
                 continue
@@ -6011,11 +6025,9 @@ def write_app_epg(
             available_schedule_keys.add(schedule_key)
             schedules_with_programmes += 1
             output.write(json_compact(schedule_key) + ":[")
-            for row_index, item in enumerate(chain((first_row,), iterator)):
+            for row_index, (item, title) in enumerate(chain((first_row,), iterator)):
                 if row_index:
                     output.write(",")
-                title = sports_title_with_matchup(
-                    output_programme_title(item[2], schedule_names.get(schedule_key, "")), item[4])
                 if schema_version == RICH_APP_SCHEMA_VERSION:
                     rich = rich_programme_payload(item, title=title, source_key=source_key)
                     rich_field_counts.update(key for key, value in rich.items()
