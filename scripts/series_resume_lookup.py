@@ -567,11 +567,21 @@ def write_series_resume_lookup(source_dir: Path, staging_dir: Path, server_id: s
 
 def validate_series_resume_lookup(staging_dir: Path, root_ref: Mapping[str, Any], *, source_dir: Path,
                                   server_id: str, series_ref: Mapping[str, Any],
-                                  limits: LookupLimits = DEFAULT_LIMITS) -> dict:
-    """Deeply validate all output coverage and facts against the source snapshot."""
+                                  limits: LookupLimits = DEFAULT_LIMITS, published: bool = False) -> dict:
+    """Deeply validate all output coverage and facts against the source snapshot.
+
+    A lookup that is online already (``published``) was compared with its source by the code that wrote it. Today's
+    code may list other rows, so such a lookup only has to be whole: its revision, its buckets, their files and counts.
+    """
     try:
         _limits(limits)
-        expected_ref, artifacts, metrics = _prepare(Path(source_dir), server_id, series_ref, limits)
+        metrics = {"serverId": server_id, "seriesManifestSha256": series_ref["sha256"]}
+        expected_root, expected_payloads = {}, {}
+        if not published:
+            _expected_ref, artifacts, metrics = _prepare(Path(source_dir), server_id, series_ref, limits)
+            expected_root = artifacts[-1][2]
+            expected_payloads = {(payload["dataset"], payload["bucket"]): payload
+                                 for _reference, _data, payload in artifacts[:-1]}
         root = _read_artifact(Path(staging_dir), root_ref, compressed_limit=limits.root_compressed_bytes,
                               expanded_limit=limits.root_expanded_bytes)
         _keys(root, _ROOT_FIELDS, "resume root")
@@ -580,25 +590,24 @@ def validate_series_resume_lookup(staging_dir: Path, root_ref: Mapping[str, Any]
                  and root["dataset"] == "vod-resume-index" and root["serverId"] == server_id
                  and root["seriesManifestSha256"] == series_ref["sha256"]
                  and root["hashAlgorithm"] == HASH_ALGORITHM, "Resume root identity or revision mismatch.")
-        _require(_integer(root["seriesRecords"], limits.max_parent_rows * 256)
-                 and root["seriesRecords"] == metrics["seriesRecords"]
-                 and _integer(root["episodeRecords"], limits.max_episode_rows * 256)
-                 and root["episodeRecords"] == metrics["episodeRecords"], "Resume root coverage count mismatch.")
+        counts = {key: root[key] for key in ("seriesRecords", "episodeRecords")}
+        _require(_integer(counts["seriesRecords"], limits.max_parent_rows * 256)
+                 and _integer(counts["episodeRecords"], limits.max_episode_rows * 256)
+                 and all(metrics.setdefault(key, count) == count for key, count in counts.items()),
+                 "Resume root coverage count mismatch.")
         _require(isinstance(root["seriesBuckets"], dict) and isinstance(root["episodeBuckets"], dict)
                  and set(root["seriesBuckets"]) == set(SLOTS) and set(root["episodeBuckets"]) == set(SLOTS),
                  "Resume root must contain all bucket slots.")
-        expected_root = artifacts[-1][2]
-        expected_payloads = {(payload["dataset"], payload["bucket"]): payload
-                             for _reference, _data, payload in artifacts[:-1]}
         actual_refs = [root_ref]
         for table, kind in (("seriesBuckets", "series"), ("episodeBuckets", "episodes")):
+            listed = 0
             _require(isinstance(root[table], dict), "Invalid resume bucket directory.")
             for slot in SLOTS:
                 reference = root[table][slot]
                 if reference == {"empty": True, "recordCount": 0}:
                     _require(type(reference["empty"]) is bool and type(reference["recordCount"]) is int,
                              "Invalid verified-empty bucket.")
-                    _require(expected_root[table][slot] == {"empty": True, "recordCount": 0},
+                    _require(published or expected_root[table][slot] == {"empty": True, "recordCount": 0},
                              "Verified-empty bucket lost source coverage.")
                     continue
                 payload = _read_artifact(Path(staging_dir), reference, compressed_limit=limits.bucket_compressed_bytes,
@@ -615,9 +624,12 @@ def validate_series_resume_lookup(staging_dir: Path, root_ref: Mapping[str, Any]
                 expected = expected_payloads.get((f"vod-resume-{kind}", slot))
                 # Compare canonical typed JSON: Python equality alone would
                 # incorrectly equate true/1 and false/0 in safety projections.
-                _require(expected is not None and _json_bytes(payload) == _json_bytes(expected),
+                _require(published or (expected is not None and _json_bytes(payload) == _json_bytes(expected)),
                          "Resume bucket projection or exact coverage mismatch.")
                 actual_refs.append(reference)
+                listed += len(payload["items"])
+            _require(listed == counts["seriesRecords" if kind == "series" else "episodeRecords"],
+                     "Resume root coverage count mismatch.")
         metrics["maxCompressedBytes"] = max(reference["compressedBytes"] for reference in actual_refs)
         metrics["maxExpandedBytes"] = max(reference["uncompressedBytes"] for reference in actual_refs)
         return metrics

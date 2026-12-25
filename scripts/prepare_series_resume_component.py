@@ -154,7 +154,7 @@ def prepare(candidate_public_dir: Path, last_good_app_dir: Path, output_dir: Pat
             if enabled or compensate:
                 lookup_change_source_index = origin
         _validate_public(source, expected_servers, ordinary_only=compensate)
-        closure.collect_app_closure(last_good, expected_servers=expected_servers)
+        closure.collect_app_closure(last_good, expected_servers=expected_servers, published=True)
         source_manifest = _source_manifest(source)
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".resume-component-", dir=target.parent) as temp:

@@ -221,6 +221,11 @@ or deployed data while producing this addition. Full retained-data coverage and
 all-artifact maximum sizing remain rollout gates; preliminary sampling with
 missing episode files is not certification.
 
+A build also keeps the files of the lookup that is online, for apps that have
+just read the index. The code of its day wrote that one, so the build checks
+that it is whole (revision, buckets, files and counts), not that today's code
+would list the same rows. A change to the projection needs no step of its own.
+
 ## Shared fixtures
 
 `generate.py` uses only the Python standard library and writes only its own
