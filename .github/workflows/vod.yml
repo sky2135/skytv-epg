@@ -259,11 +259,11 @@ jobs:
             --previous-app-dir .build/resume-last-good/files/skytvplayer \
             || { echo '::warning::The small title files were not published.'; rm -rf public/skytvplayer/library; }
 
-      - name: Publish the pictures of episodes in small files by show
-        # Optional feed: without it the app shows the service's own pictures.
+      - name: Publish what a service does not know of its shows
+        # Optional feed: without it the app shows the service's own pictures and seasons.
         run: |
-          python scripts/episode_pictures.py publish --app-dir public/skytvplayer \
-            || { echo '::warning::The episode pictures were not published.'; rm -rf public/skytvplayer/episode-pictures; }
+          python scripts/show_extras.py publish --app-dir public/skytvplayer \
+            || { echo '::warning::The show extras were not published.'; rm -rf public/skytvplayer/show-extras; }
 
       - name: Restore English subtitle links
         continue-on-error: true

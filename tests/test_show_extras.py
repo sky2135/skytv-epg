@@ -12,23 +12,23 @@ for source in (ROOT / "scripts", ROOT / "tests"):
         sys.path.insert(0, str(source))
 
 import build_skytvplayer_catalog as catalog
-import episode_pictures as pictures
+import show_extras as extras
 from shared_pictures import EPISODE_PICTURE, SharedPictures
 
 LOKI = "84958"
 
 
-def show(content_id, names, season=2, tmdb_id=LOKI, dates=None):
+def show(content_id, names, season=2, tmdb_id=LOKI, dates=None, language="en"):
     server, _, number = content_id.split(":")
     return {"id": number, "contentId": content_id, "providerSeriesId": number, "title": f"Show {number}",
-            "tmdbId": tmdb_id, "category": {"id": "9", "name": "Shows"}, "language": "en", "languages": ["en"],
+            "tmdbId": tmdb_id, "category": {"id": "9", "name": "Shows"}, "language": language, "languages": [language],
             "episodeFiles": [], "episodes": [
                 {"id": f"{number}{at}", "seasonNumber": season, "episodeNumber": at, "title": f"Show - S0{season}E{at:02}",
                  "airDate": (dates or [None] * len(names))[at - 1], "stillUrl": name and EPISODE_PICTURE + name}
                 for at, name in enumerate(names, 1)]}
 
 
-class EpisodePicturesTests(unittest.TestCase):
+class ShowExtrasTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -45,10 +45,10 @@ class EpisodePicturesTests(unittest.TestCase):
             servers.append({"serverId": server_id, "series": catalog.write_dataset(
                 self.app, server_id, "series", items, "2026-12-25T10:00:00Z")})
         catalog.atomic_json(self.app / "index.json", {"generatedAt": "2026-12-25T10:00:00Z", "servers": servers})
-        return pictures.publish(self.app)
+        return extras.publish(self.app)
 
     def file(self, number):
-        return json.loads(gzip.decompress((self.app / pictures.DIRECTORY / f"shows_{number}.json.gz").read_bytes()))
+        return json.loads(gzip.decompress((self.app / extras.DIRECTORY / f"shows_{number}.json.gz").read_bytes()))
 
     def test_one_picture_for_every_language_on_every_server(self):
         names = ["one.jpg", "two.jpg", "three.jpg"]
@@ -57,9 +57,9 @@ class EpisodePicturesTests(unittest.TestCase):
         # 84958 % 256 = 222: an app finds the file without an index.
         self.assertEqual({LOKI: {"pictures": {"2": {"1": "one.jpg", "2": "two.jpg", "3": "three.jpg"}}}},
                          self.file(222)["shows"])
-        self.assertEqual((1, 3, 3, 0), tuple(counts[key] for key in ("shows", "episodes", "entries", "entriesThatDiffer")))
-        self.assertEqual(257, len(list((self.app / pictures.DIRECTORY).iterdir())))
-        pictures.validate(self.app)
+        self.assertEqual((1, 3, 3, 0), tuple(counts[key] for key in ("shows", "pictures", "entries", "entriesThatDiffer")))
+        self.assertEqual(257, len(list((self.app / extras.DIRECTORY).iterdir())))
+        extras.validate(self.app)
 
     def test_an_entry_that_numbers_a_season_in_another_way_keeps_its_own(self):
         usual = ["pilot.jpg", "two.jpg", "three.jpg", "four.jpg"]
@@ -68,10 +68,10 @@ class EpisodePicturesTests(unittest.TestCase):
         found = self.file(222)["shows"][LOKI]
         self.assertEqual({"server_3:series:3": {"2": {"1": "two.jpg", "2": "three.jpg", "3": "", "4": ""}},
                           "server_3:series:4": {"2": {"1": "", "2": "", "3": "", "4": ""}}}, found["otherwise"])
-        self.assertEqual("two.jpg", pictures.lay_over(found, "server_3:series:3", 2, 1))
-        self.assertIsNone(pictures.lay_over(found, "server_3:series:4", 2, 1))
-        self.assertEqual("pilot.jpg", pictures.lay_over(found, "server_1:series:not-in-the-list-yet", 2, 1))
-        self.assertIsNone(pictures.lay_over(found, "server_1:series:1", 3, 1))
+        self.assertEqual("two.jpg", extras.picture_name(found, "server_3:series:3", 2, 1))
+        self.assertIsNone(extras.picture_name(found, "server_3:series:4", 2, 1))
+        self.assertEqual("pilot.jpg", extras.picture_name(found, "server_1:series:not-in-the-list-yet", 2, 1))
+        self.assertIsNone(extras.picture_name(found, "server_1:series:1", 3, 1))
 
     def test_only_pictures_of_the_episode_itself_and_only_from_tmdb(self):
         item = show("server_1:series:1", ["poster.jpg"] * 3 + ["real.jpg", None])
@@ -79,13 +79,24 @@ class EpisodePicturesTests(unittest.TestCase):
         self.site(item)
         self.assertEqual({"pictures": {"2": {"4": "real.jpg"}}}, self.file(222)["shows"][LOKI])
 
+    def test_seasons_that_another_upload_of_the_same_language_and_server_has(self):
+        first, second = ["2021-06-09", "2021-06-16", "2021-06-23"], ["2023-10-05", "2023-10-12", "2023-10-19"]
+        half = show("server_1:series:9022", [None] * 3, season=1, dates=first)
+        both = show("server_1:series:6209", [None] * 3, season=1, dates=first)
+        both["episodes"] += show("server_1:series:6209", [None] * 3, season=2, dates=second)["episodes"]
+        hindi = show("server_1:series:427", [None] * 3, season=1, dates=first, language="hi")
+        elsewhere = show("server_3:series:14253", [None] * 3, season=1, dates=first)
+        counts = self.site(half, both, hindi, elsewhere)
+        self.assertEqual({LOKI: {"seasons": {"server_1:series:9022": {"2": "server_1:series:6209"}}}}, self.file(222)["shows"])
+        self.assertEqual((1, 0, 1), tuple(counts[key] for key in ("shows", "pictures", "entriesWithMoreSeasons")))
+
     def test_a_show_with_very_many_episodes_is_read_from_its_own_files(self):
         self.site(show("server_1:series:1", [f"{at}.jpg" for at in range(catalog.MAX_SHARD_RECORDS + 20)]))
         self.assertEqual(catalog.MAX_SHARD_RECORDS + 20, len(self.file(222)["shows"][LOKI]["pictures"]["2"]))
 
     def test_shows_without_an_id_or_a_picture_are_left_out(self):
         counts = self.site(show("server_1:series:1", ["one.jpg"], tmdb_id=None), show("server_1:series:2", [None]))
-        self.assertEqual((0, 0), (counts["shows"], counts["episodes"]))
+        self.assertEqual((0, 0), (counts["shows"], counts["pictures"]))
 
     def test_the_result_is_that_of_the_title_lists(self):
         weekly = ["2023-10-05", "2023-10-12", "2023-10-19"]
@@ -99,21 +110,21 @@ class EpisodePicturesTests(unittest.TestCase):
         self.site(*shows)
         found = self.file(222)["shows"][LOKI]
         self.assertEqual([["a.jpg", "b.jpg", "c.jpg"]] * 2 + [["b.jpg", "c.jpg"]], [
-            [pictures.lay_over(found, item["contentId"], 2, at) for at in range(1, len(item["episodes"]) + 1)] for item in shows])
+            [extras.picture_name(found, item["contentId"], 2, at) for at in range(1, len(item["episodes"]) + 1)] for item in shows])
 
     def test_a_publish_without_the_feed_is_valid_and_a_damaged_one_is_not(self):
         self.site(show("server_1:series:1", ["one.jpg"]))
-        path = self.app / pictures.DIRECTORY / "shows_222.json.gz"
+        path = self.app / extras.DIRECTORY / "shows_222.json.gz"
         path.write_bytes(path.read_bytes()[:-1])
-        with self.assertRaises(pictures.PicturesError):
-            pictures.validate(self.app)
-        self.assertEqual(0, pictures.main(["publish", "--app-dir", str(self.app)]))
+        with self.assertRaises(extras.ExtrasError):
+            extras.validate(self.app)
+        self.assertEqual(0, extras.main(["publish", "--app-dir", str(self.app)]))
         path.unlink()
-        self.assertEqual(1, pictures.main(["validate", "--app-dir", str(self.app)]))
-        for left in (self.app / pictures.DIRECTORY).iterdir():
+        self.assertEqual(1, extras.main(["validate", "--app-dir", str(self.app)]))
+        for left in (self.app / extras.DIRECTORY).iterdir():
             left.unlink()
-        (self.app / pictures.DIRECTORY).rmdir()
-        self.assertEqual(0, pictures.main(["validate", "--app-dir", str(self.app)]))
+        (self.app / extras.DIRECTORY).rmdir()
+        self.assertEqual(0, extras.main(["validate", "--app-dir", str(self.app)]))
 
 
 if __name__ == "__main__":

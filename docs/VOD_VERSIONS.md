@@ -38,7 +38,12 @@ the name. An app may mark a card whose only copies are cinema recordings.
 
 **Artwork:** the copies of a title share one poster, one background and one
 picture for each episode, so an app downloads them once for all languages. The
-guide settles which ([EPISODE_PICTURES.md](EPISODE_PICTURES.md)).
+guide settles which ([SHOW_EXTRAS.md](SHOW_EXTRAS.md)).
+
+**Seasons:** the page of a show opens on its fullest copy in that language. If
+another copy in the same language has a season that this one lacks, the page
+shows that season too. The guide says which copy has it
+([SHOW_EXTRAS.md](SHOW_EXTRAS.md)).
 
 **Order of languages:** the viewer's languages as they chose them, then the
 film's original language, then by name.

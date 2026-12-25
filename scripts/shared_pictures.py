@@ -26,26 +26,19 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import date
 import hashlib
 import re
 from typing import Any
-import unicodedata
 from urllib.parse import urlsplit
+
+from season_numbering import Season, read_seasons
 
 # TMDB's size for episode pictures: 300 by 169, whole. Its 600 by 900 cut-out,
 # which many servers name, keeps only a tall strip from the middle of the scene.
 EPISODE_PICTURE = "https://image.tmdb.org/t/p/w300/"
 SHOW_PICTURE_USES = 3
-# Countries can air an episode a day or two apart. A week is the next episode,
-# and in a daily show a day is.
-SAME_AIRING_DAYS = 3
-# Of the episodes that can be compared, this share must agree.
-SAME_NUMBERING_SHARE = 0.9
 
 _TMDB_PATH = re.compile(r"/t/p/[^/]+/([^/]+)")
-_NUMBERED = re.compile(r".*?\bS\d{1,4}\s*E\d{1,5}\b(?:\s*-\s*E?\d{1,5}\b)?", re.I | re.S)
-_WORDS = re.compile(r"[^\W_]+")
 
 Episode = tuple[int, int]  # season, number
 
@@ -62,77 +55,15 @@ def _bare_name(url: str) -> str:
     return urlsplit(url).path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
 
 
-def _air_day(value: Any) -> int | None:
-    try:
-        day = date.fromisoformat(value)
-    except (TypeError, ValueError):
-        return None
-    # Lists write "2013-01-01" when they only know the year.
-    return None if (day.month, day.day) == (1, 1) else day.toordinal()
+class _Season(Season):
+    """A season with the pictures that its entries give each episode."""
 
-
-def _episode_name(title: Any, number: int) -> str | None:
-    """The episode's own name; None for "Show - S01E07 - Episode 7"."""
-    if not isinstance(title, str):
-        return None
-    match = _NUMBERED.match(title)
-    if not match:
-        return None
-    words = _WORDS.findall(unicodedata.normalize("NFKC", title[match.end():]).casefold())
-    if not words or (len(words) <= 2 and words[-1].lstrip("0") == str(number)):
-        return None
-    return " ".join(words)
-
-
-class _Season:
-    """What entries that number a season alike know of its episodes."""
-
-    def __init__(self, days: dict[int, int | None], names: dict[int, set[str]]):
-        known = sorted({day for day in days.values() if day is not None})
-        # One day for a whole season is a release day. It cannot tell its episodes apart.
-        self.days = {number: day for number, day in days.items() if day is not None} if len(known) > 1 else {}
-        self.first = known[0] if known else None
-        self.weekly = len(known) > 1 and (known[-1] - known[0]) / (len(known) - 1) > SAME_AIRING_DAYS
-        self.names = names
-        self.numbers = set(days)
+    def __init__(self, days: Mapping[int, int | None], names: dict[int, set[str]]):
+        super().__init__(days, names)
         self.pictures: dict[int, Counter] = {}
 
-    def same_day(self, number: int, other: "_Season") -> bool | None:
-        mine, theirs = self.days.get(number), other.days.get(number)
-        if mine is None or theirs is None:
-            return None
-        return abs(mine - theirs) <= (SAME_AIRING_DAYS if self.weekly and other.weekly else 0)
-
-    def _places(self) -> dict[str, int]:
-        """Where each name stands. A name that several episodes have says nothing."""
-        uses = Counter(name for names in self.names.values() for name in names)
-        return {name: number for number, names in self.names.items() for name in names if uses[name] == 1}
-
-    def numbered_like(self, other: "_Season") -> bool:
-        if self.first is not None and other.first is not None and abs(self.first - other.first) > 366:
-            return False  # A remake, or a wrong ID.
-        days = {number: self.same_day(number, other) for number in self.numbers & other.numbers}
-        agree, differ = sum(same is True for same in days.values()), sum(same is False for same in days.values())
-        places = other._places()
-        for name, number in self._places().items():
-            if name in places and places[name] != number:
-                differ += 1
-            elif name in places and days.get(number) is None:
-                agree += 1
-        if agree or differ:
-            return agree >= SAME_NUMBERING_SHARE * (agree + differ)
-        return self.numbers == other.numbers
-
-    def join(self, other: "_Season") -> None:
-        if not self.numbers:
-            self.weekly = other.weekly  # The entry with the most air dates joins first.
-        if self.first is None:
-            self.first = other.first
-        self.numbers |= other.numbers
-        for number, day in other.days.items():
-            self.days.setdefault(number, day)
-        for number, names in other.names.items():
-            self.names.setdefault(number, set()).update(names)
+    def join(self, other: _Season) -> None:
+        super().join(other)
         for number, pictures in other.pictures.items():
             self.pictures.setdefault(number, Counter()).update(pictures)
 
@@ -175,21 +106,12 @@ class SharedPictures:
         return EPISODE_PICTURE + name if name else url
 
     def _seasons(self, episodes: Sequence[Mapping[str, Any]]) -> dict[int, _Season]:
-        days: dict[int, dict[int, int | None]] = {}
-        names: dict[int, dict[int, set[str]]] = {}
+        seasons = read_seasons(episodes, _Season)
         uses: dict[str, set[Episode]] = {}
         for episode in episodes:
-            season, number = episode["seasonNumber"], episode["episodeNumber"]
-            day = _air_day(episode.get("airDate"))
-            if days.setdefault(season, {}).get(number) is None:
-                days[season][number] = day
-            name = _episode_name(episode.get("title"), number)
-            if name:
-                names.setdefault(season, {}).setdefault(number, set()).add(name)
             picture = self._picture(episode.get("stillUrl"))
             if picture and picture.startswith(EPISODE_PICTURE):
-                uses.setdefault(picture, set()).add((season, number))
-        seasons = {season: _Season(found, names.get(season, {})) for season, found in days.items()}
+                uses.setdefault(picture, set()).add((episode["seasonNumber"], episode["episodeNumber"]))
         for picture, used in uses.items():
             if len(used) < SHOW_PICTURE_USES:
                 for season, number in used:
