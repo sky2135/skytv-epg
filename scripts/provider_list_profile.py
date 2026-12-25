@@ -122,7 +122,7 @@ _AREA_WORDS: Mapping[str, tuple[str, ...]] = {
     "latino": ("mx", "ar", "co", "cl", "pe", "ec", "uy", "cr", "pa", "sv", "do"),
     "lat": ("mx", "ar", "co", "cl", "pe", "ec", "uy", "cr", "pa", "sv", "do"),
     "latam": ("mx", "ar", "co", "cl", "pe", "ec", "uy", "cr", "pa", "sv", "do"),
-    "caribbean": ("jm", "bb", "do"),
+    **dict.fromkeys(("caribbean", "carribean", "carribbean", "carib"), ("jm", "bb", "do")),
 }
 # Languages as their speakers write them, where the table above has only the English word.
 _OWN_SPELLING: Mapping[str, str] = {"portugues": "portuguese", "espanol": "spanish", "turkce": "turkish"}
@@ -211,11 +211,12 @@ _FLAG = re.compile("([\U0001f1e6-\U0001f1ff])([\U0001f1e6-\U0001f1ff])")
 _BRACKET = re.compile(r"\(([^()]*)\)|\[([^\[\]]*)\]|\{([^{}]*)\}")
 _QUALITY_PLUS = re.compile(r"\b(4k|u?hd|fhd)\+(?!\w)", re.I)  # "TV 2 Sport 1 HD+"
 # Nothing but labels before a bracket: "(MX) (IZ) Canal 5", "CA (Asian) ARY News".
-_OPENING = re.compile(r"[\s\x00]*(?:\|[^|]*\|[\s\x00]*)*(?:[A-Z][A-Z+]{1,3}[\s\x00]*)?")
+_CODE = rf"[A-Z][A-Z+]{{1,3}}|(?i:{'|'.join(word for word in _AREA_WORDS if len(word) > 3 and word.isalpha())})"
+_OPENING = re.compile(rf"[\s\x00]*(?:\|[^|]*\|[\s\x00]*)*(?:(?:{_CODE})[\s\x00]*)?")
 _CODE_PAIR = re.compile(r"^([A-Z]{2,3})-([A-Z]{2,3})(?=\s*\||\s+\S)")  # "CA-FR RDS 2"
 _DOTTED = re.compile(r"^([a-z]{2,3})\.(?=[^\s.]{2,})", re.I)
 _INDEX = re.compile(r"^\W*\d{1,4}\s*[.)#]\s+(?=\S)")
-_SPACE_LABEL = re.compile(r"^([A-Z][A-Z+]{1,3})\s+(?=\S)")
+_SPACE_LABEL = re.compile(rf"^({_CODE})\s+(?=\S)")
 _TIGHT_DASH = re.compile(r"^([A-Z]{2,4})-(?=[A-Z][A-Za-z0-9])")
 _SUFFIX = re.compile(r"\.([a-z]{2})\d*\Z", re.I)
 _ID_CODE = re.compile(r"^\[[^\]]{1,16}\]\.?")
@@ -877,7 +878,7 @@ class ListProfile:
             parts = self._parts(item)
             for index, part in enumerate(parts):
                 rest = "|".join(parts[:index] + parts[index + 1:])
-                if rest:
+                if rest and (index == 0 or parts[0] not in self._space_labels or len(parts[0]) <= 4):
                     remainders[label_key(part)].add(rest.casefold())
             for note in item.opening:
                 remainders[label_key(note)].add("|".join(parts).casefold())
@@ -970,7 +971,7 @@ class ListProfile:
                     with_code[match.group(1)].add("".join(full))
         return frozenset(
             code for code, names in without.items()
-            if len(names) >= (3 if known_markets(code.casefold()) else 5)
+            if len(names) >= (20 if len(code) > 4 else 3 if known_markets(code.casefold()) else 5)
             and len(names) > 3 * len(with_code.get(code, ()))
         )
 
@@ -1022,10 +1023,13 @@ class ListProfile:
     def _apart(self, item: ParsedName) -> tuple[list[str], list[str], list[str], list[str]]:
         """(labels in front, countries behind, the channel's words, notes that are no part of them)."""
         parts = [part for part in self._parts(item) if _name_words(part) or part is item.parts[-1]]
+        tail: list[str] = []
+        if (len(parts) > 2 and _COUNTRY_INDEX.get(label_key(parts[-1]))
+                and self.catalog.markets(_name_words(parts[-2]))):
+            tail.append(parts.pop())  # "EX-YU: NICKELODEON | HR", also where many labels stand before Nickelodeon
         labels: list[str] = []
         while len(parts) > 1 and self._is_label(parts[0]):
             labels.append(parts.pop(0))
-        tail: list[str] = []
         while len(parts) > 1 and _COUNTRY_INDEX.get(label_key(parts[-1])):
             tail.append(parts.pop())
         words = list(_name_words(" ".join(parts)))
@@ -1338,6 +1342,10 @@ class ListProfile:
                 own = {m: self.catalog.family(m, words) for m in tier}
                 also = {m: self.catalog.also_named(m, words) for m in tier}
                 found = [m for m in tier if own[m]] or [m for m in tier if also[m]]
+                # "ESPN.Caribbean.jm" is the whole area's, "Canal.ESPN.(República.Dominicana).do" isn't.
+                areas = {word for word, area in _AREA_WORDS.items() if area == tier and word not in "".join(words)}
+                found = [m for m in tier for epg_id in own[m] | also[m]
+                         if areas & {*_words(epg_id.replace(".", " "))}][:1] or found
                 if len(found) > 1:
                     return ()  # the same name in two of the area's countries
                 if len(tier) > 1 and any(_own_edition(epg_id) for m in found for epg_id in own[m] | also[m]):

@@ -335,19 +335,64 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(self.published("Zee.Bangla.HD.in"), guide(count=14))
         self.assertEqual((counts["server_2"]["otherScripts"], counts["server_2"]["differentProgrammes"]), (1, 1))
 
-    def lengthen_by_programmes(self, *listings, channel=("NL: Canvas", "Canvas.nl"), source=None):
-        """A provider's short guide, and a source that only this step reads."""
+    def by_programmes(self, *listings, channel=("NL: Canvas", "Canvas.nl"), also=(), source=None, own=None):
+        """A provider's guide, and a source that only this step reads: (rows, counts, the guide's programmes).
+
+        ``also`` names more channels with the same guide.
+        """
         from tests.test_same_programmes import xmltv
-        self.schedule(channel[1], guide(count=14), "panel:server_2")
-        rows = self.rows((*channel, "panel"), ("IT: Rai 2", "Rai.2.it", "epgshare01"))
+        self.schedule(channel[1], own or guide(count=14), "panel:server_2")
+        rows = self.rows((*channel, "panel"), *((name, channel[1], "panel") for name in also),
+                         ("IT: Rai 2", "Rai.2.it", "epgshare01"), ("IT: Canale 5", "Canale.5.it", "epgshare01"),
+                         ("IT: Italia 1", "Italia.1.it", "epgshare01"))
         path = Path(self.temp.name) / "source.xml"
         path.write_bytes(source or xmltv(*listings))
-        counts = builder.lengthen_by_programmes(
+        rows, counts = builder.connect_by_programmes(
             rows, self.db, finders=builder.guide_finders(rows, self.CATALOG), source_path=path,
             listings_path=Path(self.temp.name) / "downloads" / "listings.xml", catalog_ids=self.CATALOG,
             window_start=NOW - 3 * 24 * HOUR, now_epoch=NOW)
         self.assertFalse((Path(self.temp.name) / "downloads" / "listings.xml").exists())
-        return counts, self.published(channel[1], "panel:server_2")
+        return rows, counts, self.published(channel[1], "panel:server_2")
+
+    def lengthen_by_programmes(self, *listings, **given):
+        rows, counts, programmes = self.by_programmes(*listings, **given)
+        self.assertEqual(rows[0].effective_source, "panel")
+        return counts, programmes
+
+    OTHERS = guide(count=60, titles=SHOWS[::-1])
+
+    def test_a_channel_that_was_sent_another_channels_guide_gets_its_own(self):
+        """Rai 1 is on Rai 3, and by its ID and its programmes the guide is Rai 3's."""
+        for hours in (14, 60):  # whether the guide ends soon or not
+            with self.subTest(hours=hours):
+                self.setUp()
+                self.schedule("Rai.1.HD.it", self.OTHERS)
+                rows, counts, _ = self.by_programmes(
+                    ("Rai.3.it", guide(count=80)), channel=("IT: Rai 1", "Rai3.it"), own=guide(count=hours))
+                self.assertEqual((rows[0].source_key, rows[0].schedule_channel_key), ("epgshare01", "Rai.1.HD.it"))
+                self.assertEqual(counts, {"server_2": {"comparedGuides": 1, "correctedChannels": 1}})
+                self.assertEqual(rows[0].metadata_evidence["guideConnection"], {
+                    "method": "provider-sends-another-channels", "programmeGate": "CURRENT_OR_UPCOMING_WITHIN_6H",
+                    "guideOf": "Rai.3.it", "replacedGuide": "PANEL::Rai3.it"})
+
+    def test_it_keeps_the_guide_while_that_is_not_proven(self):
+        for case, channel, listings in (
+                ("the guide's ID is the channel's", "Rai1.it", [("Rai.3.it", guide(count=80))]),
+                ("nobody else shows these programmes", "Rai3.it", [("Rai.3.it", guide(count=80, late=1))]),
+                ("the channel's own name shows them too", "id12.it", [("Rai.1.4K.it", guide(count=80))])):
+            with self.subTest(case=case):
+                self.setUp()
+                self.schedule("Rai.1.HD.it", self.OTHERS)
+                rows, _, programmes = self.by_programmes(*listings, channel=("IT: Rai 1", channel))
+                self.assertEqual((rows[0].schedule_channel_key, programmes), (channel, guide(count=14)))
+
+    def test_a_guide_shared_with_a_wrong_channel_still_goes_on(self):
+        self.schedule("Rai.1.HD.it", self.OTHERS)
+        rows, counts, programmes = self.by_programmes(
+            ("Rai.3.it", guide(count=80)), channel=("IT: Rai 1", "Rai3.it"), also=("IT: Rai 3",))
+        self.assertEqual([row.schedule_channel_key for row in rows[:2]], ["Rai.1.HD.it", "Rai3.it"])
+        self.assertEqual(programmes, self.FILLED)
+        self.assertEqual((counts["server_2"]["correctedChannels"], counts["server_2"]["lengthenedChannels"]), (1, 1))
 
     def test_a_guide_goes_on_with_a_listing_under_another_name(self):
         counts, programmes = self.lengthen_by_programmes(

@@ -174,8 +174,15 @@ _CHANNELS: Mapping[str, Mapping[str, str]] = {
         "bbconeyandl": "bbc one yk li|bbc one yorkshire and lincolnshire|bbc one yorks and lincs|bbc one hull",
     },
     "de": {"swrsr": "sr|sr fernsehen|swr saarland"},  # Saarland's edition, not that of Stuttgart or Mainz
+    "us": {"metvnetwork": "metv", "roartv": "roar|tbd", "worldchannel": "world"},  # TBD became Roar in 2025
     "mx": {"azteca7xhlatnuevolaredomx": "azteca 7|azteca siete|tv azteca 7"},
     "pl": {"tvp3gorzowwielkopolski": "tvp 3 gorzow|tvp 3 gorzow wlkp"},
+    "jm": {  # Jamaica's listing has the editions that all English-speaking islands get
+        "espncaribbean": "espn|espn1|espn 1", "espn2caribbean": "espn2|espn 2", "betcaribbean": "bet",
+        "televisionjamaica": "tvj", "tvjsports": "tvj sports network", "cvmtelevisionlimited": "cvm|cvm tv|cvmtv",
+        "hypetvjamaica": "hype tv|hypetv", "pbcjamaica": "pbc",
+    },
+    "bb": {"cbc": "cbc barbados"},
 }
 # The source's own name for these is another channel's name: "ICI.Tele.ca2" is
 # Montréal's ICI Télévision, and "CNN.International.ae" carries France 24.

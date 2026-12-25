@@ -455,6 +455,14 @@ class MarksTests(unittest.TestCase):
             learned = profile.ListProfile([(f"IT: {name}", "ITALY")], italy)
             self.assertEqual(learned.candidates(learned.read(f"IT: {name}", "ITALY")), expected)
 
+    def test_the_country_behind_a_channel_of_an_area(self):
+        catalog = profile.GuideCatalog.from_ids(("Nick.Jr..(RS).rs", "Nick.Jr..hr", "Eurosport.1.HD.rs", "Eurosport.1.hr"))
+        rows = [("EX-YU: NICK JR. | RS", "EUROPE | EX-YU"), ("EX-YU: EUROSPORT 1 | HR", "EUROPE | EX-YU"),
+                ("CRO | EX-YU: NICK JR.", "EUROPE | EX-YU")]
+        learned = profile.ListProfile(rows, catalog)
+        self.assertEqual([learned.candidates(learned.read(*row)) for row in rows[:2]],
+                         [("Nick.Jr..(RS).rs",), ("Eurosport.1.hr",)])
+
     def test_letters_that_were_read_with_the_wrong_table(self):
         self.assertEqual(profile._unscrambled("CA ICI TÃ©lÃ© MontrÃ©al â€“ Ã‰vasion"), "CA ICI Télé Montréal – Évasion")
         self.assertEqual(profile._unscrambled("São Paulo, Ã ça et là"), "São Paulo, Ã ça et là")

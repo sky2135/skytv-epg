@@ -109,6 +109,52 @@ class RegionalStationTests(NamesTestCase):
         self.assertGuides("AMERICA | LATIN", {"BR: Globo Internacional": "", "BR: Globo News": "Globo.News.br"})
 
 
+class CaribbeanTests(unittest.TestCase):
+    """The islands' channels, which the source lists for Jamaica and Barbados."""
+
+    AMERICAN = (
+        "ESPN", "ESPN2", "FX", "TNT", "Bravo", "Lifetime", "Syfy", "HGTV", "USA Network", "Food Network",
+        "Travel Channel", "National Geographic", "Discovery Channel", "Comedy Central", "Nickelodeon", "Freeform",
+        "Cartoon Network", "Paramount Network", "Animal Planet", "Disney Channel", "Disney Junior", "Golf Channel",
+        "Hallmark Channel", "Oxygen")
+    CATALOG = profile.GuideCatalog.from_ids((
+        *(f"{name.replace(' ', '.')}.HD.us2" for name in AMERICAN), "ESPN.Caribbean.jm", "ESPN2.Caribbean.jm",
+        "Television.Jamaica.jm", "TVJ.Sports.jm", "CVM.Television.Limited.jm", "Rush.Sports.bb", "Rush.Sports.2.bb",
+        "Canal.ESPN.(República.Dominicana).do", "Euronews.uk"))
+
+    def guides(self, rows):
+        learned = profile.ListProfile(rows, self.CATALOG)
+        return {name: learned.candidates(learned.read(name, category))[:1] for name, category in rows}
+
+    def test_an_area_in_front_of_the_name(self):
+        found = self.guides([
+            *((f"Carib {name} (D)", "AFRICA | CARIBBEAN") for name in self.AMERICAN),
+            *((name, "AFRICA | CARIBBEAN") for name in (
+                "Carib TVJ", "Carib TVJ_Sports_Network", "Carib CVMTV", "Carib Rush Sports 2", "Carib Euronews")),
+        ])
+        self.assertEqual({name: guide for name, guide in found.items() if guide}, {
+            "Carib ESPN (D)": ("ESPN.Caribbean.jm",), "Carib ESPN2 (D)": ("ESPN2.Caribbean.jm",),
+            "Carib TVJ": ("Television.Jamaica.jm",), "Carib TVJ_Sports_Network": ("TVJ.Sports.jm",),
+            "Carib CVMTV": ("CVM.Television.Limited.jm",), "Carib Rush Sports 2": ("Rush.Sports.2.bb",),
+            "Carib Euronews": ("Euronews.uk",),
+        })  # but not America's listing for "Carib FX": the islands have their own hours
+
+    def test_the_area_only_in_the_category(self):
+        rows = [(f"CAR - {name}", "|SA| CARRIBEAN") for name in (
+            "ESPN", "ESPN2", "TVJ", "CVM TV", "RUSH SPORTS", "RUSH SPORTS 2", "FX")]
+        self.assertEqual({name: guide for name, guide in self.guides(rows).items() if guide}, {
+            "CAR - ESPN": ("ESPN.Caribbean.jm",), "CAR - ESPN2": ("ESPN2.Caribbean.jm",),
+            "CAR - TVJ": ("Television.Jamaica.jm",), "CAR - CVM TV": ("CVM.Television.Limited.jm",),
+            "CAR - RUSH SPORTS": ("Rush.Sports.bb",), "CAR - RUSH SPORTS 2": ("Rush.Sports.2.bb",)})
+
+    def test_a_few_names_make_no_label(self):
+        """"Latin Jazz" is a channel, and so is "Balkan Trip"."""
+        for area in ("Latin", "Balkan", "Carib"):
+            rows = [(f"{area} {name}", "MUSIC") for name in self.AMERICAN[:15]]
+            learned = profile.ListProfile(rows, self.CATALOG)
+            self.assertEqual(learned.read(*rows[0]).words, (area.casefold(), "espn"))
+
+
 class SourceSpellingTests(NamesTestCase):
     def test_short_forms_and_the_unnumbered_first_channel(self):
         self.assertGuides("CANADA | TV", {

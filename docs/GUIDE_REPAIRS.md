@@ -16,7 +16,7 @@ The order in `main()` of `scripts/build_epg_streaming.py`:
 | `drop_borrowed_listings` | takes the programmes off EPGShare listings that show another channel's | [whose programmes a guide shows](PROVIDER_GUIDE_OWNERS.md) |
 | `apply_guide_repairs` | gives a channel its own guide where the present one is empty or another's | `scripts/guide_repair.py` |
 | `lengthen_short_guides` | fills a guide that ends soon up to 36 hours, and moves a provider's guide that stands hours off | `scripts/guide_lengthening.py` |
-| `lengthen_by_programmes` | lets a guide that still ends soon go on with a listing under another name | `scripts/same_programmes.py`, `scripts/guide_lengthening.py` |
+| `connect_by_programmes` | lets a guide that still ends soon go on with a listing under another name, and gives a channel its own listing where the provider sends another channel's | `scripts/same_programmes.py`, `scripts/guide_lengthening.py` |
 | `connect_west_feeds` | gives an American channel's West feed the guide of its own hours | `scripts/west_feeds.py` |
 | `drop_doubled_programmes` | takes out programmes a guide lists twice | `scripts/doubled_programmes.py` |
 
@@ -36,8 +36,10 @@ tries, in this order:
 2. the guide of the same name in the channel's own country, also where the
    provider shortens or joins words (`NATGEO WILD`, `24 AR`;
    `scripts/shortened_names.py`),
-3. the station's guide by its call sign,
-4. the guide of another entry of the same channel in the same list.
+3. the station's guide by its call sign or its city,
+4. the network's guide, where the name says that a station carries it
+   (`US Court TV (KSWB)`),
+5. the guide of another entry of the same channel in the same list.
 
 The same check as for every connection applies: something must be on now and
 more must follow. If nothing passes, the row stays as it was.
@@ -63,6 +65,19 @@ network's own. Affiliations change, so there is no table. With that
 * a station that shows none of its named network's programmes has left it. Its
   guide isn't given to more channels. Existing connections stay, because it
   can't be told whether the stream followed the network or the station.
+
+Many names have no call sign, or no network:
+
+* `USA - FOX 2 SAINT LOUIS` is KTVI, because another list writes `US FOX 2
+  (KTVI) St. Louis`. Network, number and city must fit, and only one station.
+* `7NEWS BOSTON (WHDH)` and `CA-F | WSBK` name the station alone. Without
+  brackets nothing but the station's own city may follow, so `WAVE TV` is no
+  station.
+* `US Court TV (KSWB)` is Court TV on one of KSWB's side channels, not KSWB. It
+  gets the network's guide. A name that stands in front of two or more call
+  signs is such a network. A few stations show one all day (`MeTV (KYAZ)`); then
+  at least half of the network's titles stand in the station's guide too, and
+  the station's guide is the right one.
 
 ## West feeds
 
@@ -118,10 +133,16 @@ of them at once. A listing is the same channel (`guide_lengthening.twin`) when
 * listings that fit equally well also go on alike.
 
 Two things keep a wrong guide from growing. When a listing carries the channel's
-own name and shows something else, the present guide may be another channel's
-(`WGN` on Wild Earth), and it stays short (`otherProgrammesUnderOwnName`). And
-nothing is taken from after a break of half a day, because a listing may go on
-with the wrong day there.
+own name and shows something else, the present guide may be another channel's,
+and it stays short (`otherProgrammesUnderOwnName`). And nothing is taken from
+after a break of half a day, because a listing may go on with the wrong day
+there.
+
+The comparison also tells whose guide it is. One provider sent WGN's programmes
+for Wild Earth. The channel gets the listing under its own name when that one
+shows something else and the guide it has goes on with a listing whose name is
+clearly another channel's (`guideOf`, `correctedChannels`). Without a listing
+of its own nothing changes.
 
 The rule was tried on the providers' guides of 24 December 2026. They were cut
 at 1 AM, and the listing it chose was compared with what the provider itself
