@@ -4603,13 +4603,19 @@ def schedule_quality(stats: ScheduleStats | None, source_key: str) -> tuple[int,
     )
 
 
+def _programme_shown(title: str, subtitle: str) -> str:
+    """What tells two programmes of a guide apart. A channel that only shows
+    "The Price Is Right" names the episode in the subtitle."""
+    return clean_text(f"{title}\n{subtitle}", 2000).casefold()
+
+
 def usable_epgshare_schedule_ids(
     connection: sqlite3.Connection, wanted: Iterable[str], *, now_epoch: int,
 ) -> set[str]:
     """Return selected EPGShare IDs with a real current-or-upcoming schedule.
 
     A schedule qualifies only with at least two informative programme slots,
-    two distinct titles, and coverage that starts by and lasts past now + 6 h.
+    two distinct programmes, and coverage that starts by and lasts past now + 6 h.
     Reuses the normal placeholder classifier on already selected rows; this
     reads no source XML and performs no network I/O.
     """
@@ -4621,8 +4627,8 @@ def usable_epgshare_schedule_ids(
     for offset in range(0, len(wanted), 500):
         chunk = wanted[offset:offset + 500]
         placeholders = ",".join("?" for _ in chunk)
-        for channel, start, stop, title in connection.execute(
-            "SELECT channel_key,start_epoch,stop_epoch,title FROM programmes "
+        for channel, start, stop, title, subtitle in connection.execute(
+            "SELECT channel_key,start_epoch,stop_epoch,title,subtitle FROM programmes "
             "WHERE source_key='epgshare01' "
             f"AND channel_key IN ({placeholders}) AND stop_epoch > ? AND start_epoch < ?",
             (*chunk, now_epoch, now_epoch + 72 * 3600),
@@ -4630,15 +4636,15 @@ def usable_epgshare_schedule_ids(
             if (not informative_programme_title(title) or not 0 < stop - start <= 86400
                     or stop > now_epoch + 96 * 3600):
                 continue
-            item = evidence.setdefault(channel, {"slots": set(), "titles": set(), "first": start, "last": stop})
+            item = evidence.setdefault(channel, {"slots": set(), "programmes": set(), "first": start, "last": stop})
             if len(item["slots"]) < 8:
                 item["slots"].add((start, stop))
-            if len(item["titles"]) < 2:
-                item["titles"].add(clean_text(title, 2000).casefold())
+            if len(item["programmes"]) < 2:
+                item["programmes"].add(_programme_shown(title, subtitle))
             item["first"] = min(item["first"], start)
             item["last"] = max(item["last"], stop)
     return {channel for channel, item in evidence.items()
-            if len(item["slots"]) >= 2 and len(item["titles"]) >= 2
+            if len(item["slots"]) >= 2 and len(item["programmes"]) >= 2
             and item["first"] <= now_epoch + 6 * 3600 and item["last"] >= now_epoch + 6 * 3600}
 
 
@@ -5105,19 +5111,19 @@ def withhold_foreign_provider_guides(
     ], {server_id: dict(sorted(found.items())) for server_id, found in sorted(counts.items())}
 
 
-def upcoming_title_counts(
+def upcoming_programme_counts(
     connection: sqlite3.Connection, source_key: str, *, now_epoch: int,
 ) -> dict[str, int]:
     """How many different programmes each guide still has to show: 0, 1 or 2 for more."""
     from epg_catalog_stream import informative_programme_title
-    titles: dict[str, set[str]] = defaultdict(set)
-    for channel, title in connection.execute(
-        "SELECT DISTINCT channel_key, title FROM programmes WHERE source_key=? AND stop_epoch>?",
+    shown: dict[str, set[str]] = defaultdict(set)
+    for channel, title, subtitle in connection.execute(
+        "SELECT DISTINCT channel_key, title, subtitle FROM programmes WHERE source_key=? AND stop_epoch>?",
         (source_key, now_epoch),
     ):
-        if len(titles[channel]) < 2 and informative_programme_title(title):
-            titles[channel].add(clean_text(title, 2000).casefold())
-    return {channel: len(found) for channel, found in titles.items()}
+        if len(shown[channel]) < 2 and informative_programme_title(title):
+            shown[channel].add(_programme_shown(title, subtitle))
+    return {channel: len(found) for channel, found in shown.items()}
 
 
 def film_schedule_ids(
@@ -5206,7 +5212,7 @@ def apply_guide_repairs(
     """Give a channel its own guide where the present one is empty or another's.
 
     Runs after the providers' own guides are loaded, because only then it shows
-    which of their IDs carry programmes. A guide with one single title counts
+    which of their IDs carry programmes. A guide with one single programme counts
     as empty when a better one exists. Candidates come from ``guide_repair`` and
     must pass the same current-and-upcoming gate as every connection. A channel
     without one takes the guide of the same channel elsewhere in the list, see
@@ -5216,14 +5222,14 @@ def apply_guide_repairs(
     is a build-time projection.
     """
     networks = learn_station_networks(rows, connection, finders)
-    titles = {
-        source_key: upcoming_title_counts(connection, source_key, now_epoch=now_epoch)
+    upcoming = {
+        source_key: upcoming_programme_counts(connection, source_key, now_epoch=now_epoch)
         for source_key in {row.source_key for row in rows if not row.uses_local_synthetic}
     }
     feeds = {row.epg_id: row.epg_feed for row in rows if row.source_key == "epgshare01" and row.epg_feed}
 
     def programmes(row: MappingRow) -> int:
-        return 0 if row.uses_local_synthetic else titles[row.source_key].get(row.schedule_channel_key, 0)
+        return 0 if row.uses_local_synthetic else upcoming[row.source_key].get(row.schedule_channel_key, 0)
 
     wanting: dict[int, tuple[dict[str, str], tuple[str, ...]]] = {}
     sisters: set[int] = set()
@@ -5910,18 +5916,22 @@ def iter_schedule_rows(
 
 
 _UNAVAILABLE_OUTPUT_TITLE_RE = re.compile(
-    r"^\s*schedule\s+unavailable(?:\s*[—–:\-]\s*(?P<label>.+))?\s*$",
+    r"^\s*(?:schedule\s+unavailable(?:\s*[—–:\-]\s*(?P<label>.+))?"
+    r"|channel\s+no\s+longer\s+available|(?:the\s+)?schedule\s+is\s+not\s+available"
+    r"|tv\s+guide\s+is\s+not\s+available|no\s+data)\s*$",
     re.IGNORECASE,
 )
 
 
 def output_programme_title(title: object, fallback_channel_name: object) -> str:
-    """Keep the retired unavailable label out of every public output.
+    """Show the channel's name instead of a title that only says there is no guide.
 
-    New local guides no longer create this wording, but this final boundary
-    also cleans a stale spool or an upstream source that supplies the exact
-    retired placeholder.  Any channel label already present after the dash is
-    retained; otherwise the current channel name is used.
+    New local guides no longer create "Schedule unavailable", but this final
+    boundary also cleans a stale spool or an upstream source that supplies it.
+    Any channel label already present after the dash is retained; otherwise the
+    current channel name is used.  EPGShare also lists "Channel No Longer
+    Available" for a channel that one American cable company dropped, while the
+    provider still shows it.
     """
 
     cleaned = clean_text(title, 180)

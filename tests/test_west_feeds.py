@@ -20,6 +20,7 @@ CATALOG = (
     "VH1.HD.us2", "TNT.HD.us2", "TNT.HD.(Pacific).us2", "Turner.Classic.Movies.HD.us2", "ION.Television.HD.us2",
     "HSN.Home.Shopping.Network.HD.us2", "BEK.Sports.HD.us2", "Univision.Network.HD.us2",
     "Univision.Network.(Pacific).us2", "CBC.Toronto.HD.ca2", "Wild.TV.us2", "Virginia.Public.us2",
+    "plex.tv.Bounce.XL.plex",
 )
 FILMS = tuple(f"Film {number}" for number in range(12))
 
@@ -143,13 +144,14 @@ class BuilderTests(unittest.TestCase):
     def test_live_and_regional_channels_and_other_countries_stay_as_they_are(self):
         self.schedule("ION.Television.HD.us2", guide(("Live: PWHL Hockey", *FILMS)))
         self.schedule("HSN.Home.Shopping.Network.HD.us2", guide(FILMS, categories=("Shopping",)))
-        for channel in ("BEK.Sports.HD.us2", "CBC.Toronto.HD.ca2", "Wild.TV.us2", "Virginia.Public.us2"):
+        for channel in ("BEK.Sports.HD.us2", "CBC.Toronto.HD.ca2", "Wild.TV.us2", "Virginia.Public.us2",
+                        "plex.tv.Bounce.XL.plex"):  # free streaming: one feed for the whole country
             self.schedule(channel, guide(FILMS))
         names = ("US: ION Television (West)", "US: HSN Home Shopping Network (WEST)", "US: Wild West TV",
-                 "US: Virginia Public West Virginia")
+                 "US: Virginia Public West Virginia", "US: Bounce XL (West)")
         rows = [*map(self.row, names), self.row("US: Bek Sports West", category="US | Sports"),
                 self.row("CA: CBC Toronto West", category="CA | Canada")]
-        self.assertEqual(self.connect(*rows)[:2], ([""] * 6, {}))
+        self.assertEqual(self.connect(*rows)[:2], ([""] * 7, {}))
 
     def test_a_west_listing_that_ran_out_is_filled(self):
         self.schedule("TNT.HD.us2", guide(FILMS))

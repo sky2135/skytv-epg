@@ -149,7 +149,7 @@ class BuilderLaneTests(unittest.TestCase):
         self.db = builder.create_database(Path(self.temp.name) / "test.sqlite")
         self.addCleanup(self.db.close)
 
-    def schedule(self, *channels, titles=("Morning news", "Evening film")):
+    def schedule(self, *channels, titles=("Morning news", "Evening film"), subtitles=()):
         for channel in channels:
             self.db.execute("INSERT OR IGNORE INTO channels VALUES(?,?,?,?,?)",
                             ("epgshare01", channel, channel, channel, ""))
@@ -157,7 +157,7 @@ class BuilderLaneTests(unittest.TestCase):
                 start = NOW - 600 + index * 4 * 3600
                 self.db.execute("INSERT INTO programmes VALUES(?,?,?,?,?,?,?,?,?,?)",
                                 ("epgshare01", channel, start, start + (1 + index) * 4 * 3600,
-                                 title, "", "", "[]", 0, "{}"))
+                                 title, subtitles[index] if subtitles else "", "", "[]", 0, "{}"))
 
     def rows(self, *items):
         raws = []
@@ -234,6 +234,32 @@ class BuilderLaneTests(unittest.TestCase):
             ("IN: Zee News HD", "INDIAN NEWS", *placeholder), ("IN: Aaj Tak HD", "INDIAN NEWS", *placeholder),
         ), [*CATALOG, "ZEE.NEWS.HD.in", "Zee.News.in", "AAJ.TAK.HD.in", "Aaj.Tak.in"])
         self.assertEqual([row.epg_id for row in output], ["Zee.News.in", "AAJ.TAK.HD.in"])
+
+    def test_free_streaming_channels_take_the_listing_of_the_service_that_shows_them(self):
+        streaming = {
+            "US Real Crime": "plex.tv.Real.Crime.plex", "US BBC Food": "BBC.Food.distro",
+            "US The Price is Right": "[PRICE].The.Price.is.Right.PEACOCK",
+            "US (TB) Lone Star": "[LONESTR].Lone.Star.PEACOCK", "US (TB) Dove Channel": "plex.tv.Dove.Channel.plex",
+            "US (TB) MyTime Movies": "plex.tv.MyTime.Movies.plex", "US (TB) TMZ": "TMZ.distro",
+            "US (TB) Game Show Central": "plex.tv.Game.Show.Central.plex"}
+        others = {
+            "US Now Playing": "plex.tv.Now.Playing.plex",  # its listing says nothing
+            "US Music Choice: Smooth Jazz": "plex.tv.Smooth.Jazz.plex",  # not that channel, but Music Choice's
+            "24/7: Dr Phil": "plex.tv.Dr..Phil.plex",
+            "UK Real Crime": "plex.tv.Real.Crime.plex"}  # shows other programmes than America's
+        one_show = streaming["US The Price is Right"]
+        self.schedule(*{*streaming.values()} - {one_show}, "plex.tv.Smooth.Jazz.plex", "plex.tv.Dr..Phil.plex",
+                      "AMC.HD.us2")
+        self.schedule(one_show, titles=("The Price Is Right",) * 2, subtitles=("Episode 101", "Episode 102"))
+        self.schedule("plex.tv.Now.Playing.plex", titles=("Now Playing",) * 2)
+        placeholder = "Generic.Dummy.us"
+        output, stats = self.connect(self.rows(*(
+            (name, "UK | Entertainment" if name.startswith("UK") else "US | Entertainment", "AUTO_DUMMY", placeholder)
+            for name in (*streaming, *others, "US AMC", "US Disney Channel", "US Caracol", "US Sky Sports Golf"))),
+            [*CATALOG, *streaming.values(), *others.values(), "plex.tv.AMC.plex"])
+        self.assertEqual({row.channel_name: row.epg_id for row in output if row.epg_id != placeholder},
+                         {**streaming, "US AMC": "AMC.HD.us2"})
+        self.assertEqual(stats["connectedRows"], len(streaming) + 1)
 
     def test_channels_guessed_to_be_events_get_their_guide_but_event_slots_do_not(self):
         self.schedule("NFL-NewYorkJets.us", "Eleven.Sports.1.pl", "NDTV.24x7.in", "Friends.in")
