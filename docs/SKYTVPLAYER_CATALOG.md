@@ -273,6 +273,15 @@ nothing is compared before all are there. `--indian-film-requests` is the most t
 one build may ask; without it nothing is searched. The log says how many titles took
 the details of a film and how many still wait for them.
 
+### Episodes among the movies
+
+Some providers sell the episodes of a show one by one, as movies: "Indian Idol
+12.S12E01". No lookup can find them. When the show with exactly the name in front of
+"S12E01", "Season 2 - Episode 161" or "- Ep167" is identified in the list of any
+server, they take its description, unless the provider has its own
+(`scripts/vod_loose_episodes.py`). They stay movies without a TMDB ID, because the
+number of a show is another work's among the movies, and they don't take its date.
+
 ### Titles that wait for a new lookup
 
 A title's details are stored under its name, year, ID and picture. When a
