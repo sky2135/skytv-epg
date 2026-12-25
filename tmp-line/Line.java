@@ -3,7 +3,7 @@ import java.net.*; import java.util.*; import okhttp3.*;
 public class Line {
   static List<String> note = new ArrayList<>();
   public static void main(String[] a) throws Exception {
-    EventListener listen = new EventListener() {
+    okhttp3.EventListener listen = new okhttp3.EventListener() {
       @Override public void connectEnd(Call c, InetSocketAddress at, Proxy p, Protocol protocol) { note.add("new connection " + at + " " + protocol); }
       @Override public void connectionAcquired(Call c, Connection to) { note.add("over " + to.route().address().url().host() + " (" + to.route().socketAddress().getAddress().getHostAddress() + ")"); }
     };
