@@ -341,6 +341,8 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('guideRepairSha256', 'scripts/guide_repair.py'),
             ('guideLengtheningSha256', 'scripts/guide_lengthening.py'),
             ('doubledProgrammesSha256', 'scripts/doubled_programmes.py'),
+            ('providerGuideOwnerSha256', 'scripts/provider_guide_owner.py'),
+            ('broadcasterListingSha256', 'scripts/broadcaster_listing.py'),
         ):
             with self.subTest(protected_file=relative_path):
                 self.assertEqual(
