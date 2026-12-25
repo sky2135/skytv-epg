@@ -12,6 +12,7 @@ applies to every list; a provider's private code never stands in a table.
 | Canada's stations stand under their call sign | `CA CTV Ottawa` is `CJOH-DT.ca2` | `scripts/station_names.py` |
 | Australia's free channels exist only per city | `AU 7 MATE` is `7mateSydney.au`; `9 Life` and `9 Rush` differ by city and need one | `scripts/station_names.py` |
 | A channel was renamed | `10 Shake` is `NickelodeonSydney.au` | `scripts/station_names.py` |
+| A network is listed once, its stations differ only in the local news | `ITV Granada` is `ITV1.HD.uk`, `WDR Köln` is `WDR.de` | `scripts/station_names.py` |
 | The short form stands in brackets | `CMT` is `Country.Music.Television.(CMT).ca2` | learned |
 | A word stands before nearly every name | `Punjabi` is `ATN.Punjabi.ca`, `HISTORIA` is `Canal.HISTORIA.es` | learned |
 | The first of several has no number | `Super Écran 1` is `Super.Écran.ca2`, beside `Super.Écran.2` | learned |
@@ -36,6 +37,16 @@ says which language is spoken there doesn't move the channel to another country.
   and countries stay, because `COLORS EU` and `Nickelodeon Português` are other
   editions.
 * The country's own name: `Sat 1 Austria` is `SAT.1.at`.
+
+## Stations of a network
+
+`scripts/station_names.py` names the networks and their regions. A station with
+hours of programmes of its own is left out (Record's in Brazil, SWR in
+Stuttgart, for which the source only has Saarland's edition), and so is a place
+whose clock differs from the network's, unless the source has the feed it gets:
+Tijuana gets Azteca Uno's feed "-2 Horas", Ciudad Juárez none.
+
+## Letters of another table
 
 Letters that were read with the wrong table on the way (`TÃ©lÃ©`) are put right
 before a name is read.

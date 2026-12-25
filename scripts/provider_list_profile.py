@@ -432,6 +432,9 @@ class GuideCatalog:
             if parsed is not None and _usable_key(parsed[1]):
                 parsed_ids.append((str(epg_id), *parsed))
                 catalog.sizes[parsed[0]] += 1
+            elif parsed is not None:  # "Channel 4" alone says too little, "Channel 4 London" enough
+                for other in station_names.other_names(*parsed):
+                    catalog.also.setdefault("".join(other), {}).setdefault(parsed[0], set()).add(str(epg_id))
         # Several feeds put one word before nearly every name: "Canal.TCM.mx".
         openings = Counter((market, words[0]) for _, market, words in parsed_ids if len(words) > 1)
         habits = {

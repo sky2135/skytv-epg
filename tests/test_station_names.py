@@ -22,6 +22,10 @@ CATALOG = (
     "Canal.HISTORIA.es", "CANAL+.Sport.HD.pl", "CNN.Türk.HD.tr", "CNN.International.HD.se", "TVR.International.ro",
     "TVR.1.ro", "CNN.International.ae", "Euronews.uk", "Euronews.Albania.al", "BBC.NEWS.HD.uk", "NFL.Network.HD.us2",
     "Sky.News.HD.uk", "Cartoon.Network.HD.us2", "France.24.HD.be", "France24.id",
+    # Networks that are listed once, and stations with a listing of their own
+    "ITV1.HD.uk", "ITV1+1.uk", "Channel.4.HD.uk", "Channel.4+1.uk", "BBC.One.EastHD.uk", "BBC.One.Lon.HD.uk", "UTV.uk",
+    "WDR.de", "RTL.de", "RTL.Living.de", "SWR/SR.de", "[SVT1HD].SVT1.HD.se", "NRK1.Norway.(NO,nb-NO).no", "Globo.br",
+    "São.Paulo/SP..Globo.br", "Globo.News.br", "Canal.Azteca.Uno.mx", "Canal.Azteca.Uno.-2.Horas.mx",
     "CNN.HD.uk", "[TV4].TV4.HD.se", "beIN.SPORTS.(HD).sg", "beIN.SPORTS.2.(HD).sg",
 )
 LEARNED = profile.ListProfile(
@@ -65,6 +69,44 @@ class StationNameTests(NamesTestCase):
             "|AU| 9 Life HD": "",  # Sydney and Melbourne differ
             "|AU| 9 Life Adelaide": "9LifeAdelaide.au",
         })
+
+
+class RegionalStationTests(NamesTestCase):
+    """Stations that show their network's programmes all day but for the local news."""
+
+    def test_a_region_gets_the_guide_of_its_network(self):
+        self.assertGuides("UK | GENERAL", {
+            "UK: ITV Granada HD": "ITV1.HD.uk", "UK: ITV Central West": "ITV1.HD.uk", "UK: ITV 1 Yorkshire East": "ITV1.HD.uk",
+            "UK: ITV +1 London": "ITV1+1.uk", "UK: Channel 4 South & East": "Channel.4.HD.uk",
+            "UK: Channel 4 Scotland +1": "Channel.4+1.uk", "UK: BBC One Cambridge": "BBC.One.EastHD.uk",
+        })
+        self.assertGuides("DE | REGIONAL", {
+            "DE: WDR Fernsehen Köln": "WDR.de", "DE: WDR Düsseldorf FHD": "WDR.de", "DE: SR Fernsehen": "SWR/SR.de",
+            "DE: RTL Hamburg & Schleswig-Holstein": "RTL.de", "DE: RTL Hamburg und Schleswig-Holstein": "RTL.de",
+        })
+        self.assertGuides("EU | NORDIC", {
+            "SE: SVT 1 Gävleborg": "[SVT1HD].SVT1.HD.se", "NO: NRK1 Møre og Romsdal": "NRK1.Norway.(NO,nb-NO).no",
+        })
+        self.assertGuides("AMERICA | LATIN", {
+            "BR: Globo Minas": "Globo.br", "BR: Globo EPTV Campinas": "São.Paulo/SP..Globo.br",
+            "MX: Azteca Uno San Luis Potosí": "Canal.Azteca.Uno.mx",
+        })
+
+    def test_another_clock_needs_its_own_feed(self):
+        self.assertGuides("AMERICA | LATIN", {
+            "MX: Azteca Uno Tijuana": "Canal.Azteca.Uno.-2.Horas.mx",
+            "MX: Azteca Uno Ciudad Juárez": "", "MX: Azteca Uno Hermosillo": "", "BR: Globo Morena": "",
+        })
+
+    def test_other_channels_of_the_network_stay_without(self):
+        self.assertGuides("UK | GENERAL", {
+            "UK: ITV Be": "", "UK: ITV Signed": "", "UK: ITV Gold": "", "UK: Channel 4 News": "", "UK: BBC One Alba": "",
+        })
+        self.assertGuides("DE | REGIONAL", {
+            "DE: RTL Shine": "", "DE: WDR Event": "", "DE: RTL Living": "RTL.Living.de",
+            "DE: SWR BW": "",  # the source has Saarland's edition only
+        })
+        self.assertGuides("AMERICA | LATIN", {"BR: Globo Internacional": "", "BR: Globo News": "Globo.News.br"})
 
 
 class SourceSpellingTests(NamesTestCase):
