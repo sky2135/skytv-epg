@@ -67,6 +67,7 @@ if __package__:
     from . import guide_repair
     from . import listing_clocks
     from . import provider_guide_owner
+    from . import borrowed_listings
     from . import west_feeds
 else:
     from app_guide_check import app_keeps
@@ -97,6 +98,7 @@ else:
     import guide_repair
     import listing_clocks
     import provider_guide_owner
+    import borrowed_listings
     import west_feeds
 
 
@@ -128,9 +130,11 @@ GROUP_HEADER_RUNTIME_REASON = "providerGroupHeader"
 SOURCE_CLOCK_RUNTIME_REASON = "sourceClockUnproven"
 SISTER_GUIDE_RUNTIME_REASON = "stationsOtherChannel"
 FOREIGN_GUIDE_RUNTIME_REASON = "providerGuideOfAnotherChannel"
+BORROWED_LISTING_RUNTIME_REASON = "listingOfAnotherChannel"
 # A real guide was there, and was taken off because it told the viewer something wrong.
 WITHHELD_GUIDE_REASONS = frozenset({
-    SOURCE_CLOCK_RUNTIME_REASON, SISTER_GUIDE_RUNTIME_REASON, FOREIGN_GUIDE_RUNTIME_REASON})
+    SOURCE_CLOCK_RUNTIME_REASON, SISTER_GUIDE_RUNTIME_REASON, FOREIGN_GUIDE_RUNTIME_REASON,
+    BORROWED_LISTING_RUNTIME_REASON})
 # The app keeps the whole guide in memory, and up to beta 23 two of them while it
 # reads a new one: with more programmes than this, devices that give an app
 # 128 MB close it. From beta 24 on 480,000 fit; no app takes more than 500,000.
@@ -5060,7 +5064,8 @@ def _replaceable_guide(row: MappingRow) -> bool:
     return (
         row.runtime_eligible and row.action.upper() in {"KEEP_PANEL", "AUTO_EPGSHARE"}
         and row.runtime_synthetic_reason in {
-            "", "nativePanelUnavailable", SOURCE_CLOCK_RUNTIME_REASON, FOREIGN_GUIDE_RUNTIME_REASON}
+            "", "nativePanelUnavailable", SOURCE_CLOCK_RUNTIME_REASON, FOREIGN_GUIDE_RUNTIME_REASON,
+            BORROWED_LISTING_RUNTIME_REASON}
         and row.reason not in RESERVED_EFFECTIVE_QUARANTINE_REASONS
         and not provider_presentation.decorated_heading_label(row.channel_name)
     )
@@ -5428,6 +5433,39 @@ def drop_doubled_programmes(
         result["droppedProgrammes"] += len(dropped)
     connection.commit()
     return result
+
+
+def drop_borrowed_listings(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *, now_epoch: int,
+) -> dict[str, Any]:
+    """Take the programmes off listings that show another channel's, see ``borrowed_listings``.
+
+    Runs before any channel is connected. The channels of such a listing keep a
+    placeholder unless a later step finds them another guide. That holds for
+    reviewers' choices too: they chose the right name, but it carries the wrong
+    programmes.
+    """
+    listings: dict[str, list[tuple[Any, ...]]] = defaultdict(list)
+    for channel, *programme in connection.execute(
+        "SELECT channel_key, start_epoch, stop_epoch, title, description FROM programmes "
+        "WHERE source_key='epgshare01' AND stop_epoch>? ORDER BY channel_key, start_epoch, stop_epoch, title",
+        (now_epoch,),
+    ):
+        listings[channel].append(tuple(programme))
+    found = borrowed_listings.borrowed(listings)
+    connection.executemany(
+        "DELETE FROM programmes WHERE source_key='epgshare01' AND channel_key=?", ((channel,) for channel in found))
+    connection.commit()
+    placeholders = 0
+    for row in rows:
+        if row.runtime_eligible and row.source_key == "epgshare01" and row.schedule_channel_key in found:
+            row.runtime_synthetic_reason = BORROWED_LISTING_RUNTIME_REASON
+            placeholders += 1
+    return {
+        "feeds": dict(sorted(Counter(channel.rpartition(".")[2].casefold() for channel in found).items())),
+        "programmesOf": dict(sorted(Counter(owner or "unknown" for owner in found.values()).items())),
+        "placeholderRows": placeholders,
+    }
 
 
 def apply_reviewed_guide_connections(
@@ -8343,6 +8381,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         source_clocks = apply_source_clock_corrections(rows, connection)
         source_provenance["sourceClocks"] = source_clocks
         print("Checked guide source clocks: " + json_compact(source_clocks), flush=True)
+        borrowed = drop_borrowed_listings(rows, connection, now_epoch=generated_at)
+        source_provenance["borrowedListings"] = borrowed
+        print("Dropped listings with another channel's programmes: " + json_compact(borrowed), flush=True)
         rows, reviewed_connections = apply_reviewed_guide_connections(
             rows, connection, now_epoch=generated_at, provider_links=provider_links,
         )

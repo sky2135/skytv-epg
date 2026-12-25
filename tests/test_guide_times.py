@@ -211,6 +211,21 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(self.published("Rai.2.it"), guide(count=14))
         self.assertEqual(counts["server_2"]["lengthenedGuides"], 1)
 
+    def test_a_short_listing_goes_on_with_its_twin_in_another_script(self):
+        hindi = ("समाचार", "बहस II", "मौसम")  # a number in Latin letters makes no Latin title
+        self.schedule("Zee.News.in", guide(count=14))
+        self.schedule("ZEE.NEWS.in", guide(count=80, titles=hindi))
+        self.schedule("Zee.Bangla.HD.in", guide(count=14))
+        self.schedule("ZEE.BANGLA.HD.in", guide(count=80, late=0.5, titles=hindi))  # other hours, another channel
+        rows = self.rows(("IN: Zee News", "Zee.News.in", "epgshare01"),
+                         ("IN: Zee Bangla HD", "Zee.Bangla.HD.in", "epgshare01"))
+        counts = builder.lengthen_short_guides(
+            rows, self.db, finders=builder.guide_finders(rows, self.CATALOG), now_epoch=NOW)
+        self.assertEqual([item[:2] for item in self.published("Zee.News.in")], [item[:2] for item in self.FILLED])
+        self.assertEqual(self.published("Zee.News.in")[:14], guide(count=14))
+        self.assertEqual(self.published("Zee.Bangla.HD.in"), guide(count=14))
+        self.assertEqual((counts["server_2"]["otherScripts"], counts["server_2"]["differentProgrammes"]), (1, 1))
+
     def test_a_listing_that_runs_hours_early_is_moved(self):
         for name in ("Zee.News.in", "Zee.Bangla.HD.in"):
             self.schedule(name, guide(late=-5.5, count=40), picture="https://akamaividz.zee5.com/logo.png")

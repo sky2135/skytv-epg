@@ -331,7 +331,8 @@ def _spelling(epg_id: str) -> tuple[str, str]:
     """(name as the feed spells it, feed) without picture quality: "Super.Écran.2", ".ca2"."""
     cut = _SUFFIX.search(epg_id).start()
     name = _LAST_NUMBER.sub(".", epg_id[:cut])  # "ESPN2" is "ESPN.2"
-    return ".".join(w for w in name.split(".") if w.casefold() not in _QUALITY), epg_id[cut:].casefold()
+    words = (word for word in name.split(".") if word.strip("()").casefold() not in _QUALITY)
+    return ".".join(words), epg_id[cut:].casefold()
 
 
 @dataclass
@@ -774,14 +775,6 @@ class ListProfile:
                     remainders[label_key(part)].add(rest.casefold())
             for note in item.opening:
                 remainders[label_key(note)].add("|".join(parts).casefold())
-        # A label behind the codes of many countries is a reseller, not a place.
-        behind: dict[str, set[tuple[str, ...]]] = defaultdict(set)
-        for item in parsed:
-            front = known_markets(label_key(self._parts(item)[0])) if item.opening and item.parts else ()
-            for note in item.opening if front else ():
-                behind[label_key(note)].add(front)
-        self._resellers = frozenset(
-            label for label, fronts in behind.items() if len(fronts) >= 4 and not known_markets(label))
         self._defined = self._codes_named_by_categories(category for _, category in rows)
         self._repeated = frozenset(label for label, rest in remainders.items() if len(rest) >= 5)
         self.labels: dict[str, LabelEvidence] = {}
@@ -974,7 +967,7 @@ class ListProfile:
         if beside and front:
             home = self._label_markets(front[-1:], category_label)[0]
             home = home if len(home) == 1 and home != markets else ()
-        sold_in = self._category_markets(category) if self._resellers & set(labels) else ()
+        sold_in = () if beside else self._sold_in(item, markets, words, category)
         # "HD+" is mostly picture quality, but "Nick HD+" is also a channel of its own.
         unsigned = _QUALITY_PLUS.sub(r"\1", _plain(name))
         without_plus = (
@@ -1000,6 +993,21 @@ class ListProfile:
             elsewhere=elsewhere, home=home, without_plus=without_plus if without_plus != words else (),
             resold=bool(sold_in) and not any(_close(mine, theirs) for mine in markets for theirs in sold_in),
             editions=_editions((*home, *markets), about, words))
+
+    def _sold_in(
+        self, item: ParsedName, markets: Sequence[str], words: Collection[str], category: str,
+    ) -> tuple[str, ...]:
+        """The countries a category names, when a mark behind the code tells who sells the channel there.
+
+        "IN (TO) Zee Cinema" in "US | Entertainment", "FR (C+CAR) TF1" in
+        "AFRICA | CARIBBEAN". A name with the place in it, "FR (C+CAR) Trace
+        Caribbean", leaves no doubt.
+        """
+        parts = [label_key(part) for part in split_name(category).parts]
+        if not any(self._is_label(note) for note in item.opening) or any(
+                set(known_markets(part)) & set(markets) or set(part.split()) & set(words) for part in parts):
+            return ()
+        return self._category_markets(category)
 
     def _country_of_category(self, category: str) -> str:
         """The one country a category states: "DE| JOYN", "LAT| MEXICO", "NORWAY GOLD".

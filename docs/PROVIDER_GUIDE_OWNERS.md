@@ -1,7 +1,7 @@
-# Provider guides that belong to another channel, and beIN's own listing
+# Whose programmes a guide shows, and beIN's own listing
 
-Two rules decide which guide a channel gets when its provider's link or its
-country is no help.
+Three rules decide which guide a channel gets when a provider's link, a listing's
+name or the country is no help.
 
 ## A provider's guide of another channel
 
@@ -35,6 +35,37 @@ provenance holds the counts.
 
 A guide with a similar name stays, even when it is wrong: "UK-Disney Channel" on
 `DisneyChannel.ca` can't be told from a rename by its name.
+
+## Listings that carry another channel's programmes
+
+EPGShare's own listings can be wrong inside, with the right name. The website
+behind its Arabic channels (IDs ending in `.ae`) knows the programmes of about a
+third of them and gives each of the others those of some channel it does know.
+On 25 December 2026 the children's channel Sat-7 Kids showed Zad TV's Koran
+lessons, Rotana Clip and Rotana Music the BBC's news, and 55 channels, Coptic
+ones and Koran readings among them, the same day of a channel in Abu Dhabi.
+
+`scripts/borrowed_listings.py` finds this without a list of names. Two listings
+of one feed with names that have nothing in common normally never show the same
+programmes at the same minutes. A few sister stations do. In the Arabic feed it
+was 193 of 291 listings, 66%; the next feed, Canada's, had 6%. A feed borrows
+when it is at least half and at least twelve listings.
+
+In such a feed, programmes that unrelated channels share are believed only for
+the channel they belong to:
+
+* another feed lists the same programmes under that name (BBC World News,
+  France 24 English), or
+* at least three programmes name the channel, and twice as many as name any
+  other one ("Zad Academy" on Zad TV).
+
+If that shows nobody, all of them go without. This loses a few right guides
+(Al Jazeera Documentary shared its programmes with three other channels), because
+no guide is better than a wrong one. The channels show a placeholder with
+`guideFallbackReason` `listingOfAnotherChannel`, also where a reviewer had chosen
+the listing, unless `apply_guide_repairs` finds them another guide. When the
+website learns a channel's own programmes, the next build uses them.
+`borrowedListings` in the source provenance holds the counts.
 
 ## beIN's Arabic channels
 

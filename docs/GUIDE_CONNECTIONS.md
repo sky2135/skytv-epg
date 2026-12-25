@@ -65,6 +65,23 @@ has such a listing. Nick or Discovery are one channel in all languages; that
 shows in the programmes, which start at the same minute in both listings, and
 then the present guide stays.
 
+## A channel sold in another country
+
+Some lists put a mark behind the country code that tells who sells the channel:
+`IN (TO) Zee TV` stands in `US | Entertainment`, `FR (C+CAR) TF1` in `AFRICA |
+CARIBBEAN`. Such a feed often runs at other hours. France's channels show their
+evening several hours later in the Caribbean, M6 a day later in Réunion. So a
+row whose code is followed by such a mark, in a category that names another
+country, gets no guide by its name. A name with the place in it, `FR (C+CAR)
+Trace Caribbean`, leaves no doubt and gets its own.
+
+## Titles in other letters
+
+A listing counts as real whatever letters its titles are written in. Many of
+India's channels are listed twice, in Latin letters and in their language's own.
+When both listings start their programmes at the same minutes, the channel gets
+the one in Latin letters.
+
 ## What is counted
 
 Guides a reviewer chose are never changed. The build's source provenance counts

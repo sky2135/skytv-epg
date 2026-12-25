@@ -32,7 +32,6 @@ MAXIMUM_CLOCK_ERROR = 14 * HOUR
 # So many shared programmes prove the same clock, and so many a wrong one.
 SAME_CLOCK_PROGRAMMES = 3
 WRONG_CLOCK_PROGRAMMES = 6
-_LATIN = re.compile("[a-z]{2}", re.I)
 # A remainder shorter than this is the same programme, listed a little longer.
 SHORT_REMAINDER = 15 * 60
 
@@ -111,9 +110,16 @@ def compare(own: Iterable[Programme], other: Iterable[Programme]) -> Agreement:
     return result
 
 
+@lru_cache(maxsize=200_000)
+def _script(title: str) -> str:
+    """The letters a title is written in, "LATIN" or "TAMIL"; "வர்ல்ட் வார் II" is Tamil."""
+    letters = Counter(unicodedata.name(letter, "").partition(" ")[0] for letter in title if letter.isalpha())
+    return max(letters, key=lambda script: letters[script], default="")
+
+
 def in_latin_letters(programmes: Iterable[Programme]) -> bool:
     """Whether most titles are; India's listings come in Latin letters and in the language's own."""
-    titles = [bool(_LATIN.search(str(item[2]))) for item in programmes]
+    titles = [_script(str(item[2])) == "LATIN" for item in programmes]
     return 2 * sum(titles) > len(titles)
 
 
@@ -134,7 +140,7 @@ def same_broadcast(own: Iterable[Programme], other: Iterable[Programme]) -> bool
     if len(together) < WRONG_CLOCK_PROGRAMMES or 10 * len(together) < 9 * max(len(shown), len(listed)):
         return False
     titles = [(shown[start], listed[start]) for start in together]
-    comparable = [pair for pair in titles if len({bool(_LATIN.search(title)) for title in pair}) == 1]
+    comparable = [pair for pair in titles if len(set(map(_script, pair))) == 1]
     return 3 * sum(same_title(*pair) for pair in comparable) >= 2 * len(comparable)
 
 

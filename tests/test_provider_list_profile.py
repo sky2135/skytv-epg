@@ -223,6 +223,18 @@ class BuilderLaneTests(unittest.TestCase):
         self.assertEqual(output[0].metadata_evidence["guideConnection"]["replacedNeighbourGuide"], "COLORS.HD.in")
         self.assertEqual((stats["ownListingRows"], stats["correctedCountryRows"]), (2, 0))
 
+    def test_of_two_listings_of_one_channel_the_one_in_latin_letters_is_taken(self):
+        news = ("Morning News", "Debate", "Headlines", "Weather", "Sports News", "Evening News", "Late News")
+        hindi = ("सुबह की खबरें", "बहस", "सुर्खियां", "मौसम", "खेल समाचार", "शाम की खबरें", "रात की खबरें")
+        self.schedule("ZEE.NEWS.HD.in", "AAJ.TAK.HD.in", titles=hindi)
+        self.schedule("Zee.News.in", titles=news)
+        self.schedule("Aaj.Tak.in", titles=news[:3])  # shows something else
+        placeholder = ("AUTO_DUMMY", "Generic.Dummy.us")
+        output, _ = self.connect(self.rows(
+            ("IN: Zee News HD", "INDIAN NEWS", *placeholder), ("IN: Aaj Tak HD", "INDIAN NEWS", *placeholder),
+        ), [*CATALOG, "ZEE.NEWS.HD.in", "Zee.News.in", "AAJ.TAK.HD.in", "Aaj.Tak.in"])
+        self.assertEqual([row.epg_id for row in output], ["Zee.News.in", "AAJ.TAK.HD.in"])
+
     def test_channels_guessed_to_be_events_get_their_guide_but_event_slots_do_not(self):
         self.schedule("NFL-NewYorkJets.us", "Eleven.Sports.1.pl", "NDTV.24x7.in", "Friends.in")
         placeholder = ("AUTO_DUMMY", "PPV.EVENTS.Dummy.us")
@@ -293,6 +305,18 @@ class NewProviderTests(unittest.TestCase):
         rows += [("CON - RTG", "|AF| CONGO"), ("GUI - RTG", "|AF| GUINEE")]
         self.assertEqual(self.guide("MAL - ORTM", "|AF| MALI", rows), ("ORTM.fr",))
         self.assertEqual(self.guide("CON - RTG", "|AF| CONGO", rows), ())
+
+    def test_a_channel_sold_in_another_country_may_keep_other_hours(self):
+        """TF1's evening runs hours later in the Caribbean than in France."""
+        catalog = profile.GuideCatalog.from_ids(("TF1.fr", "France.2.fr", "Trace.Urban.fr", "Trace.Caribbean.fr"))
+        sold = [(f"FR (C+CAR) {name}", "AFRICA | CARIBBEAN")
+                for name in ("TF1", "France 2", "Trace Urban", "Trace Caribbean", "M6")]
+        rows = [*sold, ("FR (C+CAR) TF1", "FRANCE | TV"), ("FR TF1", "AFRICA | CARIBBEAN")]
+        learned = profile.ListProfile(rows, catalog)
+        self.assertEqual([learned.candidates(learned.read(*row)) for row in rows], [
+            (), (), (), ("Trace.Caribbean.fr",), (), ("TF1.fr",), ("TF1.fr",)])
+        # A guide that is there already is left alone too: nobody can tell.
+        self.assertEqual(learned.foreign_guide(*rows[0], "TF1.be"), ((), True))
 
     def test_a_channel_called_america_is_not_naming_the_country(self):
         learned = profile.ListProfile([], profile.GuideCatalog.from_ids(self.CATALOG))

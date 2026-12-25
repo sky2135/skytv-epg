@@ -22,7 +22,7 @@ CATALOG = (
     "Canal.HISTORIA.es", "CANAL+.Sport.HD.pl", "CNN.Türk.HD.tr", "CNN.International.HD.se", "TVR.International.ro",
     "TVR.1.ro", "CNN.International.ae", "Euronews.uk", "Euronews.Albania.al", "BBC.NEWS.HD.uk", "NFL.Network.HD.us2",
     "Sky.News.HD.uk", "Cartoon.Network.HD.us2", "France.24.HD.be", "France24.id",
-    "CNN.HD.uk", "[TV4].TV4.HD.se",
+    "CNN.HD.uk", "[TV4].TV4.HD.se", "beIN.SPORTS.(HD).sg", "beIN.SPORTS.2.(HD).sg",
 )
 LEARNED = profile.ListProfile(
     [("CA: CTV Ottawa", "CANADA | TV"), ("|AU| 7 MATE HD", "ASIA | AUSTRALIA")], profile.GuideCatalog.from_ids(CATALOG))
@@ -72,6 +72,9 @@ class SourceSpellingTests(NamesTestCase):
         self.assertGuides("CANADA | TV", {
             "CA: CMT": "Country.Music.Television.(CMT).ca2",
             "CA: (FR) Super Ecran 1 HD": "Super.Écran.HD.ca2", "CA: (FR) Super Ecran 2": "Super.Écran.2.HD.ca2",
+        })
+        self.assertGuides("SPORTS | Hub Sports", {
+            "SG | beIN Sports 1": "beIN.SPORTS.(HD).sg", "SG | beIN Sports 2": "beIN.SPORTS.2.(HD).sg",
         })
 
     def test_canal_is_a_word_in_front_but_canal_plus_a_brand(self):

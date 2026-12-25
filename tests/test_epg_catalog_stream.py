@@ -591,6 +591,7 @@ class OnePassCatalogTests(unittest.TestCase):
             "Liiga: No Broadcasting",
             "NOVASPORTSEXTRA2HD: Ξανά κοντά σας",
             "Vivez en direct les évènements de CANAL+",
+            "Ξανά κοντά σας", "...",
         ):
             with self.subTest(title=title):
                 self.assertFalse(informative_programme_title(title))
@@ -599,6 +600,7 @@ class OnePassCatalogTests(unittest.TestCase):
             "Unknown Showdown",
             "Liiga: Broadcasting Live",
             "Vivez en direct: Paris",
+            "सुबह की खबरें", "Новости", "Ειδήσεις", "أخبار", "ข่าว", "뉴스",
         ):
             with self.subTest(real_title=title):
                 self.assertTrue(informative_programme_title(title))

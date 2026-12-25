@@ -1022,13 +1022,14 @@ def parse_all_sources_text(
 
 
 def informative_programme_title(value: object) -> bool:
+    """Whether a title, in any script, says what is on."""
     title = streaming.clean_text(value, 2_000)
     normalized = _simple_match_key(title)
     unicode_key = " ".join(
         unicodedata.normalize("NFKC", title).casefold().split()
     )
     return bool(
-        normalized
+        any(map(str.isalnum, title))
         and normalized not in PLACEHOLDER_TITLE_KEYS
         and not normalized.endswith(" no broadcasting")
         and "ξανά κοντά σας".casefold() not in unicode_key
