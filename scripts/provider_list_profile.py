@@ -219,6 +219,12 @@ _SPACE_LABEL = re.compile(r"^([A-Z][A-Z+]{1,3})\s+(?=\S)")
 _TIGHT_DASH = re.compile(r"^([A-Z]{2,4})-(?=[A-Z][A-Za-z0-9])")
 _SUFFIX = re.compile(r"\.([a-z]{2})\d*\Z", re.I)
 _ID_CODE = re.compile(r"^\[[^\]]{1,16}\]\.?")
+# Free streaming channels stand in EPGShare's list under the service that shows
+# them: "plex.tv.Real.Crime.plex", "[PK12].Dateline.PEACOCK". These services list
+# America's edition, which is the same on all of them. Other countries' editions
+# show other programmes.
+_STREAMING_FEEDS: Mapping[str, str] = {"plex": "us", "peacock": "us", "distro": "us"}
+_STREAMING_ID = re.compile(r"(?:plex\.tv\.)?(.+)\.(plex|peacock|distro)\Z", re.I)
 _LAST_NUMBER = re.compile(r"(?<=[^\W\d_])(?=\d+\Z)")
 
 # "\u00c3\u00a9": the bytes of an UTF-8 letter, read as Windows-1252 on the way here.
@@ -408,6 +414,8 @@ class GuideCatalog:
     loose: dict[str, dict[str, set[str]]] = field(default_factory=dict)
     # Further names of an ID, which say nothing about where a name is at home: see ``also_named``.
     also: dict[str, dict[str, set[str]]] = field(default_factory=dict)
+    # Free streaming channels, which say nothing about it either: see ``streaming``.
+    streamed: dict[tuple[str, str], set[str]] = field(default_factory=dict)
     ids: dict[str, tuple[str, tuple[str, ...]]] = field(default_factory=dict)
     sizes: Counter[str] = field(default_factory=Counter)
     # Every name, short and general ones too, word by word: see shortened().
@@ -426,6 +434,9 @@ class GuideCatalog:
         parsed_ids = []
         spelled = []
         for epg_id in epg_ids:
+            if channel := parse_streaming_id(epg_id):
+                catalog.streamed.setdefault((channel[0], _loose(channel[1])), set()).add(str(epg_id))
+                continue
             parsed = parse_guide_id(epg_id)
             if parsed is not None and not _other_edition(epg_id, parsed[0]) and not station_names.misleading(*parsed):
                 spelled.append((str(epg_id), parsed[0], parse_guide_id(epg_id, by_capitals=True)[1]))
@@ -542,6 +553,12 @@ class GuideCatalog:
             (market not in markets, first.index(market) if market in first else len(first),
              -self.sizes[market], len(epg_id), epg_id) for market, epg_id in listings))
 
+    def streaming(self, words: Sequence[str], markets: Sequence[str]) -> tuple[str, ...]:
+        """The free streaming channel of this name, for a row of the one country it is listed for."""
+        if len(markets) != 1 or not _usable_key(words):
+            return ()
+        return tuple(sorted(self.streamed.get((markets[0], _loose(words)), ())))
+
     def same_name(self, guide_id: str) -> frozenset[str]:
         """Every EPGShare ID with this ID's country and whole name, however it is written."""
         parsed = parse_guide_id(guide_id, by_capitals=True)
@@ -636,6 +653,16 @@ def parse_guide_id(epg_id: object, *, by_capitals: bool = False) -> tuple[str, t
     return (market, words) if words else None
 
 
+def parse_streaming_id(epg_id: object) -> tuple[str, tuple[str, ...]] | None:
+    """(market, channel words) for a free streaming channel's ID: ``plex.tv.Real.Crime.plex``."""
+    match = _STREAMING_ID.fullmatch(str(epg_id or "").strip())
+    if match is None:
+        return None
+    name = _ID_CODE.sub("", _plain(match.group(1))).replace("[FAST]", " ")
+    words = _name_words(name.replace(".", " "))
+    return (_STREAMING_FEEDS[match.group(2).casefold()], words) if _usable_key(words) else None
+
+
 def _own_edition(epg_id: str) -> bool:
     """Whether an ID writes out in brackets that it is its own country's edition."""
     market = guide_market(epg_id)
@@ -655,6 +682,8 @@ def guide_market(epg_id: object) -> str:
     text = str(epg_id or "").strip()
     if text.casefold().endswith(".bein"):  # beIN's own feed is the Arabic service
         return "ae"
+    if match := _STREAMING_ID.fullmatch(text):
+        return _STREAMING_FEEDS[match.group(2).casefold()]
     match = _SUFFIX.search(text)
     market = match.group(1).casefold() if match else ""
     return _MARKET_ALIASES.get(market, market)
@@ -821,6 +850,7 @@ class ChannelReading:
     without_plus: tuple[str, ...] = ()  # "V Sport Golf HD+": the words with that sign ignored
     resold: bool = False             # "IN (TO) Zee Cinema" in "US": which country's edition is open
     editions: tuple[str, ...] = ()   # "IN-KN | Colors" in "INR | Kannada": the language its name leaves out
+    branded: bool = False            # "Music Choice: Smooth Jazz", "24/7: Dr Phil": the words in front matter
 
 
 class ListProfile:
@@ -1082,6 +1112,7 @@ class ListProfile:
                 preferred = tuple(m for m in (self._country_of_category(category),) if m in markets)
         about = {*labels, *(word for label in labels for word in label.split()), *category_label.split()}
         named = any(set(known_markets(word)) & set(markets) for word in about)
+        opening = {label_key(note) for note in item.opening}  # "US (TUBI) Lone Star" is Lone Star
         return ChannelReading(
             labels, words, joined, markets, evidence, quality,
             preferred if len(preferred) == 1 else (),
@@ -1094,7 +1125,10 @@ class ListProfile:
             no_guide="radio" in about or bool(_HEADING.match(str(name or ""))),
             elsewhere=elsewhere, home=home, without_plus=without_plus if without_plus != words else (),
             resold=bool(sold_in) and not any(_close(mine, theirs) for mine in markets for theirs in sold_in),
-            editions=_editions((*home, *markets), about, words))
+            editions=_editions((*home, *markets), about, words),
+            branded=any(
+                len(label) > 3 and label not in opening and not self._label_markets((label,), category_label)[0]
+                for label in labels))
 
     def _sold_in(
         self, item: ParsedName, markets: Sequence[str], words: Collection[str], category: str,
@@ -1209,16 +1243,18 @@ class ListProfile:
         )
 
     def candidates(self, reading: ChannelReading) -> tuple[str, ...]:
-        """Guides with this whole name, best first: the own country's, and for
-        a channel that is the same everywhere also a few other countries'."""
+        """Guides with this whole name, best first: the own country's, then the
+        free streaming channel's, and for a channel that is the same everywhere
+        also a few other countries'."""
         if reading.no_guide or reading.shared_initials:
             return ()
         markets = () if reading.resold else reading.markets
         own = () if reading.resold else (*self._language_editions(reading), *self._own_candidates(reading))
-        abroad = next(filter(None, (
-            self.catalog.worldwide(words, markets)
-            for words in (reading.joined, reading.words, reading.without_plus))), ())
-        return tuple(dict.fromkeys((*own, *abroad[:_GUIDES_FROM_ABROAD])))
+        names = (reading.joined, reading.words, reading.without_plus)
+        streaming = next(filter(None, (
+            self.catalog.streaming(words, markets) for words in (names[:1] if reading.branded else names))), ())
+        abroad = next(filter(None, (self.catalog.worldwide(words, markets) for words in names)), ())
+        return tuple(dict.fromkeys((*own, *streaming, *abroad[:_GUIDES_FROM_ABROAD])))
 
     def _shortened(self, reading: ChannelReading) -> frozenset[str]:
         """"SKY SPORTS PL" is "SkySp.PL.HD" in the guides.
