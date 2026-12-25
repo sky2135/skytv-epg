@@ -108,6 +108,12 @@ Original language and provider edition classification remain separate facts.
 A market tag or market name in a category, or a title code a provider uses on
 most titles, is language evidence (see "Provider language conventions" below).
 
+A provider's own marks around the year are taken off before the lookup:
+`Leo (2023)'`, `Turbo (2024) ( TELUGU)`, `Ayngaran 2022),`,
+`Baghead [HEVC] (2024)`. Words that name a part of an event, such as
+`(Main Card)` or `Part 2`, stay (`_marks_around_year` in
+`scripts/vod_title_cleanup.py`).
+
 Supplied TMDB IDs are hints. Title and year must independently corroborate both
 new responses and cache entries before external metadata is published. Cache
 keys include the matching policy and display identity. Compatible old cache
@@ -160,6 +166,22 @@ remain unchanged. Naming-based classification is not a probe of playable audio
 tracks; the app must not invent additional language options from it. Movie
 language classification is unchanged by these series rules.
 
+### Categories that stand for a network
+
+A provider looks its shows up by name alone, so a well-known show can carry the
+date and picture of a foreign namesake, and the date then confirms the wrong
+show: *Chernobyl* in `ENGLISH | HBO MAX` became a Russian series. Which networks
+a category stands for is learned from the shows identified in it
+(`scripts/folder_networks.py`), never from its name: networks that made at least
+a tenth of them, together at least half, with ten or more identified.
+
+A show there that is from none of these networks takes the one show of the same
+name that is, when any list has already identified it. An unidentified show
+takes it when its year is missing or at most one off. An identified one gives up
+its identity only to a show with ten times the votes (and at least 20), or to
+one in the language of 85% of the category when its own is another. A title that
+writes a year or the present show's language decides for itself.
+
 ### Provider language conventions
 
 `scripts/category_language.py` reads each provider's own conventions in one
@@ -179,6 +201,11 @@ whose category names no language word) it uses, in this order:
 3. A single-language market name (`GERMANY`, `DANMARK`, `SOMALIA`).
 4. The writing system of the category name (Arabic, Thai, Hebrew, Greek,
    Korean, Japanese, Indian scripts; Persian and Urdu letters are told apart).
+5. For shows, the one language a category names in words: `SUN TAMIL`,
+   `Hotstar Series - Malayalam`. `ENGLISH | NETFLIX` says nothing, because such
+   categories hold the originals of every country. For shows nobody could
+   identify, the language of at least 80% of the category's identified shows
+   counts as well (`STAR JALSHA` is Bangla), unless that is English.
 
 The category's language then combines with the verified original language:
 dubbing markets (German, French, Spanish, Italian, Polish, Indian languages
