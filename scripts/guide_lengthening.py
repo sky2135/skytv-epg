@@ -19,7 +19,7 @@ import re
 import unicodedata
 from bisect import bisect_left
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
@@ -34,6 +34,11 @@ SAME_CLOCK_PROGRAMMES = 3
 WRONG_CLOCK_PROGRAMMES = 6
 # A remainder shorter than this is the same programme, listed a little longer.
 SHORT_REMAINDER = 15 * 60
+# A listing under another name is the same channel when both guides show at least
+# this share of each other, with so many programmes and different titles.
+TWIN_SHARE = 0.8
+TWIN_PROGRAMMES = 5
+TWIN_TITLES = 3
 
 Programme = Sequence[Any]
 
@@ -66,13 +71,15 @@ def same_title(first: str, second: str) -> bool:
     return bool(shorter) and 2 * len(words & others) >= shorter
 
 
-def compare(own: Iterable[Programme], other: Iterable[Programme]) -> Agreement:
-    """Compare the hours that both guides cover."""
+def _shared_hours(own: Iterable[Programme], other: Sequence[Programme]) -> list[Programme]:
+    """The own programmes that start while the other guide runs."""
+    first, last = min(item[0] for item in other), max(item[1] for item in other)
+    return [item for item in own if first <= item[0] < last]
+
+
+def _shown(own: Iterable[Programme], other: Iterable[Programme]) -> list[Programme]:
+    """The own programmes that the other guide shows at the same time."""
     other = sorted(other, key=lambda item: item[:3])
-    if not other:
-        return Agreement(0, 0)
-    first, last = other[0][0], max(item[1] for item in other)
-    own = [item for item in own if first <= item[0] < last]
     starts = [item[0] for item in other]
 
     def shown(programme: Programme) -> bool:
@@ -83,7 +90,18 @@ def compare(own: Iterable[Programme], other: Iterable[Programme]) -> Agreement:
             index += 1
         return False
 
-    result = Agreement(len(own), sum(map(shown, own)))
+    return [item for item in own if shown(item)]
+
+
+def compare(own: Iterable[Programme], other: Iterable[Programme]) -> Agreement:
+    """Compare the hours that both guides cover."""
+    other = sorted(other, key=lambda item: item[:3])
+    if not other:
+        return Agreement(0, 0)
+    own = _shared_hours(own, other)
+    starts = [item[0] for item in other]
+
+    result = Agreement(len(own), len(_shown(own, other)))
     if result.same_clock or len(own) < WRONG_CLOCK_PROGRAMMES:
         return result
     by_word: dict[str, set[int]] = defaultdict(set)
@@ -163,6 +181,56 @@ def later_programmes(own: Iterable[Programme], other: Iterable[Programme]) -> li
             item = (end, *item[1:])
         result.append(tuple(item))
     return result
+
+
+def _twin_proof(own: Sequence[Programme], other: Sequence[Programme]) -> tuple[int, float]:
+    """(programmes in common, share of each other that two guides show); nothing when it proves too little."""
+    mine, theirs = _shared_hours(own, other), _shared_hours(other, own)
+    same = _shown(mine, theirs)
+    if len(same) < TWIN_PROGRAMMES or len({str(item[2]).casefold() for item in same}) < TWIN_TITLES:
+        return 0, 0
+    share = min(len(same) / len(mine), len(_shown(theirs, mine)) / len(theirs))
+    return (len(same), share) if share >= TWIN_SHARE else (0, 0)
+
+
+def twin(own: Sequence[Programme], listings: Mapping[str, Sequence[Programme]]) -> str:
+    """The listing that is this channel whatever its name says, or "".
+
+    "TV 2 Østjylland" shows TV 2's programmes most of the day, so most is not
+    enough. When several listings fit equally well, they must also go on in the
+    same way.
+    """
+    proofs = {epg_id: _twin_proof(own, other) for epg_id, other in listings.items() if other}
+    best = max(proofs.values(), default=(0, 0))
+    if not best[0]:
+        return ""
+    later = {epg_id: later_programmes(own, listings[epg_id]) for epg_id, proof in proofs.items() if proof == best}
+    chosen = max(later, key=lambda epg_id: (max((item[1] for item in later[epg_id]), default=0), epg_id))
+    for other in later.values():
+        found = compare(other, later[chosen])
+        if found.agreeing < TWIN_SHARE * found.compared:
+            return ""
+    return chosen
+
+
+def another_channel(own: Sequence[Programme], named: Iterable[Sequence[Programme]]) -> bool:
+    """Whether the listings with the channel's own name all show something else than its guide."""
+    found = [(compare(own, other), other) for other in named]
+    return any(item.compared >= TWIN_PROGRAMMES for item, _ in found) and not any(
+        item.same_clock or same_broadcast(own, other) for item, other in found)
+
+
+def before_a_break(programmes: Iterable[Programme], length: int) -> list[Programme]:
+    """The programmes up to the first that is ``length`` seconds away from the next.
+
+    A listing that breaks off for half a day may go on with the wrong day.
+    """
+    programmes = list(programmes)
+    for index, item in enumerate(programmes):
+        following = programmes[index + 1][0] if index + 1 < len(programmes) else item[1]
+        if max(item[1], following) - item[0] >= length:
+            return programmes[:index]
+    return programmes
 
 
 def lengthen(own: Iterable[Programme], other: Iterable[Programme]) -> list[tuple[Any, ...]]:

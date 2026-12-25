@@ -4,7 +4,7 @@ Three kinds were found in EPGShare. All are corrected in every build, right afte
 the EPGShare rows are read and before any channel is connected to a guide:
 
 * beIN's Middle East listing, all IDs that end in `.bein`, with an error that
-  changes daily (`scripts/source_clock.py`, the next two sections);
+  changes daily (`scripts/source_clock.py`, the next three sections);
 * listings with a fixed error (`scripts/listing_clocks.py`);
 * listings that print an evening twice and are a day late from there on (the
   same file);
@@ -48,6 +48,27 @@ the same games in 20 other sources:
 
 `move_programmes(connection, channels, seconds)` is the general part: it moves
 any channels by a known amount, those of a provider with `source_key`.
+
+## When a renewed listing leaves out the hours before it
+
+EPGShare renews its files about twice a day. On 25 December 2026 the file of
+12:39 PM Eastern Time listed half of beIN's channels only from the next day in
+Mecca on, three to nine hours later. Until then 270 channels showed no
+programme, though the guide of an hour before had one for each.
+
+So each build publishes the corrected beIN listings in
+`EPG/kept_listings.json.gz` (about 25 KB), and the next build reads that file
+back (`scripts/kept_listings.py`):
+
+* The older programmes stay up to the first one of the new listing.
+* Where both listings have programmes, at least a third of the older ones must
+  also be in the new one, with the same start and title. Otherwise one of the
+  two stands on the wrong day, and nothing is joined.
+* A channel whose day this build can't prove (step 4 above) keeps the older
+  listing, which was proven, until it ends. Only then it gets the placeholder.
+
+If the file is missing or broken, the build does without it, as before.
+`bridgedChannels` and `bridgedProgrammes` in `sourceClocks` count what was kept.
 
 ## Listings with a fixed error
 
