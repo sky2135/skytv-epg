@@ -34,9 +34,10 @@ the same games in 20 other sources:
 1. It takes the second copy of such a programme out and moves the rest of that
    listing back a day.
 2. It compares the source's games with the starts on which at least three other
-   sources agree. The difference that most games share, leaving whole days out,
-   is the clock error. At least 6 different games at 3 different times must
-   share it, and twice as many as share any other difference.
+   sources agree. beIN's listings of other countries are one source, because they
+   repeat a game at the same hour. The difference that most games share, leaving
+   whole days out, is the clock error. At least 6 different games at 3 different
+   times must share it, and twice as many as share any other difference.
 3. For each channel it looks for the day. Two of the channel's own games prove
    it. Otherwise the end of its listing does: the source publishes the same last
    day for all channels. At least 3 channels with games must confirm that day

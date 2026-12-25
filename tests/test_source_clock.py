@@ -158,6 +158,16 @@ class SourceClockTests(unittest.TestCase):
         real = self.bein()
         self.assertEqual(source_clock.correct_sources(self.db)[1], frozenset(real))
 
+    def test_one_broadcaster_in_three_countries_is_one_witness(self):
+        """25 December 2026: three countries' beIN repeated AS FAR vs Azam FC at noon."""
+        self.others(sources=OTHER_SOURCES[:1])
+        for country in ("my", "sg", "id"):
+            self.insert(f"beIN.Sports.3.{country}", [
+                (MIDNIGHT + start, MIDNIGHT + start + 2 * HOUR, game) for game, start in GAMES.items()
+            ])
+        real = self.bein()
+        self.assertEqual(source_clock.correct_sources(self.db)[1], frozenset(real))
+
     def test_right_listing_stays_as_it_is(self):
         self.others()
         real = {
