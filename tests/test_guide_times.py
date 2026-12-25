@@ -86,6 +86,42 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(guide_lengthening.later_programmes(own, [(end - HOUR, end + 600, own[-1][2])]), [])
 
 
+class TwinTests(unittest.TestCase):
+    """Whether a listing under another name is the same channel."""
+
+    OWN = guide(count=12)
+
+    def test_the_same_day_is_the_same_channel(self):
+        self.assertEqual(guide_lengthening.twin(self.OWN, {"CTV.Wild.ca": guide(count=60)}), "CTV.Wild.ca")
+        self.assertEqual(guide_lengthening.twin(self.OWN, {}), "")
+
+    def test_most_of_the_day_is_not_enough(self):
+        """A region shows its network's programmes, except in its own hours."""
+        region = [*self.OWN[:9], *guide(first=7, count=3, titles=("Regional News", "Local Magazine", "Our Village"))]
+        self.assertEqual(guide_lengthening.twin(region, {"Network.dk": guide(count=60)}), "")
+
+    def test_a_listing_with_more_in_it_is_another_one(self):
+        """Every own programme stands there, but half of what it shows is missing in the guide."""
+        between = [(start + HOUR // 2, stop, f"Short {title}") for start, stop, title in guide(count=60)]
+        self.assertEqual(guide_lengthening.twin(self.OWN, {"Busy.be": sorted(guide(count=60) + between)}), "")
+
+    def test_one_programme_all_day_proves_nothing(self):
+        self.assertEqual(guide_lengthening.twin(
+            guide(count=12, titles=("Teleshopping",)), {"Shop.de": guide(count=60, titles=("Teleshopping",))}), "")
+
+    def test_listings_that_fit_equally_well_must_go_on_alike(self):
+        other = [*guide(count=12), *guide(first=10, count=20, titles=("Boxing", "Chess", "Golf"))]
+        self.assertEqual(guide_lengthening.twin(self.OWN, {"A.us": guide(count=60), "B.us": other}), "")
+        self.assertEqual(
+            guide_lengthening.twin(self.OWN, {"A.us": guide(count=30), "B.us": guide(count=60)}), "B.us")
+
+    def test_the_channels_own_listing_can_speak_against_its_guide(self):
+        wrong, right = guide(count=60, titles=("Boxing", "Chess", "Golf")), guide(count=60)
+        self.assertTrue(guide_lengthening.another_channel(self.OWN, [wrong]))
+        self.assertFalse(guide_lengthening.another_channel(self.OWN, [wrong, right]))
+        self.assertFalse(guide_lengthening.another_channel(self.OWN, []))
+
+
 class DoubledTests(unittest.TestCase):
     @staticmethod
     def entry(start, stop, title, described=False):
@@ -298,6 +334,50 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(self.published("Zee.News.in")[:14], guide(count=14))
         self.assertEqual(self.published("Zee.Bangla.HD.in"), guide(count=14))
         self.assertEqual((counts["server_2"]["otherScripts"], counts["server_2"]["differentProgrammes"]), (1, 1))
+
+    def lengthen_by_programmes(self, *listings, channel=("NL: Canvas", "Canvas.nl"), source=None):
+        """A provider's short guide, and a source that only this step reads."""
+        from tests.test_same_programmes import xmltv
+        self.schedule(channel[1], guide(count=14), "panel:server_2")
+        rows = self.rows((*channel, "panel"), ("IT: Rai 2", "Rai.2.it", "epgshare01"))
+        path = Path(self.temp.name) / "source.xml"
+        path.write_bytes(source or xmltv(*listings))
+        counts = builder.lengthen_by_programmes(
+            rows, self.db, finders=builder.guide_finders(rows, self.CATALOG), source_path=path,
+            listings_path=Path(self.temp.name) / "downloads" / "listings.xml", catalog_ids=self.CATALOG,
+            window_start=NOW - 3 * 24 * HOUR, now_epoch=NOW)
+        self.assertFalse((Path(self.temp.name) / "downloads" / "listings.xml").exists())
+        return counts, self.published(channel[1], "panel:server_2")
+
+    def test_a_guide_goes_on_with_a_listing_under_another_name(self):
+        counts, programmes = self.lengthen_by_programmes(
+            ("VRT.CANVAS.nl", guide(count=80)), ("Een.nl", guide(count=80, late=1)))
+        self.assertEqual(programmes, self.FILLED)
+        self.assertEqual(counts, {"server_2": {
+            "comparedGuides": 1, "lengthenedGuides": 1, "lengthenedChannels": 1,
+            "addedProgrammes": len(self.FILLED) - 14}})
+        # What the source says about a programme comes along.
+        self.assertEqual(self.db.execute(
+            "SELECT description FROM programmes WHERE channel_key='Canvas.nl' ORDER BY start_epoch DESC LIMIT 1"
+        ).fetchone(), (f"About {self.FILLED[-1][2]}.",))
+
+    def test_a_listing_with_the_channels_own_name_and_other_programmes_forbids_it(self):
+        self.schedule("Rai.1.HD.it", guide(count=80, titles=("Boxing", "Chess", "Golf")))
+        counts, programmes = self.lengthen_by_programmes(
+            ("La.7.it", guide(count=80)), channel=("IT: Rai 1", "Rai1.it"))
+        self.assertEqual(programmes, guide(count=14))
+        self.assertEqual(counts, {"server_2": {"comparedGuides": 1, "otherProgrammesUnderOwnName": 1}})
+
+    def test_nothing_is_taken_from_after_a_break_of_half_a_day(self):
+        """There the listing may go on with the wrong day."""
+        _, programmes = self.lengthen_by_programmes(("VRT.CANVAS.nl", a_day_late(guide(count=80), last=24)))
+        self.assertEqual(programmes, guide(count=24))
+
+    def test_a_listing_that_cannot_be_read_leaves_the_guides_alone(self):
+        from tests.test_same_programmes import xmltv
+        source = xmltv(("VRT.CANVAS.nl", guide(count=80))).replace(b"</desc>", b"</dsc>", 1)
+        counts, programmes = self.lengthen_by_programmes(source=source)
+        self.assertEqual((counts, programmes), ({}, guide(count=14)))
 
     def test_a_listing_that_runs_hours_early_is_moved(self):
         for name in ("Zee.News.in", "Zee.Bangla.HD.in"):

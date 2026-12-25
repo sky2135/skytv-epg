@@ -343,6 +343,7 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('shortenedNamesSha256', 'scripts/shortened_names.py'),
             ('guideRepairSha256', 'scripts/guide_repair.py'),
             ('guideLengtheningSha256', 'scripts/guide_lengthening.py'),
+            ('sameProgrammesSha256', 'scripts/same_programmes.py'),
             ('doubledProgrammesSha256', 'scripts/doubled_programmes.py'),
             ('providerGuideOwnerSha256', 'scripts/provider_guide_owner.py'),
             ('broadcasterListingSha256', 'scripts/broadcaster_listing.py'),
