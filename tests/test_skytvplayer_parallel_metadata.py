@@ -405,6 +405,30 @@ class ParallelMetadataTests(unittest.TestCase):
         self.assertEqual(json.loads((self.root / "serial-state/server_1_inventory.json").read_text()),
                          json.loads((self.root / "parallel-state/server_1_inventory.json").read_text()))
 
+    def test_a_show_takes_episode_pictures_from_a_server_that_is_built_later(self):
+        def rows(pictures):
+            return [{"id": str(900 + at), "seasonNumber": 1, "episodeNumber": at, "title": f"Show202 - S01E0{at}",
+                     "containerExtension": "mp4", "addedAt": None, "airDate": f"2026-02-{at:02}", "overview": None,
+                     "durationSeconds": None, "stillUrl": picture} for at, picture in enumerate(pictures, 1)]
+
+        wanted = [f"https://image.tmdb.org/t/p/w300/{at}.jpg" for at in range(3)]
+        lists = {"server_1": rows([None] * 3), "server_2": rows([url.replace("w300", "w185") for url in wanted])}
+
+        def episodes(_source, server_id, *_args, **_values):
+            return {"202": lists[server_id]}, {"requests": 0, "cacheHits": 0, "statusBySeries": {"202": "available"}}
+
+        original, client = app._prefetch_metadata, self.client()
+        client.trending = mock.Mock(return_value={})
+        with mock.patch.object(app, "enrich_series", side_effect=episodes), \
+                mock.patch.object(app, "_prefetch_metadata", side_effect=lambda *args: original(
+                    *args, session_factory=Sessions().factory)):
+            index = app.build(self.root / "output", self.root / "state",
+                              [(server, source(), None) for server in lists], client, NOW, fetch_episodes=True, tmdb_workers=3)
+        for server in index["servers"]:
+            shard, = app.read_artifact(self.root / "output", server["series"])["shards"]
+            show, = app.read_artifact(self.root / "output", shard)["items"]
+            self.assertEqual([episode["stillUrl"] for episode in show["episodes"]], wanted, server["serverId"])
+
     def test_the_parallel_lookup_uses_ids_the_provider_dropped(self):
         original, asked = app._prefetch_metadata, []
 
