@@ -25,6 +25,11 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
+try:
+    from . import shortened_names
+except ImportError:  # run as a script
+    import shortened_names
+
 METHOD = "learned-list-same-country-whole-name"
 POLICY_VERSION = 1
 
@@ -154,6 +159,7 @@ _GENERIC = frozenset({
     "international", "premium", "hits", "film", "films", "national", "regional", "culture", "info",
     "adult", "adults", "classic", "classics", "english", "backup", "ppv", "one", "plus", "max", "extra",
 })
+GENERIC_WORDS = _GENERIC | {"canal", "kanal"}
 _SMALL_CAPS = str.maketrans(
     dict(zip("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ", "ABCDEFGHIJKLMNOPRSTUVWYZ"))
     | {"ı": "i", "ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "đ": "d", "Đ": "D", "ß": "ss", "æ": "ae",
@@ -274,13 +280,20 @@ class GuideCatalog:
     loose: dict[str, dict[str, set[str]]] = field(default_factory=dict)
     ids: dict[str, tuple[str, tuple[str, ...]]] = field(default_factory=dict)
     sizes: Counter[str] = field(default_factory=Counter)
+    # Every name, short and general ones too, word by word: see shortened().
+    spelled: dict[str, dict[tuple[str, ...], set[str]]] = field(default_factory=dict)
+    _shortened: dict[tuple[str, tuple[str, ...], int], frozenset[str]] = field(default_factory=dict, repr=False)
+    _brands: dict[str, frozenset[str]] = field(default_factory=dict, repr=False)
 
     @classmethod
     def from_ids(cls, epg_ids: Iterable[str]) -> "GuideCatalog":
         catalog = cls()
         parsed_ids = []
+        spelled = []
         for epg_id in epg_ids:
             parsed = parse_guide_id(epg_id)
+            if parsed is not None and not _other_edition(epg_id, parsed[0]):
+                spelled.append((str(epg_id), parsed[0], parse_guide_id(epg_id, by_capitals=True)[1]))
             if parsed is not None and _usable_key(parsed[1]):
                 parsed_ids.append((str(epg_id), *parsed))
                 catalog.sizes[parsed[0]] += 1
@@ -309,6 +322,11 @@ class GuideCatalog:
             for name in names:
                 catalog.exact.setdefault("".join(name), {}).setdefault(market, set()).add(epg_id)
                 catalog.loose.setdefault(_loose(name), {}).setdefault(market, set()).add(epg_id)
+        for epg_id, market, words in spelled:
+            names = catalog.spelled.setdefault(market, {})
+            names.setdefault(shortened_names.tokens(words), set()).add(epg_id)
+            if len(words) > 1 and (market, words[-1]) in endings and single[market] == 1:
+                names.setdefault(shortened_names.tokens(words[:-1]), set()).add(epg_id)
         return catalog
 
     def family(self, market: str, words: Sequence[str]) -> frozenset[str]:
@@ -319,6 +337,37 @@ class GuideCatalog:
             found = self.loose.get(_loose(words), {}).get(market)
         return frozenset(found or ())
 
+    def shortened(self, market: str, words: Sequence[str], *, slack: int = 0) -> frozenset[str]:
+        """The country's one channel of this name when either side shortens it.
+
+        ``family`` refuses short and general names ("M6", "Film 4") because a
+        list may use them in any country. Here the caller knows the country, so
+        they count too, but only when both sides write the very same name.
+        """
+        key = market, shortened_names.tokens(words), slack
+        if key not in self._shortened:
+            self._shortened[key] = self._find_shortened(*key)
+        return self._shortened[key]
+
+    def _find_shortened(self, market: str, name: tuple[str, ...], slack: int) -> frozenset[str]:
+        if not any(word.isalpha() for word in name):
+            return frozenset()  # "24/7" is no name
+        names = self.spelled.get(market, {})
+        found = [other for other in names if "".join(other) == "".join(name)]
+        if not found:
+            if market not in self._brands:
+                self._brands[market] = frozenset(word for other in names for word in other)
+            for spare in (frozenset(), frozenset({"tv", "channel"})):
+                found = found or [
+                    other for other in names if other[0][0] == name[0][0] and shortened_names.same_channel(
+                        name, other, generic=GENERIC_WORDS, brands=self._brands[market], spare=spare, slack=slack)]
+        # Two different names may both seem to fit; one channel may also be
+        # written in two ways, and then those two fit each other.
+        if any(not shortened_names.same_channel(first, second, generic=(), spare={"tv", "channel"})
+               for first in found for second in found if first != second):
+            return frozenset()
+        return frozenset(epg_id for other in found for epg_id in names[other])
+
     def markets(self, words: Sequence[str]) -> frozenset[str]:
         return frozenset(self.exact.get("".join(words), ())) if _usable_key(words) else frozenset()
 
@@ -327,14 +376,17 @@ class GuideCatalog:
         return frozenset(m for m in self.sizes if self.family(m, words))
 
 
-def parse_guide_id(epg_id: object) -> tuple[str, tuple[str, ...]] | None:
-    """(market, channel words) for an ID such as ``[TV4FILM].TV4.Film.se``."""
+def parse_guide_id(epg_id: object, *, by_capitals: bool = False) -> tuple[str, tuple[str, ...]] | None:
+    """(market, channel words) for an ID such as ``[TV4FILM].TV4.Film.se``.
+
+    ``by_capitals`` also splits words where capitals do: ``SkySpMainEvHD.uk``.
+    """
     text = str(epg_id or "").strip()
     if ".dummy." in text.casefold():
         return None  # a stand-in that carries no real schedule
     if text.casefold().endswith(".bein"):
         name = _BEIN_TECHNICAL.sub("", text[:-len(".bein")])
-        words = _name_words(name.replace("_", " "))
+        words = _name_words(name.replace("_", " "))  # "beIN" is one word
         return ("ae", words) if name != text[:-len(".bein")] and words else None
     match = _SUFFIX.search(text)
     if match is None:
@@ -354,7 +406,8 @@ def parse_guide_id(epg_id: object) -> tuple[str, tuple[str, ...]] | None:
             return " "
         return " " if "".join(words) == outside else " " + " ".join(words) + " "
 
-    words = _name_words(_BRACKET.sub(keep, base))
+    base = _BRACKET.sub(keep, base)
+    words = _name_words(shortened_names.split_capitals(base) if by_capitals else base)
     if len(words) > 1 and words[-1] == "latinoamerica" and market in _AREA_WORDS["latin"]:
         words = words[:-1]  # the edition this whole area receives
     return (market, words) if words else None
@@ -365,6 +418,13 @@ def _own_edition(epg_id: str) -> bool:
     market = guide_market(epg_id)
     notes = (label_key(a or b or c) for a, b, c in _BRACKET.findall(_plain(epg_id).replace(".", " ")))
     return any(len(note) > 3 and _COUNTRY_INDEX.get(note) == (market,) for note in notes)
+
+
+def _other_edition(epg_id: object, market: str) -> bool:
+    """Whether an ID's brackets name another country: ``Paramount.Network.(pl).cz``."""
+    notes = [known_markets(label_key(a or b or c)) for a, b, c in _BRACKET.findall(_plain(epg_id))]
+    named = {found[0] for found in notes if len(found) == 1}
+    return bool(named) and market not in named
 
 
 def guide_market(epg_id: object) -> str:
@@ -389,6 +449,16 @@ def _country_index() -> tuple[dict[str, tuple[str, ...]], dict[str, frozenset[st
 
 
 _COUNTRY_INDEX, _LABELS_BY_MARKET = _country_index()
+
+
+def near(markets: Iterable[str], market: str) -> bool:
+    """Whether channels of these countries also stand in ``market``'s feed.
+
+    Belgium gets France's edition, and the countries of former Yugoslavia
+    share most of their channels. Latvia and Lithuania do not.
+    """
+    together = {market, *_AREA_WORDS["exyu"]} if market in _AREA_WORDS["exyu"] else {market}
+    return any(own in together or market in _NEIGHBOUR_OF.get(own, ()) for own in markets)
 
 
 def known_markets(label: str) -> tuple[str, ...]:
@@ -809,6 +879,12 @@ class ListProfile:
             return tuple(sorted(
                 self.catalog.family(reading.elsewhere[0], reading.words),
                 key=lambda epg_id: _variant_order(epg_id, reading)))
+        # "SKY SPORTS PL" is "SkySp.PL.HD" there. Only when the row itself names
+        # its country, because a short name fits something in most countries.
+        if len(markets) == 1 and reading.named and not reading.unique_only:
+            for words in dict.fromkeys((reading.joined, reading.words)):
+                if found := self.catalog.shortened(markets[0], words):
+                    return tuple(sorted(found, key=lambda epg_id: _variant_order(epg_id, reading)))
         return ()
 
 

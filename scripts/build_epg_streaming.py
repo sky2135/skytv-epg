@@ -58,6 +58,7 @@ if __package__:
     from . import live_genre_evidence
     from . import live_sports_feed
     from . import source_clock
+    from . import guide_repair
 else:
     from channel_metadata_enrichment import ChannelRegistry, RegistryError, enrich_metadata
     from logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
@@ -78,6 +79,7 @@ else:
     import live_genre_evidence
     import live_sports_feed
     import source_clock
+    import guide_repair
 
 
 PIPELINE_VERSION = "1.0"
@@ -4619,6 +4621,19 @@ def read_guide_catalog_ids(path: Path) -> tuple[str, ...]:
         raise BuildError("--all-source-catalog-file could not be read.") from exc
 
 
+def _channel_placeholder(row: MappingRow) -> bool:
+    """A machine placeholder whose own name shows a channel, whatever was guessed.
+
+    "NFL | New York Jets" or "Eleven Sports 1" was guessed to be an event. A
+    guide with that whole name shows it is a channel; rows whose own name or
+    category is an event slot still stay out.
+    """
+    return _placeholder_guide_recipient(replace(
+        row, epg_id="Synthetic.Channel.local",
+        metadata=replace(row.metadata, channel_role="linear", genre="unknown"),
+    ))
+
+
 def _guide_country_correctable(row: MappingRow) -> bool:
     """A machine-chosen EPGShare guide, never a reviewer's or reviewed one."""
     return (
@@ -4663,13 +4678,7 @@ def apply_learned_guide_connections(
             if row.metadata.channel_role == "virtual" and "24x7" not in reading.words:
                 continue  # a looped "24/7: Friends", unlike the channel "NDTV 24x7"
             found = profile.candidates(reading)
-            # "NFL | New York Jets" or "Eleven Sports 1" was guessed to be an
-            # event. A guide with that whole name shows it is a channel; rows
-            # whose own name or category is an event slot still stay out.
-            if not found or not _placeholder_guide_recipient(replace(
-                row, epg_id="Synthetic.Channel.local",
-                metadata=replace(row.metadata, channel_role="linear", genre="unknown"),
-            )):
+            if not found or not _channel_placeholder(row):
                 continue
         if found:
             stats["consideredRows"] += 1
@@ -4751,6 +4760,145 @@ def apply_channel_groups(
             } for server_id, found in sorted(groups.items())
         },
     }
+
+
+def upcoming_title_counts(
+    connection: sqlite3.Connection, source_key: str, *, now_epoch: int,
+) -> dict[str, int]:
+    """How many different programmes each guide still has to show: 0, 1 or 2 for more."""
+    from epg_catalog_stream import informative_programme_title
+    titles: dict[str, set[str]] = defaultdict(set)
+    for channel, title in connection.execute(
+        "SELECT DISTINCT channel_key, title FROM programmes WHERE source_key=? AND stop_epoch>?",
+        (source_key, now_epoch),
+    ):
+        if len(titles[channel]) < 2 and informative_programme_title(title):
+            titles[channel].add(clean_text(title, 2000).casefold())
+    return {channel: len(found) for channel, found in titles.items()}
+
+
+def film_schedule_ids(
+    connection: sqlite3.Connection, wanted: Iterable[str], *, now_epoch: int,
+) -> set[str]:
+    """The EPGShare guides that show films: most programmes last 75 minutes or more."""
+    result = set()
+    for channel in sorted(set(wanted)):
+        lengths = sorted(stop - start for start, stop in connection.execute(
+            "SELECT DISTINCT start_epoch, stop_epoch FROM programmes WHERE source_key='epgshare01' "
+            "AND channel_key=? AND stop_epoch>? AND start_epoch<?",
+            (channel, now_epoch, now_epoch + 72 * 3600),
+        ))
+        if lengths and lengths[len(lengths) // 2] >= 75 * 60:
+            result.add(channel)
+    return result
+
+
+def _replaceable_guide(row: MappingRow) -> bool:
+    """A real guide that a machine chose, also when it could not be loaded."""
+    return (
+        row.runtime_eligible and row.action.upper() in {"KEEP_PANEL", "AUTO_EPGSHARE"}
+        and row.runtime_synthetic_reason in {"", "nativePanelUnavailable", SOURCE_CLOCK_RUNTIME_REASON}
+        and row.reason not in RESERVED_EFFECTIVE_QUARANTINE_REASONS
+        and not provider_presentation.decorated_heading_label(row.channel_name)
+    )
+
+
+def apply_guide_repairs(
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
+    catalog_ids: Iterable[str], now_epoch: int,
+) -> tuple[list[MappingRow], dict[str, Any]]:
+    """Give a channel its own guide where the present one is empty or another's.
+
+    Runs after the providers' own guides are loaded, because only then it shows
+    which of their IDs carry programmes. A guide with one single title counts
+    as empty when a better one exists. Candidates come from ``guide_repair`` and
+    must pass the same current-and-upcoming gate as every connection. A channel
+    without one takes the guide of the same channel elsewhere in the list, see
+    ``channel_groups``. Reviewers' choices stay, and the private Sheet mapping
+    is not changed; this is a build-time projection.
+    """
+    catalog_ids = tuple(catalog_ids)
+    catalog = provider_list_profile.GuideCatalog.from_ids(catalog_ids)
+    stations = guide_repair.Stations.from_ids(catalog_ids)
+    finders = {
+        server_id: guide_repair.GuideFinder(profile, stations)
+        for server_id, profile in provider_list_profile.profiles_by_server(
+            ((row.server_id, row.channel_name, row.category_name) for row in rows), catalog,
+        ).items()
+    }
+    titles = {
+        source_key: upcoming_title_counts(connection, source_key, now_epoch=now_epoch)
+        for source_key in {row.source_key for row in rows if not row.uses_local_synthetic}
+    }
+    feeds = {row.epg_id: row.epg_feed for row in rows if row.source_key == "epgshare01" and row.epg_feed}
+
+    def programmes(row: MappingRow) -> int:
+        return 0 if row.uses_local_synthetic else titles[row.source_key].get(row.schedule_channel_key, 0)
+
+    wanting: dict[int, tuple[dict[str, str], tuple[str, ...]]] = {}
+    for position, row in enumerate(rows):
+        finder = finders[row.server_id]
+        name, category = row.channel_name, row.category_name
+        if _replaceable_guide(row):
+            if programmes(row) >= 2:
+                found = dict.fromkeys(
+                    finder.other_station(name, row.schedule_channel_key), "other-station")
+                if found:
+                    wanting[position] = found, ()
+                continue
+            found = finder.candidates(
+                name, category, row.schedule_channel_key, native=row.effective_source == "panel")
+        elif _channel_placeholder(row):
+            found = dict.fromkeys(finder.own_station(name)[1], "own-call-sign")
+        else:
+            continue
+        wanting[position] = found, finder.film_channels(name, category)
+    film_ids = {epg_id for _, films in wanting.values() for epg_id in films}
+    usable = usable_epgshare_schedule_ids(
+        connection, film_ids.union(*(found for found, _ in wanting.values())), now_epoch=now_epoch,
+    )
+    showing_films = film_schedule_ids(connection, film_ids & usable, now_epoch=now_epoch)
+    output = list(rows)
+    counts: Counter[tuple[str, str]] = Counter()
+
+    def connect(position: int, method: str, **guide: str) -> None:
+        row = output[position]
+        output[position] = replace(
+            row, **guide, runtime_synthetic_reason="",
+            metadata_evidence={**row.metadata_evidence, "guideConnection": {
+                "method": method,
+                "programmeGate": "CURRENT_OR_UPCOMING_WITHIN_6H",
+                **({} if row.uses_local_synthetic else {"replacedGuide": row.schedule_key}),
+            }},
+        )
+        counts[row.server_id, method] += 1
+
+    for position, (found, films) in wanting.items():
+        choices = {
+            **{epg_id: method for epg_id, method in found.items() if epg_id in usable},
+            **{epg_id: "film-channel-name" for epg_id in films if epg_id in showing_films},
+        }
+        if choices:
+            epg_id, method = next(iter(choices.items()))
+            connect(position, method, action="AUTO_EPGSHARE", requested_source="epgshare01",
+                    effective_source="epgshare01", epg_feed=feeds.get(epg_id, "ALL_SOURCES1"),
+                    epg_id=epg_id, runtime_epg_id="")
+    guide_fields = ("action", "requested_source", "effective_source", "epg_feed", "epg_id", "runtime_epg_id")
+    in_group: dict[tuple[str, str], Counter[tuple[str, ...]]] = defaultdict(Counter)
+    for row in output:
+        if row.channel_group and row.runtime_eligible and programmes(row) >= 2:
+            in_group[row.server_id, row.channel_group["id"]][
+                tuple(getattr(row, field) for field in guide_fields)] += 1
+    for position in wanting:
+        row = output[position]
+        shared = in_group.get((row.server_id, (row.channel_group or {}).get("id", "")))
+        if shared and programmes(row) < 2:
+            guide = min(shared, key=lambda item: (-shared[item], item))
+            connect(position, "same-channel-in-list", **dict(zip(guide_fields, guide)))
+    result: dict[str, Any] = defaultdict(dict)
+    for (server_id, method), count in sorted(counts.items()):
+        result[server_id][method] = count
+    return output, dict(result)
 
 
 def apply_reviewed_guide_connections(
@@ -7672,6 +7820,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             if panel_stats is not None:
                 source_stats[panel_key] = panel_stats
             source_provenance[panel_key] = panel_provenance
+
+        if args.all_source_catalog_file:
+            rows, repaired = apply_guide_repairs(
+                rows, connection, catalog_ids=read_guide_catalog_ids(args.all_source_catalog_file),
+                now_epoch=generated_at,
+            )
+            source_provenance["guideRepairs"] = repaired
+            print("Replaced empty or misplaced guides: " + json_compact(repaired), flush=True)
+            rows, shared_link_rows = provider_guide_links.apply_shared_playlist_aliases(rows, provider_links)
+            if "providerPlaylistLinks" in source_provenance:
+                source_provenance["providerPlaylistLinks"]["sharedIdRowsBoundToSameSchedule"] += shared_link_rows
 
         synthetic_stats = insert_synthetic_guides(
             connection=connection,

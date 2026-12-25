@@ -44,6 +44,7 @@ import skytv_epg_country_identity as country_identity  # noqa: E402
 import matcher_decision_cache as decision_cache  # noqa: E402
 import verified_guide_connections  # noqa: E402
 import market_name_guide_connections  # noqa: E402
+import guide_repair  # noqa: E402
 import provider_list_profile  # noqa: E402
 from matcher_alias_index import install_alias_index  # noqa: E402
 from epg_selection_spool import EpgSelectionSpoolWriter, SpoolError  # noqa: E402
@@ -1379,12 +1380,15 @@ def learned_list_connection_ids(
 ) -> frozenset[str]:
     """Reserve the schedules each provider list's own labels point at.
 
-    Reservation only, for placeholders and for automatic guides that belong
-    to another country. The builder learns the same profile from the same
-    rows and connects a row after the programme gate.
+    Reservation only: for placeholders, for automatic guides that belong to
+    another country, and for every guide a machine chose, because it may turn
+    out to be empty. The builder learns the same profile from the same rows and
+    connects a row after the programme gate.
     """
     rows = list(rows)
+    catalog_ids = tuple(catalog_ids)
     catalog = provider_list_profile.GuideCatalog.from_ids(catalog_ids)
+    stations = guide_repair.Stations.from_ids(catalog_ids)
     profiles = provider_list_profile.profiles_by_server((
         (str(row.get("server_id", "") or ""), str(row.get("channel_name", "") or ""),
          str(row.get("category_name", "") or "")) for row in rows
@@ -1395,10 +1399,12 @@ def learned_list_connection_ids(
         profile = profiles[str(row.get("server_id", "") or "")]
         name = str(row.get("channel_name", "") or "")
         category = str(row.get("category_name", "") or "")
+        epg_id = str(row.get("epg_id", "") or "")
         if action == "AUTO_EPGSHARE":
-            wanted.update(profile.wrong_country(name, category, str(row.get("epg_id", "") or "")))
-        elif action in {"", "AUTO_DUMMY", "REVIEW"}:
-            wanted.update(profile.candidates(profile.read(name, category)))
+            wanted.update(profile.wrong_country(name, category, epg_id))
+        if action in {"", "AUTO_DUMMY", "REVIEW", "AUTO_EPGSHARE", "KEEP_PANEL"}:
+            wanted.update(guide_repair.GuideFinder(profile, stations).reserve(
+                name, category, epg_id, native=action == "KEEP_PANEL"))
     return frozenset(wanted)
 
 
