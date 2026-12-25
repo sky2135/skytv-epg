@@ -106,7 +106,7 @@ def _source_context(app_dir: Path, index: Mapping[str, Any], entry: Mapping[str,
 
 
 def _validate(app_dir: Path, document: dict, expected_servers: Sequence[str], require_lookup: bool,
-              graph_dirs: Mapping[str, Path] | None = None) -> dict:
+              graph_dirs: Mapping[str, Path] | None = None, published: bool = False) -> dict:
     _index(document, expected_servers)
     _require(type(require_lookup) is bool, "require_lookup must be a boolean.")
     metrics = []
@@ -118,22 +118,25 @@ def _validate(app_dir: Path, document: dict, expected_servers: Sequence[str], re
         directory = graph_dirs[entry["serverId"]] if graph_dirs is not None else app_dir
         metrics.append(lookup.validate_series_resume_lookup(
             directory, entry["seriesResumeLookup"], source_dir=app_dir,
-            server_id=entry["serverId"], series_ref=entry["series"]))
+            server_id=entry["serverId"], series_ref=entry["series"], published=published))
     return {"serverCount": len(document["servers"]), "lookupServerCount": len(metrics),
             "lookupRequired": require_lookup, "servers": metrics}
 
 
 def validate_optional_graphs(app_dir: Path, *, expected_servers: Sequence[str] = DEFAULT_SERVERS,
-                             index: Mapping[str, Any] | None = None, require_lookup: bool = False) -> dict:
+                             index: Mapping[str, Any] | None = None, require_lookup: bool = False,
+                             published: bool = False) -> dict:
     """Strictly check every present root; absence is supported unless required.
 
     This supplements ordinary catalogue validation; it does not replace it.
     A supplied in-memory index is validated without modifying it or disk bytes.
+    Lookups that are online already (``published``) only have to be whole: see
+    ``validate_series_resume_lookup``.
     """
     try:
         directory = _directory(app_dir)
         document = _read_index(directory, expected_servers)[0] if index is None else copy.deepcopy(index)
-        return _validate(directory, document, expected_servers, require_lookup)
+        return _validate(directory, document, expected_servers, require_lookup, published=published)
     except SeriesResumePublicationError:
         raise
     except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError) as exc:

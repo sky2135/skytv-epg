@@ -73,13 +73,15 @@ def _read(directory: Path, reference: dict) -> dict:
         expanded_limit=catalog.MAX_JSON_BYTES, optional={"providerCategoryIds", "languages"})
 
 
-def collect_app_closure(app_dir: Path, *, expected_servers=None, index=None) -> dict:
+def collect_app_closure(app_dir: Path, *, expected_servers=None, index=None, published=False) -> dict:
     """Return exact file metadata for one fully validated descriptor graph.
 
     ``index`` may be a previously accepted parsed descriptor whose hashed files
     are retained in this directory; it does not alter the on-disk index. The
     ordinary index bytes are included only when reading that index directly.
     Live EPG references belong to the separate live publication component.
+    With ``published`` the graph is one that was online before, written by the
+    code of its day: its lookup has to be whole, not to list what today's would.
     """
     try:
         directory = snapshots._directory(lookup._io_path(app_dir), required=True)
@@ -106,7 +108,8 @@ def collect_app_closure(app_dir: Path, *, expected_servers=None, index=None) -> 
         if len(observed) != len(document["servers"]) or len(set(observed)) != len(observed) or sorted(observed) != sorted(selected):
             raise ClosureError("The app descriptor server set is invalid.")
         ordinary_validation = catalog.validate(directory, expected_servers=selected, index=document)
-        lookup_validation = resume.validate_optional_graphs(directory, expected_servers=selected, index=document)
+        lookup_validation = resume.validate_optional_graphs(directory, expected_servers=selected, index=document,
+                                                            published=published)
 
         def read(reference):
             value = _read(directory, reference)
@@ -320,7 +323,7 @@ def retain_app_closures(candidate_app_dir: Path, last_good_app_dir: Path, *, exp
         old = snapshots._directory(lookup._io_path(last_good_app_dir), required=True)
         snapshots._separate(candidate, old)
         current_graph = collect_app_closure(candidate, expected_servers=expected_servers)
-        old_graph = collect_app_closure(old, expected_servers=expected_servers)
+        old_graph = collect_app_closure(old, expected_servers=expected_servers, published=True)
         actual = {name: _file(path) for name, path in snapshots._tree(candidate).items()}
         original_index = (candidate / "index.json").read_bytes()
         current_index = lookup._strict_json(original_index)
@@ -366,11 +369,13 @@ def retain_app_closures(candidate_app_dir: Path, last_good_app_dir: Path, *, exp
             anchor_sha = _projection_sha(anchor)
             if anchor_sha not in {current_sha, previous_sha}:
                 try:
-                    anchor_graph = collect_app_closure(candidate, expected_servers=expected_servers, index=anchor)
+                    anchor_graph = collect_app_closure(candidate, expected_servers=expected_servers, index=anchor,
+                                                       published=True)
                     graphs.append((candidate, anchor_graph))
                 except ClosureError:
                     try:
-                        graphs.append((old, collect_app_closure(old, expected_servers=expected_servers, index=anchor)))
+                        graphs.append((old, collect_app_closure(old, expected_servers=expected_servers, index=anchor,
+                                                                published=True)))
                     except ClosureError as error:
                         raise ClosureError("The required compensation anchor closure is incomplete.") from error
         selected, sources = {}, {}

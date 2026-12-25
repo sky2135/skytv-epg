@@ -109,6 +109,56 @@ class PreparedComponentTests(unittest.TestCase):
         app = self.output / "snapshot/files/skytvplayer"
         self.assertEqual(resume.validate_optional_graphs(app, expected_servers=SERVERS)["lookupServerCount"], 0)
 
+    def test_lists_online_from_before_a_new_rule_do_not_stop_the_next_build(self):
+        # 25 December 2026: a show's two episode counts were made equal, and the next build stopped at the lists that
+        # were online, because today's code would not have written them.
+        projection = resume.lookup._parent_projection
+
+        def earlier(item, server, generated_at):
+            row = projection(item, server, generated_at)
+            return dict(row, serverEpisodeCount=(row["availableEpisodeCount"] or 0) + 1)
+
+        with mock.patch.object(resume.lookup, "_parent_projection", side_effect=earlier):
+            resume.attach(self.last_good, enabled=True, expected_index_sha256=digest(self.last_good / "index.json"),
+                          expected_servers=SERVERS)
+        with self.assertRaises(resume.SeriesResumePublicationError):
+            resume.validate_optional_graphs(self.last_good, expected_servers=SERVERS)
+        online = bytes_map(self.last_good)
+        self.prepare(enabled=True)
+        app = self.output / "snapshot/files/skytvplayer"
+        self.assertEqual(resume.validate_optional_graphs(app, expected_servers=SERVERS,
+                                                       require_lookup=True)["lookupServerCount"], 1)
+        # Apps that read the index a moment ago still find every file it names.
+        for name, data in online.items():
+            if name != "index.json":
+                self.assertEqual((app / name).read_bytes(), data)
+
+    def test_lists_online_that_are_not_whole_still_stop_the_next_build(self):
+        resume.attach(self.last_good, enabled=True, expected_index_sha256=digest(self.last_good / "index.json"),
+                      expected_servers=SERVERS)
+        index = json.loads((self.last_good / "index.json").read_bytes())
+        reference = index["servers"][0]["seriesResumeLookup"]
+        root = catalog.read_artifact(self.last_good, reference)
+        leaf = next(ref for ref in root["episodeBuckets"].values() if "file" in ref)
+        whole = (self.last_good / leaf["file"]).read_bytes()
+
+        def refused():
+            with self.assertRaises(resume.SeriesResumePublicationError):
+                resume.validate_optional_graphs(self.last_good, expected_servers=SERVERS, published=True)
+            with self.assertRaises(prepared.PreparedComponentError):
+                self.prepare(enabled=True)
+
+        (self.last_good / leaf["file"]).unlink()
+        refused()
+        (self.last_good / leaf["file"]).write_bytes(whole[:-1] + bytes([whole[-1] ^ 1]))
+        refused()
+        (self.last_good / leaf["file"]).write_bytes(whole)
+        for changed in ({"episodeRecords": root["episodeRecords"] + 1}, {"seriesManifestSha256": "0" * 64}):
+            index["servers"][0]["seriesResumeLookup"] = catalog.write_artifact(
+                self.last_good, "server_1_resume_index", dict(root, **changed), count=512)
+            catalog.atomic_json(self.last_good / "index.json", index)
+            refused()
+
     def test_a_stopped_preparation_names_the_failing_check_without_its_data(self):
         private = resume.lookup.ResumeLookupError("http://private.example")
         with mock.patch.object(resume.lookup, "write_series_resume_lookup", side_effect=private), \
