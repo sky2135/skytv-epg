@@ -39,6 +39,17 @@ class LearnedNetworkTests(unittest.TestCase):
         self.assertFalse({"local", "both"} & set(networks))
         self.assertEqual(recognised, {"abc", "cbs"})
 
+    def test_a_network_is_recognised_although_some_stations_have_left_it(self):
+        claims, titles = networks_of()
+        for number in range(2):
+            titles[f"A{number}"] = {"Local News", "Old Series"}
+        networks, recognised = guide_repair.learn_networks(claims, titles)
+        self.assertIn("abc", recognised)
+        self.assertNotIn("A0", networks)
+        for number in range(2, 4):  # and two more list only one of its programmes
+            titles[f"A{number}"] = {"Local News", "Nightline"}
+        self.assertNotIn("abc", guide_repair.learn_networks(claims, titles)[1])
+
     def test_a_few_wrong_names_teach_nothing(self):
         claims, titles = networks_of()
         claims[0] = ("A0", "cbs")

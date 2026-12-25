@@ -120,11 +120,12 @@ RENAMED_CHANNEL_REASON = (
 GROUP_HEADER_RUNTIME_REASON = "providerGroupHeader"
 SOURCE_CLOCK_RUNTIME_REASON = "sourceClockUnproven"
 SISTER_GUIDE_RUNTIME_REASON = "stationsOtherChannel"
-# The app refuses a guide with more than 500,000 programmes.
-MAX_APP_PROGRAMMES = 480_000
-# A provider's own guide that ends within the first time is lengthened up to the second.
-SHORT_GUIDE_SECONDS = 36 * 3600
-LENGTHENED_GUIDE_SECONDS = 48 * 3600
+# The app keeps the whole guide in memory, and up to beta 23 two of them while it
+# reads a new one: with more programmes than this, devices that give an app
+# 128 MB close it. From beta 24 on 480,000 fit; no app takes more than 500,000.
+MAX_APP_PROGRAMMES = 325_000
+# A provider's own guide that ends sooner than this is filled up to here.
+FILLED_GUIDE_SECONDS = 36 * 3600
 # Source clock for provider ISO timestamps that omit their own time zone, as in
 # "start:2026-10-16 01:00:00".  A stamp in parentheses after an event name
 # belongs to the event's service instead (provider_event_guide).
@@ -5143,10 +5144,10 @@ def lengthen_provider_guides(
         elif not agreement.same_clock:
             counts["differentProgrammes"] += 1
             continue
-        if max(stop for _, stop, *_ in own) >= now_epoch + SHORT_GUIDE_SECONDS:
+        if max(stop for _, stop, *_ in own) >= now_epoch + FILLED_GUIDE_SECONDS:
             continue
         later = [programme for programme in guide_lengthening.later_programmes(own, other)
-                 if programme[0] < now_epoch + LENGTHENED_GUIDE_SECONDS]
+                 if programme[0] < now_epoch + FILLED_GUIDE_SECONDS]
         if later:
             connection.executemany(
                 "INSERT OR IGNORE INTO programmes VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -5860,7 +5861,7 @@ def build_shared_mapping_logos(
 def app_window_that_fits(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *, window_start: int, window_end: int,
 ) -> int:
-    """The app refuses a guide with more programmes than it can hold; then the last hours go."""
+    """How far the app's guide can look ahead with the programmes it can hold."""
     guides = sorted({(row.source_key, row.schedule_channel_key) for row in rows if row.runtime_eligible})
     while window_end > window_start + 24 * 3600 and sum(
         connection.execute(

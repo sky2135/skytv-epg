@@ -62,9 +62,11 @@ def learn_networks(
     gives it. Most are right, so what many guides of one network list and
     hardly any other network's is that network's own: "CBS Mornings". A guide
     shows the network of which it lists at least three such programmes, and
-    three times as many as of any other. Where that works for nine in ten of a
-    network's stations, a guide that doesn't show the network isn't its guide.
-    Affiliations change, so there is no table.
+    three times as many as of any other. Affiliations change, so there is no table.
+
+    Where nine in ten stations that list any of a network's programmes list
+    three, a station with none of them has left the network: its name is old,
+    and its guide is not that network's.
     """
     named: dict[Guide, set[str]] = defaultdict(set)
     for guide, network in claims:
@@ -89,10 +91,16 @@ def learn_networks(
         found = Counter(own[title] for title in set(shown) if title in own).most_common(2)
         if found and found[0][1] >= _OWN_PROGRAMMES and (len(found) == 1 or found[0][1] >= 3 * found[1][1]):
             result[guide] = found[0][0]
-    recognised = Counter(network for guide, networks in named.items() for network in networks
-                         if len(networks) == 1 and result.get(guide) == network)
-    return result, frozenset(network for network, count in stations.items()
-                             if count >= _OWN_PROGRAMMES and 10 * recognised[network] >= 9 * count)
+    recognised, listing = Counter(), Counter()
+    for guide, networks in named.items():
+        if len(networks) == 1 and titles.get(guide):
+            network, = networks
+            recognised[network] += result.get(guide) == network
+            listing[network] += any(own.get(title) == network for title in titles[guide])
+    return result, frozenset(
+        network for network, count in stations.items()
+        if count >= _OWN_PROGRAMMES and 3 * recognised[network] >= 2 * count
+        and 10 * recognised[network] >= 9 * listing[network])
 
 
 @dataclass(frozen=True)

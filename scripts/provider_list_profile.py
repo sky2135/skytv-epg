@@ -126,7 +126,8 @@ _AMBIGUOUS_CODES: Mapping[str, tuple[str, ...]] = {"ar": ("ae", "ar"), "sw": ("s
 # that exists nowhere else proves it; "Cartoon Network" there is another edition.
 _NO_FEED_WORDS = frozenset(
     "pk pak pakistan pakistani ru rus russia russian ir iran iranian persian afg afghanistan afghan "
-    "bd bangladesh lk lanka np nepal nepali mk mkd macedonia macedonian armenia armenian "
+    "bd bangladesh lk lanka np nepal nepali kh cambodia cambodian khmer laos myanmar burma burmese "
+    "mongolia mongolian mk mkd macedonia macedonian armenia armenian "
     "az azerbaijan georgia georgian kz kazakhstan belarus ee estonia estonian somali somalia "
     "suriname uganda uga ghana gha tanzania tza ethiopia eth zambia zimbabwe rwanda malawi".split())
 # EPGShare publishes the Arab world as one feed under two suffixes.
