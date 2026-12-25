@@ -671,6 +671,24 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
         with self.assertRaisesRegex(vod.CatalogBuildError, "SHA-256"):
             app.validate(self.output, expected_servers=["server_1"])
 
+    def test_a_rating_counts_from_ten_people_on(self):
+        votes = {"104": 10, "98765": 9}
+
+        class Client(FakeTmdbClient):
+            def enrich(self, item, kind):
+                return {**super().enrich(item, kind), "rating": 9.5, "voteCount": votes[item["tmdbId"]]} if item.get(
+                    "tmdbId") else super().enrich(item, kind)
+
+        source = {
+            "get_vod_categories": [], "get_series_categories": [], "get_series": [],
+            "get_vod_streams": [{"stream_id": 1, "name": "Well Known", "tmdb_id": 104, "rating": "8.1"},
+                                {"stream_id": 2, "name": "One Fan", "tmdb_id": 98765, "rating": "10"},
+                                {"stream_id": 3, "name": "Nobody Knows", "rating": "10"}],
+        }
+        rows, _ = self.catalog(self.build(sources=[("server_1", source, None)], client=Client())["servers"][0], "movies")
+        self.assertEqual({row["id"]: (row["rating"], row["voteCount"]) for row in rows},
+                         {"1": (9.5, 10), "2": (None, 9), "3": (None, None)})
+
     def test_reviewed_wrong_identity_never_restores_provider_details_when_api_unavailable(self):
         source = {
             "get_vod_categories": [], "get_series_categories": [], "get_series": [],
