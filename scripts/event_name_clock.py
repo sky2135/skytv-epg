@@ -281,8 +281,8 @@ _SLOT = re.compile(
 )
 # A number after these words counts something in the event itself.
 _COUNTED = re.compile(
-    r"(?:\b(?:UFC|PFL|WWE|AEW|Bellator|Fight Night|Week|Round|Day|Matchday|Gameweek|MD|GW|Game|Match|Stage|Episode|"
-    r"Season|Series|Race|Heat|Part|Group|Session|Leg|Test|ODI|T20|Vol|Formula|U|Top|vs?\.?|at)|@)\s*$", re.I
+    r"(?:\b(?:UFC|PFL|WWE|AEW|Bellator|Oktagon|KSW|BKFC|LFA|Fight Night|Week|Round|Day|Matchday|Gameweek|MD|GW|"
+    r"Game|Match|Stage|Episode|Season|Series|Race|Heat|Part|Group|Session|Leg|Test|ODI|T20|Vol|Formula|U|Top|vs?\.?|at)|@)\s*$", re.I
 )
 _SLOT_WITHOUT_MARK = re.compile(
     r"^(?:(?:LIVE\s+)?EVENT|NFL|W?NBA|NCAA[A-Z]?|NHL|MLB|MLS)\s+\d{1,3}\s+(?=[^\W\d])", re.I
@@ -296,6 +296,11 @@ _MARKET = re.compile(r"^\(?\s*(?:[A-Z]{2,3}|CANADA|INDIA)\s*\)?\s*(?:[:|]|-(?=\s
 _MARKETS = frozenset({
     "US", "USA", "UK", "GB", "CA", "CAN", "CANADA", "IN", "INDIA", "FR", "DE", "ES", "NL", "BR", "PK", "AU", "NZ", "UAE",
 })
+
+
+def is_noise(text: str) -> bool:
+    """Whether a text only says how a stream is sent: "8K EXCLUSIVE"."""
+    return bool(_NOISE_FIELD.match(text))
 
 
 def _trim_field(field: str) -> str:
@@ -336,7 +341,10 @@ def event_title(text: str, times: list[NameTime]) -> str:
     if numbered and (numbered.group(1) or len(fields) > 2):
         # "NFL | 14 - 4:25pm 49ers at Chiefs"
         fields = [numbered.group(1)] * bool(numbered.group(1)) + fields[2:]
-    elif len(fields) > 1 and fields[0].strip("() ").upper() in _MARKETS:
+    elif len(fields) > 1 and (
+            fields[0].strip("() ").upper() in _MARKETS
+            # "TH | MonoMax PL 01: Brentford vs Newcastle United"
+            or re.fullmatch(r"[A-Z]{2,3}", fields[0]) and _without_slot(fields[1:]) != fields[1:]):
         fields = _without_slot(fields[1:])
     else:
         market = _MARKET.match(fields[0])

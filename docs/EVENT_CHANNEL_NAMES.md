@@ -16,6 +16,11 @@ examples; SKytv reads the same file for its own reader.
 | a day that is over everywhere | `No upcoming event announced` |
 | anything less | the event and the provider's own words: `Paul v Doumbe (7:30 AM, date not given)` |
 
+The place of the channel in its row is left out: `EPL 01 |`, `TH | MonoMax PL 01:`,
+`WHL 00:`. A number that belongs to the event stays: `UFC 310:`, `Oktagon 99:`,
+`Week 5:`. A name without any time loses its slot only when two sides follow, so
+`NCAAF 01: ESPN` stays as it is.
+
 It does not guess:
 
 * A clock without a zone is Eastern time only for US and Canadian channels.
