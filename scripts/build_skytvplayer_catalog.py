@@ -28,11 +28,11 @@ import vod_copies
 import vod_last_publish
 from vod_official_aliases import exact_display_key
 from vod_tmdb import (TmdbClient, _date as tmdb_date, _effective_title_and_year, _enrichment_identity,
-                      _provider_query_constraints, _title_and_year, earlier_release, poster_identity,
-                      unmatched_passthrough_fingerprint)
+                      _loose_title_key, _provider_query_constraints, _title_and_year, earlier_release,
+                      poster_identity, unmatched_passthrough_fingerprint)
 from vod_series import enrich_series
 from vod_series_language import classify_series_language
-from category_language import ProviderLanguageProfile
+from category_language import CategoryLanguage, ProviderLanguageProfile
 from series_original_language import EnglishOriginals
 from shared_pictures import SharedPictures, share_artwork
 from vod_reviewed_corrections import apply_reviewed_correction, correction_for
@@ -735,18 +735,33 @@ def apply_provider_languages(pending, category_names, movie: bool,
          item.get("originalLanguage") if verified else None)
         for item, _sources, verified, _known in pending))
     for item, sources, verified, known in pending:
-        if movie and known:
-            continue  # A language word in the category or a provider field already decided.
         folder = (item.get("category") or {}).get("name")
         evidence = profile.resolve(item.get("title"), folder)
-        made_in = profile.made_in(item.get("title"))
-        if movie:
-            item.update(_movie_language_fallback(item, sources, verified, evidence, made_in))
-        else:
-            item.update(_series_language(item, sources, evidence or profile.show_folder(folder), verified, made_in))
+        title = profile.read_title(item.get("title"))
+        if not movie:
+            item.update(_series_language(item, sources, evidence or profile.show_folder(folder), verified, title))
+            continue
+        if known and (evidence is None or evidence.source != "title_tag"):
+            evidence = profile.categories.words(folder)
+            if evidence is None or list(evidence.codes) != item["languages"]:  # A field of the provider said more.
+                evidence = CategoryLanguage(tuple(item["languages"]), "dub", "field")
+            verified = verified and not _doubtful_namesake(item)
+        item.update(_movie_language(item, sources, verified, evidence, title))
     if not movie:
         _settle_english_originals(pending, identified_shows)
     return profile
+
+
+def _doubtful_namesake(item: Mapping[str, Any]) -> bool:
+    """Whether the match is too weak to say that a film in "ENGLISH | 4K" was made elsewhere.
+
+    A film with hardly any votes and exactly the provider's name is too often
+    another one: the Portuguese "Home Alone" of 2023.
+    """
+    if (item.get("voteCount") or 0) >= 10:
+        return False
+    name, _year = _title_and_year({"title": item.get("title")}, cleanup=True, kind="movie", movie_query=True)
+    return _loose_title_key(name) == _loose_title_key(item.get("originalTitle") or "")
 
 
 def _settle_english_originals(pending, identified_shows) -> None:
@@ -1078,13 +1093,13 @@ _EXPLICIT_LANGUAGE_SOURCES = frozenset({"provider_audio", "title_suffix", "provi
 
 
 def _copy_language(item: Mapping[str, Any], sources: Any, verified: bool,
-                   made_in: tuple[str, str | None] | None) -> tuple[dict[str, Any], str | None]:
+                   title: tuple[str | None, str | None]) -> tuple[dict[str, Any], str | None]:
     """What a title says about its own copy, and the language the work was made in.
 
-    ``made_in`` is the title without the country behind it, and the country's
-    language: "FR - Elite (2018) (ES)" is the French copy of a Spanish show.
+    ``title`` is what ``ProviderLanguageProfile.read_title`` makes of it: the
+    name with its labels, and the language of the country it was made in.
     """
-    title, country_language = made_in or (item.get("title"), None)
+    title, country_language = title
     result = classify_series_language(title, item.get("originalLanguage"), sources, metadata_verified=verified)
     if result["languageSource"] == "verified_original":
         return result, result["language"]
@@ -1095,19 +1110,21 @@ def _copy_language(item: Mapping[str, Any], sources: Any, verified: bool,
 
 
 def _category_languages(result: Mapping[str, Any], original: str | None, category_language) -> list[str] | None:
-    """Category tag/market/script evidence, below explicit audio and title labels."""
+    """What the category says, below explicit audio and title labels."""
     if category_language is None:
         return None
+    if result["languageSource"] == "provider_multilingual":  # "(Multi)": the category's language is one of them.
+        return list(dict.fromkeys([*(code for code in result["languages"] if code != "und"), *category_language.codes]))
     if original is None and result["languageSource"] in _EXPLICIT_LANGUAGE_SOURCES and result["language"] != "und":
-        return None  # "(Multi)" alone names no language, so the category still speaks.
-    if category_language.mode == "fallback" and original:
-        return None  # "Pakistani Dramas" speaks only for titles of unknown language.
+        return None
+    if category_language.gives_way_to(original):
+        return None  # A Turkish show in "Pakistani Dramas" stays Turkish.
     return category_language.combine(original)
 
 
 def _series_language(item: Mapping[str, Any], sources: Any, category_language, verified: bool,
-                     made_in: tuple[str, str | None] | None = None) -> dict[str, Any]:
-    result, original = _copy_language(item, sources, verified, made_in)
+                     title: tuple[str | None, str | None]) -> dict[str, Any]:
+    result, original = _copy_language(item, sources, verified, title)
     codes = _category_languages(result, original, category_language)
     if codes is None:
         return result
@@ -1118,17 +1135,17 @@ def _series_language(item: Mapping[str, Any], sources: Any, category_language, v
             "languageSource": "provider_multilingual" if len(codes) > 1 else "provider_audio"}
 
 
-def _movie_language_fallback(item: Mapping[str, Any], sources: Any, verified: bool, category_language=None,
-                             made_in: tuple[str, str | None] | None = None) -> dict[str, Any]:
-    """Language for a movie whose provider category names no language word.
+def _movie_language(item: Mapping[str, Any], sources: Any, verified: bool, category_language,
+                    title: tuple[str | None, str | None]) -> dict[str, Any]:
+    """Language for a movie, by the same evidence order as series editions.
 
-    Uses the same evidence order as series editions: provider audio, then an
-    explicit title suffix such as "(Hindi)", then a category tag, market or
-    script ("[DE]", "GERMANY", Arabic script), then the verified TMDB original
-    language for a bare title. In a South Asian category a foreign or South
-    Indian original may be a Hindi dub, so it stays unknown there.
+    Provider audio, then an explicit title suffix such as "(Hindi)", then the
+    category's words, tag, market or script ("ENGLISH", "[DE]", "GERMANY",
+    Arabic script), then the verified TMDB original language for a bare title.
+    In a South Asian category a foreign or South Indian original may be a Hindi
+    dub, so it stays unknown there.
     """
-    result, original = _copy_language(item, sources, verified, made_in)
+    result, original = _copy_language(item, sources, verified, title)
     codes = _category_languages(result, original, category_language)
     if codes is not None:
         return {"language": "mul" if len(codes) > 1 else codes[0], "languages": codes}

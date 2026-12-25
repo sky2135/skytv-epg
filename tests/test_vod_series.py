@@ -577,7 +577,7 @@ class MovieLanguageFallbackTests(unittest.TestCase):
     def fallback(self, title, category, original, verified=True):
         import build_skytvplayer_catalog as app
         item = {"title": title, "category": {"id": "1", "name": category}, "originalLanguage": original}
-        return app._movie_language_fallback(item, [], verified)
+        return app._movie_language(item, [], verified, None, (title, None))
 
     def test_verified_original_language_fills_an_unknown_movie(self) -> None:
         self.assertEqual(self.fallback("Rocky (1976)", "BLOCKBUSTER", "en"),

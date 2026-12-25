@@ -12,6 +12,7 @@ from category_language import (  # noqa: E402
     CategoryLanguageResolver, ProviderLanguageProfile, unresolved_tags,
 )
 import build_skytvplayer_catalog as app  # noqa: E402
+from build_vod_catalogs import normalize_languages  # noqa: E402
 
 # Real category names seen on three providers (Dec 2026).
 TAGGED = [
@@ -125,6 +126,16 @@ class PakistaniCategoryTests(unittest.TestCase):
         # Pakistani stage plays are performed in Punjabi, mixed with Urdu.
         self.assertEqual(resolver.resolve("PAKISTAN | STAGE DRAMA").combine(None), ["ur", "pa"])
 
+    def test_a_slip_in_the_metadata_does_not_make_a_pakistani_drama_english_or_arabic(self):
+        dramas = CategoryLanguageResolver([]).resolve("Pakistani Dramas")
+        self.assertEqual([dramas.combine(code) for code in ("en", "ar", "fa", "pt")], [["ur"]] * 4)
+        self.assertEqual([dramas.combine(code) for code in ("hi", "pa", "tr", "ur")], [["hi"], ["pa"], ["tr"], ["ur"]])
+        for movie in (False, True):
+            item = {"title": "Dil Awaiz", "category": {"name": "PAKISTANI DRAMA"}, "originalLanguage": "en",
+                    "language": "und", "languages": ["und"]}
+            app.apply_provider_languages([(item, (), True, False)], ["PAKISTANI DRAMA"], movie)
+            self.assertEqual(item["languages"], ["ur"])
+
     def test_other_languages_and_mixed_markets_are_not_urdu(self):
         resolver = CategoryLanguageResolver([])
         for name in ("INDIA & PAKISTAN", "PAKISTANI PUNJABI", "PUNJABI MOVIES", "PAKET 4K", "TURKISH IN URDU"):
@@ -236,6 +247,71 @@ class CatalogIntegrationTests(unittest.TestCase):
                     "language": "und", "languages": ["und"], "originalLanguage": None}
             app.apply_provider_languages([(item, [], False, False)], TAGGED, movie)
             self.assertEqual(item["languages"], ["en"])
+
+
+class MovieFolderWordTests(unittest.TestCase):
+    """A folder of movies that names languages in words: "ENGLISH | HINDI DUBBED", "VOD | English 2026"."""
+
+    def languages(self, title, folder, original=None, *others, **facts):
+        def row(title, folder, original, **facts):
+            language, languages = normalize_languages((), folder)
+            return ({"title": title, "category": {"name": folder}, "originalLanguage": original, "originalTitle": "\u2014",
+                     "voteCount": 500, "language": language, "languages": languages, **facts},
+                    (), original is not None, language != "und")
+        rows = [row(title, folder, original, **facts), *(row(*other) for other in others)]
+        app.apply_provider_languages(rows, [folder], True)
+        return rows[0][0]["languages"]
+
+    def test_the_title_names_its_own_copy(self):
+        for title, folder, original, expected in (
+                ("Rose (2026) [GER]", "VOD | English 2026", "de", ["de"]),
+                ("Hellboy (2004) (Tamil)", "ENGLISH 1999-2020", "en", ["ta"]),
+                ("Maharaja (2024) (Telugu)", "TAMIL | 2024", "ta", ["te"]),
+                ("Alanis (2017) [ESP]", "VOD | English 2010-2019", "es", ["es"]),
+                ("Sir\u0101t (2025)(ITA,SPA)", "ENGLISH | FHD 2025", "es", ["it", "es"]),
+                ("Black Adam (2022) (HINDI+ENG)", "ENGLISH | FHD 2022", "en", ["hi", "en"]),
+                ("Avatar (2009)", "ENGLISH | 4K", "en", ["en"])):
+            with self.subTest(title=title):
+                self.assertEqual(self.languages(title, folder, original), expected)
+
+    def test_a_foreign_film_in_an_english_folder_is_found_in_both_languages(self):
+        self.assertEqual(self.languages("Extreme Job (2019)", "ENGLISH 1999-2020", "ko"), ["ko", "en"])
+        self.assertEqual(self.languages("Jailer (2023)", "TELUGU | 2023", "ta"), ["te"])  # India dubs
+        self.assertEqual(self.languages("Extreme Job (2019)", "ENGLISH 1999-2020"), ["en"])
+        self.assertEqual(self.languages("Test (2025) (Multi Languages)", "HINDI | 2025", "ta"), ["ta", "hi"])
+
+    def test_a_barely_known_namesake_does_not_say_where_the_film_was_made(self):
+        same = {"originalTitle": "Home Alone", "voteCount": 3}
+        self.assertEqual(self.languages("Home Alone (2023)", "ENGLISH | 4K", "pt", **same), ["en"])
+        self.assertEqual(self.languages("Home Alone (2023)", "ENGLISH | 4K", "pt", **{**same, "voteCount": 30}), ["pt", "en"])
+        self.assertEqual(self.languages("Skull (2022)", "ENGLISH | 4K", "es", originalTitle="Calavera", voteCount=0), ["es", "en"])
+
+    def test_a_dub_has_only_the_language_it_was_dubbed_into(self):
+        for folder, expected in (
+                ("ENGLISH | HINDI DUBBED", ["hi"]), ("ENGLISH | HINDI DUBBED CAM", ["hi"]),
+                ("SOUTH INDIAN | HINDI DUBBED", ["hi"]), ("ENGLISH | ARABIC SUBTITLES", ["en", "ar"]),
+                ("MULTI LANGUAGE | DUBBED", ["und"]), ("Tamil Dub / Telugu Dub", ["ta", "te"])):
+            with self.subTest(folder=folder):
+                self.assertEqual(normalize_languages((), folder)[1], expected)
+        self.assertEqual(self.languages("T.I.M. (2023)", "ENGLISH | HINDI DUBBED", "en"), ["hi"])
+        self.assertEqual(self.languages("Head to Head (2023)(Hin, Eng)", "ENGLISH | HINDI DUBBED"), ["hi", "en"])
+
+    def test_a_language_field_of_the_provider_is_kept(self):
+        item = {"title": "Amelie", "category": {"name": "Comedy"}, "originalLanguage": "fr", "language": "nl", "languages": ["nl"]}
+        app.apply_provider_languages([(item, (), True, True)], ["Comedy"], True)
+        self.assertEqual(item["languages"], ["nl"])
+
+    def test_letters_only_this_provider_uses_are_learned_from_its_films(self):
+        def films(mark, original, count=5, folder="VOD | Foreign"):
+            return [(f"Film {number} (2026) [{mark}]", folder, original) for number in range(count)]
+        french = films("FRN", "fr", 9) + films("FRN", "en", 1)
+        for others, mark, expected in (
+                (french, "FRN", ["fr"]), (french, "HIN+FRN", ["hi", "fr"]), (films("TAG", "tl"), "TAG", ["tl"]),
+                (films("FRN", "fr", 4), "FRN", ["en"]),  # too few to tell
+                (films("CAM", "ta", 30), "CAM", ["en"]),  # no language's name
+                (films("GMA", "tl", 30), "GMA", ["en"])):  # not German either
+            with self.subTest(mark=mark, others=len(others)):
+                self.assertEqual(self.languages(f"Rose (2026) [{mark}]", "VOD | English 2026", None, *others), expected)
 
 
 class CountryBehindTitleTests(unittest.TestCase):

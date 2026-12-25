@@ -22,7 +22,8 @@ _ISO3 = dict(zip(
     "ar bn zh cs da nl en fa tl fi fr de el gu he hi hu id it ja kn km ko lo ms ml mr ne no pa pl pt ro ru si sk so es sw sv ta te th tr uk ur vi".split(),
 ))
 _ISO3.update(chi="zh", cze="cs", dut="nl", per="fa", fre="fr", ger="de",
-             gre="el", may="ms", rum="ro", slo="sk", tgl="tl")
+             gre="el", may="ms", rum="ro", slo="sk", tgl="tl",
+             arb="ar", esp="es")  # Standard Arabic, and Spain's own code, written for español
 _CODES = LANGUAGE_CODES - {"und", "mul"}
 _MULTI = re.compile(r"\b(?:multi[ -]?(?:audio|language|lingual)|multilingual|bilingual|dual[ -]?audio|multi)\b", re.I)
 _BRACKET_END = re.compile(r"(?:\(([^()]*)\)|\[([^\[\]]*)\]|\{([^{}]*)\})\s*$")

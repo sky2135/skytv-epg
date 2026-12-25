@@ -102,6 +102,13 @@ class TmdbEnrichmentTests(unittest.TestCase):
     def client(self, session=None, **kwargs):
         return tmdb.TmdbClient(self.root, token="read-token-secret", session=session or FakeSession(), now=1_800_000_000, **kwargs)
 
+    def test_cantonese_is_published_as_chinese_from_tmdb_and_from_the_cache(self):
+        client = self.client(FakeSession(FakeResponse(dict(movie_details(), original_language="cn"))))
+        for _source in ("tmdb", "cache"):
+            item = client.enrich({"tmdbId": "101", "title": "Example Film (2025)"}, "movie")
+            self.assertEqual((item["matchStatus"], item["originalLanguage"]), ("matched_id", "zh"))
+        self.assertEqual([tmdb._original_language(code) for code in ("nb", "ko", "Korean", None)], ["no", "ko", None, None])
+
     def test_direct_id_sanitizes_metadata_and_keeps_audio_availability_distinct(self):
         response = FakeResponse(movie_details())
         session = FakeSession(response)

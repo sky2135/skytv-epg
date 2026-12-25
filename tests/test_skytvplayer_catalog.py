@@ -292,11 +292,12 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
         index = self.build()
         home = self.home(index)
         movie_languages = {row["language"]: row for row in home["movieRows"][4]["rows"]}
+        # A Hindi film in "English Action Movies" may be dubbed or subtitled: it counts as both.
         self.assertEqual(movie_languages["en"]["itemIds"], ["server_1:movie:101"])
-        self.assertEqual(movie_languages["hi"]["itemIds"], ["server_1:movie:104"])
+        self.assertEqual(movie_languages["hi"]["itemIds"], ["server_1:movie:101", "server_1:movie:104"])
         movies, _ = self.catalog(index["servers"][0], "movies")
         self.assertEqual(next(item for item in movies if item["id"] == "101")["originalLanguage"], "hi")
-        self.assertEqual(home["items"]["server_1:movie:101"]["languages"], ["en"])
+        self.assertEqual(home["items"]["server_1:movie:101"]["languages"], ["hi", "en"])
         series, _ = self.catalog(index["servers"][0], "series")
         item = next(item for item in series if item["id"] == "202")
         self.assertEqual(item["episodesStatus"], "available")
@@ -616,7 +617,7 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
         self.assertEqual(rows[0]["tmdbId"], "777")
         self.assertEqual(rows[0]["overview"], "Verified replacement synopsis")
         self.assertEqual(rows[0]["originalLanguage"], "fr")
-        self.assertEqual(rows[0]["languages"], ["en"])
+        self.assertEqual(rows[0]["languages"], ["fr", "en"])
         self.assertEqual(rows[0]["genre"], "comedy")
         self.assertEqual(rows[0]["artwork"]["posterUrl"], "https://image.tmdb.org/t/p/w500/verified.jpg")
 
