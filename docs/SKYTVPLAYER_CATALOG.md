@@ -364,6 +364,11 @@ artwork, and TV status and episode summary fields. Title searches require
 conservative title and year agreement. Unmatched or ambiguous records remain
 provider records rather than taking the closest search result.
 
+A title has a `rating` only when at least 10 people gave one (`LEAST_VOTES`).
+The app orders "Top rated" by it, and films that one person rated 10 stood at
+the top. A provider's own rating is not used, because it doesn't say how many
+people stand behind it. `voteCount` stays, so an app can weigh the ratings.
+
 When a movie has neither provider poster nor backdrop and matching reaches a
 definite `no_match`, further attempts stop for that unchanged provider record.
 The movie remains in the app catalog with its sanitized provider title, facts

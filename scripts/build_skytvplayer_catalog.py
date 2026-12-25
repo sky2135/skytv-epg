@@ -63,6 +63,8 @@ NEW_SERIES_WINDOW_DAYS = 30
 NEW_RELEASE_DAYS = 365
 # Time for asking TMDB when movies first came out, for all servers together.
 RELEASE_DATE_SECONDS = 60
+# A title has a rating when this many people gave one.
+LEAST_VOTES = 10
 # A folder is clean when this many of its titles were looked up, and at most one in so many of those is for adults.
 CLEAN_FOLDER_LOOKED_UP = 20
 CLEAN_FOLDER_ADULT_SHARE = 200
@@ -113,14 +115,6 @@ def timestamp(value: Any) -> str | None:
             return None
         return parsed.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
     except (ValueError, TypeError, OverflowError, OSError):
-        return None
-
-
-def number(value: Any, maximum: float = 1_000_000_000) -> float | None:
-    try:
-        result = float(value)
-        return result if not isinstance(value, bool) and math.isfinite(result) and 0 <= result <= maximum else None
-    except (TypeError, ValueError):
         return None
 
 
@@ -614,11 +608,11 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
                     "popularity", "runtimeMinutes", "cast", "directors", "trailerUrl",
                     "seasonCount", "episodeCount", "status", "lastAirDate", "nextEpisode"):
             item[key] = metadata.get(key)
+        if (item["voteCount"] or 0) < LEAST_VOTES:
+            item["rating"] = None  # "Top rated" would begin with the film that one person gave a 10
         if not rejected_identity:
             item["overview"] = item["overview"] or vod.clean_text(
                 vod._first_value(sources, ("plot", "description", "overview")), 4000) or None
-            item["rating"] = item["rating"] if item["rating"] is not None else number(
-                vod._first_value(sources, ("rating", "vote_average")), 10)
         item["releaseDate"] = metadata.get("releaseDate") or item["releaseDate"]
         if metadata.get("genres"):
             genre, genres = vod.normalize_genres([{"genre": metadata["genres"]}], "")
