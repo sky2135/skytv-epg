@@ -26,6 +26,7 @@ import build_vod_catalogs as vod
 import folder_networks
 import vod_copies
 import vod_last_publish
+import vod_series_sound
 from vod_official_aliases import exact_display_key
 from vod_tmdb import (TmdbClient, _date as tmdb_date, _effective_title_and_year, _enrichment_identity,
                       _loose_title_key, _provider_query_constraints, _title_and_year, earlier_release,
@@ -528,7 +529,8 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
                evidence: MovieEvidenceCollector | None = None,
                resolution_queue: ResolutionQueue | None = None,
                prepared: Mapping[str, Any] | None = None,
-               *, inventory_facts: Mapping[str, Mapping[str, Any]] | None = None) -> list[dict[str, Any]]:
+               *, inventory_facts: Mapping[str, Mapping[str, Any]] | None = None,
+               sounds: Mapping[str, Mapping[str, Any]] | None = None) -> list[dict[str, Any]]:
     movie = kind == "movie"
     if prepared is None:
         prepared = _prepare_catalog(server_id, kind, source, config)
@@ -668,7 +670,7 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
         vod.ensure_no_secret_reflection(item, config)
         result.append(item)
     profile = apply_provider_languages(pending_languages, category_names, movie,
-                                       getattr(client, "identified_shows", ()))
+                                       getattr(client, "identified_shows", ()), sounds or {})
     unresolved = profile.unresolved()
     if unresolved["titleCodes"] or unresolved["categories"]:
         # The queue for the assisted second stage; nothing is guessed here.
@@ -729,23 +731,28 @@ def settle_release_dates(movies: Sequence[dict[str, Any]], client: TmdbClient, n
     return counts
 
 
-def apply_provider_languages(pending, category_names, movie: bool,
-                             identified_shows=()) -> ProviderLanguageProfile:
+def apply_provider_languages(pending, category_names, movie: bool, identified_shows=(),
+                             sounds: Mapping[str, Mapping[str, Any]] = {}) -> ProviderLanguageProfile:
     """Set each item's language from one learned provider profile.
 
     ``identified_shows`` adds the title, original language and release date of
     shows other lists carry, as evidence for the unidentified ones of this list.
+    ``sounds`` is what the episode files say, by show (see vod_series_sound).
     """
+    doubtful = [] if movie else _doubtful_english(pending)
     profile = ProviderLanguageProfile(category_names, (
         (item.get("title"), (item.get("category") or {}).get("name"),
          item.get("originalLanguage") if verified else None)
-        for item, _sources, verified, _known in pending))
+        for item, _sources, verified, _known in pending), Counter(folder for folder, _id in doubtful))
+    doubtful = set(doubtful)
     for item, sources, verified, known in pending:
         folder = (item.get("category") or {}).get("name")
         evidence = profile.resolve(item.get("title"), folder)
         title = profile.read_title(item.get("title"))
         if not movie:
-            item.update(_series_language(item, sources, evidence or profile.show_folder(folder), verified, title))
+            home = profile.show_folder(folder) if evidence is None else None
+            verified = verified and not (home and (folder or "", item.get("id")) in doubtful)
+            item.update(_series_language(item, sources, evidence or home, verified, title))
             continue
         if known and (evidence is None or evidence.source != "title_tag"):
             evidence = profile.categories.words(folder)
@@ -755,6 +762,7 @@ def apply_provider_languages(pending, category_names, movie: bool,
         item.update(_movie_language(item, sources, verified, evidence, title))
     if not movie:
         _settle_english_originals(pending, identified_shows)
+        _add_spoken_languages(pending, profile, sounds)
     return profile
 
 
@@ -768,6 +776,27 @@ def _doubtful_namesake(item: Mapping[str, Any]) -> bool:
         return False
     name, _year = _title_and_year({"title": item.get("title")}, cleanup=True, kind="movie", movie_query=True)
     return _loose_title_key(name) == _loose_title_key(item.get("originalTitle") or "")
+
+
+def _doubtful_english(pending) -> list[tuple[str, Any]]:
+    """Folder and ID of the shows that are English only because TMDB says so and hardly anybody voted.
+
+    Whoever adds a Pakistani drama there often leaves its language at English.
+    A show that another network made than the folder's own really is another
+    show, or a foreign one: "Swiping America" (Max) in "Jio cinema".
+    """
+    networks: dict[str, Counter[str]] = {}
+    for item, *_rest in pending:
+        networks.setdefault((item.get("category") or {}).get("name") or "", Counter()).update(
+            platform["name"] for platform in item.get("originalPlatforms") or ())
+    doubtful = []
+    for item, _sources, verified, _known in pending:
+        folder = (item.get("category") or {}).get("name") or ""
+        made_by = {platform["name"] for platform in item.get("originalPlatforms") or ()}
+        if (verified and item.get("originalLanguage") == "en" and (item.get("voteCount") or 0) < 10
+                and (not made_by or networks[folder].most_common(1)[0][0] in made_by)):
+            doubtful.append((folder, item.get("id")))
+    return doubtful
 
 
 def _settle_english_originals(pending, identified_shows) -> None:
@@ -784,6 +813,35 @@ def _settle_english_originals(pending, identified_shows) -> None:
         if original is None and originals.proof(item["title"], folder, item.get("releaseDate")):
             item.update(language="en", languages=["en"], isMultilingual=False,
                         languageListComplete=True, languageSource="verified_original")
+
+
+def _add_spoken_languages(pending, profile: ProviderLanguageProfile, sounds) -> None:
+    """Add what else a show speaks when its name and folder leave only the language it was made in.
+
+    Its files can say it: *Squid Game* in "ENGLISH | NETFLIX" is the English dub.
+    And a match hardly anybody voted on is often a namesake, so the one language
+    of its folder counts as well: a Greek "The Reunion" in "HOICHOI".
+    """
+    def folder(item):
+        return (item.get("category") or {}).get("name") or ""
+
+    unnamed = {"verified_original", "unknown"}
+    folders = vod_series_sound.Folders(
+        (folder(item), item.get("originalLanguage") if verified else None,
+         () if item["languageSource"] in unnamed else item["languages"])
+        for item, _sources, verified, _known in pending)
+    for item, _sources, verified, _known in pending:
+        if item["languageSource"] not in unnamed:
+            continue
+        spoken = folders.heard(folder(item), sounds.get(item.get("id")))
+        if (verified and (item.get("voteCount") or 0) < 10
+                and profile.resolve(item.get("title"), folder(item)) is None):
+            home = profile.show_folder(folder(item))
+            spoken += home.codes if home else ()
+        made = [code for code in item["languages"] if code != "und"]
+        codes = list(dict.fromkeys([*made, *spoken]))
+        if len(codes) > len(made):
+            item.update(_edition(codes))
 
 
 def backfill_release_dates(sources: Sequence[tuple[str, Mapping[str, Any]]],
@@ -1137,10 +1195,15 @@ def _series_language(item: Mapping[str, Any], sources: Any, category_language, v
                      title: tuple[str | None, str | None]) -> dict[str, Any]:
     result, original = _copy_language(item, sources, verified, title)
     codes = _category_languages(result, original, category_language)
-    if codes is None:
-        return result
-    # The app accepts only its known evidence labels: a category is the
-    # provider's own statement about the edition, never a complete track list.
+    return result if codes is None else _edition(codes)
+
+
+def _edition(codes: list[str]) -> dict[str, Any]:
+    """The language fields of a show that a category or its files name languages for.
+
+    The app accepts only its known evidence labels. Either is the provider's own
+    statement about the edition, never a complete track list.
+    """
     return {"language": "mul" if len(codes) > 1 else codes[0], "languages": codes,
             "isMultilingual": len(codes) > 1, "languageListComplete": False,
             "languageSource": "provider_multilingual" if len(codes) > 1 else "provider_audio"}
@@ -1340,6 +1403,9 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
     # Refreshing three independent episode inventories can overlap their I/O;
     # Catalogue publication remains sequential after bounded enrichment.
     episode_elapsed = {}
+    unheard = {server_id: vod_series_sound.worth_asking(published_titles(last_publish, {server_id}, ("series",)))
+               for server_id, _source, _config in sources
+               } if fetch_episodes and last_publish is not None and (last_publish / "index.json").is_file() else {}
     def refresh_episodes(entry, quota, deadline=episode_time_budget, previous=None):
         server_id, source, config = entry
         episode_started = time.monotonic()
@@ -1350,7 +1416,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
             return enrich_series(source, server_id, cache / "episodes", config,
                                  session, max_requests=quota, now=now, deadline_seconds=deadline, previous=previous,
                                  priority_series_ids=_priority_series_ids(source),
-                                 workers=episode_workers)
+                                 workers=episode_workers, unheard_series_ids=unheard.get(server_id, ()))
         finally:
             episode_elapsed[server_id] = episode_elapsed.get(server_id, 0) + time.monotonic() - episode_started
             if session:
@@ -1458,7 +1524,8 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
                                        episodes, episode_stats["statusBySeries"], evidence,
                                        None if prefetched else resolution_queue,
                                        prepared_groups.pop((server_id, kind), None),
-                                       inventory_facts=episode_stats.get("inventoryBySeries", {})))
+                                       inventory_facts=episode_stats.get("inventoryBySeries", {}),
+                                       sounds=episode_stats.get("soundBySeries", {})))
             metadata_seconds += time.monotonic() - metadata_started
             groups_remaining -= 1
         client.max_requests = tmdb_limit
@@ -1492,7 +1559,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
                  "home": write_artifact(output, f"{server_id}_home", home, count=len(home["items"])),
                  "epg": epg_references(epg_dir, server_id),
                  "episodeRefresh": {
-                     **{key: value for key, value in episode_stats.items() if key not in {"statusBySeries", "attemptedSeriesIds", "inventoryBySeries"}},
+                     **{key: value for key, value in episode_stats.items() if key not in {"statusBySeries", "attemptedSeriesIds", "inventoryBySeries", "soundBySeries"}},
                      "statusCounts": {status: sum(value == status for value in episode_stats["statusBySeries"].values())
                                       for status in ("available", "stale", "pending", "unavailable")}}}
         vod.ensure_no_secret_reflection({"movies": movies, "series": series, "home": home}, config)
@@ -1569,11 +1636,12 @@ def read_artifact(output: Path, ref: Mapping[str, Any]) -> dict:
     return payload
 
 
-def published_titles(app_dir: Path, server_ids: Collection[str]) -> Iterator[dict[str, Any]]:
+def published_titles(app_dir: Path, server_ids: Collection[str],
+                     kinds: Sequence[str] = ("movies", "series")) -> Iterator[dict[str, Any]]:
     """Every movie and show that an app folder lists for these servers."""
     index = vod._read_bounded_json(app_dir / "index.json", vod.MAX_INDEX_BYTES, "App index")
     for server in index["servers"]:
-        for kind in ("movies", "series") if server["serverId"] in server_ids else ():
+        for kind in kinds if server["serverId"] in server_ids else ():
             for shard in read_artifact(app_dir, server[kind])["shards"]:
                 yield from read_artifact(app_dir, shard)["items"]
 

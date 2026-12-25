@@ -374,6 +374,7 @@ class SilentProviderTests(unittest.TestCase):
                 {"episodes": []} if item_id == "1" else self.answer(item_id=item_id) if item_id == "3" else {}), NOW)
             for path in cache.rglob("*.json"):
                 value = dict(json.loads(path.read_bytes()), schemaVersion=2)
+                del value["sound"]
                 path.write_text(json.dumps(value), encoding="utf-8")
             stats, asked = self.run_with(cache, source("1", "2", "3"), self.answer, "2026-10-16T13:00:00Z")
             self.assertEqual(asked, ["2"])
@@ -388,6 +389,69 @@ class SilentProviderTests(unittest.TestCase):
                 row["last_modified"] = modified
             _, asked = self.run_with(cache, value, self.answer, self.DAY)
             self.assertEqual(asked, ["1", "4", "3", "5", "2"])
+
+
+class EpisodeSoundTests(unittest.TestCase):
+    """What the files say about their sound is kept beside the episodes."""
+
+    DAY = "2026-10-18T12:00:00Z"
+
+    @staticmethod
+    def spoken(*_args, item_id, **_kwargs):
+        value = detail(f"9{item_id}")
+        value["episodes"]["0"][0]["info"]["audio"] = {"codec_name": "aac", "tags": {"language": "eng"}}
+        return value
+
+    def run_with(self, cache, value, answer, now, **options):
+        with mock.patch.object(vod, "request_panel_json", side_effect=answer) as request:
+            episodes, stats = series.enrich_series(value, "server_1", cache, CONFIG, object(), now=now, **options)
+        return episodes, stats, [call.kwargs["item_id"] for call in request.call_args_list]
+
+    def older(self, cache):
+        """The files of a build that did not keep the sound."""
+        for path in cache.rglob("*.json"):
+            value = dict(json.loads(path.read_bytes()), schemaVersion=3)
+            del value["sound"]
+            path.write_text(json.dumps(value), encoding="utf-8")
+
+    def test_the_sound_is_kept_and_survives_a_failed_request(self) -> None:
+        heard = {"1": {"episodes": 1, "languages": {"en": 1}}}
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder)
+            episodes, stats, _ = self.run_with(cache, source("1"), self.spoken, NOW)
+            self.assertEqual(stats["soundBySeries"], heard)
+            self.assertNotIn("audio", json.dumps(episodes))
+            for now, value in (("2026-10-16T13:00:00Z", source("1")), (self.DAY, source("1", modified="101"))):
+                _, stats, _ = self.run_with(cache, value, lambda *_a, **_k: {}, now)
+                self.assertEqual(stats["soundBySeries"], heard)
+
+    def test_unheard_shows_are_asked_once_and_before_changed_ones(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder)
+            self.run_with(cache, source("1", "2", "3", "4"), lambda *_a, item_id, **_k: detail(f"9{item_id}"), NOW)
+            self.older(cache)
+            value = source("1", "2", "3", "4", "5")
+            value["get_series"][0]["last_modified"] = "101"
+            options = {"unheard_series_ids": {"3", "4", "5"}, "priority_series_ids": ("2",)}
+            episodes, stats, asked = self.run_with(
+                cache, value, lambda *_a, item_id, **_k: {} if item_id == "4" else self.spoken(item_id=item_id),
+                "2026-10-16T13:00:00Z", **options)
+            self.assertEqual((asked[0], set(asked[1:4]), asked[4:]), ("2", {"3", "4", "5"}, ["1"]))
+            self.assertEqual(set(stats["soundBySeries"]), {"1", "2", "3", "5"})
+            self.assertEqual(len(episodes["4"]), 1)  # The answer failed, the episodes stay.
+            _, stats, asked = self.run_with(cache, value, self.spoken, "2026-10-16T14:00:00Z", **options)
+            self.assertEqual(asked, ["2"])
+            self.assertEqual(set(stats["soundBySeries"]), {"1", "2", "3", "5"})
+
+    def test_a_second_pass_and_a_forged_note(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            first = self.run_with(Path(folder), source("1", "2"), self.spoken, NOW, max_requests=1)[:2]
+        with tempfile.TemporaryDirectory() as folder:  # The first pass left nothing on disk.
+            _, stats, asked = self.run_with(Path(folder), source("1", "2"), self.spoken, NOW, previous=first)
+            self.assertEqual((asked, set(stats["soundBySeries"])), (["2"], {"1", "2"}))
+            first[1]["soundBySeries"] = {"1": {"episodes": 1, "languages": {"xx": 5}}}
+            _, stats, _ = self.run_with(Path(folder), source("1"), self.spoken, NOW, previous=first)
+            self.assertEqual(stats["soundBySeries"], {})
 
 
 class EpisodeInventoryFactsTests(unittest.TestCase):
