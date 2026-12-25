@@ -339,6 +339,7 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('categoryLanguageSha256', 'scripts/category_language.py'),
             ('providerListProfileSha256', 'scripts/provider_list_profile.py'),
             ('sourceClockSha256', 'scripts/source_clock.py'),
+            ('keptListingsSha256', 'scripts/kept_listings.py'),
             ('listingClocksSha256', 'scripts/listing_clocks.py'),
             ('shortenedNamesSha256', 'scripts/shortened_names.py'),
             ('guideRepairSha256', 'scripts/guide_repair.py'),

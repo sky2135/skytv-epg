@@ -260,6 +260,21 @@ class SourceClockTests(unittest.TestCase):
             ["", builder.SOURCE_CLOCK_RUNTIME_REASON, ""],
         )
 
+    def test_an_unproven_channel_keeps_the_listing_of_the_build_before(self):
+        self.others()
+        self.bein()
+        self.listed("Short.bein", schedule("Short", "Leeds vs Everton", days=2), RIGHT_DAY)
+        proven = schedule("Short", "Leeds vs Everton")
+        rows = builder.parse_mapping_csv(_mapping_bytes([_mapping_row(
+            server_id="server_1", stream_id="1", channel_name="beIN SPORTS 9", category_name="Sports",
+            epg_id="Short.bein")]), {"server_1"}, require_enabled_servers=False)
+        result = builder.apply_source_clock_corrections(
+            rows, self.db, now_epoch=MIDNIGHT,
+            kept={"Short.bein": [(*programme, "", "", "[]", 0, "{}") for programme in proven]})
+        self.assertEqual((result["placeholderRows"], result["bridgedChannels"]), (0, 1))
+        self.assertEqual(rows[0].runtime_synthetic_reason, "")
+        self.assertEqual(self.rows("Short.bein"), proven)
+
 
 if __name__ == "__main__":
     unittest.main()
