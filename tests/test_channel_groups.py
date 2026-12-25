@@ -144,7 +144,8 @@ class PublishedChannelGroupTests(unittest.TestCase):
         self.assertEqual(builder.server_mapping_sha256(rows), builder.server_mapping_sha256(output))
         self.assertEqual([row.schedule_key for row in rows], [row.schedule_key for row in output])
         self.assertEqual(
-            stats["servers"]["server_1"], {"streams": 3, "groupedStreams": 2, "groups": 1, "cleanedNames": 3})
+            stats["servers"]["server_1"], {
+                "streams": 3, "groupedStreams": 2, "groups": 1, "cleanedNames": 3, "correctedCountries": 0})
         self.assertEqual(streams["2"]["channelGroup"], {
             "id": "uk:skysportsnews", "name": "Sky Sports News", "quality": "fhd", "order": 1, "size": 2})
         self.assertEqual(streams["1"]["channelGroup"]["order"], 2)
@@ -169,7 +170,8 @@ class PublishedChannelGroupTests(unittest.TestCase):
             finally:
                 connection.close()
         self.assertEqual(
-            stats["servers"]["server_1"], {"streams": 4, "groupedStreams": 2, "groups": 1, "cleanedNames": 4})
+            stats["servers"]["server_1"], {
+                "streams": 4, "groupedStreams": 2, "groups": 1, "cleanedNames": 4, "correctedCountries": 0})
         self.assertEqual([row.metadata.channel_role for row in output], ["radio", "linear", "radio", "radio"])
 
 

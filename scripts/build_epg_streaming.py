@@ -46,7 +46,7 @@ from lxml import etree
 
 if __package__:
     from .app_guide_check import app_keeps
-    from .channel_metadata_enrichment import ChannelRegistry, RegistryError, enrich_metadata
+    from .channel_metadata_enrichment import COUNTRY_REGIONS, ChannelRegistry, RegistryError, enrich_metadata
     from .logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
     from .epg_selection_spool import SpoolError, copy_and_open_verified_spool
     from .epg_programme_details import details_json, parse_details_json, xmltv_programme_details
@@ -55,7 +55,7 @@ if __package__:
     from . import private_panel_cache
     from . import provider_guide_links, verified_guide_connections, tivimate_guide_health
     from . import market_name_guide_connections
-    from . import channel_groups, channel_names
+    from . import channel_countries, channel_groups, channel_names
     from . import provider_list_profile
     from . import tvmaze_programme_fill
     from . import provider_logo_policy
@@ -71,7 +71,7 @@ if __package__:
     from . import west_feeds
 else:
     from app_guide_check import app_keeps
-    from channel_metadata_enrichment import ChannelRegistry, RegistryError, enrich_metadata
+    from channel_metadata_enrichment import COUNTRY_REGIONS, ChannelRegistry, RegistryError, enrich_metadata
     from logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
     from epg_selection_spool import SpoolError, copy_and_open_verified_spool
     from epg_programme_details import details_json, parse_details_json, xmltv_programme_details
@@ -85,6 +85,7 @@ else:
     import provider_guide_links
     import verified_guide_connections
     import market_name_guide_connections
+    import channel_countries
     import channel_groups
     import channel_names
     import provider_list_profile
@@ -4930,6 +4931,26 @@ def apply_learned_guide_connections(
     return output, stats
 
 
+def with_country_of_its_list(row: MappingRow, reader: channel_countries.CountryReader) -> ChannelMetadata:
+    """The row's metadata with the country its list means (see channel_countries).
+
+    Until here a code was read by a fixed table, so "IS - " was Iceland in the
+    folder ISRAEL. Reviewers' choices stay.
+    """
+    metadata = row.metadata
+    if (metadata.locked or metadata.status == "approved" or metadata.source == "manual"
+            or metadata.channel_role in {"event", "ppv", "virtual"}):
+        return metadata
+    countries = list(reader.country(row.channel_name, row.category_name, metadata.countries))
+    if countries == metadata.countries:
+        return metadata
+    if countries:
+        region = COUNTRY_REGIONS.get(countries[0], metadata.region)
+    else:
+        region = infer_region_country(f"{row.category_name}\n{row.channel_name}", "")[0]
+    return replace(metadata, countries=countries, region=region)
+
+
 def apply_channel_groups(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
     catalog_ids: Iterable[str], now_epoch: int,
@@ -4969,12 +4990,19 @@ def apply_channel_groups(
         for server_id, found in by_server.items()
     }
     names = channel_names.names_by_server(by_server, profiles, groups, catalog_ids)
+    lands = {
+        server_id: channel_countries.CountryReader(((row.name, row.category) for row in found), profiles[server_id])
+        for server_id, found in by_server.items()
+    }
+    corrected: Counter[str] = Counter()
     output = []
     for row in rows:
         if row.runtime_eligible:
             name = names[row.server_id][row.stream_id]
             group = groups[row.server_id].get(row.stream_id)
-            row = replace(row, display_name=name,
+            metadata = with_country_of_its_list(row, lands[row.server_id])
+            corrected[row.server_id] += metadata is not row.metadata
+            row = replace(row, display_name=name, metadata=metadata,
                           channel_group=group.payload() | {"name": name} if group else row.channel_group)
         output.append(row)
     return output, {
@@ -4985,6 +5013,7 @@ def apply_channel_groups(
                 "streams": len(by_server[server_id]), "groupedStreams": len(found),
                 "groups": len({item.group_id for item in found.values()}),
                 "cleanedNames": sum(names[server_id][row.stream_id] != row.name for row in by_server[server_id]),
+                "correctedCountries": corrected[server_id],
             } for server_id, found in sorted(groups.items())
         },
     }
