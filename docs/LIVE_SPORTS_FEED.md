@@ -178,7 +178,10 @@ one of these at the same time (`proof_of_play`):
 
 A broadcaster is the first word of the guide's name: `Sky.Sport.4.nz` and
 `SkySpMainEvHD.uk` are one, and beIN is one in every country, because its
-channels there show the same programme. For a game's hours, broadcasters that
+channels there show the same programme. The country is the last part of the
+guide's ID. `.openepg` behind it names the [second source](SECOND_GUIDE_SOURCE.md),
+not a country: `SS.Rugby.za.openepg` is South African, as `RUGBY.za` is.
+For a game's hours, broadcasters that
 print the same description count as one: 180 stations of Fox have it from one
 guide.
 
