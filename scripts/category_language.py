@@ -446,6 +446,14 @@ _WRAPPED_PREFIX = re.compile(r"^\s*(?:[|\u2502\u2503\u2551]\s*([A-Z]{2,4})\s*[|\
 _COMPOUND_PREFIX = re.compile(r"^\s*(?:(?:4K|8K|UHD|FHD|HD)-)?([A-Z]{2,4}(?:-[A-Z]{1,5}){0,2})(?:-(?:4K|HDR))*\s+[-|:]\s")
 
 
+def title_code(title: str | None) -> str | None:
+    """The short code in front of a title, in small letters: "eng" for "ENG - Beast (2022)"."""
+    for pattern in (_TITLE_PREFIX, _WRAPPED_PREFIX, _COMPOUND_PREFIX):
+        if match := pattern.match(title or ""):
+            return next(value for value in match.groups() if value).casefold()
+    return None
+
+
 def _abbreviation_languages(token: str) -> set[str]:
     """Languages whose name the code abbreviates: same first letter, letters in order."""
     found = set()
@@ -523,7 +531,7 @@ class ProviderLanguageProfile:
         for title, category, original in observations:
             if original in SUPPORTED:
                 self.folder_originals.setdefault(category or "", Counter())[original] += 1
-            token = self._prefix(title)
+            token = title_code(title)
             if token is None:
                 continue
             coded += 1
@@ -554,14 +562,6 @@ class ProviderLanguageProfile:
                   if original in SUPPORTED and (country := self._country_mark(title)) in _COUNTRY_LANGUAGE]
         self.marks_countries = (len(marked) >= self.MIN_LEARNED_ITEMS
                                 and sum(marked) >= self.DOMINANT_SHARE * len(marked))
-
-    @staticmethod
-    def _prefix(title: str | None) -> str | None:
-        for pattern in (_TITLE_PREFIX, _WRAPPED_PREFIX, _COMPOUND_PREFIX):
-            match = pattern.match(title or "")
-            if match:
-                return next(value for value in match.groups() if value).casefold()
-        return None
 
     def _category_code(self, name: str) -> str | None:
         resolved = self.categories.resolve(name)
@@ -636,7 +636,7 @@ class ProviderLanguageProfile:
         return code if 2 * originals[code] > originals.total() else None
 
     def resolve(self, title: str | None, category_name: str | None) -> CategoryLanguage | None:
-        token = self._prefix(title) if self.uses_title_codes else None
+        token = title_code(title) if self.uses_title_codes else None
         code = (self.folder_codes.get((token, category_name or "")) or self.title_codes.get(token)) if token else None
         if code:
             folded = _fold(category_name or "")
@@ -646,7 +646,7 @@ class ProviderLanguageProfile:
     def _country_mark(self, title: str | None) -> str | None:
         """The country behind a title that carries one of the provider's codes in front."""
         match = _COUNTRY_MARK.search(title or "")
-        if match is None or self._prefix(title) not in self.title_codes:
+        if match is None or title_code(title) not in self.title_codes:
             return None
         country = match.group(1).casefold()
         return "gb" if country == "uk" else country if country in _ISO3166 else None

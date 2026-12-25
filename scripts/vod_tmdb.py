@@ -90,6 +90,9 @@ PUBLIC_RELEASE_TYPES = frozenset({2, 3, 4, 5, 6})
 RELEASE_LIST_TTL = 30 * 24 * 60 * 60
 # One release reaches the world over a few days and time zones.
 SAME_RELEASE_DAYS = 7
+# The list of all films in one language and year: new films come every day, old ones hardly ever.
+FILM_LIST_TTL = 30 * 24 * 60 * 60
+NEW_FILM_LIST_TTL = 4 * 24 * 60 * 60
 UNMATCHED_PASSTHROUGH_POLICY = 1
 PASSTHROUGH_REASONS = frozenset({"missing_identity", "no_search_results", "title_mismatch",
                                  "year_mismatch", "ambiguous_title_year", "alias_candidate_limit"})
@@ -760,6 +763,17 @@ def earlier_release(days: Mapping[str, str], main_date: str, named_year: str) ->
     if sum(day[:4] < named_year for day in early) < 2:
         early = [day for day in early if day[:4] >= named_year]
     return early[0] if early else None
+
+
+def _listed_film(value: object) -> list[Any] | None:
+    """[ID, title, original title, first release, votes] of a film in a list of TMDB."""
+    if isinstance(value, dict):
+        value = [value.get(field) for field in ("id", "title", "original_title", "release_date", "vote_count")]
+    if not isinstance(value, list) or len(value) != 5:
+        return None
+    identifier, title, original, released, votes = value
+    film = [_identifier(identifier), _text(title), _text(original), _date(released), _integer(votes)]
+    return None if None in film else film
 
 
 def _undated_poster_identity_matches(proof, item, kind, title, year):
@@ -1483,6 +1497,9 @@ class TmdbClient:
         # against UTC today when facts are refreshed, never inferred from last #.
         self._write_cache(key, payload, SERIES_FACTS_TTL if any(d is None or d >= self._utc_today() for d in dates.values()) else DETAIL_TTL)
         return payload["episodes"]
+
+    def this_year(self) -> int:
+        return int(self._utc_today()[:4])
 
     def _utc_today(self) -> str:
         return datetime.fromtimestamp(self._timestamp(), timezone.utc).date().isoformat()
@@ -2288,6 +2305,57 @@ class TmdbClient:
             return known
         self._write_cache(key, {"days": days}, RELEASE_LIST_TTL)
         return days
+
+    def films_in(self, language: str, year: int) -> list[list[Any]] | None:
+        """Every film of a language and year (see _listed_film), or None when TMDB could not be asked."""
+        key = f"movie:films-in-v1:{language}:{year}"
+        cached, fresh = self._read_cache(key)
+        known = cached.get("films") if cached else None
+        if not isinstance(known, list) or any(_listed_film(film) != film for film in known):
+            known = None
+        if known is not None and fresh:
+            self.stats["cacheHits"] += 1
+            return known
+        self.stats["cacheMisses"] += 1
+        films, page, pages = [], 0, 1
+        while page < pages:
+            page += 1
+            state, payload = self._request("/discover/movie", {
+                "with_original_language": language, "primary_release_year": year, "include_adult": "false",
+                "sort_by": "primary_release_date.asc", "page": page})
+            results = payload.get("results") if state == "ok" else None
+            if not isinstance(results, list):
+                # An older answer is better than none.
+                self.stats["staleFallbacks"] += known is not None
+                return known
+            films.extend(film for film in map(_listed_film, results) if film)
+            pages = min(_integer(payload.get("total_pages")) or 0, 500)  # TMDB serves no more.
+        lifetime = NEW_FILM_LIST_TTL if year >= self.this_year() - 1 else FILM_LIST_TTL
+        # Lists that came on one day must not all run out on another.
+        spread = int(hashlib.sha256(key.encode()).hexdigest()[:4], 16) / 0xFFFF
+        self._write_cache(key, {"films": films}, int(lifetime * (0.7 + 0.6 * spread)))
+        return films
+
+    def film(self, identifier: str) -> dict[str, Any] | None:
+        """A film by its ID: its "details" as a lookup returns them, and the "countries" that made it."""
+        key = f"movie:film-v1:{identifier}"
+        cached, fresh = self._read_cache(key)
+        details = _cached_metadata(cached.get("details")) if cached else None
+        known = {"details": details, "countries": _strings(cached.get("countries"))} if details else None
+        if known and fresh:
+            self.stats["cacheHits"] += 1
+            return known
+        self.stats["cacheMisses"] += 1
+        state, payload = self._request(f"/movie/{identifier}", {"append_to_response": "credits,videos"})
+        if state != "ok" or _identifier(payload.get("id")) != identifier:
+            self.stats["staleFallbacks"] += known is not None
+            return known
+        made_in = payload.get("production_countries")
+        found = {"details": _metadata(payload, "movie", "matched_search"), "countries": _strings(
+            [*(payload.get("origin_country") or ()),
+             *(country.get("iso_3166_1") for country in made_in or () if isinstance(country, dict))])}
+        self._write_cache(key, found, DETAIL_TTL)
+        return found
 
     def trending(self, kind: str) -> dict[str, int]:
         api_kind = self._kind(kind)

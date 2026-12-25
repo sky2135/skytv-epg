@@ -25,6 +25,7 @@ import requests
 import build_vod_catalogs as vod
 import folder_networks
 import vod_copies
+import vod_indian_films
 import vod_last_publish
 import vod_series_sound
 from vod_official_aliases import exact_display_key
@@ -34,7 +35,7 @@ from vod_tmdb import (TmdbClient, _date as tmdb_date, _effective_title_and_year,
 from vod_series import enrich_series
 from vod_series_language import classify_series_language
 from vod_versions import copy_order, each_work_once
-from category_language import CategoryLanguage, ProviderLanguageProfile
+from category_language import CategoryLanguage, ProviderLanguageProfile, title_code
 from series_original_language import EnglishOriginals
 from shared_pictures import SharedPictures, share_artwork
 from vod_reviewed_corrections import apply_reviewed_correction, correction_for
@@ -63,6 +64,9 @@ NEW_SERIES_WINDOW_DAYS = 30
 NEW_RELEASE_DAYS = 365
 # Time for asking TMDB when movies first came out, for all servers together.
 RELEASE_DATE_SECONDS = 60
+# Time for the lists of Indian films and for the details of those that were found. The
+# first 4,200 requests took two to three minutes, a later day needs a small part of them.
+INDIAN_FILM_SECONDS = 300
 # A title has a rating when this many people gave one.
 LEAST_VOTES = 10
 # A folder is clean when this many of its titles were looked up, and at most one in so many of those is for adults.
@@ -355,7 +359,7 @@ class _PrefetchedMetadata:
 
 
 def _names(groups, kind, keys):
-    """(content ID, folder, title, name and year as looked up) of what no correction decides."""
+    """(content ID, folder, title, name and year to look up) of what no correction decides."""
     for group in groups:
         if group["kind"] != kind:
             continue
@@ -367,7 +371,7 @@ def _names(groups, kind, keys):
             _key, _identifier, title, year = _enrichment_identity(base, kind)
             title, year = _effective_title_and_year(base, kind, title, year)
             folder = f"{group['serverId']}:{(base.get('category') or {}).get('id')}"
-            yield content_id, folder, base, exact_display_key(title), year
+            yield content_id, folder, base, title, year
 
 
 def _keep_last_publish(groups, results, keys, never_looked_up, app_dir) -> dict[str, dict[str, Any]]:
@@ -400,23 +404,39 @@ def _keep_last_publish(groups, results, keys, never_looked_up, app_dir) -> dict[
     return kept
 
 
-def _settle_by_folder(groups, results, keys, settled) -> dict[str, dict[str, Any]]:
+def _settle_by_folder(names, results, keys, settled) -> dict[str, dict[str, Any]]:
     """Shows whose folder names their network (see folder_networks)."""
     return folder_networks.settle([
-        folder_networks.Show(content_id, folder, base["title"], name, year,
+        folder_networks.Show(content_id, folder, base["title"], exact_display_key(name), year,
                              settled.get(content_id) or results[keys[content_id]])
-        for content_id, folder, base, name, year in _names(groups, "series", keys)])
+        for content_id, folder, base, name, year in names])
 
 
-def _settle_copies(groups, results, keys, settled, kind) -> dict[str, dict[str, Any]]:
+def _settle_indian_films(names, groups, results, keys, settled, client, max_requests) -> dict[str, dict[str, Any]]:
+    """Indian films that a lookup missed, or took for a foreign one (see vod_indian_films)."""
+    added = {f"{group['serverId']}:movie:{identifier}": timestamp(row.get("added")) for group in groups
+             if group["kind"] == "movie" for identifier, row in group["prepared"]["raw_rows"].items()}
+    shared_limit, spent = client.max_requests, client.stats["requests"]
+    client.max_requests = spent + max_requests
+    client.reset_elapsed_budget(INDIAN_FILM_SECONDS)
+    try:
+        return vod_indian_films.settle([
+            vod_indian_films.Title(content_id, folder, name, year, settled.get(content_id) or results[keys[content_id]],
+                                   base.get("tmdbId"), added.get(content_id), title_code(base["title"]))
+            for content_id, folder, base, name, year in names], client)
+    finally:
+        client.max_requests = shared_limit + client.stats["requests"] - spent  # Matching keeps its own allowance.
+
+
+def _settle_copies(names, results, keys, settled) -> dict[str, dict[str, Any]]:
     """Titles which another copy in the lists identifies (see vod_copies)."""
     return vod_copies.settle(
-        vod_copies.Title(content_id, folder, name, year, poster_identity(base),
+        vod_copies.Title(content_id, folder, exact_display_key(name), year, poster_identity(base),
                          settled.get(content_id) or results[keys[content_id]])
-        for content_id, folder, base, name, year in _names(groups, kind, keys))
+        for content_id, folder, base, name, year in names)
 
 
-def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last_publish=None,
+def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last_publish=None, indian_film_requests=0,
                        *, client_factory=None, session_factory=None):
     """Resolve each physical cache key on one owner, with fixed fair quotas."""
     if type(workers) is not int or not 1 <= workers <= 3:
@@ -507,13 +527,16 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
         parallelUniqueIdentities=len(results), parallelResultReuse=record_count - len(results),
         parallelUnusedRequests=max(0, client.max_requests - client.stats.get("requests", 0)))
     settled = _keep_last_publish(groups, results, keys, never_looked_up, last_publish)
-    by_folder = _settle_by_folder(groups, results, keys, settled)
+    names = {kind: list(_names(groups, kind, keys)) for kind in ("movie", "series")}
+    by_folder = _settle_by_folder(names["series"], results, keys, settled)
     replaced = sum((settled.get(content_id) or results[keys[content_id]]).get("matchStatus", "").startswith("matched_")
                    for content_id in by_folder)
     settled.update(by_folder)
     print(f"series: the folder's network settled {len(by_folder):,} shows, {replaced:,} of them from a namesake.")
-    for kind in ("movie", "series"):
-        copies = _settle_copies(groups, results, keys, settled, kind)
+    if indian_film_requests:
+        settled.update(_settle_indian_films(names["movie"], groups, results, keys, settled, client, indian_film_requests))
+    for kind, titles in names.items():
+        copies = _settle_copies(titles, results, keys, settled)
         settled.update(copies)
         print(f"{kind}: {len(copies):,} titles took the details of an identified copy.")
     shows = [(item["title"], settled.get(item["contentId"]) or results[key])
@@ -1404,7 +1427,8 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
           max_episode_requests=600, timings: dict | None = None,
           tmdb_workers: int = 1, series_facts_limit: int = 0,
           episode_workers: int = 1, episode_time_budget: float = 90,
-          release_date_limit: int = 0, last_publish: Path | None = None) -> dict:
+          release_date_limit: int = 0, last_publish: Path | None = None,
+          indian_film_requests: int = 0) -> dict:
     build_started = time.monotonic()
     if type(tmdb_workers) is not int or not 1 <= tmdb_workers <= 3:
         raise vod.CatalogBuildError("Metadata worker count must be between 1 and 3.")
@@ -1412,6 +1436,8 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
         raise vod.CatalogBuildError("Series facts refresh limit is invalid.")
     if type(release_date_limit) is not int or not 0 <= release_date_limit <= 5000:
         raise vod.CatalogBuildError("Release date check limit is invalid.")
+    if type(indian_film_requests) is not int or not 0 <= indian_film_requests <= 10_000:
+        raise vod.CatalogBuildError("Indian film request limit is invalid.")
     output.mkdir(parents=True, exist_ok=True)
     if len({server_id for server_id, _source, _config in sources}) != len(sources):
         raise vod.CatalogBuildError("Each app server must be selected once.")
@@ -1518,7 +1544,8 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
             # The ordinary metadata pass now consumes only verified caches.
             client.max_requests = client.stats.get("requests", 0)
         if tmdb_workers > 1:
-            prefetched = _prefetch_metadata(groups, client, tmdb_workers, evidence, resolution_queue, last_publish)
+            prefetched = _prefetch_metadata(groups, client, tmdb_workers, evidence, resolution_queue, last_publish,
+                                            indian_film_requests)
         else:
             _warm_serial_priorities(groups, client, evidence)
         del groups
@@ -1929,6 +1956,8 @@ def main(argv=None):
                         help="Resume bounded verified series platform/air-date facts; ordinary matching stays cache-only.")
     parser.add_argument("--release-date-limit", type=int, default=0,
                         help="Look up this many movies' releases by country and use the first public one as the date.")
+    parser.add_argument("--indian-film-requests", type=int, default=0,
+                        help="Find Indian films by their name in TMDB's lists, with at most this many requests.")
     parser.add_argument("--backfill-release-dates", action="append", metavar="SERVER",
                         help="Warm current-year English movie metadata caches for selected offline servers; do not publish.")
     parser.add_argument("--backfill-max-seconds", type=float, default=600)
@@ -1952,6 +1981,8 @@ def main(argv=None):
         raise vod.CatalogBuildError("Series facts refresh limit is invalid.")
     if not 0 <= args.release_date_limit <= 5000:
         raise vod.CatalogBuildError("Release date check limit is invalid.")
+    if not 0 <= args.indian_film_requests <= 10_000:
+        raise vod.CatalogBuildError("Indian film request limit is invalid.")
     if not math.isfinite(args.backfill_max_seconds) or not 1 <= args.backfill_max_seconds <= 900:
         raise vod.CatalogBuildError("Release-date backfill time budget is invalid.")
     if (not 1 <= args.resolution_limit <= 1000 or not 0 <= args.max_provider_detail_requests <= 200
@@ -2037,7 +2068,8 @@ def main(argv=None):
                       args.fetch_series_details, args.max_series_requests, timings=timings,
                       tmdb_workers=args.tmdb_workers, series_facts_limit=args.series_facts_limit,
                       episode_workers=args.series_workers, episode_time_budget=args.series_seconds,
-                      release_date_limit=args.release_date_limit, last_publish=args.last_publish_dir)
+                      release_date_limit=args.release_date_limit, last_publish=args.last_publish_dir,
+                      indian_film_requests=args.indian_film_requests)
     finally:
         client.close()
     print(f"SkyTVPlayer: published catalogs and Home feeds for {index['serverCount']} servers.")
