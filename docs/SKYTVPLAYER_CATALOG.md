@@ -168,6 +168,31 @@ Hindi original under this convention. The original display title and category
 remain unchanged. Naming-based classification is not a probe of playable audio
 tracks; the app must not invent additional language options from it.
 
+A show that steps 4 to 6 settle can speak more than its name says. *Squid Game*
+in `ENGLISH | NETFLIX` is the English dub, and as a Korean show nobody who picked
+English could find it. With each episode a provider sends the language of a sound
+track, read from the file. Such a show takes those languages as well
+(`scripts/vod_series_sound.py`): `["ko", "en"]`. They are added and never replace
+one, because a file with five tracks is sent with one of them. Many programs
+write English on every file, and one network writes Tamil on its Telugu shows,
+so the folder decides what to believe:
+
+- English counts where it leads: at least ten identified shows, and at least 40%
+  of them made in English. It has to stand on a third of the episodes that name
+  a language and a quarter of all.
+- Another language counts there as well, and in every folder with two more shows
+  of that language. It has to stand on a quarter of the episodes that name one
+  and a tenth of all.
+- Nothing counts in a folder whose tag stands for a language the lists cannot
+  show, such as `[BG]` and `[EXYU]`.
+
+Whoever adds a Pakistani or Indian drama to TMDB often leaves its language at
+English. In a folder of one language, such as `HUM TV`, a show that is English
+only by a match with fewer than ten votes takes the folder's language instead,
+unless another network than the folder's own made it. Those matches don't count
+either when the folder's language is learned. Any other match with so few votes
+is often a namesake, and the show counts in the folder's language as well.
+
 Movies follow the same order, with one more step before 4: the words of their
 category. `Rose (2026) [GER]` in `VOD | English 2026` is German, because the
 title says so. Without such a label the category decides. `ENGLISH | HINDI
@@ -348,7 +373,8 @@ or unavailable, the app may request that selected show's details privately
 from the provider. TMDB's next-airing episode is display information, not
 evidence that the provider can play it.
 
-One build can read only a few hundred shows per server. It asks for shows the
+One build can read only some hundred shows per server. It asks once for those
+whose language only their sound can settle, then for shows the
 provider changed since their last reading, then for shows without episodes (the
 newest provider change first), then for the longest unread. A provider can turn
 a build machine away for the whole run. So after 12 requests in a row without a

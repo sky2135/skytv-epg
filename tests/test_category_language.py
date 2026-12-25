@@ -396,7 +396,8 @@ class ShowFolderTests(unittest.TestCase):
 
     def test_a_channel_folder_speaks_the_language_of_its_identified_shows(self):
         def rows(folder, languages, unknown="Unknown Show"):
-            return [({"title": f"{folder} {number}", "category": {"name": folder}, "originalLanguage": code}, [], True, False)
+            return [({"title": f"{folder} {number}", "category": {"name": folder}, "originalLanguage": code,
+                      "voteCount": 40}, [], True, False)
                     for number, code in enumerate(languages)] + [
                     ({"title": unknown, "category": {"name": folder}, "originalLanguage": None}, [], False, False)]
         lists = (rows("STAR JALSHA", ["bn"] * 16 + ["ur", "en"]) + rows("GEMINI", ["te"] * 4)
@@ -407,6 +408,24 @@ class ShowFolderTests(unittest.TestCase):
         self.assertEqual((unknown["GEMINI"], unknown["MIXED"]), (["und"], ["und"]))
         # The one Urdu show of the folder keeps its own language.
         self.assertIn(["ur"], [row[0]["languages"] for row in lists if row[0]["category"]["name"] == "STAR JALSHA"])
+
+    def test_a_match_nobody_voted_on_does_not_speak_against_its_folder(self):
+        def show(title, original, votes=0, network=None, folder="HUM TV"):
+            return ({"id": title, "title": title, "category": {"name": folder}, "originalLanguage": original, "voteCount": votes,
+                     "originalPlatforms": [{"name": network}] if network else []}, [], original is not None, False)
+        rows = [*(show(f"Drama {number}", "ur", 1, "Hum TV") for number in range(12)),
+                show("Dil Pe Dastak", "en"), show("Teri Chhaon Mein", "en", 0, "Hum TV"), show("Neem", "en", 3),
+                show("Swiping America", "en", 0, "Max"), show("Hashtag", "it"), show("Loki", "en", 8000), show("Zid", None)]
+        app.apply_provider_languages(rows, [], False)
+        self.assertEqual({row[0]["title"]: row[0]["languages"] for row in rows[12:]}, {
+            "Dil Pe Dastak": ["ur"], "Teri Chhaon Mein": ["ur"], "Neem": ["ur"],  # TMDB calls some of these dramas English.
+            "Swiping America": ["en", "ur"], "Hashtag": ["it", "ur"], "Loki": ["en"], "Zid": ["ur"]})
+        # Too few others, or shows made in English, leave everything as it was.
+        for others in ([show(f"Drama {number}", "ur", 1) for number in range(4)],
+                       [show(f"Drama {number}", "en", 50) for number in range(12)]):
+            rows = [*others, show("Neem", "en"), show("Zid", None)]
+            app.apply_provider_languages(rows, [], False)
+            self.assertEqual(rows[-2][0]["languages"], ["en"])
 
 
 if __name__ == "__main__":

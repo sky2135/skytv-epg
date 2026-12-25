@@ -50,7 +50,7 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Iterable
+from typing import Iterable, Mapping
 
 try:
     from .build_vod_catalogs import LANGUAGE_CODES, LANGUAGE_NAMES, normalize_languages
@@ -505,8 +505,11 @@ class ProviderLanguageProfile:
     MIN_MARKED_ITEMS = 5
 
     def __init__(self, category_names: Iterable[str] = (),
-                 observations: Iterable[tuple[str, str | None, str | None]] = ()):
+                 observations: Iterable[tuple[str, str | None, str | None]] = (),
+                 doubtful_english: Mapping[str, int] = {}):
+        """``doubtful_english``: how many shows of a folder are English only by a match that proves little."""
         observations = list(observations)
+        self.doubtful_english = doubtful_english
         names = list(category_names) + [category or "" for _title, category, _original in observations]
         self.categories = CategoryLanguageResolver(names)
         self.title_codes: dict[str, str | None] = {}
@@ -667,8 +670,9 @@ class ProviderLanguageProfile:
             return named
         originals = self.folder_originals.get(category_name or "", Counter())
         code, seen = originals.most_common(1)[0] if originals else (None, 0)
-        if (category_name and code != "en" and originals.total() >= self.MIN_FOLDER_SHOWS
-                and seen >= self.DOMINANT_SHARE * originals.total()):
+        certain = originals.total() - self.doubtful_english.get(category_name or "", 0)
+        if (category_name and code != "en" and certain >= self.MIN_FOLDER_SHOWS
+                and seen >= self.DOMINANT_SHARE * certain and 2 * seen > originals.total()):
             return CategoryLanguage((code,), "fallback", "learned")
         return None
 
@@ -704,3 +708,8 @@ def unresolved_tags(category_names: Iterable[str]) -> list[str]:
             if any(resolver._tag_code(token)[0] for token, _ in _tokens(name)):
                 output.append(name)
     return output
+
+
+def unpublished_folders(category_names: Iterable[str]) -> set[str]:
+    """Folders whose tag stands for a language the lists cannot show: "BULGARIA SERIES [BG]"."""
+    return {name for name in unresolved_tags(category_names) if not _SEVERAL_WORDS.search(_fold(name))}
