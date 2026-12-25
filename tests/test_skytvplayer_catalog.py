@@ -114,10 +114,10 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
         self.output = self.root / "skytvplayer"
         self.cache = self.root / "private-cache"
 
-    def build(self, source=None, *, now=NOW, sources=None, epg_dir=None):
+    def build(self, source=None, *, now=NOW, sources=None, epg_dir=None, client=None):
         if sources is None:
             sources = [("server_1", source if source is not None else app_source(), None)]
-        return app.build(self.output, self.cache, sources, FakeTmdbClient(), now, epg_dir)
+        return app.build(self.output, self.cache, sources, client or FakeTmdbClient(), now, epg_dir)
 
     def catalog(self, entry, plural):
         manifest = app.read_artifact(self.output, entry[plural])
@@ -131,10 +131,21 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
 
     def test_a_provider_that_drops_its_ids_keeps_its_matches(self):
         """Server 2 stopped sending movie IDs and pictures on 23 December."""
+        picture = "https://image.tmdb.org/t/p/w500/hindiFilm.jpg"
+        asked = []
+
+        class Client(FakeTmdbClient):
+            def enrich(self, item, kind):
+                if item["contentId"] == "server_1:movie:104":
+                    asked.append((item["tmdbId"], item["artwork"]["posterUrl"]))
+                return super().enrich(item, kind)
+
         def found(source, now):
-            movies, _ = self.catalog(self.build(source, now=now)["servers"][0], "movies")
+            movies, _ = self.catalog(self.build(source, now=now, client=Client())["servers"][0], "movies")
             return next(item for item in movies if item["id"] == "104")
-        self.assertEqual(found(app_source(), NOW)["tmdbId"], "104")
+        complete = app_source()
+        next(row for row in complete["get_vod_streams"] if row["stream_id"] == 104)["stream_icon"] = picture
+        self.assertEqual(found(complete, NOW)["tmdbId"], "104")
         dropped = app_source()
         for row in dropped["get_vod_streams"]:
             row.pop("tmdb_id", None)
@@ -142,10 +153,39 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
             item = found(copy.deepcopy(dropped), LATER)
             self.assertEqual((item["tmdbId"], item["metadataMatch"]), ("104", "matched_id"))
             self.assertIsNotNone(item["artwork"]["posterUrl"])
+        # The details are stored under the ID and the picture together.
+        self.assertEqual(asked, [("104", picture)] * 3)
         # The provider gave this record number to another film.
         reused = copy.deepcopy(dropped)
         next(row for row in reused["get_vod_streams"] if row["stream_id"] == 104)["name"] = "Another Film"
-        self.assertIsNone(found(reused, LATER)["tmdbId"])
+        item = found(reused, LATER)
+        self.assertEqual((item["tmdbId"], item["artwork"]["posterUrl"]), (None, None))
+
+    def test_what_a_provider_dropped_returns_only_to_the_same_film(self):
+        tmdb, other = "https://image.tmdb.org/t/p/w500/film.jpg", "https://pictures.example/a:b/film.jpg"
+
+        def restored(note, title="Film", tmdb_id=None, picture=None, correction=None, private=""):
+            item = {"id": "1", "contentId": "server_1:movie:1", "title": title, "tmdbId": tmdb_id,
+                    "artwork": {"posterUrl": picture}}
+            app._restore_dropped({"normalized": [item], "corrections": {"1": correction},
+                                  "blockedPictureHost": private}, {"server_1:movie:1": {"knownId": note}})
+            return item["tmdbId"], item["artwork"]["posterUrl"]
+
+        both = app._known_note("7", "Film", tmdb)
+        self.assertEqual(both, f"7:{app._title_mark('Film')}:/film.jpg")
+        self.assertEqual(restored(both), ("7", tmdb))
+        self.assertEqual(restored(both, tmdb_id="7"), ("7", tmdb))
+        self.assertEqual(restored(both, picture=other), ("7", other))
+        self.assertEqual(restored(both, tmdb_id="8"), ("8", None))
+        self.assertEqual(restored(both, title="Another"), (None, None))
+        self.assertEqual(restored(both, correction={"metadata": {}}), (None, None))
+        self.assertEqual(restored(app._known_note(None, "Film", other)), (None, other))
+        # The provider's own address stays private, also in a note from before it was the provider's.
+        self.assertEqual(restored(app._known_note(None, "Film", other), private="pictures.example"), (None, None))
+        # Notes written before pictures were kept, and a file that holds something else.
+        self.assertEqual(restored(f"7:{app._title_mark('Film')}"), ("7", None))
+        for note in (None, "", 5, "7", f"0x7:{app._title_mark('Film')}:javascript:alert(1)"):
+            self.assertEqual(restored(note), (None, None))
 
     def test_legacy_home_projection_does_not_gain_version_two_fields(self):
         item = {"providerSeriesId": "1", "title": "Legacy show", "originalLanguage": "hi",

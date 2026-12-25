@@ -429,6 +429,35 @@ class ParallelMetadataTests(unittest.TestCase):
         self.assertTrue(accepted)
         self.assertEqual({key: value for key, value in asked[1].items() if value}, accepted)
 
+    def test_details_survive_a_provider_that_drops_ids_and_pictures(self):
+        """Details are stored under ID and picture: 29,000 movies lost theirs on 24 December with the ID alone."""
+        original, posters = app._prefetch_metadata, {101: "/film101.jpg", 202: "/show202.jpg"}
+        complete, dropped = source(), source()
+        complete["get_vod_streams"][0]["stream_icon"] = "https://image.tmdb.org/t/p/w600_and_h900_bestv2/film101.jpg"
+        complete["get_series"][0]["cover"] = "https://image.tmdb.org/t/p/w500/show202.jpg"
+        for row in dropped["get_vod_streams"] + dropped["get_series"]:
+            del row["tmdb_id"]
+
+        def published(inputs, cache, limit):
+            client = self.client(cache, limit=limit)
+            client.trending = mock.Mock(return_value={})
+            with mock.patch.object(app, "_prefetch_metadata", side_effect=lambda *args: original(
+                    *args, session_factory=Sessions(posters=posters).factory)):
+                server = app.build(self.root / "output", self.root / "state", [("server_1", inputs, None)],
+                                   client, NOW, tmdb_workers=3)["servers"][0]
+            items = [item for key in ("movies", "series") for shard in
+                     app.read_artifact(self.root / "output", server[key])["shards"]
+                     for item in app.read_artifact(self.root / "output", shard)["items"]]
+            return [(item["tmdbId"], item["metadataMatch"], item["artwork"]["posterUrl"]) for item in items]
+
+        pictures = [f"https://image.tmdb.org/t/p/w500{path}" for path in posters.values()]
+        matched = [("101", "matched_id", pictures[0]), ("202", "matched_id", pictures[1])]
+        self.assertEqual(published(complete, "cache", 12), matched)
+        self.assertEqual(published(dropped, "cache", 0), matched)
+        # Nothing stored and no request left: the notes must outlast such a run.
+        self.assertEqual(published(dropped, "empty", 0), [(None, "unavailable", picture) for picture in pictures])
+        self.assertEqual(published(dropped, "cache", 0), matched)
+
     def test_worker_failure_closes_sessions_and_leaves_index_unchanged(self):
         output = self.root / "output"
         output.mkdir()
