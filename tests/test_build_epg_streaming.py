@@ -3240,6 +3240,16 @@ class ProviderPlaylistLinkingTests(unittest.TestCase):
         event = runner.decode_synthetic_event_title(explicit, reference_epoch=reference)
         self.assertEqual(event.start_epoch, int(datetime(2026, 10, 15, 11, 0, 15, tzinfo=timezone.utc).timestamp()))
         self.assertEqual(event.time_label, "Oct 15, 2026 7:00 AM EDT")
+        # The same slot name means the same moment on every server.
+        reference = int(datetime(2026, 12, 24, 20, tzinfo=timezone.utc).timestamp())
+        dated = replace(row, channel_name=(
+            "US (ESPN+ 019) | Basketball: Spurs vs. Knicks (Spurs vs. Knicks) (2026-12-25 12:00:05)"
+        ), category_name="|NA| USA ESPN+")
+        for server_id in ("server_1", "server_2", "server_3"):
+            with self.subTest(dated_slot=server_id):
+                event = runner.decode_synthetic_event_title(replace(dated, server_id=server_id), reference_epoch=reference)
+                self.assertEqual(event.start_epoch, int(datetime(2026, 12, 25, 17, 0, 5, tzinfo=timezone.utc).timestamp()))
+                self.assertEqual(event.time_label, "Dec 25, 2026 12:00 PM EST")
 
 
 class SyntheticGuideTests(unittest.TestCase):
