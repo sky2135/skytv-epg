@@ -57,7 +57,7 @@ if __package__:
     from . import event_name_clock, event_name_history
     from . import provider_event_guide, provider_event_slots, provider_presentation
     from . import private_panel_cache
-    from . import provider_guide_links, verified_guide_connections, tivimate_guide_health
+    from . import provider_guide_links, verified_guide_connections, tivimate_entries, tivimate_guide_health
     from . import market_name_guide_connections
     from . import channel_countries, channel_groups, channel_names
     from . import programme_text, provider_list_profile
@@ -104,6 +104,7 @@ else:
     import channel_names
     import programme_text
     import provider_list_profile
+    import tivimate_entries
     import tivimate_guide_health
     import provider_logo_policy
     import live_genre_evidence
@@ -6241,6 +6242,22 @@ def build_xml_entries(
     return entries, streams_with_programmes, conflicts
 
 
+def playlist_channels(
+    rows: Sequence[MappingRow], provider_links: Mapping[tuple[str, str], Mapping[str, Any]],
+) -> Iterator[tivimate_entries.PlaylistChannel]:
+    """What TiviMate knows of each channel: the names and the IDs that the provider's playlist gives it."""
+
+    for row in rows:
+        if not row.runtime_eligible:
+            continue
+        link = provider_links.get((row.server_id, row.stream_id), {})
+        playlist_ids = {*row.provider_epg_id_aliases, link.get("provider_epg_id"), link.get("shared_epg_id")} - {None, ""}
+        for name in dict.fromkeys((row.channel_name, *row.provider_name_aliases)):
+            for playlist_id in sorted(playlist_ids) or [""]:
+                yield tivimate_entries.PlaylistChannel(
+                    clean_identifier(playlist_id), clean_identifier(name), (row.source_key, row.schedule_channel_key))
+
+
 def iter_schedule_rows(
     connection: sqlite3.Connection,
     source_key: str,
@@ -6451,12 +6468,12 @@ def write_tivimate_xmltv(
     connection: sqlite3.Connection,
     window_start: int,
 ) -> dict[str, Any]:
-    """Write every channel ID and name with its own copy of its programmes.
+    """Write every entry with its own copy of its programmes.
 
-    TiviMate finds a channel by the ID in the playlist or by its name, so a guide
-    stands in the file two to six times. The copies are written in turn, a block of
+    A guide needs a second entry now and then (tivimate_entries), and event channels
+    without a game all say the same. Such copies are written in turn, a block of
     programmes for each channel. XMLTV leaves the order free, and packed the file is
-    less than half as large as with one channel after the other.
+    far smaller than with one channel after the other.
     """
 
     def programmes(entry: XmlEntry) -> Iterator[tuple[Any, ...]]:
@@ -7824,9 +7841,11 @@ def build_server(
         server_rows, schedule_stats, now_epoch=generated_at
     )
     xml_path = staging_public / "epg" / f"{server_id}_tivimate.xml.gz"
+    written_entries = tivimate_entries.one_entry_per_guide(
+        entries, playlist_channels(server_rows, provider_links or {}))
     xml_result = write_tivimate_xmltv(
         destination=xml_path,
-        entries=entries,
+        entries=written_entries,
         connection=connection,
         window_start=xml_window_start,
     )
@@ -7890,7 +7909,7 @@ def build_server(
 
     report_dir = staging_public / "reports" / server_id
     link_health, link_records = tivimate_guide_health.build_guide_link_health(
-        rows=server_rows, entries=entries, schedule_stats=schedule_stats,
+        rows=server_rows, entries=tivimate_entries.found_in(written_entries), schedule_stats=schedule_stats,
         generated_at=generated_at, provider_links=provider_links,
     )
     write_json(report_dir / f"{server_id}_guide_link_health.json", link_health)

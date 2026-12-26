@@ -194,6 +194,16 @@ class GuideLinkHealthTests(unittest.TestCase):
                 "provider_epg_id": "provider-football", "status": "verified",
             }},
         )
+        # The guide stands in the file once, and TiviMate finds it by the channel's name.
+        self.assertEqual(records[0]["provider_epg_id_status"], "found_by_name")
+        self.assertEqual(summary["requiresAttentionRows"], 0)
+        summary, records = self.build(
+            [channel], entries={"Sky.Sports.Football.HD.uk": entry()},
+            schedule_stats={(channel.source_key, channel.schedule_channel_key): stats()},
+            provider_links={("server_1", "1"): {
+                "provider_epg_id": "provider-football", "status": "verified",
+            }},
+        )
         self.assertEqual(records[0]["provider_epg_id_status"], "not_exported")
         self.assertEqual(summary["requiresAttentionRows"], 1)
 

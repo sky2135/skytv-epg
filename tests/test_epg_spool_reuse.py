@@ -205,8 +205,12 @@ class SelectionSpoolTests(unittest.TestCase):
                 self.assertEqual(manifest['mappingSha256'],builder.canonical_mapping_sha256([r for r in original_rows if r.server_id==server_id]))
             with gzip.open(public/'epg/server_1_tivimate.xml.gz','rt',encoding='utf-8') as handle:
                 xml = handle.read()
-            self.assertIn('id="alpha.IN"',xml)
+            # One entry for the guide, which both channels find by their name.
+            self.assertEqual(xml.count('<channel id='), 1)
             self.assertIn('id="Alpha.in"',xml)
+            for row in original_rows:
+                if row.server_id == 'server_1':
+                    self.assertIn(f'<display-name>{row.channel_name}</display-name>',xml)
             db = sqlite3.connect(root/'work/spool/selected_epg.sqlite3')
             try:
                 self.assertEqual(db.execute('SELECT COUNT(*) FROM channels').fetchone()[0], 1)
