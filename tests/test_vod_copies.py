@@ -61,6 +61,10 @@ class CopyTests(unittest.TestCase):
             Title("another", "en", "harbour police", "2021", "/blue.jpg", MISSING),
             Title("unknown", "en", "harbour police", "2021", "/new.jpg", MISSING)), {"own": "5", "unknown": "7"})
 
+    def test_a_picture_that_came_with_a_refused_identity_shows_another_work(self):
+        blue = Title("server_3:movie:1", "en", "blue", "2024", "/other.jpg", dict(details(5, 3), rejectedIdentity=True))
+        self.assertEqual(self.settled(blue, Title("copy", "en", "blue", "2024", "/other.jpg", MISSING)), {})
+
     def test_a_refused_identity_does_not_come_back(self):
         panda = Title("server_1:movie:1", "en", "kung fu panda 4", "2024", None, details(1))
         self.assertEqual(self.settled(panda, Title(

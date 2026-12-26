@@ -352,6 +352,24 @@ the folder of a network (as above) that is not theirs.
 - A title without details also takes the one show of its name that began on its first
   day, or one with another name that began that day and has the same seasons.
 
+A provider's wrong lookup can change the title, too. *The Boys* stood in server 2's list as
+"The Hunt", and *The Sopranos* in server 1's as "Talking Sopranos". The files keep the name
+that they came with, "The Boys - S01E01", so that name counts when more than half of a
+show's files have it, the first one among them, or nine of ten. Where it is not the title:
+
+- The show is looked up under the name on its files, by the rules above. The title counts
+  only while TMDB finds the show that it has under that name, too (*Money Heist*, "La casa
+  de papel"). If not, its details and its year go.
+- The only show of the name is the right one when it has room for the episodes and its
+  name has at least four letters. TMDB has many Indian soaps with hardly any episodes.
+- Server 2 cuts names at their last comma. So "Inc." can be *Alex, Inc.*, when the episodes
+  prove it.
+- The title is then the one on the files, with the name spelled as TMDB does. When nobody
+  knows the show, it is shown under that name without details, unless the two names are
+  spellings of one ("Illegals", *Illegal*).
+- A title with a code in front, "PL - Wiedźmin", can be a translation, and "Big Brother UK"
+  says more than its files, "Big Brother". Such titles stay, and only take the details.
+
 `--show-episode-requests` is the most that one build may ask TMDB for these shows, about
 three for each name; without it nothing is compared. Answers are kept, and the log says
 how many shows still wait.

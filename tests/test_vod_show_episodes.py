@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1] / "scripts")]
 import build_skytvplayer_catalog as app  # noqa: E402
@@ -55,6 +56,19 @@ SHOWS = {
     "272103": ("Entitled", "Entitled", "2023-11-30", 0, "ms", "Prime Video", {1: 8}),
     "241676": ("Entitled", "Entitled", "2023-12-19", 4, "en", "Showcase", {1: 8}),
     "72549": ("Reunited Worlds", "다시 만난 세계", "2017-07-19", 54, "ko", "SBS", {1: 40}),
+    "76479": ("The Boys", "The Boys", "2019-07-25", 13832, "en", "Prime Video", dict.fromkeys(range(1, 6), 8)),
+    "87919": ("La caza", "La caza", "2019-03-25", 63, "es", "La 1", {1: 8, 2: 8, 3: 8, 4: 8}),
+    "71912": ("The Witcher", "The Witcher", "2019-12-20", 7108, "en", "Netflix", dict.fromkeys(range(1, 5), 8)),
+    "204904": ("Mou Er Bari", "Mou Er Bari", "2021-08-30", 0, "bn", "Colors Bangla", {1: 434}),
+    "71763": ("Alex, Inc.", "Alex, Inc.", "2018-03-28", 31, "en", "ABC", {1: 10}),
+    "215492": ("Harry & Meghan", "Harry & Meghan", "2022-12-08", 112, "en", "Netflix", {1: 6}),
+    "261888": ("Meghan & Harry: The Rise and Fall", "Meghan & Harry: The Rise and Fall", "2024-08-17", 2, "en", "Channel 5", {1: 6}),
+    "230483": ("Kaalkoot", "कालकूट", "2023-07-27", 17, "hi", "JioCinema", {1: 8}),
+    "4571": ("Hunter", "Hunter", "1984-09-18", 110, "en", "NBC", {1: 19, **dict.fromkeys(range(2, 8), 22)}),
+    "75194": ("Sunshine", "Sunshine", "2017-10-18", 3, "en", "SBS", {1: 4}),
+    "11366": ("Big Brother", "Big Brother", "2000-07-18", 65, "en", "Channel 4", {1: 53, 2: 66, 3: 75, 4: 78, 5: 82, 6: 97}),
+    "237243": ("Big Brother", "Big Brother", "2023-10-08", 16, "en", "ITV2", {1: 36, 2: 36, 3: 42, 4: 48}),
+    "127642": ("UFO", "UFO", "2021-08-08", 18, "en", "Showtime", {1: 4}),
 }
 # How long the episodes of the first season run, where a test asks for it.
 MINUTES = {
@@ -87,7 +101,7 @@ class Tmdb:
         return None if name in self.silent else [
             [identifier, title, original, first_day, votes]
             for identifier, (title, original, first_day, votes, *_rest) in SHOWS.items()
-            if name.casefold() in title.casefold() or name == "La grande" and title in ("The Great", "The Unremarkable Juanquini")]
+            if name.casefold() in f"{title} | {original}".casefold() or name == "La grande" and title in ("The Great", "The Unremarkable Juanquini")]
 
     def show(self, identifier):
         return None if identifier in self.silent else {
@@ -99,10 +113,14 @@ class Tmdb:
             dict(enumerate(MINUTES.get(identifier, ()), 1)) if season == 1 else {})
 
 
-def show(name, seasons, shown=None, day=None, year=None, folder="MIXED", minutes=(), title=None, given=None, at="server_1:series:1"):
-    """A show with so many episodes of each season; ``minutes`` are the lengths of the files of the first one."""
+def show(name, seasons, shown=None, day=None, year=None, folder="MIXED", minutes=(), title=None, given=None, files=None,
+         at="server_1:series:1"):
+    """A show with so many episodes of each season; ``minutes`` are the lengths of the files of the first one.
+
+    ``files`` is what all files call it.
+    """
     return Title(at, folder, title or name, name, year, details(shown), given, Episodes(
-        seasons, day, {(1, number): length for number, length in enumerate(minutes, 1)}))
+        seasons, day, {(1, number): length for number, length in enumerate(minutes, 1)}, files))
 
 
 def folder(name, network, language="en"):
@@ -120,6 +138,19 @@ class ReadTests(unittest.TestCase):
             row(0, 1, "2019-12-01", 600), row(2019, 1), row(1, 3, None, 30)]),
             Episodes({1: 3, 2: 1}, "2020-02-01", {(1, 2): 45, (1, 1): 50, (0, 1): 10}))
         self.assertEqual(shows.read([]), Episodes({}, None))
+
+    def test_the_files_say_what_their_show_is_called(self):
+        def called(*titles):
+            return shows.read([{"seasonNumber": 1, "episodeNumber": number, "title": title}
+                               for number, title in enumerate(titles, 1)]).name
+        self.assertEqual(called("The Boys - S01E01 - The Name of the Game", "The Boys - S01E02 - Cherry"), "The Boys")
+        self.assertEqual(called("Dash &amp; Lily S01E01", "Dash &amp; Lily S01E02"), "Dash & Lily")
+        # A provider that takes a show for another one names the later files after that.
+        self.assertEqual(called("The Boys - S01E01", "The Boys - S01E02", "The Hunt - S01E03"), "The Boys")
+        self.assertIsNone(called("The Hunt - S01E01", "The Boys - S01E02", "The Boys - S01E03"))
+        self.assertEqual(called("The Hunt - S01E01", *(f"The Boys - S01E{n:02}" for n in range(2, 11))), "The Boys")
+        self.assertIsNone(called("Episode 1", "Episode 2"))
+        self.assertIsNone(called("S01E01", "S01E02", "The Boys - S01E03"))
 
 
 class SettleTests(unittest.TestCase):
@@ -191,6 +222,10 @@ class SettleTests(unittest.TestCase):
             show("The Silence", {1: 6}, folder="BBC")),  # TMDB doesn't know when it began.
             [None, None, None, ("156032", False), None, ("290714", False), None])
 
+    def test_a_year_alone_speaks_against_a_show_that_nobody_knows(self):
+        self.assertEqual(self.settled(show("Sunshine", {1: 4}, None, "2017-01-01", "2017", "BBC"),
+                                      show("Sunshine", {1: 4}, None, "1975-01-01", "1975", "BBC")), [("75194", False), None])
+
     def test_the_language_in_a_title_must_be_that_of_the_show(self):
         seasons = {8: 106, 9: 106, 10: 106}
         self.assertEqual(self.settled(show("Bigg Boss", seasons, title="Bigg Boss (Telugu)"),
@@ -226,6 +261,71 @@ class SettleTests(unittest.TestCase):
         self.settled(show("Class", {1: 8}, "64073", "2016-10-22", "2016", "NETFLIX"), show("Aura", {1: 5}), show("Nothing", {}),
                      show("Suits", SUITS, "83334", "2018-10-08", "2018"), show("Baywatch", {1: 22}, "4386", "1989-04-23"), client=client)
         self.assertEqual(client.asked, [("Suits", "2018"), ("Aura", None), ("Class", "2016")])
+
+
+class FileNameTests(unittest.TestCase):
+    """Shows whose files have another name than the provider's title."""
+    lists = folder("NETFLIX", "Netflix") + folder("BANGLA", "Colors Bangla", "bn")
+
+    def settled(self, title):
+        """The ID of the new show, whether the old identity was wrong, and the new title."""
+        found = shows.settle([*self.lists, title], Tmdb()).get(title.content_id)
+        return found and (found["tmdbId"], found["rejectedIdentity"], found.get("title"))
+
+    def test_a_show_gets_the_name_and_the_details_that_its_files_have(self):
+        self.assertEqual(self.settled(show("The Hunt", SHOWS["76479"][-1], "87919", "2019-07-25", "2019", files="The Boys")),
+                         ("76479", True, "The Boys"))
+        self.assertEqual(self.settled(show("Scream Awards", {1: 10}, None, "2020-05-15", "2020", files="The Great")),
+                         ("93812", True, "The Great"))
+
+    def test_the_word_and_is_the_same_as_its_sign(self):
+        self.assertEqual(self.settled(show("Meghan & Harry: The Rise and Fall", {1: 6}, "261888", "2022-12-08", "2024", "NETFLIX",
+                                           files="Harry and Meghan")), ("215492", True, "Harry & Meghan"))
+
+    def test_the_only_show_of_the_name_is_the_right_one_when_nothing_speaks_against_it(self):
+        def supermodel(files="Mou Er Bari", episodes=61, **facts):
+            return self.settled(show("Supermodel", {1: episodes}, files=files, **facts))
+        self.assertEqual(supermodel(), ("204904", True, "Mou Er Bari"))
+        self.assertEqual(supermodel(episodes=700), (None, True, "Mou Er Bari"))
+        self.assertEqual(supermodel("Aura", 6), ("156032", True, "Aura"))
+        self.assertEqual(supermodel("UFO", 5), (None, True, "UFO"))  # Anything can be called that.
+        self.assertEqual(supermodel("Suits", 200), (None, True, "Suits"))  # Three shows have that name.
+
+    def test_a_name_that_was_cut_at_its_comma_is_shown_whole(self):
+        self.assertEqual(self.settled(show("Ink Master", {1: 10}, None, "2018-03-28", "2018", files="Inc.")),
+                         ("71763", True, "Alex, Inc."))
+        self.assertEqual(self.settled(show("Ink Master", {1: 2}, None, None, "2018", files="Inc.")), (None, True, "Inc."))
+
+    def test_a_show_that_nobody_knows_under_the_name_on_its_files_only_takes_the_name(self):
+        self.assertEqual(self.settled(show("Emily in Paris", {1: 900}, "71446", files="Guppedantha Manasu")),
+                         (None, True, "Guppedantha Manasu"))
+        self.assertEqual(self.settled(show("PK - C", {1: 90}, files="Sotan")), (None, True, "Sotan"))
+
+    def test_another_spelling_of_the_name_changes_nothing(self):
+        for title, files in (("Illegal", "Illegals"), ("The Night Of", "The Night Off"), ("NCIS: Hawaiʻi", "NCIS: Hawai'i"),
+                             ("Jhansi Etv", "Jhansi"), ("Sevanthi", "Sevvanthi"), ("Anupama", "अनुपमा")):
+            self.assertIsNone(self.settled(show(title, {1: 90}, files=files)), title)
+
+    def test_two_names_of_one_show_change_nothing(self):
+        self.assertIsNone(self.settled(show("Money Heist", {1: 15, 2: 16, 3: 10}, "71446", "2017-05-02", "2017", files="La casa de papel")))
+
+    def test_a_translated_title_stays_and_only_takes_the_details(self):
+        witcher = dict(title="PL - Wiedźmin", year="2019", files="The Witcher")
+        self.assertEqual(self.settled(show("Wiedźmin", SHOWS["71912"][-1], **witcher)), ("71912", False, None))
+        self.assertIsNone(self.settled(show("Wiedźmin", {1: 8}, **dict(witcher, files="Die Hexer"))))
+
+    def test_a_title_that_names_the_country_too_stays(self):
+        self.assertEqual(self.settled(show("Big Brother UK", {2: 34, 3: 42, 4: 48}, "11366", None, "2000", files="Big Brother")),
+                         ("237243", True, None))
+
+    def test_a_title_that_is_read_in_another_way_than_its_files_is_the_same(self):
+        self.assertIsNone(self.settled(show("Hunter 2023", {1: 8}, None, "1984-09-18", "1984", title="IN - Hunter 2023", files="IN - Hunter 2023")))
+
+    def test_the_name_is_shown_in_latin_letters_with_the_code_and_the_labels_of_the_files(self):
+        self.assertEqual(self.settled(show("Alice in Borderland", {1: 8}, None, "2023-07-27", "2020", files="कालकूट (IN) (Kannada)")),
+                         ("230483", True, "Kaalkoot (IN) (Kannada)"))
+        self.assertEqual(self.settled(show("(2021) (US)", {1: 26}, None, None, "2021", title="FR - (2021) (US)", files="FR - UFO")),
+                         (None, True, "FR - UFO"))
 
 
 class ClientTests(unittest.TestCase):
@@ -275,34 +375,56 @@ class ClientTests(unittest.TestCase):
 
 
 class BuilderTests(unittest.TestCase):
+    class Client(Tmdb):
+        """What the first lookup says about each title, by its ID."""
+        token = api_key = ""
+        max_requests, cache_dir, _now = 0, Path("/tmp/none"), None
+        looked_up = {}
+
+        def __init__(self, *_args, **_options):
+            super().__init__()
+            self.stats = {"requests": 0}
+
+        def reset_elapsed_budget(self, _seconds):
+            pass
+
+        def enrich(self, item, _kind):
+            return details(self.looked_up.get(item["id"]))
+
+        def close(self):
+            pass
+
+    def built(self, titles, files):
+        """The shows of a server that has these titles and first days, and so many episodes which its files name like this."""
+        source = {"get_series": [{"series_id": number, "name": title, "category_id": "1", "releaseDate": day,
+                                  "cover": f"https://image.tmdb.org/t/p/w500/{number}.jpg"} for number, (title, day) in titles.items()],
+                  "get_series_categories": [{"category_id": "1", "category_name": "ENGLISH"}], "series_details": {}}
+        held = files and {f"server_1:series:{number}": [
+            {"seasonNumber": season, "episodeNumber": episode, "title": f"{name} - S{season:02}E{episode:02}"}
+            for season, count in seasons.items() for episode in range(1, count + 1)] for number, (name, seasons) in files.items()}
+        ready = app._prefetch_metadata(
+            [{"serverId": "server_1", "kind": "series", "prepared": app._prepare_catalog("server_1", "series", source, None)}],
+            self.Client(), 1, None, None, show_episode_requests=9, episodes=held, client_factory=self.Client,
+            session_factory=lambda *_args: self.Client())
+        items = app.make_items("server_1", "series", source, {"items": {}}, ready, "2026-12-25T00:00:00Z")
+        return [(item["title"], item["tmdbId"], item["releaseDate"], bool(item["artwork"]["posterUrl"])) for item in items]
+
     def test_the_builder_shows_the_show_of_the_episodes(self):
-        class Client(Tmdb):
-            token = api_key = ""
-            max_requests, cache_dir, _now = 0, Path("/tmp/none"), None
+        with patch.object(self.Client, "looked_up", {"7": "83334"}):
+            for files, wanted in ((None, ("Suits", "83334", "2018-10-08", True)),
+                                  ({"7": ("Suits", SUITS)}, ("Suits", "37680", "2011-06-23", False))):
+                self.assertEqual(self.built({"7": ("Suits", "2018-10-08")}, files), [wanted])
 
-            def __init__(self, *_args, **_options):
-                super().__init__()
-                self.stats = {"requests": 0}
-
-            def reset_elapsed_budget(self, _seconds):
-                pass
-
-            def enrich(self, _item, _kind):
-                return details("83334")
-
-            def close(self):
-                pass
-
-        rows = [{"id": "7", "contentId": "server_1:series:7", "title": "Suits", "tmdbId": "83334", "releaseDate": "2018-10-08",
-                 "category": {"id": "1", "name": "ENGLISH"}, "artwork": {"posterUrl": None}}]
-        groups = [{"serverId": "server_1", "kind": "series", "prepared": {
-            "normalized": rows, "raw_rows": {"7": {}}, "details": {}, "corrections": {}}}]
-        held = {"server_1:series:7": [{"seasonNumber": season, "episodeNumber": number, "airDate": None, "durationSeconds": None}
-                                      for season, count in SUITS.items() for number in range(1, count + 1)]}
-        for episodes, wanted in ((None, "83334"), (held, "37680")):
-            ready = app._prefetch_metadata(groups, Client(), 1, None, None, show_episode_requests=9, episodes=episodes,
-                                           client_factory=Client, session_factory=lambda *_args: Client())
-            self.assertEqual(ready.enrich(rows[0], "series")["tmdbId"], wanted)
+    def test_the_builder_goes_on_with_the_name_on_the_files(self):
+        # Copies of both names are there, too. One takes the details of its show, and neither the title.
+        with patch.object(self.Client, "looked_up", {"1": "71446"}):
+            self.assertEqual(self.built(
+                {"1": ("Money Heist: The Phenomenon", "2020-04-03"), "2": ("Money Heist: The Phenomenon (2020) (Hindi)", None),
+                 "3": ("The Unremarkable Juanquini (2020) (Hindi)", None)},
+                {"1": ("The Unremarkable Juanquini", {1: 7, 2: 8})}),
+                [("The Unremarkable Juanquini", "103505", "2020-05-15", False),  # That was the picture of the other show.
+                 ("Money Heist: The Phenomenon (2020) (Hindi)", None, None, True),
+                 ("The Unremarkable Juanquini (2020) (Hindi)", "103505", "2020-05-15", True)])
 
 
 if __name__ == "__main__":
