@@ -834,6 +834,8 @@ def infer_sports(text: str, genre: str) -> list[str]:
     if genre != "sports":
         return []
     folded = text.casefold()
+    if live_sports_feed.HORSE_RACING_RE.search(folded):
+        return ["other_sport"]
     rules = (
         (r"\b(?:cricket|willow|ipl|psl|bbl|wpl|t20|odi|the ashes|cric)\b", "cricket"),
         (r"\b(?:soccer|football|epl|uefa|fifa|la liga|bundesliga)\b", "soccer"),
@@ -1013,6 +1015,9 @@ def build_metadata(raw: Mapping[str, str], row_number: int) -> ChannelMetadata:
     if not subgenres and not locked:
         subgenres = inferred_subgenres
     sports = split_values(raw.get("sport_codes", ""))
+    if sports == ["motorsport"] and not locked and live_sports_feed.HORSE_RACING_RE.search(identity_evidence):
+        # Discovery stored a guess: an older rule took every race for one of cars.
+        sports = []
     if not sports and not locked:
         sports = infer_sports(identity_evidence, genre)
         if sports == ["multi_sport"]:

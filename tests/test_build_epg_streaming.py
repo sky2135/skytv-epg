@@ -1536,6 +1536,19 @@ class MappingContractTests(unittest.TestCase):
             {"genre": ["sports"], "sports": ["cricket"]},
         )
 
+    def test_channels_of_horse_races_show_no_motorsport(self) -> None:
+        def sports(name: str, **stored: str) -> list[str]:
+            return runner.build_metadata({"channel_name": name, "category_name": "UK | SPORTS", "genre": "sports", **stored}, 2).sports
+
+        for name in ("UK: RACING TV HD", "AU: SKY RACING 1", "UK: SKY SPORTS RACING", "AR: DUBAI RACING 2", "US: FANDUEL RACING"):
+            with self.subTest(name=name):
+                self.assertEqual(sports(name), ["other_sport"])
+                # Discovery wrote down the guess of an older rule.
+                self.assertEqual(sports(name, sport_codes="motorsport"), ["other_sport"])
+                self.assertEqual(sports(name, sport_codes="motorsport", metadata_locked="true"), ["motorsport"])
+        self.assertEqual(sports("US: FOX SPORTS RACING"), ["motorsport"])
+        self.assertEqual(sports("UK: SKY SPORTS F1", sport_codes="motorsport"), ["motorsport"])
+
     def test_known_language_does_not_require_a_known_genre(self) -> None:
         metadata = runner.build_metadata(
             {

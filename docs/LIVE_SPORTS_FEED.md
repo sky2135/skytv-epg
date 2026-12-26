@@ -212,6 +212,13 @@ An event channel that shows a game again isn't listed either, see
 
 ## The sport
 
+The first of `_SPORT_RULES` that fits names it. The rules know the sports the app shows in the
+languages of the guides (`Košarka`, `Siatkówka`, `Хоккей`), and leagues that
+name none (`NBL`, `Big Bash`). Table tennis is `other`, not tennis. Channels
+with "racing" in their name mostly show horses or greyhounds (`Racing TV`,
+`Sky Racing 1`, `Dubai Racing`): they are `horse_racing`, and `other_sport` in the
+channel's own details, never motorsport.
+
 A listing like `Oklahoma City vs Minnesota` names no sport. Its channel then
 suggests one, which goes wrong when the same channel stands in a football and
 in a tennis category. So a listing of the same two teams at the same time that
