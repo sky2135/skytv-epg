@@ -17,7 +17,12 @@ file back:
     {"schemaVersion": 2, "listings": {"epgshare01": {"Discovery.Channel.HD.za": [
         [1798261200, 1798264800, "Gold Rush", "Ice Cold", "", ["Reality"]], ...]}, "panel:server_3": {...}}}
 
-It holds the listings as their source had them, without what a build added to a short one.
+It holds EPGShare's listings as they came, without what a build added to a short one. A
+provider's own listing goes in with it: which other listing goes on for it is told by the
+hours that both have, and one that is over has none. On 26 December 2026 22 channels lost
+their programmes that way, Sony Max and BBC First among them, though the guide of three
+hours before had them until the next evening.
+
 The hours without a programme get the older ones. The two must agree where both have
 programmes, or one of them stands on the wrong day. From the file of 25 December, 1 AM, to
 that of the next night 98.4% of the programmes kept their hour and their title.
@@ -138,19 +143,21 @@ def bridge(
 
 def remember(
     connection: sqlite3.Connection, *, now: int, whole: Collection[tuple[str, str]],
-    needs_summary: Callable[[str, str, str], bool],
+    needs_summary: Callable[[str, str, str], bool], sources: Collection[str] | None = None,
 ) -> dict[tuple[str, str], str]:
     """What each listing says from now on, as it goes into the file, by source and channel.
 
     Those of ``whole`` are kept to their end and with everything that belongs to
     their programmes. The others lose their summaries, except where
     ``needs_summary`` says of (title, subtitle, summary) that more depends on it.
+    ``sources`` asks for the listings of these alone.
     """
     told: dict[tuple[str, str], list[str]] = {}
+    chosen = "" if sources is None else f"AND source_key IN ({','.join('?' for _ in sources)}) "
     for source_key, channel, start, stop, title, subtitle, description, categories, quality, details in connection.execute(
         "SELECT source_key, channel_key, start_epoch, stop_epoch, title, subtitle, description, categories_json, "
-        "quality, details_json FROM programmes WHERE stop_epoch > ? "
-        "ORDER BY source_key, channel_key, start_epoch, stop_epoch, title", (now,),
+        f"quality, details_json FROM programmes WHERE stop_epoch > ? {chosen}"
+        "ORDER BY source_key, channel_key, start_epoch, stop_epoch, title", (now, *(sources or ())),
     ):
         shortened = (source_key, channel) not in whole
         if shortened and start >= now + KEPT_SECONDS:

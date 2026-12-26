@@ -72,9 +72,13 @@ So each build publishes what the listings it uses say about the next 36 hours in
 * A listing that this build moves or takes out by one of the rules above, or
   because it shows another channel's programmes, gets nothing. The older one may
   have been the fault itself.
-* The file holds the listings as their source had them, without the hours that a
-  build adds to a short one. Summaries stay out of it, except where a game's teams
-  stand only there, so a kept programme has none.
+* The file holds EPGShare's listings as their source had them, without the hours
+  that a build adds to a short one. A provider's own listing goes in with those
+  hours. Its channel is recognised by the programmes that it shares with another
+  listing, and a listing that is over shares none: on 26 December 2026, 6:56 AM,
+  22 channels of server 3 had lost their guide that way.
+* Summaries stay out of the file, except where a game's teams stand only there, so
+  a kept programme has none.
 * How right this is was tried on 6,886 listings that are in the files of two nights
   running. Six hours were taken out of the newer one: of the older programmes put
   there 98.4% had the hour and the title of the real ones, 0.8% another title. The
