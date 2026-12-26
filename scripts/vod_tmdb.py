@@ -37,6 +37,7 @@ SERIES_FACTS_TTL = 6 * 60 * 60
 SERIES_FACTS_PARTIAL_TTL = 15 * 60
 MAX_SERIES_FACT_SEASONS = 200
 MAX_SERIES_SEASON_EPISODES = 10_000
+MAX_NAMES = 200
 MISS_TTL = TRENDING_TTL = 24 * 60 * 60
 MAX_TRENDING_AGE = 7 * 24 * 60 * 60
 MAX_RETRY_DELAY = 5.0
@@ -819,6 +820,30 @@ def _season_lengths(seasons: object) -> dict[int, int]:
             if number and count:
                 lengths[number] = count
     return lengths
+
+
+def _all_names(details: Mapping[str, Any], kind: str) -> list[str]:
+    """What TMDB calls a work: its title, the original one, its other names and those in all languages."""
+    field = "title" if kind == "movie" else "name"
+    others, translated = (details.get(more) or {} for more in ("alternative_titles", "translations"))
+    names = [details.get(field), details.get(f"original_{field}")]
+    names += (row.get("title") for row in others.get("titles") or others.get("results") or () if isinstance(row, dict))
+    names += (row["data"].get(field) for row in translated.get("translations") or ()
+              if isinstance(row, dict) and isinstance(row.get("data"), dict))
+    return _strings(names, MAX_NAMES)
+
+
+def _made_in(details: Mapping[str, Any]) -> list[str]:
+    """The countries that made a work, or that it is from."""
+    return _strings([*(details.get("origin_country") or ()), *(
+        country.get("iso_3166_1") for country in details.get("production_countries") or () if isinstance(country, dict))])
+
+
+def _known_work(cached: Mapping[str, Any]) -> dict[str, Any] | None:
+    """A work as TmdbClient.work wrote it into the cache."""
+    details = _cached_metadata(cached.get("details"))
+    return details and {"details": details, "names": _strings(cached.get("names"), MAX_NAMES),
+                        "countries": _strings(cached.get("countries")), "seasons": _season_lengths(cached.get("seasons"))}
 
 
 def _episode_minutes(season: Mapping[str, Any]) -> dict[int, int]:
@@ -2411,19 +2436,21 @@ class TmdbClient:
         self._write_cache(key, {field: works}, _spread(lifetime, key))
         return works
 
-    def films_called(self, name: str, year: str | None) -> list[list[Any]] | None:
+    def films_called(self, name: str, year: str | None, language: str | None = None) -> list[list[Any]] | None:
         """The first films that TMDB finds under a name, those of its year included, or None when it could not be asked.
 
-        A film without a date is one of them, with an empty date (see _listed).
+        A film without a date is one of them, with an empty date (see _listed). Each has the title that it has in
+        ``language``, or else the English one.
         """
-        return self._called("movie", name, {"primary_release_year": year} if year else {})
+        return self._called("movie", name, {"primary_release_year": year} if year else {}, language)
 
-    def shows_called(self, name: str, year: str | None) -> list[list[Any]] | None:
+    def shows_called(self, name: str, year: str | None, language: str | None = None) -> list[list[Any]] | None:
         """The same for the shows of a name."""
-        return self._called("tv", name, {"first_air_date_year": year} if year else {})
+        return self._called("tv", name, {"first_air_date_year": year} if year else {}, language)
 
-    def _called(self, api_kind: str, name: str, year: Mapping[str, str]) -> list[list[Any]] | None:
-        key = f"{api_kind}:called-v1:{''.join(year.values())}:{name}"
+    def _called(self, api_kind: str, name: str, year: Mapping[str, str], language: str | None) -> list[list[Any]] | None:
+        titled = {"language": language} if language else {}
+        key = f"{api_kind}:called-v1{language or ''}:{''.join(year.values())}:{name}"
         cached, fresh = self._read_cache(key)
         known = cached.get("found") if cached else None
         if not isinstance(known, list) or any(_listed(work, undated=True) != work for work in known):
@@ -2434,7 +2461,8 @@ class TmdbClient:
         self.stats["cacheMisses"] += 1
         found = {}
         for only in (year, {}) if year else ({},):
-            state, payload = self._request(f"/search/{api_kind}", {"query": name, "include_adult": "false", **only})
+            state, payload = self._request(
+                f"/search/{api_kind}", {"query": name, "include_adult": "false", **titled, **only})
             results = payload.get("results") if state == "ok" else None
             if not isinstance(results, list):
                 # An older answer is better than none.
@@ -2465,10 +2493,7 @@ class TmdbClient:
         if state != "ok" or _identifier(payload.get("id")) != identifier:
             self.stats["staleFallbacks"] += known is not None
             return known
-        made_in = payload.get("production_countries")
-        found = {"details": _metadata(payload, "movie", "matched_search"), "countries": _strings(
-            [*(payload.get("origin_country") or ()),
-             *(country.get("iso_3166_1") for country in made_in or () if isinstance(country, dict))])}
+        found = {"details": _metadata(payload, "movie", "matched_search"), "countries": _made_in(payload)}
         self._write_cache(key, found, DETAIL_TTL)
         return found
 
@@ -2498,6 +2523,35 @@ class TmdbClient:
         self._write_cache(key, dict(found, seasons=[
             {"season_number": season, "episode_count": count} for season, count in found["seasons"].items()]), DETAIL_TTL)
         return found
+
+    def work(self, kind: str, identifier: str) -> dict[str, Any] | None:
+        """A film or a show by its ID, with all "names" that TMDB has for it in any language.
+
+        Its "details" are as a lookup returns them, and with them come the "countries" that made it and how many
+        episodes its "seasons" have. Nothing is in it when TMDB has no such work, and it is None when TMDB could
+        not be asked.
+        """
+        key = f"{kind}:work-v1:{identifier}"
+        cached, fresh = self._read_cache(key)
+        known = {} if cached == {"gone": True} else _known_work(cached) if cached else None
+        if known is not None and fresh:
+            self.stats["cacheHits"] += 1
+            return known
+        self.stats["cacheMisses"] += 1
+        state, payload = self._request(f"/{self._kind(kind)}/{identifier}", {
+            "append_to_response": "credits,videos,alternative_titles,translations"})
+        if state == "not_found":
+            self._write_cache(key, {"gone": True}, _spread(DETAIL_TTL, key))
+            return {}
+        if state != "ok" or _identifier(payload.get("id")) != identifier:
+            self.stats["staleFallbacks"] += known is not None
+            return known
+        work = {"details": _metadata(payload, kind, "matched_id"), "names": _all_names(payload, kind),
+                "countries": _made_in(payload), "seasons": [
+                    {"season_number": season, "episode_count": count}
+                    for season, count in _season_lengths(payload.get("seasons")).items()]}
+        self._write_cache(key, work, _spread(DETAIL_TTL, key))
+        return _known_work(work)
 
     def episode_minutes(self, identifier: str, season: int) -> dict[int, int] | None:
         """How long the episodes of a season run, by their number, or None when TMDB could not be asked."""

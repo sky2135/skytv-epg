@@ -456,6 +456,35 @@ The lists are kept for two months, and those of this year and the last for a wee
 take all of their five minutes, beginning with the days that most titles share; later ones
 ask little. Without it nothing is searched.
 
+### Titles whose server names the work itself
+
+With most titles a server sends the ID of the work at TMDB. A lookup believes it when the
+name in the list is the English one or the one in the language of the work. Others stayed
+without details, and often as an empty card: "PL - DOM NA WZGÓRZACH (1993)" is *A House in
+the Hills*, "BG - Zavedi me vkashti (2024)" is *Заведи ме вкъщи*. On 26 December 2026 that
+were 4,750 movies and 1,380 shows. `scripts/vod_own_ids.py` asks TMDB for each such work
+with its names in all languages, and takes it when the name and the year agree and nothing
+speaks against it.
+
+- The ID comes from the server's own lookup by name, which goes wrong in ways that can be
+  told. It takes a namesake, a short film that hardly anybody knows, the first film for the
+  second, or a longer name of which the title is only the beginning. So a film needs the
+  number of the title, and another work with the very name of the title and its year counts
+  against one whose name or year is not quite the same.
+- A name that TMDB does not have must be a translation. It has the year of the work, or one
+  next to it, and stands in a folder of another language. In a folder that holds little but
+  Tunisian films a work in another language is a wrong lookup, whatever the title.
+- A film whose file has another length (above), and a show with more episodes than TMDB
+  lists or from another network than its category, are not taken.
+- Titles that could not be told apart on one card take only what describes the work, and no
+  ID: the seasons of a show, "[Part 1]" and "[Part 2]" of a film, and the pieces of a fight
+  night ("Early Prelims", "Prelims", "Main Card").
+- The server's own description stays, because it is in the language of the title.
+
+`--own-id-requests` is the most that one build may ask. Shows come first, and before all
+others the titles that have neither a picture nor a text. The first three builds take all of
+their five minutes; later ones ask little. Without it nothing is searched.
+
 ### Episodes with the details of another show
 
 A server looks up the episodes of a show by its name too. The Indian *The Family Man* of
