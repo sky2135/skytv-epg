@@ -58,6 +58,13 @@ _STATES = frozenset(
     "al ak az ar ca co ct dc de fl ga hi ia id il in ks ky la ma md me mi mn mo ms mt nc nd ne nh nj nm nv ny oh ok "
     "or pa pr ri sc sd tn tx ut va vt wa wi wv wy".split())
 _NOT_THE_CITY = _STATES | {"de", "del", "el", "la", "hd", "fhd", "uhd", "sd", "4k"}
+# Where a large city's stations are at home: New York's Telemundo is "Telemundo (WNJU) Norwalk" in the lists.
+_SUBURBS: Mapping[str, tuple[str, ...]] = {
+    "newyork": ("norwalk", "newark"), "losangeles": ("perris",), "chicago": ("aurora",), "houston": ("pearland",),
+    "dallas": ("thecolony", "garland"), "philadelphia": ("trenton",), "atlanta": ("marietta",), "boston": ("worcester",),
+    "washington": ("leesburg",), "sanfrancisco": ("sanjose", "concord"), "miami": ("doral", "fortlauderdale"),
+    "denver": ("parker",), "tampa": ("pinellaspark",), "tucson": ("marana",), "lasvegas": ("northlasvegas",),
+}
 
 
 def _joined_city(words: Iterable[str]) -> str:
@@ -127,14 +134,20 @@ def learn_networks(
 
 
 def _city(name: str) -> tuple[str, str, str] | None:
-    """("fox", "2", "stlouis") for "FOX 2 SAINT LOUIS" and "US FOX 2 (KTVI) St. Louis, MO"."""
+    """("fox", "2", "stlouis") for "FOX 2 SAINT LOUIS" and "US FOX 2 (KTVI) St. Louis, MO".
+
+    Without a channel number, "TELEMUNDO MIAMI", the number is "". That says
+    nothing for PBS, of which a city often has two stations, nor for "ABC News".
+    """
     words = provider_list_profile._words(re.sub(r"\([^)]*\)", " ", provider_list_profile._plain(name)))
     for index, word in enumerate(words):
         if network := channel_groups._network(word):
             behind = words[index + 1:]
-            number = word[len(word.rstrip("0123456789")):] or (behind.pop(0) if behind else "")
+            number = word[len(word.rstrip("0123456789")):] or (
+                behind.pop(0) if behind and behind[0].isdigit() else "")
             city = _joined_city(behind)
-            return (network, number, city) if number.isdigit() and city.isalpha() else None
+            plain = number or network != "pbs" and channel_groups._STATION_SERVICES.isdisjoint(behind)
+            return (network, number, city) if plain and city.isalpha() else None
     return None
 
 
@@ -142,12 +155,24 @@ def station_cities(names: Iterable[str], signs: Collection[str]) -> dict[tuple[s
     """{(network, number, city): call sign}, from the names that state all four.
 
     One list writes "USA - FOX 2 SAINT LOUIS", another "US FOX 2 (KTVI) St. Louis".
+    A city counts without the number (""), too, where all names agree on one
+    station of the network and some name gives the city with a number: the
+    "Mystery" of "ion Mystery (KLKN)" is no city.
     """
     found: dict[tuple[str, str, str], set[str]] = defaultdict(set)
     for name in set(names):
         station = channel_groups.named_station(name, signs)
         if station is not None and not station.channel and (key := _city(name)):
             found[key].add(station.sign)
+            if key[0] != "pbs":
+                found[key[0], "", key[2]].add(station.sign)
+    places = {city for _, number, city in found if number}.union(*_SUBURBS.values())
+    found = {key: signs for key, signs in found.items() if key[2] in places}
+    for network in {network for network, _, _ in found}:
+        for city, suburbs in _SUBURBS.items():
+            area = [(network, "", place) for place in (city, *suburbs)]
+            signs_there = set().union(*(found.get(place, ()) for place in area))
+            found.update((place, signs_there) for place in area if signs_there and place not in found)
     return {key: next(iter(signs)) for key, signs in found.items() if len(signs) == 1}
 
 
@@ -221,16 +246,31 @@ class GuideFinder:
     def station(self, name: str, category: str = "") -> channel_groups.NamedStation | None:
         """The station that "USA - CBS 12 AUGUSTA GA (WRDW)" names."""
         found = channel_groups.named_station(name, self.stations.signs) or self._station_of_a_city(
-            name) or self._station_alone(name, category)
+            name, category) or self._station_alone(name, category)
         return None if found is None or found.services - _SAME_SERVICE else found
 
-    def _station_of_a_city(self, name: str) -> channel_groups.NamedStation | None:
+    def _station_of_a_city(self, name: str, category: str) -> channel_groups.NamedStation | None:
         city = _city(name) if self.cities else None
-        sign = self.cities.get(city, "") if city else ""
+        sign = self.cities.get(city, "") or self._misspelled_city(*city) if city else ""
         words = {*provider_list_profile._words(provider_list_profile._plain(name))}
         if not sign or _IN_BRACKETS.search(name) or any(word.upper() in self.stations.signs for word in words):
             return None  # "CBS 46 ATLANTA GA (WGCL)" has a call sign, though an old one
+        if not city[1] and not provider_list_profile.AMERICAS.issuperset(self.profile.read(name, category).markets):
+            return None
         return channel_groups.NamedStation(sign, "", city[0], channel_groups._STATION_SERVICES & words)
+
+    def _misspelled_city(self, network: str, number: str, city: str) -> str:
+        """The station when one letter of its city is wrong: "TELEMUNDO SAN FRANSISCO"."""
+        signs = {sign for known, sign in self._cities_with.get((network, number), {}).items()
+                 if shortened_names.typing_mistake(city, known)} if len(city) > 5 else ()
+        return next(iter(signs)) if len(signs) == 1 else ""
+
+    @cached_property
+    def _cities_with(self) -> Mapping[tuple[str, str], dict[str, str]]:
+        found: dict[tuple[str, str], dict[str, str]] = defaultdict(dict)
+        for (network, number, city), sign in self.cities.items():
+            found[network, number][city] = sign
+        return found
 
     def _station_alone(self, name: str, category: str) -> channel_groups.NamedStation | None:
         """A station without a network in its name: "7NEWS BOSTON (WHDH)", "CA-F | WGN 9".

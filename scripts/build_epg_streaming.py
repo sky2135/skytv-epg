@@ -5906,8 +5906,6 @@ def drop_borrowed_listings(
     reviewers' choices too: they chose the right name, but it carries the wrong
     programmes.
     """
-    if not repeated:
-        return {"feeds": {}, "programmesOf": {}, "placeholderRows": 0}
     listings: dict[str, list[tuple[Any, ...]]] = defaultdict(list)
     for channel, *programme in connection.execute(
         "SELECT channel_key, start_epoch, stop_epoch, title FROM programmes "
@@ -5917,6 +5915,7 @@ def drop_borrowed_listings(
         listings[channel].append(tuple(programme))
     found = {channel: owner for runs in repeated.values()
              for channel, owner in borrowed_listings.borrowed(runs, listings).items()}
+    found.update((channel, "") for channel in borrowed_listings.disowned(listings) if channel not in found)
     connection.executemany(
         "DELETE FROM programmes WHERE source_key='epgshare01' AND channel_key=?", ((channel,) for channel in found))
     connection.commit()

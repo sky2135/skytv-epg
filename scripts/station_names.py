@@ -251,7 +251,15 @@ _CHANNELS: Mapping[str, Mapping[str, str]] = {
         "bbconeyandl": "bbc one yk li|bbc one yorkshire and lincolnshire|bbc one yorks and lincs|bbc one hull",
     },
     "de": {"swrsr": "sr|sr fernsehen|swr saarland"},  # Saarland's edition, not that of Stuttgart or Mainz
-    "us": {"metvnetwork": "metv", "roartv": "roar|tbd", "worldchannel": "world"},  # TBD became Roar in 2025
+    "us": {
+        "metvnetwork": "metv", "roartv": "roar|tbd", "worldchannel": "world",  # TBD became Roar in 2025
+        "telemundosatellitefeed": "telemundo", "telemundosatellitefeedpacific": "telemundo west",
+        "univisionnetwork": "univision", "univisionnetworkpacific": "univision west",
+        "galavisioncablenetwork": "galavision|latin galavision",
+        "galavisioncablenetworkpacific": "galavision west|latin galavision west",
+        "universo": "nbc universo", "univisiontlnovelas": "univision tlnovelas|univision telenovelas",
+        "tudn": "univision deportes",  # until 2019
+    },
     "mx": {
         "azteca7xhlatnuevolaredomx": "azteca 7|azteca siete|tv azteca 7", "canal11demexico": "canal once|once tv",
         "canal14demexico": "canal catorce", "canal22demexico": "canal 22", "adnnoticia": "adn 40|adn noticias",
@@ -281,9 +289,10 @@ _CHANNELS: Mapping[str, Mapping[str, str]] = {
     "jm": {  # Jamaica's listing has the editions that all English-speaking islands get
         "espncaribbean": "espn|espn1|espn 1", "espn2caribbean": "espn2|espn 2", "betcaribbean": "bet",
         "televisionjamaica": "tvj", "tvjsports": "tvj sports network", "cvmtelevisionlimited": "cvm|cvm tv|cvmtv",
-        "hypetvjamaica": "hype tv|hypetv", "pbcjamaica": "pbc",
+        "hypetvjamaica": "hype tv|hypetv", "pbcjamaica": "pbc", "cnc3": "cnc3 trinidad", "ccntv6": "tv6|tv6 trinidad",
+        "calaclassics": "cala classic", "calawesterns": "cala western",
     },
-    "bb": {"cbc": "cbc barbados"},
+    "bb": {"cbc": "cbc barbados", "rushsports": "rush", "rushprime": "rush sports prime"},
     "bg": {  # In Cyrillic letters, and two by the names they had until 2018
         "бнт1": "bnt 1", "бнт2": "bnt 2", "бнт": "bnt 3", "бнтсвят": "bnt 4|bnt world",
         "българияонеър": "bulgaria on air|bg on air|bon air", "еврокомнктв": "evrokom|evrokom tv|eurocom",

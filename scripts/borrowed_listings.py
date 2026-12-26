@@ -14,6 +14,10 @@ themselves: other feeds list the programmes of a few of them too, under the name
 of the last channel (BBC World News, France 24, Al Jazeera). If they don't, only
 those few channels are believed.
 
+A second fault needs no neighbours: two listings have one name, and one of them
+is another channel's. "U.and.Gold.uk" lists the radio station Gold. The channel's
+own +1 tells which: it repeats the right one an hour later.
+
 The module is pure: no database, no network, no clock.
 """
 from __future__ import annotations
@@ -35,6 +39,7 @@ SHARED_PROGRAMMES = 6
 BORROWING_LISTINGS, BORROWING_SHARE = 12, 0.25
 # So many runs, and this share of those another feed can judge, must belong to their last channel.
 PROVEN_RUNS, PROVEN_SHARE = 2, 0.8
+HOUR = 60 * 60
 
 Programme = Sequence[Any]
 Run = Sequence[str]
@@ -113,4 +118,28 @@ def borrowed(runs: Iterable[Run], listings: Mapping[str, Sequence[Programme]]) -
     # Lebanon's "One.TV.ae" borrows, Dubai's "One.Tv.ae" doesn't, and a list's "One TV" may be either.
     names = {epg_id.casefold() for epg_id in result}
     result.update((epg_id, "") for epg_id in listings if epg_id not in result and epg_id.casefold() in names)
+    return result
+
+
+def disowned(listings: Mapping[str, Sequence[Programme]]) -> set[str]:
+    """IDs that share a channel's name, but not the programmes that its +1 repeats an hour later.
+
+    "U.and.GOLD+1.uk" repeats all of "U.and.GOLD.HD.uk" and nothing of
+    "U.and.Gold.uk". Without a second listing that fits, the +1 may be the wrong one.
+    """
+    named: dict[tuple[str, tuple[str, ...]], list[str]] = defaultdict(list)
+    for epg_id, programmes in listings.items():
+        if programmes and (parsed := parse_guide_id(epg_id, by_capitals=True)):
+            named[parsed[0], tuple(parsed[1])].append(epg_id)
+    result = set()
+    for (market, words), later in named.items():
+        namesakes = named.get((market, words[:-2]), []) if words[-2:] == ("plus", "1") else []
+        if len(namesakes) < 2:
+            continue
+        repeated = {epg_id: guide_lengthening.compare(
+            [(start + HOUR, stop + HOUR, title) for start, stop, title, *_ in listings[epg_id]], listings[later[0]])
+            for epg_id in namesakes}
+        if any(found.agreeing >= max(SHARED_PROGRAMMES, PROVEN_SHARE * found.compared) for found in repeated.values()):
+            result.update(epg_id for epg_id, found in repeated.items()
+                          if found.compared >= SHARED_PROGRAMMES and 10 * found.agreeing <= found.compared)
     return result

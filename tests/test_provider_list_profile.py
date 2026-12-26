@@ -707,6 +707,53 @@ class MarksTests(unittest.TestCase):
         self.assertEqual(learned.candidates(learned.read("PL: TVP 3 RzeszÃ³w", "Poland")), ("TVP.3.Rzeszów.pl",))
 
 
+class AmericanChannelTests(unittest.TestCase):
+    """Channels of the United States in lists of all Latin America or the Caribbean."""
+
+    CATALOG = profile.GuideCatalog.from_ids((
+        "Starz.Encore.HD.us2", "Starz.HD.us2", "Starz.HD.(Pacific).us2", "BET.Her.us2", "3ABN.us2", "The.Africa.Channel.us2",
+        "Magnolia.Network.HD.us2", "Magnolia.Network.ca2", "Game.Show.Network.HD.us2", "Comedy.TV.HD.us2",
+        "Discovery.Turbo.TV.us2", "HBO.East.us2", "HBO.West.us2", "UNIVERSO.HD.us2", "NBA.League.Pass.1.us2", "TBS.HD.us2",
+        "TBS.jp", "Telemundo.Satellite.Feed.us2", "Telemundo.Satellite.Feed.Pacific.us2",
+        *(f"Canal.{name}.({country}).{code}" for name in ("Telemundo", "HBO", "Discovery.Turbo")
+          for country, code in (("México", "mx"), ("Chile", "cl"), ("Panamá", "pa"))),
+        "Cala.Classics.jm", "CNC3.jm", "Hype.TV.Jamaica.jm", "Synergy.TV.jm", "TVJ.Sports.jm", "Caribvision.bb",
+        "Rush.Sports.bb", "RUSH.Prime.bb"))
+
+    def assertGuides(self, category, expected):
+        learned = profile.ListProfile([(name, category) for name in expected], self.CATALOG)
+        for name, epg_id in expected.items():
+            with self.subTest(channel=name):
+                self.assertEqual(next(iter(learned.candidates(learned.read(name, category))), ""), epg_id)
+
+    def test_a_channel_that_only_north_america_has(self):
+        self.assertGuides("|SA| CARRIBEAN", {
+            "CAR - HYPE TV JAMAICA": "Hype.TV.Jamaica.jm", "CAR - SYNERGY TV": "Synergy.TV.jm",
+            "CAR - TVJ SPORTS": "TVJ.Sports.jm", "CAR - CARIBVISION": "Caribvision.bb",
+            # The islands' own, as the lists write them.
+            "CAR - CALA CLASSIC": "Cala.Classics.jm", "CAR - CNC3 TRINIDAD": "CNC3.jm", "CAR - RUSH": "Rush.Sports.bb",
+            "CAR - RUSH SPORTS PRIME": "RUSH.Prime.bb", "CAR - RUSH +": "",
+            "CAR - BET HER": "BET.Her.us2", "CAR - 3ABN HD": "3ABN.us2", "CAR - AFRICA CHANNEL": "The.Africa.Channel.us2",
+            "CAR - MAGNOLIA NETWORK": "Magnolia.Network.HD.us2", "CAR - GAME SHOW NETWORK": "Game.Show.Network.HD.us2",
+            "CAR - TBS": "", "CAR - COMEDY TV": "",     # Japan has the one, and the other says too little
+            "CAR - NBA LEAGUE PASS 1": "",              # every service has numbers of its own
+        })
+        self.assertGuides("|SA| LATINO", {
+            "LAT - STARZ ENCORE UHD": "Starz.Encore.HD.us2", "LAT - NBC UNIVERSO UHD": "UNIVERSO.HD.us2",
+            "LAT - DISCOVERY TURBO": "",                # Latin America's shows something else
+        })
+        self.assertGuides("|AM| MEXICO", {"LAT - MXC| STARZ ENCORE": ""})  # Mexico's, if anybody's
+        self.assertGuides("AFRICA | DSTV", {"DSTV: BET Her": ""})
+
+    def test_a_coast_tells_the_american_network(self):
+        self.assertGuides("|SA| LATINO", {
+            "LAT - STARZ EAST UHD": "Starz.HD.us2", "LAT - STARZ WEST UHD": "Starz.HD.(Pacific).us2",
+            "LAT - TELEMUNDO EAST UHD": "Telemundo.Satellite.Feed.us2",
+            "LAT - TELEMUNDO WEST UHD": "Telemundo.Satellite.Feed.Pacific.us2",
+            "LAT - TELEMUNDO": "", "LAT - HBO EAST": "", "LAT - HBO WEST": "",  # Latin America's HBO has coasts as well
+        })
+
+
 class SyncTests(unittest.TestCase):
     def test_reserves_schedules_for_placeholders_and_wrong_country_guides(self):
         base = {"server_id": "server_2", "enabled": "TRUE"}
