@@ -239,7 +239,7 @@ _LANGUAGE_CODES = {
 _FILED_BY_ORIGIN_RE = re.compile(r"\b(?:CGTN|NHK World|Arirang|TRT World|All TV|TLN|EWTN)\b", re.IGNORECASE)
 _SELLS_IN_SEVERAL_LANGUAGES = {
     "US": {"AR", "DE", "HI", "IL", "PA"}, "USA": {"AR", "DE", "HI", "IL", "PA"}, "CA": {"NL"}, "CAN": {"NL"},
-    "UK": set(), "GB": set(), "AU": set(), "NZ": set(), "IE": set(), "CH": set(), "BE": set(), "LU": set(),
+    "UK": set(), "GB": set(), "AU": set(), "NZ": set(), "IE": set(),
 }
 
 # Networks of the United States that are in Spanish, "US NBC (KVDA) Telemundo", and the words that others use in their
@@ -249,7 +249,11 @@ _SPANISH_IN_THE_US = frozenset((
     "telexitos", "teleritmo", "cinelatino", "pasiones", "deportes", "mundo", "familia", "hogar", "enlace", "universo"))
 
 
-def language_code(name: Any) -> str:
+# The folder of an English-speaking country: "US | NBC", "|NA| USA NEWS", "CANADA | TV".
+_ENGLISH_FOLDER_RE = re.compile(r"^\W*(?:[A-Z]{2}\W+)?(?:US|USA|CA|CANADA|UK|GB|AU|NZ|IE)(?=[\s|)\]]|$)")
+
+
+def _language_code(name: Any) -> str:
     """The language in the code behind the country: "CA (FR) Canal D"."""
     label = _LANGUAGE_CODE_RE.match(_text(name))
     if (not label or label[2] in _SELLS_IN_SEVERAL_LANGUAGES.get(label[1], {label[2]})
@@ -266,22 +270,29 @@ def language_evidence(name: Any) -> str:
     return " | ".join(found[0] for says in (_LANGUAGE_OF_EVENT_RE, _LANGUAGE_IN_BRACKETS_RE) for found in says.finditer(text))
 
 
-def own_language_words(evidence: str) -> list[str]:
-    """The languages that ``evidence`` says in their own word, or alone in brackets."""
-    found = [_OWN_LANGUAGE_WORDS.get(word) for word in re.findall(r"[^\W\d_]+", evidence.casefold())]
+def _foreign_in_english_folder(name: Any, folder: Any, countries: Sequence[str]) -> list[str]:
+    """The language of a channel that stands in the folder of an English-speaking country, but is in another language.
+
+    Only there. The app decides about a folder whose name says no language by the channels whose language is known, and
+    versions up to 2.3 close it to everybody else from three such channels on: 11 games "en Español" would have closed
+    "SPORTS | ESPN+" with its 1,200 channels.
+    """
+    if not _ENGLISH_FOLDER_RE.match(_text(folder)):
+        return []
+    evidence = language_evidence(name)
+    words = re.findall(r"[^\W\d_]+", evidence.casefold())
+    found = [_OWN_LANGUAGE_WORDS[word] for word in words if word in _OWN_LANGUAGE_WORDS]
     found += [_LANGUAGES_IN_BRACKETS[word.casefold()] for word in _LANGUAGE_IN_BRACKETS_RE.findall(evidence)]
-    return list(dict.fromkeys(filter(None, found)))
-
-
-def _network_language(name: Any, countries: Sequence[str]) -> str:
-    words = re.findall(r"[^\W\d_]+", language_evidence(name).casefold())
-    return "es" if countries and set(countries) <= {"US", "CA"} and not _SPANISH_IN_THE_US.isdisjoint(words) else ""
+    if not found and (code := _language_code(name)):
+        found = [code]
+    if not found and countries and set(countries) <= {"US", "CA"} and not _SPANISH_IN_THE_US.isdisjoint(words):
+        found = ["es"]
+    return list(dict.fromkeys(found))
 
 
 def _language_words(value: Any) -> list[str]:
-    evidence = language_evidence(value)
-    words = re.findall(r"[^\W\d_]+", evidence.casefold())
-    return list(dict.fromkeys([*(LANGUAGE_WORDS[word] for word in words if word in LANGUAGE_WORDS), *own_language_words(evidence)]))
+    words = re.findall(r"[^\W\d_]+", language_evidence(value).casefold())
+    return list(dict.fromkeys(LANGUAGE_WORDS[word] for word in words if word in LANGUAGE_WORDS))
 
 
 @lru_cache(maxsize=1)
@@ -589,10 +600,10 @@ def enrich_metadata(raw: Mapping[str, Any], metadata: Any, registry: ChannelRegi
 
     # Category labels are never positive language evidence. They can expose a
     # conflict requiring a feed/audio review, such as Tamil-bank Sony PIX.
-    literal_languages = _language_words(stripped_name) or [
-        code for code in [language_code(name) or _network_language(name, countries)] if code]
+    folder = raw.get("category_name", raw.get("providerCategory"))
+    literal_languages = _language_words(stripped_name) or _foreign_in_english_folder(name, folder, countries)
     bank_languages = _provider_language(raw)
-    category_languages = _language_words(raw.get("category_name", raw.get("providerCategory")))
+    category_languages = _language_words(folder)
     fact_language = []
     if fact and fact.get("language") and (
         fact.get("directExactNameOnly") is True

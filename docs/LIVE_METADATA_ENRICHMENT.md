@@ -29,32 +29,39 @@ explicitly. Permanent failed image checks are withheld; temporary network
 failures remain visible as unverified. Image checks are bounded and cached,
 so some URLs can remain unchecked until a later refresh.
 
-## The language that a channel's name says
+## Channels in another language among the English ones
 
-The app shows a channel to those who picked its language. Where the name says
-it, the guide takes it from there, in this order:
+A folder such as `US | NBC` or `CANADA | TV` is English for the app, and all of
+its channels are shown to viewers of English unless the guide knows better. The
+word `Spanish` or `French` in the name always told it. In the folder of an
+English-speaking country the guide also reads, in this order:
 
-1. The word: `US History en Español`, `ALB: Kinema Shqip`, `Colors Gujrati`.
-   Words that are a nationality as well count alone in brackets only:
-   `US PolSat News (Polish)`, but not `Tring Turkish`, which shows Turkish
-   series to Albania.
+1. The language in its own word, `US History en Español`, or alone in brackets,
+   `US PolSat News (Polish)`. `Polish` without brackets can be a nationality.
 2. The code in brackets behind the country that sells the channel:
    `CA (FR) Canal D`, `US (CN) CCTV-4`. `US (PA)` is Pennsylvania and says
    nothing. Lists file CGTN, NHK World, All TV, TLN and EWTN by where they come
    from, so their code doesn't count.
 3. The network, in the United States and Canada: `US NBC (KVDA) Telemundo` and
-   `US ESPN Deportes` are in Spanish. Telemundo Africa is in English.
+   `US ESPN Deportes` are in Spanish.
+
+In other folders these signs stay unused on purpose. The app decides about a
+folder without a language in its name by the channels whose language is known,
+and versions up to 2.3 close it to everybody else from three such channels on.
+Eleven games "en Español" would have closed `SPORTS | ESPN+` with its 1,200
+channels, and eight Portuguese channels `DSTV | DOCUMENTARY FHD`. Before such a
+rule changes, try it in the app with whole lists.
 
 An event's name tells what is on: `French Open Round 2`, `Punjab Kings vs Delhi
 Capitals`. There a word counts only where the name uses it as the language:
-`(Commentaires en Français)`, `UFC 300 en Español`, `HIN: India vs Australia`.
-Languages of subtitles never count.
+`(in Spanish)`, `French Commentary`, `HIN: India vs Australia`. Languages of
+subtitles never count.
 
-On 26 December 2026 this changed 666 of 54,356 channels: 651 got a language that
-the guide did not know, 305 of which stood among the English ones, and 15 events
-lost one that was none. Two fresh Claude agents read 40 other rows each and the
-15, without knowing the rule: 54 of 55 were right, then, with All TV repaired,
-54 right and one unsure.
+On 26 December 2026 this changed 462 of 54,356 channels: 447 got a language, and
+269 of them left the lists of viewers of English. 15 events lost a language that
+was none, which opened `SPORTS | K+` to them. Two fresh Claude agents read 80
+channels of a wider version of this rule and the 15 events, without knowing the
+rule. They found one mistake, All TV, which is repaired.
 
 ## Channels for adults
 

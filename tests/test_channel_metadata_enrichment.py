@@ -336,18 +336,16 @@ class AuditedLiveRegressionTests(unittest.TestCase):
         self.assertEqual(result.languages, ["en"])
         self.assertEqual(result.primary_language, "en")
 
-    def languages(self, names):
-        return {name: self.enrich(channel_name=name)[1].primary_language for name in names}
+    def languages(self, folder, names):
+        return {name: self.enrich(channel_name=name, category_name=folder)[1].primary_language for name in names}
 
     def test_a_language_in_its_own_word_is_the_language_of_the_channel(self):
         expected = {
-            "US History en Español": "es", "Carib (FLOW) CNN ESPAÑOL (D)": "es", "ALB: Kinema Shqip": "sq",
-            "DSTV: MTV Português [PT]": "pt", "TR - TURKCE SHOW": "tr", "RU: Cinema,Русский Детектив": "ru",
-            "IN-GUJ | Colors Gujrati Cinema": "gu", "US Motorvision.TV – Deutsch": "de", "ES - CGTN ESPANHOL": "es",
-            # A nationality says it in brackets only.
-            "US PolSat News (Polish)": "pl", "ALB: Tring Turkish": "und", "US Greek Festival TV": "und",
+            "US History en Español": "es", "US EWTN Espanol": "es", "US Motorvision.TV – Deutsch": "de",
+            # A nationality says it alone in brackets only.
+            "US PolSat News (Polish)": "pl", "US Greek Festival TV": "und",
         }
-        self.assertEqual(self.languages(expected), expected)
+        self.assertEqual(self.languages("US | International", expected), expected)
 
     def test_a_code_behind_the_country_is_the_language(self):
         expected = {
@@ -358,35 +356,39 @@ class AuditedLiveRegressionTests(unittest.TestCase):
             "CA (ZH) ALL TV-K": "und", "CA (ES) TLN": "und", "CA (FR) EWTN": "und",
             # One of the states, a mark of the list, a country that sells in its own language only.
             "US (PA) WPVI Philadelphia": "und", "US (MLB) Washington Nationals": "und", "(MX) (IZ) 11 TV": "und",
-            "IN (TO) FTV": "und", "FR (ES) Canal Sur": "und", "CANADA (FR)": "und",
+            "IN (TO) FTV": "und", "FR (ES) Canal Sur": "und",
         }
-        self.assertEqual(self.languages(expected), expected)
+        self.assertEqual(self.languages("CA | Canada", expected), expected)
 
     def test_networks_in_spanish_are_known_in_the_united_states_only(self):
         expected = {
             "US NBC (KVDA) Telemundo": "es", "US Univision 24 (KBNT) San Diego": "es", "US UNIMAS": "es",
             "US ESPN Deportes": "es", "US Nat Geo Mundo": "es", "US NBC (WNBC) New York": "und",
-            "DSTV: Telemundo Africa FHD": "und",
         }
-        self.assertEqual({name: self.enrich(channel_name=name, country_codes="US" if name.startswith("US") else "")[1]
-                          .primary_language for name in expected}, expected)
+        self.assertEqual(self.languages("US | NBC", expected), expected)
+        # Africa's Telemundo is in English.
+        self.assertEqual(self.languages("|UK| AFRICAN", ["DSTV: Telemundo Africa FHD"]), {"DSTV: Telemundo Africa FHD": "und"})
+
+    def test_such_a_language_is_told_only_where_it_cannot_close_a_folder(self):
+        for folder in ("US | Entertainment", "|NA| USA NEWS", "CANADA | TV", "CA | General", "|UK| KIDS", "CANADA (LIVE EVENT ONLY)"):
+            self.assertEqual(self.languages(folder, ["CA (FR) Canal D"]), {"CA (FR) Canal D": "fr"}, folder)
+        for folder in ("SPORTS | ESPN+", "24/7 CineMania", "DSTV | DOCUMENTARY FHD", "SPORTS | NZ Sky Sports", "CARIBBEAN", ""):
+            self.assertEqual(self.languages(folder, ["CA (FR) Canal D"]), {"CA (FR) Canal D": "und"}, folder)
+        # The English word for a language counts everywhere, as before.
+        self.assertEqual(self.languages("SPORTS | ESPN+", ["CNN Spanish"]), {"CNN Spanish": "es"})
 
     def test_in_the_name_of_an_event_a_word_is_the_language_only_where_it_says_so(self):
         expected = {
-            "US (ESPN+ 012) | En Español_Boston Red Sox vs. New York Yankees Jun 07 1:30PM ET (2026-06-07 13:30:00)": "es",
-            "US (Paramount 024) | UFC Fight Night em Português (2026-10-10 16:00:05)": "pt",
-            "CA-DAZN 14: Real Madrid vs. Juventus (Commentaires en Français)| Wed 22 Oct": "fr",
             "HIN: India vs Australia 09:30": "hi", "Spanish 2 | Lyon vs Nice": "es",
             "UFC 310: Prelims (Spanish) 20:00": "es", "Boca vs River | French Commentary": "fr",
-            "Legia vs Lech 18:30 (Polish)": "pl",
+            "Real Madrid vs. Juventus (in Spanish)": "es",
             "(AU) (K+ 001) | French Open Round 2 (HEVC) (2026-09-25 21:30:00)": "und",
             "US (ESPN+ 462) | Spanish LALIGA: Thu_ 10/8 _ LALIGA Show (2026-10-08 11:00:00)": "und",
             "IPL 04 | Punjab Kings vs Delhi Capitals 10:00": "und",
             "English Football League: Wolves vs Swansea City @ Dec 26 9:30 AM": "und",
-            "Fenerbahce vs Besiktas (Turkce Altyazili) 18:00": "und",
+            "Fenerbahce vs Besiktas (English subtitles) 18:00": "und",
         }
-        found = {name: runner.infer_language(name)[0] for name in expected}
-        self.assertEqual(found, expected)
+        self.assertEqual({name: runner.infer_language(name)[0] for name in expected}, expected)
         self.assertEqual({name: self.enrich(channel_name=name)[1].primary_language for name in expected}, expected)
 
     def test_different_main_feeds_do_not_mean_a_multilingual_provider_stream(self):
