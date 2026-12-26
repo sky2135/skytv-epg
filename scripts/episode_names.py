@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""The names of episodes that a service lists only by number.
+"""The names and stories of episodes that a service lists only by number.
 
-"Breaking Bad - S02E05" is all that many uploads say. TMDB has the names. They
-belong to an upload only when it numbers the season the way TMDB does, because
-a wrong name is worse than a number:
+"Breaking Bad - S02E05" is all that many uploads say. TMDB has the names, and
+tells what happens in each. Both belong to an upload only when it numbers the
+season the way TMDB does, because a wrong name is worse than a number:
 
 * the air dates or the names that the upload does have agree with TMDB's; or
 * nothing can be compared, and the season ends with the same number. The last
@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
@@ -40,13 +40,17 @@ from season_numbering import Season, air_day, read_seasons
 from vod_tmdb import TmdbClient
 from vod_verification_rate_limit import PacedSession, SharedRateLimiter, VerificationDeferred
 
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 # TMDB sends up to 20 parts with one answer, but a long show with its guests is several MB.
 SEASONS_A_REQUEST = 8
 MAX_REQUESTS_A_SHOW = 12
 # A running show gets new episodes; the others change only when somebody corrects TMDB.
 RUNNING_DAYS, FINISHED_DAYS = 7, 180
 MAX_NAME_LENGTH = 150
+# An app shows two lines of a story in the list and nine in the details.
+MAX_STORY_LENGTH = 600
+# What so many episodes say alike is about the show.
+SHOW_TEXT_USES = 3
 # An upload that goes on longer than this holds another show, or two seasons in one.
 LONGER_SHARE = 1.25
 DEFAULT_CACHE = Path(".build/episode-names/names.json.gz")
@@ -58,6 +62,10 @@ _NO_NAMES = frozenset({"tba", "tbd", "tbc", "to be announced", "to be confirmed"
 _EPISODE = "episode ep épisode episodio episódio epizod epizoda capítulo capitulo folge bölüm odcinek aflevering avsnitt afsnit jakso серия серія".split()
 _COUNTED = frozenset((*_EPISODE, *"season series staffel saison temporada sezon show part chapter teil".split()))
 _COUNT = re.compile(r"\d+|s\d+|(?:s\d+)?e\d+")  # "5", "s11e01"
+_NO_STORY = re.compile(r"(?:the )?(?:plot|overview|synopsis|description|summary)(?: is| was)? (?:unknown|unavailable|not (?:yet )?available|"
+                       r"to be (?:announced|added|confirmed))|no (?:plot|overview|synopsis|description|summary)\b.*|tb[acd]|n/?a|"
+                       r"(?:to be (?:announced|added|confirmed)|coming soon)", re.I)
+_LINK = re.compile(r"(?:https?://|www\.)\S+", re.I)
 _NUMBER_FIRST = re.compile(rf"\A(?:{'|'.join(_EPISODE)})\.? ?#?\d+ ?[:.|–—-]+ ?(?=\S)", re.I)
 _STATED = re.compile(r"(?<![^\W\d_])E(?:p(?:isode)?)?[ ._-]?(\d{1,4})(?![^\W_])", re.I)
 
@@ -69,6 +77,7 @@ class ListedSeason:
     last: int                                               # the number of its last episode
     names: dict[int, str] = field(default_factory=dict)     # only real names, not "Episode 5"
     days: dict[int, int] = field(default_factory=dict)      # when each was first shown
+    stories: dict[int, str] = field(default_factory=dict)   # what happens in each, in English
 
     def as_season(self) -> Season:
         return Season({number: self.days.get(number) for number in range(1, self.last + 1)},
@@ -80,6 +89,7 @@ class ListedShow:
     asked: str                                              # the day TMDB was asked
     running: bool
     seasons: dict[int, ListedSeason]
+    told: bool = True                                       # False for an answer from before the stories were kept
 
     @property
     def open_season(self) -> int | None:
@@ -88,7 +98,7 @@ class ListedShow:
 
     def due(self, today: str) -> bool:
         age = date.fromisoformat(today) - date.fromisoformat(self.asked)
-        return age.days >= (RUNNING_DAYS if self.running else FINISHED_DAYS)
+        return not self.told or age.days >= (RUNNING_DAYS if self.running else FINISHED_DAYS)
 
 
 def _plain(name: str) -> str:
@@ -122,6 +132,26 @@ def _telling(names: Mapping[int, str]) -> dict[int, str]:
     return {number: name for number, name in names.items() if said[number] not in shared}
 
 
+def real_story(text: Any) -> str | None:
+    """What happens in an episode; None for "Plot unknown" and the like. A very long one ends after a sentence or a word."""
+    if not isinstance(text, str):
+        return None
+    text = vod.clean_text(_LINK.sub("", text), 10 * MAX_STORY_LENGTH)
+    if len(_WORDS.findall(text)) < 2 or _NO_STORY.fullmatch(text.strip(" .!…-")):
+        return None
+    if len(text) <= MAX_STORY_LENGTH:
+        return text
+    text = text[:MAX_STORY_LENGTH]
+    sentence = max(text.rfind(end) for end in (". ", "! ", "? "))
+    return text[:sentence + 1] if sentence > MAX_STORY_LENGTH // 2 else text[:text.rfind(" ", 0, -1)].rstrip(" ,;:-") + "…"
+
+
+def about_the_show(texts: Iterable[str | None], show: str | None = None) -> set[str]:
+    """The texts of episodes that say what the show is about: its own, and those that several episodes have."""
+    uses = Counter(text for text in texts if text)
+    return {text for text, count in uses.items() if count >= SHOW_TEXT_USES or text == show}
+
+
 def states_another_number(title: Any, number: int) -> bool:
     """Whether the service's own title is about another episode: "Kanaa_E257_03.08.23", listed as episode 1."""
     stated = {int(found) for found in _STATED.findall(title)} if isinstance(title, str) else ()
@@ -141,7 +171,11 @@ def read_season(answer: Any) -> ListedSeason | None:
             found.names[number] = name
         if day := air_day(episode.get("air_date")):
             found.days[number] = day
+        if story := real_story(episode.get("overview")):
+            found.stories[number] = story
     found.names = _telling(found.names)
+    general = about_the_show(found.stories.values())
+    found.stories = {number: story for number, story in found.stories.items() if story not in general}
     return found if found.last else None
 
 
@@ -206,7 +240,22 @@ def name_parts(show: ListedShow, entries: Mapping[str, Mapping[int, Season]], un
     ``entries`` are the seasons of each upload whose episodes the guide knows,
     ``unlisted`` says that there are more uploads.
     """
-    names: dict[str, dict[str, str]] = {}
+    def lacks_names(content_id: str, number: int) -> bool:
+        own = entries[content_id][number]
+        return len(own.names) < len(own.numbers)
+
+    return _parts("names", show, entries, unlisted, lacks_names)
+
+
+def story_parts(show: ListedShow, entries: Mapping[str, Mapping[int, Season]], unlisted: bool,
+                untold: Mapping[str, Collection[int]]) -> dict[str, Any]:
+    """The same for what happens in them. ``untold`` are the seasons in which an upload has an episode without a story."""
+    return _parts("stories", show, entries, unlisted, lambda content_id, number: number in untold.get(content_id, ()))
+
+
+def _parts(kind: str, show: ListedShow, entries: Mapping[str, Mapping[int, Season]], unlisted: bool,
+           lacking: Callable[[str, int], bool]) -> dict[str, Any]:
+    texts: dict[str, dict[str, str]] = {}
     last: dict[str, int] = {}
     numbered: dict[str, dict[str, bool]] = {}
     for number, listed in show.seasons.items():
@@ -218,31 +267,31 @@ def name_parts(show: ListedShow, entries: Mapping[str, Mapping[int, Season]], un
             same = bool(numbered_as_listed(own, show, number))
             if same is not ends_alike(max(own.numbers), show, number):
                 differ[content_id] = same
-            useful = useful or (same and len(own.names) < len(own.numbers))
-        if useful and listed.names:
-            names[str(number)] = {str(episode): name for episode, name in sorted(listed.names.items())}
+            useful = useful or (same and lacking(content_id, number))
+        if useful and (found := getattr(listed, kind)):
+            texts[str(number)] = {str(episode): text for episode, text in sorted(found.items())}
             last[str(number)] = listed.last
             for content_id, same in differ.items():
                 numbered.setdefault(content_id, {})[str(number)] = same
-    if not names:
+    if not texts:
         return {}
-    return {"names": names, "last": last, **({"numbered": numbered} if numbered else {}),
-            **({"running": show.open_season} if str(show.open_season) in names else {})}
+    return {kind: texts, "last": last, **({"numbered": numbered} if numbered else {}),
+            **({"running": show.open_season} if str(show.open_season) in texts else {})}
 
 
-def named_alike(parts: Mapping[str, Any], content_id: str, season: int, last: int) -> bool:
-    """The rule of an app: whether an upload whose season ends with ``last`` takes the names of that season."""
+def named_alike(parts: Mapping[str, Any], content_id: str, season: int, last: int, kind: str = "names") -> bool:
+    """The rule of an app: whether an upload whose season ends with ``last`` takes the names or stories of that season."""
     number = str(season)
-    if number not in parts.get("names", {}):
+    if number not in parts.get(kind, {}):
         return False
     known = parts.get("numbered", {}).get(content_id, {}).get(number)
     return known if known is not None else (
         last == parts["last"][number] or (season == parts.get("running") and last < parts["last"][number]))
 
 
-def check_parts(parts: Mapping[str, Any]) -> int:
-    """The number of names, when the parts fit together as ``name_parts`` makes them."""
-    names, last, running = parts.get("names", {}), parts.get("last", {}), parts.get("running")
+def check_parts(parts: Mapping[str, Any], kind: str = "names") -> int:
+    """The number of names or stories, when the parts fit together as ``name_parts`` makes them."""
+    names, last, running = parts.get(kind, {}), parts.get("last", {}), parts.get("running")
     fits = names.keys() == last.keys() and (running is None or str(running) in names)
     for number, season in names.items():
         fits = fits and bool(season) and all(isinstance(name, str) and name.strip() for name in season.values()) \
@@ -250,7 +299,7 @@ def check_parts(parts: Mapping[str, Any]) -> int:
     for seasons in parts.get("numbered", {}).values():
         fits = fits and seasons.keys() <= names.keys() and all(type(same) is bool for same in seasons.values())
     if not fits:
-        raise ValueError("The names of a show's episodes do not fit together.")
+        raise ValueError(f"The {kind} of a show's episodes do not fit together.")
     return sum(map(len, names.values()))
 
 
@@ -259,21 +308,22 @@ def check_parts(parts: Mapping[str, Any]) -> int:
 def load(path: Path) -> dict[str, ListedShow]:
     try:
         content = json.loads(gzip.decompress(path.read_bytes()))
-        if content["version"] != CACHE_VERSION:
+        if content["version"] not in (1, CACHE_VERSION):
             return {}
+        told = content["version"] == CACHE_VERSION  # The first version had no stories.
         return {tmdb_id: ListedShow(asked, running, {
-            int(number): ListedSeason(last, {int(key): name for key, name in names.items()},
-                                      {int(key): day for key, day in days.items()})
-            for number, (last, names, days) in seasons.items()})
-            for tmdb_id, (asked, running, seasons) in content["shows"].items()}
+            int(number): ListedSeason(last, *({int(key): fact for key, fact in facts.items()} for facts in (names, days, *more)))
+            for number, (last, names, days, *more) in seasons.items()}, told and not old)
+            for tmdb_id, (asked, running, seasons, *old) in content["shows"].items()}
     except (OSError, EOFError, ValueError, KeyError, TypeError, AttributeError):
         return {}  # it is filled again
 
 
 def save(path: Path, shows: Mapping[str, ListedShow]) -> None:
     content = {"version": CACHE_VERSION, "shows": {
-        tmdb_id: [show.asked, show.running, {number: [season.last, season.names, season.days]
-                                             for number, season in show.seasons.items()}]
+        # The fourth place marks an answer from before the stories were kept.
+        tmdb_id: [show.asked, show.running, {number: [season.last, season.names, season.days, season.stories]
+                                             for number, season in show.seasons.items()}, *([1] if not show.told else [])]
         for tmdb_id, show in sorted(shows.items())}}
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")

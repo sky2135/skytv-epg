@@ -313,10 +313,10 @@ jobs:
           --previous-app-dir .build/resume-last-good/files/skytvplayer
 
       - name: Publish what a service does not know of its shows
-        # Optional feed: without it the app shows the service's own pictures, names and seasons.
+        # Optional feeds: without them the app shows the service's own pictures, names, stories and seasons.
         run: |
           python scripts/show_extras.py publish --app-dir public/skytvplayer \
-            || { echo '::warning::The show extras were not published.'; rm -rf public/skytvplayer/show-extras; }
+            || { echo '::warning::The show extras were not published.'; rm -rf public/skytvplayer/show-extras public/skytvplayer/show-stories; }
 
       - name: Restore English subtitle links
         continue-on-error: true

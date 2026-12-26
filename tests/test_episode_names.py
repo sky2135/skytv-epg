@@ -1,3 +1,5 @@
+import gzip
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -9,7 +11,8 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
 import episode_names
-from episode_names import ListedSeason, ListedShow, listed_seasons, name_parts, named_alike, real_name, states_another_number
+from episode_names import (ListedSeason, ListedShow, listed_seasons, name_parts, named_alike, real_name, real_story,
+                           states_another_number, story_parts)
 from season_numbering import read_seasons
 from vod_tmdb import TmdbClient
 
@@ -137,6 +140,50 @@ class EpisodeNameTests(unittest.TestCase):
         # An app finds out by itself about uploads whose episodes the guide does not know.
         self.assertEqual({"names", "last"}, name_parts(show(_2=listed()), {}, True).keys())
 
+    def test_a_text_that_tells_nothing_is_no_story(self):
+        for text in ("Plot unknown.", "The plot is unknown", "No overview found.", "TBA", "N/A", "To be announced", "Coming soon...", " ", "...", "Finale", None, 5):
+            self.assertIsNone(real_story(text), text)
+        self.assertEqual("Walt and Jesse are stranded in the desert.", real_story("  Walt and Jesse\nare stranded in the desert. https://example.com/x "))
+        self.assertEqual("No one is safe.", real_story("No one is safe."))
+        sentence = "Walt drives out into the desert and waits there for a call. "
+        self.assertEqual((sentence * 10)[:-1], real_story(sentence * 12))
+        long = real_story("and then " * 100)
+        self.assertRegex(long, r" (?:and|then)…\Z")
+        self.assertLessEqual(len(long), episode_names.MAX_STORY_LENGTH + 1)
+
+    def test_what_several_episodes_say_alike_is_about_the_show(self):
+        season = listed()
+        for episode, text in zip(season["episodes"], ("A chemist cooks.", "A chemist cooks.", "A chemist cooks.", "Jesse finds a tooth.")):
+            episode["overview"] = text
+        self.assertEqual({4: "Jesse finds a tooth."}, episode_names.read_season(season).stories)
+
+    def test_the_stories_go_to_uploads_that_count_as_tmdb_does_and_have_none(self):
+        season = listed()
+        for number, episode in enumerate(season["episodes"], 1):
+            episode["overview"] = f"This happens in {number}."
+        known, days = show(_2=season), dict(enumerate(WEEKLY, 1))
+        entries = {"silent": upload([1, 2], days), "other": upload([1, 2, 3, 4], {1: WEEKLY[0], 2: WEEKLY[3]})}
+        parts = story_parts(known, entries, False, {"silent": {2}, "other": {2}})
+        self.assertEqual({"stories": {"2": {str(number): f"This happens in {number}." for number in (1, 2, 3, 4)}}, "last": {"2": 4},
+                          "numbered": {"silent": {"2": True}, "other": {"2": False}}}, parts)
+        self.assertEqual([True, False], [named_alike(parts, "silent", 2, 2, "stories"), named_alike(parts, "other", 2, 4, "stories")])
+        self.assertEqual(4, episode_names.check_parts(parts, "stories"))
+        # A wrong upload alone, or one that tells everything itself, needs no file.
+        self.assertEqual({}, story_parts(known, entries, False, {"other": {2}}))
+        self.assertEqual({}, story_parts(known, entries, False, {"silent": {1}}))
+
+    def test_a_show_asked_before_the_stories_were_kept_is_asked_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "names.json.gz"
+            path.write_bytes(gzip.compress(json.dumps({"version": 1, "shows": {
+                "1396": [TODAY, False, {"2": [4, {"1": "Grilled"}, {"1": 733474}]}]}}).encode()))
+            known = episode_names.load(path)
+            self.assertEqual({2: ListedSeason(4, {1: "Grilled"}, {1: 733474})}, known["1396"].seasons)
+            self.assertTrue(known["1396"].due(TODAY))
+            # It stays so until TMDB answered, also in a file of today.
+            episode_names.save(path, {**known, "9": ListedShow(TODAY, False, {})})
+            self.assertEqual([True, False], [episode_names.load(path)[tmdb_id].due(TODAY) for tmdb_id in ("1396", "9")])
+
     def test_everything_about_a_show_with_few_questions(self):
         known = {}
         counts = self.collect([("1", 2), ("2", 1), ("3", 1)], known,
@@ -170,7 +217,8 @@ class EpisodeNameTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "new" / "names.json.gz"
             self.assertEqual({}, episode_names.load(path))
-            known = {"1396": show(True, _1=listed(), _2=listed(dates=[None] * 4)), "9": ListedShow(TODAY, False, {})}
+            known = {"1396": show(True, _1=listed(), _2=listed(dates=[None] * 4)), "9": ListedShow(TODAY, False, {}),
+                     "8": ListedShow(TODAY, False, {1: ListedSeason(2, stories={2: "A ferry runs aground."})})}
             episode_names.save(path, known)
             self.assertEqual(known, episode_names.load(path))
             path.write_bytes(path.read_bytes()[:-9])

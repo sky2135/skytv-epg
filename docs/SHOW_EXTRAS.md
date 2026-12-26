@@ -55,6 +55,39 @@ title in the service states another one: `Kanaa_E257_03.08.23`, listed as
 episode 1. `episode_names.named_alike` and `states_another_number` are these
 rules in code.
 
+## What happens in the episodes (`skytvplayer/show-stories/`)
+
+On 26 December 2026 the services told a story for 34 in 100 episodes on server 1,
+29 on server 2 and 4 on server 3. TMDB tells them for most shows, in the same
+answer that has the names. They are ten times as long as all the rest, so they
+have files of their own, 512 of them: a show is in `stories_NNN.json.gz`,
+NNN = `tmdbId` % 512 in three digits. An app asks for both files at once.
+
+```json
+{"schemaVersion": 1, "file": 478, "shows": {
+  "84958": {
+    "stories": {"2": {"1": "Loki finds himself in a battle for the soul of the TVA."}},
+    "last": {"2": 6}, "running": 2, "numbered": {"server_1:series:427": {"2": false}}}}}
+```
+
+`last`, `running` and `numbered` are those of the names, and an entry takes the
+stories of a season by the same rule: only if it counts the season as TMDB does,
+and never for an episode whose title states another number.
+
+- **The service's own story comes first**, in its own language. What it says of
+  the show is no story of an episode: the show's own text, or one that three
+  episodes share. Server 2 had the same line on all 377 episodes of "Shark
+  Tank", and on 17,000 of its 124,000 episodes with a text.
+- "Plot unknown", "No overview found" and the like count as nothing. A story
+  ends after 600 letters, at a sentence or a word.
+- A season is listed only where an upload lacks a story, or where the guide does
+  not know the upload's episodes yet. Shows for adults get none.
+- The best known shows come first when all together are longer than
+  `MAX_STORY_TEXT`, so the site keeps its room.
+
+An answer from before the stories were kept is asked for again, the best known
+shows first (`ListedShow.told`). Until then its names stay.
+
 ## One set of pictures (`scripts/shared_pictures.py`)
 
 Apps keep a picture by its address, so a second address for the same picture is
