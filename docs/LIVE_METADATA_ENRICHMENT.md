@@ -121,6 +121,11 @@ single Wikipedia, are mostly not free, and stay where they are.
 - A copy's name holds a hash of its content, because players keep a picture
   under its address.
 
+A drawing (SVG) that lies elsewhere counts as a logo that can't be loaded: the
+app has nothing that draws one, and the channel shows its next logo instead. On
+26 December 2026 that was so for 98 channels, `NO: V SPORT 2 HD`, `RO: AXN SPIN`
+and `PT - DAZN 2 UHD` among them.
+
 ## Guides, files and checks
 
 Exact registry spelling aliases can improve EPGShare matching only when a

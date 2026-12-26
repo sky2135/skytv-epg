@@ -22,8 +22,6 @@ from pathlib import Path
 from typing import Iterable, Mapping
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit, urlunsplit
 
-from lxml import etree
-
 
 _HTTPS_IMAGE_HOSTS = frozenset({
     "dtil.tmsimg.com", "tmsimg.com", "jiotv.catchup.cdn.jio.com",
@@ -122,6 +120,7 @@ def load_logo_verification(path: Path | str | None) -> dict[str, dict]:
         url: dict(record) for url, record in records.items()
         if isinstance(url, str) and normalize_logo_url(url) == url
         and isinstance(record, dict)
+        and record.get("format") != "svg"  # an answer from before 26 December 2026, when a drawing still counted
         and record.get("status") in {
             "valid_image", "http_error", "network_error", "invalid_image", "unchecked"
         }
@@ -346,7 +345,7 @@ class _PublicImageRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, normalized)
 
 
-def _image_kind(data: bytes, content_type: str) -> str:
+def _image_kind(data: bytes) -> str:
     if data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 24:
         width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
         return "png" if width and height and width <= 8192 and height <= 8192 else ""
@@ -356,14 +355,7 @@ def _image_kind(data: bytes, content_type: str) -> str:
         return "gif"
     if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
         return "webp"
-    if "svg" in content_type or data.lstrip().startswith((b"<svg", b"<?xml")):
-        try:
-            root = etree.fromstring(data, etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False))
-            if etree.QName(root).localname == "svg" and not root.getroottree().docinfo.doctype:
-                return "svg"
-        except (etree.XMLSyntaxError, ValueError):
-            pass
-    return ""
+    return ""  # also for a drawing (SVG): the TV app can't draw one, so the channel shows its next logo
 
 
 def check_logo_image(url: str, *, timeout: float = 6, now_epoch: int | None = None) -> dict:
@@ -379,7 +371,7 @@ def check_logo_image(url: str, *, timeout: float = 6, now_epoch: int | None = No
         return {**result, "status": "invalid_image", "reason": "unsafe_url"}
     request = urllib.request.Request(clean, headers={
         "User-Agent": "SkyTVPlayer-Channel-Image-Check/1.0",
-        "Accept": "image/png,image/jpeg,image/webp,image/gif,image/svg+xml,*/*;q=0.1",
+        "Accept": "image/png,image/jpeg,image/webp,image/gif,*/*;q=0.1",
     })
     try:
         opener = urllib.request.build_opener(_PublicImageRedirect())
@@ -396,7 +388,7 @@ def check_logo_image(url: str, *, timeout: float = 6, now_epoch: int | None = No
                 chunks.append(chunk)
                 size += len(chunk)
             data = b"".join(chunks)
-            image_kind = _image_kind(data, mime) if len(data) <= MAX_IMAGE_BYTES else ""
+            image_kind = _image_kind(data) if len(data) <= MAX_IMAGE_BYTES else ""
             return {**result, "status": "valid_image" if image_kind else "invalid_image",
                     "httpStatus": response.status, "contentType": mime,
                     "format": image_kind, "bytes": len(data)}
