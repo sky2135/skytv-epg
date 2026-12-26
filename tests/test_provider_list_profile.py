@@ -635,11 +635,13 @@ class MarksTests(unittest.TestCase):
     """What a list writes behind a name to tell its streams apart."""
 
     def test_small_raised_letters_are_no_part_of_the_name(self):
-        for name in ("TR: Kanal D ᴿᴬᵂ", "TR: Kanal D HD ᴿᴬᵂ ˢᵃᵗ", "TR: Kanal D ⁽ᴮᴷ⁾", "TR: Kanal Dᴴᴰ", "TR: ᴋᴀɴᴀʟ ᴅ ʜᴅ"):
+        for name in ("TR: Kanal D ᴿᴬᵂ", "TR: Kanal D HD ᴿᴬᵂ ˢᵃᵗ", "TR: Kanal D ⁽ᴮᴷ⁾", "TR: Kanal Dᴴᴰ", "TR: ᴋᴀɴᴀʟ ᴅ ʜᴅ",
+                     "TR: Kanal D ⓧ"):
             with self.subTest(name=name):
                 self.assertEqual(guide([], name), "Kanal.D.HD.tr")
         # A raised number is a number, and a letter in front of a mark may be the list's own.
         for name, words in (("NL - ZIGGO SPORT HD ²", ("ziggo", "sport", "2")),
+                            ("USA | NFL | Los Angeles Ramsⓧ", ("los", "angeles", "rams")),
                             ("BEIN SPORTS 4 Gᵁᴴᴰ", ("bein", "sports", "4"))):
             self.assertEqual(profile._name_words(" ".join(profile.split_name(name).parts[-1:])), words)
 

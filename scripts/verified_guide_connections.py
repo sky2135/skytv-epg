@@ -215,18 +215,18 @@ _WILLOW_PLAIN = re.compile(
     r"(?P<cricbuzz>\s+(?:by\s+)?cricbuzz)?"
     r"(?P<suffix>.*)\Z", re.I,
 )
-# Provider rows such as "NHL | Dallas Stars" (US | NHL Teams) name one team
-# and no game or time.  EPGShare's US_SPORTS1 feed publishes a guide per team
-# (e.g. NHL-DallasStars.us) that lists that team's games, which is better than
-# a generic event placeholder.  The candidate ID is derived from the team
-# words and is only used if that exact ID passes the programme gate, so an
-# unknown team simply keeps its placeholder.  A row naming a game ("vs", "@",
-# a clock or date) is an event slot and never matches.
+# Provider rows such as "NHL | Dallas Stars" (US | NHL Teams) or "(NFL) San
+# Francisco 49ers (P)" name one team and no game or time.  EPGShare's US_SPORTS1
+# feed publishes a guide per team (e.g. NHL-DallasStars.us) that lists that team's
+# games, which is better than a generic event placeholder.  The candidate ID is
+# derived from the team words and is only used if that exact ID passes the
+# programme gate, so an unknown team simply keeps its placeholder.  A row naming
+# a game ("vs", "@", a clock or date) is an event slot and never matches.
 _LEAGUE_TEAM_ROW = re.compile(
     rf"\A(?:(?:us|usa)(?:\s+{_QUALITY})?\s*(?:\|+|:|-)\s*)?"
-    r"(?P<league>nhl|nba|wnba|mlb|nfl)\s*\|\s*"
-    r"(?P<team>[a-z][a-z .'&-]{2,40}?)"
-    rf"(?P<quality>(?:\s+(?:{_QUALITY}|hevc)|\s*\({_QUALITY}\))*)\Z", re.I,
+    r"(?P<bracket>\()?(?P<league>nhl|nba|wnba|mlb|nfl)\s*(?(bracket)\)|\|)\s*"
+    r"(?P<team>[a-z](?:[a-z .'&-]|\d+(?=[a-z])){2,40}?)"  # "49ers", not "TSN 3"
+    rf"(?P<quality>(?:\s+(?:{_QUALITY}|hevc)|\s*\((?:{_QUALITY}|[a-z])\))*)\Z", re.I,
 )
 _LEAGUE_TEAM_EVENT_WORDS = re.compile(
     r"(?:\A|\s)(?:vs\.?|v|at|x|game|games|event|events|ppv|network|tv|zone|redzone|"
@@ -249,7 +249,7 @@ def _reviewed_league_team_connection(
     if not team or _LEAGUE_TEAM_EVENT_WORDS.search(f" {team} ") or "@" in text:
         return None
     league = matched.group("league").upper()
-    words = re.findall(r"[A-Za-z]+", team)
+    words = re.findall(r"[A-Za-z0-9]+", team)
     if not 1 <= len(words) <= 4:
         return None
     joined = "".join(word[:1].upper() + word[1:].lower() for word in words)

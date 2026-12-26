@@ -4648,6 +4648,8 @@ def usable_epgshare_schedule_ids(
 
     A schedule qualifies only with at least two informative programme slots,
     two distinct programmes, and coverage that starts by and lasts past now + 6 h.
+    The second programme may be weeks away: a team's guide says "Next game: Buffalo
+    Bills at Miami Dolphins" until that game.
     Reuses the normal placeholder classifier on already selected rows; this
     reads no source XML and performs no network I/O.
     """
@@ -4675,9 +4677,17 @@ def usable_epgshare_schedule_ids(
                 item["programmes"].add(_programme_shown(title, subtitle))
             item["first"] = min(item["first"], start)
             item["last"] = max(item["last"], stop)
+
+    def shows_another(channel: str, one: set[str]) -> bool:
+        return any(informative_programme_title(title) and _programme_shown(title, subtitle) not in one
+                   for title, subtitle in connection.execute(
+                       "SELECT DISTINCT title, subtitle FROM programmes "
+                       "WHERE source_key='epgshare01' AND channel_key=? AND stop_epoch>?", (channel, now_epoch)))
+
     return {channel for channel, item in evidence.items()
-            if len(item["slots"]) >= 2 and len(item["programmes"]) >= 2
-            and item["first"] <= now_epoch + 6 * 3600 and item["last"] >= now_epoch + 6 * 3600}
+            if len(item["slots"]) >= 2
+            and item["first"] <= now_epoch + 6 * 3600 and item["last"] >= now_epoch + 6 * 3600
+            and (len(item["programmes"]) >= 2 or shows_another(channel, item["programmes"]))}
 
 
 def watched_source_channels(connection: sqlite3.Connection) -> set[str]:

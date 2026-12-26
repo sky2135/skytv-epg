@@ -32,9 +32,10 @@ The counts stand in the build's source provenance under `listingClocks`,
 
 A guide counts as empty when it has no programme now or within six hours, or
 only one. Two episodes of a show are two programmes: `The Price is Right` shows
-nothing else all day. A title such as `Channel No Longer Available` is none; the
-source lists it when one cable company has dropped the channel. Then the build
-tries, in this order:
+nothing else all day. The second one may be weeks away: a team's guide says
+`Next game: Buffalo Bills at Miami Dolphins` until that game. A title such as
+`Channel No Longer Available` is none; the source lists it when one cable
+company has dropped the channel. Then the build tries, in this order:
 
 1. the same guide under another spelling of its ID (`Rai1.it`, `Rai.1.HD.it`),
 2. the guide of the same name in the channel's own country, also where the

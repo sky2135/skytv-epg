@@ -323,6 +323,8 @@ class LeagueTeamGuideConnectionsTest(unittest.TestCase):
             ("NHL | Edmonton Oilers", "US | NHL Teams", "NHL-EdmontonOilers.us"),
             ("NBA | Charlotte Hornets FHD", "US | NBA", "NBA-CharlotteHornets.us"),
             ("US | NBA | Boston Celtics", "US | NBA", "NBA-BostonCeltics.us"),
+            ("(NFL) San Francisco 49ers (P)", "NFL | LIVE ONLY", "NFL-SanFrancisco49ers.us"),
+            ("(WNBA) New York Liberty", "WNBA", "WNBA-NewYorkLiberty.us"),
         ):
             with self.subTest(name=name):
                 connection = reviewed_connection(name, category)
@@ -348,6 +350,7 @@ class LeagueTeamGuideConnectionsTest(unittest.TestCase):
             ("NBA | Charlotte Hornets vs Oklahoma City Thunder @ Dec 18 7:00 PM", "US | NBA"),
             ("NBA 01: Hornets vs Thunder", "US | NBA"),
             ("NFL | RedZone", "US | NFL"),
+            ("NFL | TSN 3", "US | NFL Teams"),
             ("NBA | League Pass", "US | NBA"),
             ("NHL | Dallas Stars", "CA | Sports"),
         ):
