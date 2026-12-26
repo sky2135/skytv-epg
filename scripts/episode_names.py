@@ -47,6 +47,8 @@ MAX_REQUESTS_A_SHOW = 12
 # A running show gets new episodes; the others change only when somebody corrects TMDB.
 RUNNING_DAYS, FINISHED_DAYS = 7, 180
 MAX_NAME_LENGTH = 150
+# An upload that goes on longer than this holds another show, or two seasons in one.
+LONGER_SHARE = 1.25
 DEFAULT_CACHE = Path(".build/episode-names/names.json.gz")
 
 _RUNNING = frozenset({"Returning Series", "In Production", "Planned", "Pilot"})
@@ -180,6 +182,24 @@ def ends_alike(last: int, show: ListedShow, number: int) -> bool:
     return last == listed or (number == show.open_season and last < listed)
 
 
+def numbered_as_listed(own: Season, show: ListedShow, number: int) -> bool | None:
+    """Whether an upload has a season as TMDB lists it. None where nothing can be compared and another episode is the last."""
+    compared = own.agrees_with(show.seasons[number].as_season())
+    return compared if compared is not None else ends_alike(max(own.numbers), show, number) or None
+
+
+def listed_seasons(show: ListedShow, seasons: Mapping[int, Season]) -> set[int]:
+    """The seasons of TMDB's list that an upload has. None of them unless the upload is clearly the show of that list.
+
+    One season must be TMDB's. None may be another one, or go on far beyond it: the American
+    "Shark Tank" stands under the ID of the Australian one, whose seasons are half as long.
+    """
+    numbers = seasons.keys() & show.seasons.keys()
+    same = {numbered_as_listed(seasons[number], show, number) for number in numbers}
+    longer = any(max(seasons[number].numbers) > LONGER_SHARE * show.seasons[number].last + 1 for number in numbers)
+    return set(numbers) if True in same and False not in same and not longer else set()
+
+
 def name_parts(show: ListedShow, entries: Mapping[str, Mapping[int, Season]], unlisted: bool) -> dict[str, Any]:
     """What an app needs to name the episodes of a show; empty where no upload would get a name from it.
 
@@ -195,10 +215,8 @@ def name_parts(show: ListedShow, entries: Mapping[str, Mapping[int, Season]], un
             if number not in seasons:
                 continue
             own = seasons[number]
-            by_its_end = ends_alike(max(own.numbers), show, number)
-            compared = own.agrees_with(listed.as_season())
-            same = by_its_end if compared is None else compared
-            if same is not by_its_end:
+            same = bool(numbered_as_listed(own, show, number))
+            if same is not ends_alike(max(own.numbers), show, number):
                 differ[content_id] = same
             useful = useful or (same and len(own.names) < len(own.numbers))
         if useful and listed.names:

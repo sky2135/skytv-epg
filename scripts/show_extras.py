@@ -130,7 +130,9 @@ def collect(app_dir: Path, names: Mapping[str, episode_names.ListedShow]) -> dic
                 uploads.setdefault((show, language), {})[item["contentId"]] = episodes
         for (show, _language), entries in uploads.items():
             if len(entries) > 1:
-                seasons.setdefault(show, {}).update(seasons_elsewhere(entries))
+                listed = {content_id: episode_names.listed_seasons(names[show], numbered[show][content_id])
+                          for content_id in entries} if show in names else {}
+                seasons.setdefault(show, {}).update(seasons_elsewhere(entries, listed))
     result = {}
     for show, entries in pictures.items():
         extras = settle_pictures(entries)

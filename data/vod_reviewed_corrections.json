@@ -1212,6 +1212,50 @@
       ],
       "year": "2016",
       "searchTitle": "Dangal"
+    },
+    {
+      "serverId": "server_1",
+      "kind": "series",
+      "recordId": "17736",
+      "displayNames": [
+        "The House That Dragons Built"
+      ],
+      "rejectIdentity": true,
+      "metadata": {
+        "tmdbId": "240427",
+        "originalLanguage": "en"
+      },
+      "evidenceURLs": [
+        "https://www.themoviedb.org/tv/240427",
+        "https://www.thetvdb.com/series/house-of-the-dragon-the-house-that-dragons-built"
+      ],
+      "year": "2022",
+      "searchTitle": "House of the Dragon: The House that Dragons Built",
+      "rejectedTmdbIds": [
+        "94997"
+      ]
+    },
+    {
+      "serverId": "server_3",
+      "kind": "series",
+      "recordId": "17324",
+      "displayNames": [
+        "EN - The House That Dragons Built (2022)"
+      ],
+      "rejectIdentity": true,
+      "metadata": {
+        "tmdbId": "240427",
+        "originalLanguage": "en"
+      },
+      "evidenceURLs": [
+        "https://www.themoviedb.org/tv/240427",
+        "https://www.thetvdb.com/series/house-of-the-dragon-the-house-that-dragons-built"
+      ],
+      "year": "2022",
+      "searchTitle": "House of the Dragon: The House that Dragons Built",
+      "rejectedTmdbIds": [
+        "94997"
+      ]
     }
   ]
 }

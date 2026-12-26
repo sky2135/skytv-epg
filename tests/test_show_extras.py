@@ -91,6 +91,16 @@ class ShowExtrasTests(unittest.TestCase):
         self.assertEqual({LOKI: {"seasons": {"server_1:series:9022": {"2": "server_1:series:6209"}}}}, self.file(222)["shows"])
         self.assertEqual((1, 0, 1), tuple(counts[key] for key in ("shows", "pictures", "entriesWithMoreSeasons")))
 
+    def test_a_season_that_only_the_list_of_tmdb_proves(self):
+        # The Chestnut Man on server 1: a season in each entry, without a date or a name.
+        first, second = (show(f"server_1:series:{number}", [None] * 6, season=season) for number, season in ((951, 1), (17053, 2)))
+        self.site(first, second)
+        self.assertEqual({}, self.file(222)["shows"])
+        listed = {LOKI: ListedShow("2026-12-25", False, {number: ListedSeason(6) for number in (1, 2)})}
+        self.assertEqual(2, self.site(first, second, names=listed)["entriesWithMoreSeasons"])
+        self.assertEqual({"server_1:series:951": {"2": "server_1:series:17053"}, "server_1:series:17053": {"1": "server_1:series:951"}},
+                         self.file(222)["shows"][LOKI]["seasons"])
+
     def test_a_show_with_very_many_episodes_is_read_from_its_own_files(self):
         self.site(show("server_1:series:1", [f"{at}.jpg" for at in range(catalog.MAX_SHARD_RECORDS + 20)]))
         self.assertEqual(catalog.MAX_SHARD_RECORDS + 20, len(self.file(222)["shows"][LOKI]["pictures"]["2"]))

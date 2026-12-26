@@ -90,7 +90,10 @@ passed on.
 ## Seasons in another entry (`scripts/split_seasons.py`)
 
 Only entries of the same server, with the same `languages`, in folders that name
-the same language. One goes on in the other when:
+the same language. One goes on in the other when TMDB's list of seasons proves it
+(`episode_names.listed_seasons`): each entry has a season that is TMDB's, by its
+dates, names or last number, none that is another one, and none that goes on far
+beyond it. The added season must be on that list. Otherwise:
 
 1. a season that both have is the same one by its dates or names; or two seasons
    have exactly the same episodes; or they have none in common, and one starts,
