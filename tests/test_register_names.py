@@ -11,6 +11,7 @@ import auto_match_inventory as automatch
 import guide_repair
 import provider_list_profile as profile
 import register_names
+import shortened_names
 
 
 def channel(channel_id, name, *further, **fields):
@@ -33,16 +34,32 @@ REGISTER = (
     channel("SonySportsTen1.in", "Sony Sports Ten 1", "Ten 1", "Ten Sports"),
     channel("SonySportsTen5.in", "Sony Sports Ten 5", "Sony Six"),
     channel("TenSportsPakistan.pk", "Ten Sports Pakistan"),
+    channel("SonyEntertainmentTelevision.in", "Sony Entertainment Television", "SET", "Sony TV"),
+    channel("StarVijay.in", "Star Vijay", "Vijay TV"),
+    channel("VijayTVAsia.in", "Vijay TV Asia", "Star Vijay"),
+    channel("WarnerTV.ro", "Warner TV", "TNT Romania"),
+    channel("ShansonTV.ru", "Shanson TV", "Шансон ТВ"),
+    channel("FoxLife.ru", "Fox Life", closed="2023-02-01", replaced_by="Saphire.ru"),
+    channel("Saphire.ru", "Saphire", "Сапфир"),
 )
 CATALOG = (
     "MGM+.HD.us2", "MGM+.Hits.HD.us2", "Bravo.Canada.ca2", "TÉMOIN.ca2", "MTV.Urheilu.1.fi", "Sky.Sci-Fi.HD.uk",
-    "Maurienne.TV.fr", "SONY.SPORTS.TEN.1.HD.in", "SONY.SPORTS.TEN.5.HD.in",
+    "Maurienne.TV.fr", "SONY.SPORTS.TEN.1.HD.in", "SONY.SPORTS.TEN.5.HD.in", "SET.HD.in", "SET.in", "SET.Asia.pt",
+    "VIJAY.TV.in", "Warner.TV.ro", "Шансон.ТВ.International.[RU].ua",
+    "Сапфир.[RU].ua",
 )
 
 
 def names(*channels):
     """{(country, "old name"): "name of today"}"""
-    return {(market, " ".join(old)): " ".join(now.words) for (market, old), now in register_names.today(channels).items()}
+    return {(market, " ".join(old)): " ".join(now.words)
+            for (market, old), now in register_names.today(channels).items() if now.words}
+
+
+def further_names(market, name, *channels):
+    """What the living channel of this name is called besides."""
+    now = register_names.today(channels).get((market, shortened_names.tokens(tuple(name.split()))))
+    return [" ".join(words) for words in now.further] if now else []
 
 
 class TodaysNamesTests(unittest.TestCase):
@@ -86,6 +103,20 @@ class TodaysNamesTests(unittest.TestCase):
             channel("Enfamilia.es", "Enfamilia", closed="2025-06-30", replaced_by="VinTV.es"),
             channel("VinTV.es", "VinTV", categories=["series"])), {("es", "enfamilia"): "vintv"})
 
+    def test_a_living_channels_own_name_leads_to_its_further_ones(self):
+        for name, found in (("star vijay", ["vijay tv"]), ("sony entertainment television", ["set", "sony tv"]),
+                            ("bravo", ["oln", "outdoor life network"])):  # the channel whose place it took
+            with self.subTest(name=name):
+                self.assertEqual(further_names("ca" if name == "bravo" else "in", name, *REGISTER), found)
+        self.assertEqual(further_names("in", "vijay tv asia", *REGISTER), [])  # "Star Vijay" is another channel's own
+        self.assertEqual(further_names("my", "tv 1", channel("TV1.my", "TV1", "RTM1")), [])  # any country has one
+
+    def test_a_further_name_without_the_country_at_its_end(self):
+        self.assertEqual(names(*REGISTER)["ro", "tnt"], "warner tv")
+        self.assertEqual(names(channel("OmegaChannel.cy", "Omega Channel", "Mega Channel")),
+                         dict.fromkeys((("cy", "mega channel"), ("cy", "mega")), "omega channel"))
+        self.assertEqual(names(channel("Yesterday.uk", "Yesterday", "UK History")), {("uk", "uk history"): "yesterday"})
+
     def test_without_a_register_nothing_is_known(self):
         self.assertEqual((register_names.read(None), register_names.read("")), ({}, {}))
         with tempfile.TemporaryDirectory() as directory:
@@ -111,6 +142,8 @@ class RenamedChannelTests(unittest.TestCase):
             ("CA - OLN HD", "|AM| CANADA", "Bravo.Canada.ca2"),
             ("FIN - MTV SPORT 1 HD", "|EU| FINLAND HD", "MTV.Urheilu.1.fi"),
             ("UK - SYFY FHD", "|UK| DOCUMENTARY", "Sky.Sci-Fi.HD.uk"),
+            ("IN - STAR VIJAY HD", "|AS| INDIA", "VIJAY.TV.in"),
+            ("RO - TNT", "|EU| ROMANIA", "Warner.TV.ro"),
         ):
             with self.subTest(name=name):
                 listed = profile.ListProfile([(name, category)], self.catalog)
@@ -128,6 +161,10 @@ class RenamedChannelTests(unittest.TestCase):
     def test_a_mark_for_the_language_is_no_other_country(self):
         self.assertEqual(self.guides("moi et cie", "ca", named=True, labels=("ca", "fr")), ("TÉMOIN.ca2",))
 
+    def test_the_edition_for_abroad_has_other_hours(self):
+        self.assertEqual(self.guides("fox life", "ru", named=True), ("Сапфир.[RU].ua",))
+        self.assertEqual(self.guides("shanson tv", "ru", named=True), ())  # "Шансон.ТВ.International" isn't it
+
     def test_rows_without_a_guide_of_their_own(self):
         for mark in ("no_guide", "unique_only", "shared_initials", "resold"):
             with self.subTest(mark=mark):
@@ -140,6 +177,9 @@ class RenamedChannelTests(unittest.TestCase):
                          {"MGM+.HD.us2": "renamed-channel"})
         self.assertEqual(finder.candidates("US: MGM+", "US | Movies", "Epix.us", native=True),
                          {"MGM+.HD.us2": "own-country-same-name"})
+        self.assertEqual(finder.candidates("IN: SONY HD", "INDIA", "Sony.Entertainment.Television.in", native=False),
+                         dict.fromkeys(("SET.HD.in", "SET.in"), "renamed-channel"))
+        self.assertEqual(finder.candidates("AF: RUMBA", "AFRICA", "Sony.Entertainment.Television.in", native=True), {})
         inventory = [{"server_id": server, "enabled": "TRUE", "channel_name": name, "category_name": category,
                       "action": "AUTO_DUMMY"} for server, name, category in rows[:1]]
         self.assertEqual(automatch.learned_list_connection_ids(inventory, CATALOG), frozenset())

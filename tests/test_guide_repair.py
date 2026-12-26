@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import auto_match_inventory as automatch
 import build_epg_streaming as builder
 import guide_repair
+import provider_list_profile
 from tests.test_build_epg_streaming import _mapping_bytes, _mapping_row
 
 NOW = 1_800_000_000
@@ -83,9 +84,9 @@ class BuilderTests(unittest.TestCase):
         raw["action"] = "AUTO_DUMMY" if placeholder else "KEEP_PANEL" if source == "panel" else "AUTO_EPGSHARE"
         return raw
 
-    def repair(self, *raws):
+    def repair(self, *raws, names=None):
         rows = builder.parse_mapping_csv(_mapping_bytes(list(raws)), {"server_2"}, require_enabled_servers=False)
-        finders = builder.guide_finders(rows, self.catalog)
+        finders = builder.guide_finders(rows, self.catalog, names)
         output, counts = builder.apply_guide_repairs(rows, self.db, finders=finders, now_epoch=NOW)
         return [("" if row.uses_local_synthetic else row.schedule_channel_key) for row in output], counts, output
 
@@ -107,6 +108,19 @@ class BuilderTests(unittest.TestCase):
         self.schedule("Rai1.it", source="panel:server_2")
         guides, counts, _ = self.repair(self.row("IT: Rai 1", "Rai1.it", category="ITALY"), *self.italian())
         self.assertEqual((guides[0], counts), ("Rai1.it", {}))
+
+    def test_a_listing_that_the_source_calls_something_else_now(self):
+        """Of India's two listings the one with titles in Latin letters, if both show the same."""
+        self.catalog = (*CATALOG, "SET.HD.in", "SET.in")
+        titles = ("Morning News", "Debate", "Headlines", "Weather", "Sports News", "Evening News", "Late News")
+        self.schedule("SET.HD.in", ("सुबह की खबरें", "बहस", "सुर्खियां", "मौसम", "खेल समाचार", "शाम की खबरें", "रात की खबरें"))
+        sony = self.row("IN: SONY HD", "Sony.Entertainment.Television.in", "epgshare01", "INDIAN SD")
+        names = {("in", ("sony", "entertainment", "tv")): provider_list_profile.TodaysName((), True, (("set",),))}
+        self.assertEqual(self.repair(sony, names=names)[0], ["SET.HD.in"])
+        self.schedule("SET.in", titles)
+        guides, counts, _ = self.repair(sony, names=names)
+        self.assertEqual((guides, counts), (["SET.in"], {"server_2": {"renamed-channel": 1}}))
+        self.assertEqual(self.repair(sony)[0], ["Sony.Entertainment.Television.in"])
 
     def test_a_team_that_plays_next_week_has_a_guide(self):
         until_then = ["Next game: Buffalo Bills at Miami Dolphins at 01/03/2027 01:00 PM EST"] * 28

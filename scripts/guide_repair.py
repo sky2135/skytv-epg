@@ -412,7 +412,7 @@ class GuideFinder:
             self.network_on_a_station(name, category),
             self.profile.candidates(reading),
             self.twins(guide_id, reading, native=native),
-            self.profile.renamed(reading, self.names),
+            self._under_another_name(guide_id, reading, native=native),
         )):
             for epg_id in ids:
                 if native or epg_id != guide_id:
@@ -444,20 +444,38 @@ class GuideFinder:
     def twins(
         self, guide_id: str, reading: provider_list_profile.ChannelReading, *, native: bool,
     ) -> tuple[str, ...]:
-        """Other IDs of the same channel in the same country's feed.
+        """Other IDs of the same channel in the same country's feed."""
+        if self._name_in_id(guide_id, reading, native=native) is None:
+            return ()
+        return tuple(sorted(self.catalog.same_name(guide_id), key=lambda epg_id: (len(epg_id), epg_id)))
+
+    def _under_another_name(
+        self, guide_id: str, reading: provider_list_profile.ChannelReading, *, native: bool,
+    ) -> tuple[str, ...]:
+        """The guides under another name of the channel, or of the present guide.
+
+        "IN: SONY" had "Sony.Entertainment.Television.in", and that is SET.HD.in today.
+        """
+        market, words = self._name_in_id(guide_id, reading, native=native) or ("", ())
+        also = self.names.get((market, shortened_names.tokens(words)))
+        return (*self.profile.renamed(reading, self.names),
+                *(self.profile.listed_as(reading, market, also) if also else ()))
+
+    def _name_in_id(
+        self, guide_id: str, reading: provider_list_profile.ChannelReading, *, native: bool,
+    ) -> tuple[str, tuple[str, ...]] | None:
+        """The country and the name that a guide's ID says, if they are the channel's.
 
         A provider's own ID proves nothing by itself: "MTV.uk" stands on an
         African news channel.  There the names must agree as well.
         """
         parsed = provider_list_profile.parse_guide_id(guide_id, by_capitals=True)
         if parsed is None:
-            return ()
+            return None
         market, words = parsed
         if reading.markets and not provider_list_profile.near(reading.markets, market):
-            return ()  # "LT - TV6" under "TV6.lv": Lithuania's TV6 with Latvia's guide
-        if native and not self._named_by_own_id(reading, market, words):
-            return ()
-        return tuple(sorted(self.catalog.same_name(guide_id), key=lambda epg_id: (len(epg_id), epg_id)))
+            return None  # "LT - TV6" under "TV6.lv": Lithuania's TV6 with Latvia's guide
+        return None if native and not self._named_by_own_id(reading, market, words) else parsed
 
     def _named_by_own_id(
         self, reading: provider_list_profile.ChannelReading, market: str, words: Sequence[str],
