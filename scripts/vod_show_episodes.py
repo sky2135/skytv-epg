@@ -10,7 +10,12 @@ The files know better. How many episodes there are of each season tells which sh
 name they are, then the days that the provider gives for them, and how long they run can
 speak against it. This is asked for shows that hold more episodes than theirs has or ran
 on other days, for shows without details, and for shows in the folder of a network that is
-not theirs or with a later season than theirs has, a part at a time.
+not theirs, with a later season than theirs has or with files that came while theirs was
+not running, a part at a time.
+
+A running show gets its files one by one, each a day or two after the episode was shown. So
+the days on which they came tell which show it is, and no provider's lookup can spoil them:
+"Password" on server 1 was a Spanish show of 2023, with new files every week in 2026.
 
 The title can come from the wrong lookup too: "The Boys" stood in the list as "The Hunt".
 Its files kept the name that the provider gave them, "The Boys - S01E01". So where the files
@@ -25,6 +30,7 @@ from collections.abc import Iterable, Mapping
 from datetime import date, timedelta
 from difflib import SequenceMatcher
 from functools import lru_cache
+from operator import le
 from statistics import median
 from typing import Any, NamedTuple
 
@@ -68,7 +74,9 @@ LOOSE_MINUTES, LOOSE_SHARE, CUT = 2, 0.05, 0.7
 # Fewer different lengths than this are the time that a channel gives a show, advertising included.
 REAL_LENGTHS = 3
 # TMDB sends a season with everybody who is in it, so a longer one is not asked for.
-LONGEST_SEASON = 400
+LONGEST_SEASON = 1500
+# The files of a running show come one by one, on so many days at least, and a week or more from the first to the last.
+RUNNING_DAYS, WEEK = 3, 7
 # "The Boys - S01E01 - The Name of the Game": what stands before the number is the show.
 FILE = re.compile(r"(.*?)\s*[-–:.]?\s*\(?S\s?\d{1,4}\s?[. ]?E\s?\d{1,4}\b", re.I)
 AND = re.compile(r"\s+(?:&|and)\s+", re.I)
@@ -94,6 +102,7 @@ class Episodes(NamedTuple):
     name: str | None = None  # what the files call the show
     came: str | None = None  # when the server got the first of them
     days: Mapping[int, Mapping[int, str]] = {}  # when they were shown, as the provider says, by season and number
+    running: tuple[int, Mapping[int, str]] | None = None  # a season that came one by one, and when each number did
 
     @property
     def total(self) -> int:
@@ -165,15 +174,30 @@ def _called_on_files(names: Mapping[tuple[int, int], str]) -> str | None:
     return spelled.most_common(1)[0][0] if share > 0.5 and is_first or share >= ALIKE else None
 
 
+def _one_by_one(came: Mapping[tuple[int, int], str]) -> tuple[int, dict[int, str]] | None:
+    """The season whose files came on the most days, when they came one after the other as those of a running show do."""
+    seasons = defaultdict(dict)
+    for (season, number), day in sorted(came.items()):
+        if 1 <= season < LEAST_YEAR:
+            seasons[season][number] = day
+    if not seasons:
+        return None
+    season, days = max(seasons.items(), key=lambda entry: (len(set(entry[1].values())), entry[0]))
+    row = list(days.values())
+    if len(set(row)) < RUNNING_DAYS or _days_apart(min(row), max(row)) < WEEK:
+        return None
+    return (season, days) if sum(map(le, row, row[1:])) >= ALIKE * (len(row) - 1) else None
+
+
 def read(rows: Iterable[Mapping[str, Any]]) -> Episodes:
     """What a server's list of episodes says about its show."""
     days: dict[tuple[int, int], str | None] = {}
-    minutes, names, came = {}, {}, None
+    minutes, names, came = {}, {}, {}
     for row in rows:
         episode = row["seasonNumber"], row["episodeNumber"]
         days[episode] = days.get(episode) or row.get("airDate")
         if row.get("addedAt"):
-            came = min(came or row["addedAt"], row["addedAt"])
+            came[episode] = min(came.get(episode, row["addedAt"]), row["addedAt"])
         file = FILE.match(html.unescape(row.get("title") or ""))
         names.setdefault(episode, file[1].strip() if file else "")
         if (row.get("durationSeconds") or 0) >= 60:
@@ -183,8 +207,9 @@ def read(rows: Iterable[Mapping[str, Any]]) -> Episodes:
     for (season, number), day in days.items():
         if season in seasons and _whole_day(day):
             whole[season][number] = day
-    return Episodes(dict(sorted(seasons.items())), days.get((1, 1)), minutes, _called_on_files(names), came and came[:10],
-                    dict(whole))
+    came = {episode: moment[:10] for episode, moment in came.items()}
+    return Episodes(dict(sorted(seasons.items())), days.get((1, 1)), minutes, _called_on_files(names),
+                    min(came.values(), default=None), dict(whole), _one_by_one(came))
 
 
 class _Show(NamedTuple):
@@ -234,6 +259,16 @@ def _began_later(held: Episodes, details: Mapping[str, Any], days: int = OUTSIDE
         date.fromisoformat(details["releaseDate"]) - date.fromisoformat(held.came)).days > days
 
 
+def _came_at_other_times(held: Episodes, details: Mapping[str, Any]) -> bool:
+    """Whether the first of the files that came one by one did so long before a show began or after it ended."""
+    if not held.running:
+        return False
+    first = date.fromisoformat(min(held.running[1].values()))
+    began, ended = details.get("releaseDate"), details.get("lastAirDate") or details.get("releaseDate")
+    return bool(began and first < date.fromisoformat(began) - timedelta(OUTSIDE_DAYS)
+                or ended and first > date.fromisoformat(ended) + timedelta(OUTSIDE_DAYS))
+
+
 def _was_running(held: Episodes, details: Mapping[str, Any]) -> bool:
     """Whether a show was running when the server got the first of its files."""
     began, ended = details.get("releaseDate"), details.get("lastAirDate")
@@ -244,6 +279,11 @@ def _alike(held: Episodes, show: _Show) -> float:
     """How far the seasons on the server are those of a show: 1 when each has as many episodes."""
     pairs = [(count, show.seasons.get(season, 0)) for season, count in held.seasons.items()]
     return sum(map(min, pairs)) / sum(map(max, pairs))
+
+
+def _in_other_seasons(held: Episodes, show: _Show) -> int:
+    """How many episodes a server and a show have in common, without the season that came one by one."""
+    return sum(min(count, show.seasons.get(season, 0)) for season, count in held.seasons.items() if season != held.running[0])
 
 
 def _strange(held: Episodes, show: _Show) -> int:
@@ -342,6 +382,12 @@ def _endings(name: str) -> set[str]:
     return {_spelled(name[mark.end():]) for mark in re.finditer("[,:]", name)}
 
 
+def _goes_on(name: str, *starts: str) -> bool:
+    """Whether a name has more behind one of others and a colon: "Mira: Her Şey Yolundaymış Gibi"."""
+    start, colon, _rest = name.partition(":")
+    return bool(colon) and _spelled(start) in map(_spelled, starts)
+
+
 class _Finder:
     """Finds the show of a title among those with its name."""
 
@@ -410,17 +456,19 @@ class _Finder:
         """The show that the server holds, unless it is the one that the title has or nothing proves it."""
         shown = self._shown(title)
         is_other = shown is not None and _cannot_be(title.episodes, shown)
-        show = self._proven(title, shown, *self._called(title, self._search(title), is_cut=is_other))
+        show = self._proven(title, shown, self._search(title), is_cut=is_other)
         if show is None and is_other:
             # "Piano" is "The Piano", and the other way round.
             name = title.plain_name
             other = ARTICLE.sub("", name, 1) if ARTICLE.match(name) else f"The {name}"
             whole = title._replace(title=title.title.replace(name, other, 1), name=other)
-            show = self._proven(whole, shown, *self._called(whole, self._search(whole)))
+            show = self._proven(whole, shown, self._search(whole))
         if show is None and COUNTRY.search(title.plain_name):
             # "Paramedics AU" is the "Paramedics" that ran on its days.
             bare = title._replace(name=COUNTRY.sub("", title.plain_name))
-            show = self._by_days(bare, shown, *self._called(bare, self._search(bare)))
+            found = self._search(bare)
+            same, others = self._called(bare, found)
+            show = self._by_days(bare, shown, same, others) or self._by_arrival(bare, shown, same, found)
         return _Found(show) if show else None
 
     def by_files(self, title: Title) -> _Found | None:
@@ -429,14 +477,14 @@ class _Finder:
         if named is None:
             return None
         shown, found = self._shown(title), self._search(named)
-        same, others = self._called(named, found, is_cut=True)
+        same = self._called(named, found, is_cut=True)[0]
         is_other = _is_other_name(title, named)
         # TMDB can know the show of the title by both names. If not, it counts, and its year, while nothing speaks against it.
         is_later = shown is not None and _began_later(title.episodes, shown.details)
         is_known = shown is not None and not is_later and any(shown.tmdb_id == work[0] for work in found)
         if not is_known and (is_other or is_later or shown and title.episodes.total > sum(shown.seasons.values())):
             shown, named = None, named._replace(year=None)
-        show = self._proven(named, shown, same, others)
+        show = self._proven(named, shown, found, is_cut=True)
         if show is None and not is_known and len(same) == 1 and self._is_named(named, shown, same[0], found):
             show = same[0]
         if _is_translation(title) or _spelled(COUNTRY.sub("", title.plain_name)) == _spelled(named.plain_name):
@@ -457,14 +505,15 @@ class _Finder:
             and (sum(show.seasons.values()) <= FEW_EPISODES or not _has_no_room(held, show))
             and not self._is_refuted(named, show, shown))
 
-    def _proven(self, title: Title, shown: _Show | None, same: list[_Show], others: list[_Show]) -> _Show | None:
+    def _proven(self, title: Title, shown: _Show | None, found: list[list[Any]], is_cut: bool = False) -> _Show | None:
         """The show with the name of a title whose episodes are those on the server."""
+        same, others = self._called(title, found, is_cut)
         if shown:
             # TMDB has some shows twice. The one that began with the show of the title is the same.
             same = [show for show in same if show.tmdb_id != shown.tmdb_id
                     and not _is_same_day(show.first_day, shown.first_day)]
         return (self._by_count(title, shown, same, others) or self._by_days(title, shown, same, others)
-                or shown and self._far_ahead(title, shown, same))
+                or self._by_arrival(title, shown, same, found) or shown and self._far_ahead(title, shown, same))
 
     def _by_count(self, title: Title, shown: _Show | None, same: list[_Show], others: list[_Show]) -> _Show | None:
         """The show whose seasons are those on the server."""
@@ -506,6 +555,51 @@ class _Finder:
         same = sum(_is_same_day(day, days.get(number)) for number, day in held.days[season].items())
         return same >= MOSTLY * len(held.days[season])
 
+    def _by_arrival(self, title: Title, shown: _Show | None, same: list[_Show], found: list[list[Any]]) -> _Show | None:
+        """The show whose episodes were shown just before the server got its files of them, one by one.
+
+        No lookup of a provider stands between these days and the show. A title can hold seasons of two shows: "Dark
+        Matter" has the first of one and the second of another. It keeps its show when that has many of the others.
+        """
+        held = title.episodes
+        if held.running is None:
+            return None
+        season, came = held.running
+        kept = _in_other_seasons(held, shown) if shown else 0
+        if shown and (season in shown.seasons and not _came_at_other_times(held, shown.details)
+                      or kept > held.total / 3 or self._ran_before(held, shown)):
+            return None
+        fitting = [show for show in same if self._ran_before(held, show, strictly=season not in show.seasons)]
+        if not fitting:
+            longer = [work[0] for work in found if any(_goes_on(name, title.title, title.plain_name) for name in work[1:3])]
+            fitting = [show for tmdb_id in longer if (show := self.show(tmdb_id)) and show not in same
+                       and season in show.seasons and self._ran_before(held, show, strictly=True)]
+        of_network = kept and self._is_of_network(title, shown)
+        return self._only(title, [
+            show for show in fitting if self._can_be(title, show, shown, same, season)
+            and (not of_network or self._is_of_network(title, show))
+            and (season not in show.seasons or len(came) + _in_other_seasons(held, show) >= held.total / 2)])
+
+    def _ran_before(self, held: Episodes, show: _Show, strictly: bool = False) -> bool:
+        """Whether the files that came one by one did so just after the episodes of a show were shown.
+
+        The season can have another number there: the 24th of "American Idol" is the ninth of a show on TMDB. Where
+        the number or the name is not the same, the files must have come after about as many days each time.
+        """
+        season, came = held.running
+        if _came_at_other_times(held, show.details):
+            return False
+        parts = [season] if season in show.seasons else sorted(show.seasons, reverse=True)[:3]
+        shown = next((days for part in parts if show.seasons[part] <= LONGEST_SEASON
+                      and (days := self._days(show.tmdb_id, part)) and min(days.values()) <= max(came.values())), {})
+        late = {number: (date.fromisoformat(day) - date.fromisoformat(shown[number])).days
+                for number, day in came.items() if number in shown}
+        near = [days for days in late.values() if -NEAR_DAYS <= days <= OUTSIDE_DAYS]
+        if len({shown[number] for number in late}) < RUNNING_DAYS or len(near) < max(RUNNING_DAYS, NEARLY_ALL * len(late)):
+            return False
+        usual = median(near)
+        return not strictly or usual <= WEEK and sum(abs(days - usual) <= 1 for days in near) >= MOSTLY * len(late)
+
     def _far_ahead(self, title: Title, shown: _Show, same: list[_Show]) -> _Show | None:
         """The show that has most of the episodes on the server, where the show of the title lacks many.
 
@@ -525,20 +619,24 @@ class _Finder:
         is_sure = _alike(held, show) == 1 and show.is_known and show.votes >= DOMINANT_MATCH_RATIO * shown.votes
         return show if is_sure or not _is_counted_otherwise(held, shown) else None
 
-    def _can_be(self, title: Title, show: _Show, shown: _Show | None, same: list[_Show]) -> bool:
-        """Whether nothing speaks against a show that the days or the number of its episodes name."""
+    def _can_be(self, title: Title, show: _Show, shown: _Show | None, same: list[_Show], season: int | None = None) -> bool:
+        """Whether nothing speaks against a show that the days or the number of its episodes name.
+
+        A ``season`` that came while it ran is proof enough that it has room for the episodes, and its files count.
+        """
         if title.languages and show.language not in title.languages:
             return False
         held, is_sure = title.episodes, self._is_of_network(title, show) or shown is None and show.is_known and same == [show]
-        if not (is_sure or shown and show.language == shown.language or self._is_at_home(title, show)):
+        if not (is_sure or shown and show.language == shown.language or self._is_at_home(title, show)
+                or show.language in map(language_word, title.title.split())):
             return False
         year, began = title.own_year, show.first_day
         if year and began and not _year(began) - 1 <= year <= _year(show.details.get("lastAirDate") or began) + 1:
             return False
-        if _has_no_room(held, show) and not (
+        if season is None and _has_no_room(held, show) and not (
                 _has_no_room(held, shown) and _alike(held, show) > _alike(held, shown) if shown else is_sure):
             return False
-        return not _began_later(held, show.details) and not self._is_refuted(title, show, shown)
+        return not _began_later(held, show.details) and not self._is_refuted(title, show, shown, season)
 
     def _is_of_network(self, title: Title, show: _Show) -> bool:
         return self._folders[title.folder].share(show.details) >= NETWORK_SHARE
@@ -627,13 +725,13 @@ class _Finder:
             return False
         return bool(shown) and show.language == shown.language or self._is_at_home(title, show)
 
-    def _is_refuted(self, title: Title, show: _Show, shown: _Show | None) -> bool:
-        """Whether the files run otherwise than the episodes of a show, by the first season that both have.
+    def _is_refuted(self, title: Title, show: _Show, shown: _Show | None, season: int | None = None) -> bool:
+        """Whether the files run otherwise than the episodes of a show, by one season or the first that both have.
 
         They are as long as those of the show that the title has, or all far too short or too long.
         """
         held = title.episodes
-        season = next((season for season in held.seasons if season in show.seasons), None)
+        season = next((part for part in ([season] if season else held.seasons) if part in show.seasons), None)
         lengths = self._lengths(title, show, season)
         known = [(file, episode) for file, episode in lengths if episode]
         if not known:
@@ -689,7 +787,8 @@ def _doubt(title: Title, folder: Folder) -> int | None:
             or _began_later(held, details) or apart is not None and (apart > OTHER_DAYS if held.whole_day else apart > OTHER_YEARS * 366)):
         return 0
     is_longer = max(held.seasons) > (details.get("seasonCount") or max(held.seasons))
-    return 2 if is_longer or folder.speaks_for_networks and folder.share(details) < NETWORK_SHARE else None
+    return 2 if is_longer or _came_at_other_times(held, details) or (
+        folder.speaks_for_networks and folder.share(details) < NETWORK_SHARE) else None
 
 
 def settle(titles: Iterable[Title], client: Any) -> dict[str, dict[str, Any]]:

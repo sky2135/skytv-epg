@@ -479,6 +479,26 @@ Chinese series, with the days of the American one. So where the numbers settle n
   came before it began.
 - "Paramedics AU" is the *Paramedics* that ran on its days.
 
+A running show gets its files one by one, a day or two after each episode was shown, and no
+lookup of a provider stands between those days and the show. *The Howard Stern Show* on
+server 1 was the one that ended in 2005, while its files came every week in the autumn of
+2026, two days after each new episode. So these days count where the ones above say nothing:
+
+- They are read from the season whose files came on the most days: at least three, a week
+  or more from the first to the last, and nine of ten files in the order of their numbers.
+- A title is looked at when its show began over 30 days after the first of these files or
+  ended as long before it, or when it lacks the season. The show stays when it ran just
+  before the files came, and when more than a third of all episodes are from its other
+  seasons ("Dark Matter" holds the first season of one show and the second of another). In
+  the folder of its network it stays when it has any of them, unless the other is from there.
+- Eight of ten episodes of the right show ran in the 30 days before their files came.
+  Its season can have another number on TMDB, as the 24th of *American Idol* is the ninth
+  of a show there, or its name goes on after a colon, as in "Crime Patrol 2026: Crime Ka
+  Current Season". Then the files must have come after the same number of days each time,
+  a week at most.
+- The language, the year, the first file and the length of the files can speak against it
+  as above. A language also counts when the title names it, "Bigg Boss Marathi".
+
 A name is asked for in its other spelling, too, when TMDB finds no show of it, or only the
 present one while the episodes speak against that: "&" for "and", and "Snow Fall" is
 *Snowfall*, not the Chinese show. Then its article can miss, too, or what stood behind its
