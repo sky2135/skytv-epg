@@ -26,6 +26,7 @@ import requests
 import build_vod_catalogs as vod
 import folder_networks
 import vod_copies
+import vod_file_languages
 import vod_file_lengths
 import vod_episode_details
 import vod_first_days
@@ -33,7 +34,6 @@ import vod_indian_films
 import vod_indian_shows
 import vod_last_publish
 import vod_loose_episodes
-import vod_multi_audio
 import vod_series_sound
 import vod_show_episodes
 from vod_official_aliases import exact_display_key
@@ -733,7 +733,7 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
         old = state["items"].get(content_id, {})
         row = raw_rows.get(provider_id, {})
         sources = vod._nested_sources(row, details.get(provider_id, {}))
-        in_file = vod_multi_audio.file_languages(server_id, kind, base)
+        in_file = vod_file_languages.file_languages(server_id, kind, base)
         if in_file:
             sources = [*sources, {"audio_languages": in_file}]
         item = dict(base)
@@ -984,8 +984,6 @@ def apply_provider_languages(pending, category_names, movie: bool, identified_sh
         if vod.NOT_OFFERED_YET.issuperset(item["languages"]):
             unknown = classify_series_language(None, None)
             item.update((key, unknown[key]) for key in (("language", "languages") if movie else unknown))
-        if vod_multi_audio.names_too_few(item.get("title"), (item.get("category") or {}).get("name"), item["languages"]):
-            item[vod_multi_audio.FIELD] = True
     return profile
 
 
@@ -1473,7 +1471,7 @@ def home_preview(item: Mapping[str, Any]) -> dict:
         keys += ("originalLanguage", "seasonCount", "episodeCount", "isMultilingual", "languageListComplete",
                  "languageSource", "originalPlatforms", "airedEpisodeCount", "serverEpisodeCount",
                  "episodeInventoryComplete", "episodeInventoryCheckedAt")
-    keys += ("service", vod_multi_audio.FIELD)
+    keys += ("service",)
     preview = {**{key: item[key] for key in keys if key in item},
                "overview": (item.get("overview") or "")[:500] or None}
     if "providerSeriesId" in item and has_series_inventory(item):
@@ -2087,8 +2085,6 @@ def validate(output: Path, *, epg_dir=None, expected_servers=vod.DEFAULT_SERVERS
                         validate_metadata_identity(server["serverId"], kind, item)
                     if "service" in item and (not validate_title_service(item["service"]) or not item.get("tmdbId")):
                         raise vod.CatalogBuildError("App title service facet is invalid.")
-                    if not vod_multi_audio.is_valid(item):
-                        raise vod.CatalogBuildError("App title has a wrong mark for more languages.")
                     provider_key = "providerStreamId" if kind == "movie" else "providerSeriesId"
                     if item.get(provider_key) != item["id"]:
                         raise vod.CatalogBuildError("App playback identifier does not match its catalog ID.")

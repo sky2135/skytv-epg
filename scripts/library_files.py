@@ -51,7 +51,7 @@ KINDS = {"movies": "providerStreamId", "series": "providerSeriesId"}
 # (Library.swift) and the Samsung, LG and Fire TV app (published.ts, searchCore.ts).
 COMMON = ("id", "contentId", "title", "category", "adult", "languages", "language", "tmdbId", "releaseDate",
           "addedAt", "originalLanguage", "genres", "service", "overview", "popularity", "rating", "artwork",
-          "runtimeMinutes", "moreLanguages")
+          "runtimeMinutes")
 FIELDS = {
     "movies": COMMON + ("providerStreamId", "containerExtension", "cast", "directors", "directorPeople",
                         "creditsCheckedAt", "castComplete", "directorsComplete", "castBillingOrderComplete"),

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "Languages of single files, read from the sound tracks of the file itself. For copies whose provider only says that there are several. How they are used: scripts/vod_multi_audio.py.",
+  "about": "Languages of single files, read from the sound tracks of the file itself. For copies whose provider only says that there are several. How they are used: scripts/vod_file_languages.py.",
   "files": [
     {
       "serverId": "server_2",

@@ -33,11 +33,6 @@ class VodVersionsTests(unittest.TestCase):
         self.assertEqual(self.shown(copies[:1] + copies[3:], "hi"), ["1"])
         self.assertEqual(self.shown(copies[:1]), ["1"])
 
-    def test_a_plain_copy_stands_before_one_that_only_says_multi_audio(self):
-        several = {**copy(1, "The Union - 2024 | 4K MultiAudio", ["en"]), "moreLanguages": True}
-        self.assertEqual(self.shown([several, copy(2, "The Union - 2024", ["en"])]), ["2"])
-        self.assertEqual(self.shown([several, copy(2, "The Union - 2024 | Hindi", ["hi"])]), ["1"])
-
     def test_a_cinema_recording_stands_for_a_work_only_when_nothing_else_does(self):
         recording = copy(1, "Dune: Part Three (2026) (CAM)", ["en"])
         self.assertEqual(self.shown([recording, copy(2, "Dune: Part Three (2026) (Hindi)", ["hi"], "HINDI")]), ["2"])

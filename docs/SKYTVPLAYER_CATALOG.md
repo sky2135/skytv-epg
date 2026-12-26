@@ -177,22 +177,14 @@ Hindi original under this convention. The original display title and category
 remain unchanged. Naming-based classification is not a probe of playable audio
 tracks; the app must not invent additional language options from it.
 
-**Copies with several sound tracks.** "Harry Potter (2026) [MULTI]" stood beside
-"Harry Potter (2026) [ENG]", both as English, and apps, which offer one choice per
-set of languages, showed one and hid the other. The English of such a copy can be
-the version with a narrator, so viewers need both. `scripts/vod_multi_audio.py`:
-
-- `moreLanguages: true` on a movie or show says that its copy has several
-  languages, of which `languages` names one at most. The field is missing on all
-  others. The copy's own label decides: `[MULTI]`, `| Multi Audio`, `Dual.Audio`,
-  or a lone `MULTI` or `DUAL` behind the year. A folder such as `VOD | MultiAudio`
-  or `NETFLIX (MULTI LANGUAGE)` decides only for a title that names no language.
-  `[MULTI-SUB]` speaks of subtitles, and *Dual (2022)* is a name. On 26 December
-  2026 it stood on 2,387 titles of server 2, 558 of server 1 and 5 of server 3.
-- `data/vod_file_languages.json` holds the languages of single files whose sound
-  tracks were read. They count like the provider's own `audio_languages`, for the
-  same number under the same title only. A provider names one track of a file at
-  most, so nothing else gives the whole list.
+A provider names one sound track of a file at most, so "Harry Potter (2026) [MULTI]"
+was published as English like "Harry Potter (2026) [ENG]" beside it, and apps, which
+offer one choice per set of languages, showed one and hid the other. The English of
+that copy has a narrator, so viewers need both. `data/vod_file_languages.json` holds
+the languages of single files whose sound tracks were read. They count like the
+provider's own `audio_languages`, for the same number under the same title only
+(`scripts/vod_file_languages.py`). For the other copies of this kind, apps go by the
+label: `docs/VOD_VERSIONS.md`.
 
 A show that steps 4 to 6 settle can speak more than its name says. *Squid Game*
 in `ENGLISH | NETFLIX` is the English dub, and as a Korean show nobody who picked
@@ -806,7 +798,7 @@ selected language or Browse All needs it.
 
 Preview records contain these common keys when present: `id`, `contentId`,
 `title`, `category`, `language`, `languages`, `genres`, `adult`, `tmdbId`,
-`artwork`, `releaseDate`, `rating`, `addedAt` and `moreLanguages`. Movies add `providerStreamId`
+`artwork`, `releaseDate`, `rating`, and `addedAt`. Movies add `providerStreamId`
 and `containerExtension`; series add `providerSeriesId`,
 `latestEpisodeAddedAt`, and `episodesStatus`. Series previews also retain all
 eight version 2 fields, plus `originalLanguage`, `seasonCount` and `episodeCount`.
