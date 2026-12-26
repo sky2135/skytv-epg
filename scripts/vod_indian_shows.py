@@ -57,7 +57,7 @@ SEASON = re.compile(r"[\s:|(-]+(?:(?:season|series|sn|s)\s*\.?\s*(\d{1,2})\b.*|s
 YEAR = re.compile(r"[\s-]+((?:19|20)\d{2})$")
 NUMBER = re.compile(r"[\s-]+(\d{1,2})$")  # "Taaza Khabar 2" can be a season too.
 # What one season takes from its show, as far as it has none of its own.
-OF_SHOW = ("overview", "genres", "cast", "posterUrl", "backdropUrl")
+OF_SHOW = ("overview", "genres", "cast", "posterUrl", "backdropUrl", "adult")
 # TMDB calls some of these shows English, "Koffee with Karan" for one. The country tells what they are in.
 SPOKEN = {"IN": INDIAN - {"ur"}, "PK": frozenset({"ur"}), "BD": frozenset({"bn"})}
 

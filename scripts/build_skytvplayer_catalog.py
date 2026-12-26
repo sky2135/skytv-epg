@@ -30,6 +30,7 @@ import vod_file_languages
 import vod_file_lengths
 import vod_episode_details
 import vod_first_days
+import vod_harmless_folders
 import vod_indian_films
 import vod_indian_shows
 import vod_last_publish
@@ -95,17 +96,6 @@ TITLE_NAME_SECONDS = 300
 TEXT_SECONDS = 120
 # A title has a rating when this many people gave one.
 LEAST_VOTES = 10
-# A folder is clean when this many of its titles were looked up, and at most one in so many of those is for adults.
-CLEAN_FOLDER_LOOKED_UP = 20
-CLEAN_FOLDER_ADULT_SHARE = 200
-_EXPLICIT = r"[eé]rot\w*|porn\w*|xxx+|18\s*\+|\+\s*18|hentai|onlyfans|bdsm|fetish\w*|softcore|эрот\w*|порно\w*"
-_EXPLICIT_TEXT = re.compile(rf"(?<![a-z0-9])(?:{_EXPLICIT})(?![a-z0-9])", re.IGNORECASE)
-# Words that say little in a description, but enough in a name to leave the title to a person.
-_DOUBTFUL_NAME = re.compile(
-    rf"(?<![a-z0-9])(?:{_EXPLICIT}|adults?|sex\w*|seks\w*|sesso|секс\w*|nud(?:e|es|ity|ist\w*)|nue|nackt\w*|desnud\w*|naked"
-    r"|uncut|uncensored|unrated|hardcore|hot|beds?|intima\w*|desires?|temptations?|lust\w*|milfs?|playboy|hustler"
-    r"|strip(?:pers?|tease|ping|club)|org(?:y|ies)|escorts?|prostitut\w*|seduc\w*|mistress(?:es)?|swingers?|virgins?"
-    r"|sensual\w*|kama\s?sutra|bhabhi\w*|suhag\s?raat|jism|masti|desi|ullu|kooku)(?![a-z0-9])", re.IGNORECASE)
 MAX_INLINE_EPISODE_BYTES = 256 * 1024
 SAFE_EXTENSION = re.compile(r"[A-Za-z0-9]{1,8}\Z")
 ARTIFACT_NAME = re.compile(r"[a-z0-9_.-]+\.[0-9a-f]{16}\.json(?:\.gz)?\Z")
@@ -753,7 +743,8 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
                resolution_queue: ResolutionQueue | None = None,
                prepared: Mapping[str, Any] | None = None,
                *, inventory_facts: Mapping[str, Mapping[str, Any]] | None = None,
-               sounds: Mapping[str, Mapping[str, Any]] | None = None) -> list[dict[str, Any]]:
+               sounds: Mapping[str, Mapping[str, Any]] | None = None,
+               tv_channels: vod_harmless_folders.Channels | None = None) -> list[dict[str, Any]]:
     movie = kind == "movie"
     if prepared is None:
         prepared = _prepare_catalog(server_id, kind, source, config)
@@ -848,9 +839,10 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
             if "adult" in item["genres"] and "adult" not in genres:
                 genres.append("adult")
             item["genre"], item["genres"] = genre, genres
-        item["adult"] = True if item["adult"] is True or metadata.get("adult") is True else (
-            item["adult"] if item["adult"] is not None else metadata.get("adult"))
-        if item["adult"] is False and not (verified_external or correction or item["category"]["name"]):
+        said = {item["adult"], metadata.get("adult"), of_show.get("adult")}
+        item["adult"] = True if True in said else False if False in said else None
+        if item["adult"] is False and not (verified_external or correction or of_show.get("adult") is False
+                                           or item["category"]["name"]):
             item["adult"] = None  # In no category and never identified: a provider's "not adult" on everything proves nothing.
         for name in ("posterUrl", "backdropUrl"):
             item["artwork"][name] = metadata.get(name) or item["artwork"][name] or of_show.get(name)
@@ -915,35 +907,11 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
         print(f"{server_id} {kind}: language not found for title codes "
               f"{unresolved['titleCodes'][:20]} and categories {unresolved['categories'][:20]}",
               file=sys.stderr)
-    settled = settle_by_clean_folder(result)
+    settled = vod_harmless_folders.settle(result, tv_channels)
     if settled:
         print(f"{server_id} {kind}: {settled} titles nobody could look up count as not adult by their folder")
     result.sort(key=vod._sort_item_id)
     return result
-
-
-def settle_by_clean_folder(items: Sequence[dict[str, Any]]) -> int:
-    """Count titles nobody could look up as not adult, where nearly all others of their folder are.
-
-    `adult: null` hides a title from everybody who keeps adult titles hidden. TMDB does not know many
-    Pakistani dramas and Indian soaps, so half of their folders was missing. Now the folder decides.
-    A title in no folder, in one that is not clean, or with a doubtful name stays unknown.
-    """
-    folders: dict[tuple, Counter] = defaultdict(Counter)
-    for item in items:
-        if item["adult"] is True or item["metadataMatch"].startswith(("matched_", "reviewed_")):
-            folders[item["category"]["id"], item["category"]["name"]][item["adult"]] += 1
-    clean = {folder for folder, seen in folders.items()
-             if folder[1] and seen[True] + seen[False] >= CLEAN_FOLDER_LOOKED_UP
-             and seen[True] * CLEAN_FOLDER_ADULT_SHARE <= seen[True] + seen[False]}
-    settled = 0
-    for item in items:
-        if item["adult"] is None and (item["category"]["id"], item["category"]["name"]) in clean and not (
-                _DOUBTFUL_NAME.search(f'{item["title"]} | {item["originalTitle"] or ""}')
-                or _EXPLICIT_TEXT.search(item["overview"] or "")):
-            item["adult"] = False
-            settled += 1
-    return settled
 
 
 def settle_release_dates(movies: Sequence[dict[str, Any]], client: TmdbClient, now: str, *,
@@ -1675,7 +1643,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
           indian_film_requests: int = 0, file_film_requests: int = 0, show_episode_requests: int = 0,
           indian_show_requests: int = 0, first_day_requests: int = 0, own_id_requests: int = 0,
           title_name_requests: int = 0, text_requests: int = 0,
-          episode_lists: Path | None = None) -> dict:
+          episode_lists: Path | None = None, live_lists: Path | None = None) -> dict:
     build_started = time.monotonic()
     if type(tmdb_workers) is not int or not 1 <= tmdb_workers <= 3:
         raise vod.CatalogBuildError("Metadata worker count must be between 1 and 3.")
@@ -1824,6 +1792,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
     groups_remaining = len(sources) * 2
     dates_left, date_seconds = release_date_limit, 0
     pictures = SharedPictures()
+    tv_channels = vod_harmless_folders.read_channels(live_lists)
     if prefetched is not None and episode_results is not None:
         if episode_lists is not None:
             _drop_strange_details(sources, episode_results, prefetched.show_ids, episode_lists)
@@ -1856,7 +1825,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
                                        None if prefetched else resolution_queue,
                                        prepared_groups.pop((server_id, kind), None),
                                        inventory_facts=episode_stats.get("inventoryBySeries", {}),
-                                       sounds=episode_stats.get("soundBySeries", {})))
+                                       sounds=episode_stats.get("soundBySeries", {}), tv_channels=tv_channels))
             metadata_seconds += time.monotonic() - metadata_started
             groups_remaining -= 1
         client.max_requests = tmdb_limit
@@ -2258,6 +2227,9 @@ def main(argv=None):
     parser.add_argument("--episode-lists", type=Path, metavar="FILE",
                         help="TMDB's lists of the episodes of each show, as episode_names.py keeps them. They tell which "
                              "episodes have the details of another show.")
+    parser.add_argument("--live-lists", type=Path, metavar="DIR",
+                        help="The published server_N_metadata.json.gz of the live lists: a folder with the name of one of "
+                             "their TV channels vouches for its titles.")
     parser.add_argument("--backfill-release-dates", action="append", metavar="SERVER",
                         help="Warm current-year English movie metadata caches for selected offline servers; do not publish.")
     parser.add_argument("--backfill-max-seconds", type=float, default=600)
@@ -2389,7 +2361,7 @@ def main(argv=None):
                       show_episode_requests=args.show_episode_requests, indian_show_requests=args.indian_show_requests,
                       first_day_requests=args.first_day_requests, own_id_requests=args.own_id_requests,
                       title_name_requests=args.title_name_requests, text_requests=args.text_requests,
-                      episode_lists=args.episode_lists)
+                      episode_lists=args.episode_lists, live_lists=args.live_lists)
     finally:
         client.close()
     print(f"SkyTVPlayer: published catalogs and Home feeds for {index['serverCount']} servers.")

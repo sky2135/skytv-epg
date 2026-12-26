@@ -193,6 +193,24 @@ jobs:
           restore-keys: |
             episode-names-v1-
 
+      - name: Fetch the live lists of the published guide
+        # A folder with the name of one of their TV channels vouches that its shows are not for
+        # adults. Without these files such shows keep an unknown adult mark in this run.
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        env:
+          EPG_PUBLIC_BASE_URL: ${{ vars.EPG_PUBLIC_BASE_URL }}
+        run: |
+          mkdir -p .build/live-lists
+          public_base="${EPG_PUBLIC_BASE_URL:-https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}}"
+          for server in server_1 server_2 server_3; do
+            curl --fail --silent --show-error --location --proto '=https' \
+              --retry 4 --retry-all-errors --max-time 60 --max-filesize 16777216 \
+              --output ".build/live-lists/${server}_metadata.json.gz" "${public_base%/}/EPG/${server}_metadata.json.gz" \
+              || echo "::notice::The live list of $server could not be read."
+          done
+
       - name: Build SKYTVPlayer movie and TV home database
         id: skytvplayer_catalog
         shell: bash
@@ -230,6 +248,7 @@ jobs:
               --title-name-requests 8000
               --text-requests 2500
               --episode-lists .build/episode-names/names.json.gz
+              --live-lists .build/live-lists
               --max-series-requests 6000
               --series-workers 6
               --series-seconds 300

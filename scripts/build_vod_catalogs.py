@@ -65,7 +65,7 @@ WHITESPACE_RE = re.compile(r"\s+")
 GENRE_SPLIT_RE = re.compile(r"\s*(?:[,;/|]|\s+&\s+)\s*")
 LANGUAGE_SPLIT_RE = re.compile(r"\s*(?:[,;/|+]|\s+&\s+)\s*")
 ADULT_EVIDENCE_RE = re.compile(
-    r"(?:^|[^a-z0-9])(?:adult|xxx|18\+|porn)(?:$|[^a-z0-9])",
+    r"(?:^|[^a-z0-9])(?:adult(?! swim\b)|xxx|18\+|porn)(?:$|[^a-z0-9])",
     re.IGNORECASE,
 )
 YEAR_RE = re.compile(r"(?:19|20)\d{2}\Z")
@@ -946,7 +946,7 @@ def normalize_genres(
     candidates: list[str] = []
     for value in _flatten_values(raw):
         candidates.extend(part for part in GENRE_SPLIT_RE.split(value) if part)
-    folded_category = category_name.casefold()
+    folded_category = re.sub(r"adult swim\b", "", category_name.casefold())  # A channel of cartoons and comedies.
     for name, canonical in KNOWN_GENRES.items():
         if re.search(rf"(?<![a-z]){re.escape(name)}(?![a-z])", folded_category):
             candidates.append(canonical)
