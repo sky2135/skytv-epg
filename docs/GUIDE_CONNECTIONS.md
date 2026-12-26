@@ -108,9 +108,15 @@ names its country.
 
 `LAT - FORO TV` or `VIP - NICKELODEON` in `DSTV AFRIQUE` don't say which country's
 channel it is, and several countries' listings have the name. When at least two of
-them have programmes now, and all of those show the same, the first is used. They
-often don't: Space and Golden have other hours in each country. A name with `EAST`
-is left out, because Univision East is America's.
+them have programmes now, and all of those show the same, the first is used. The
+same means that nine programmes of ten start together, most of them under one title,
+or that four of five start together under one title: Serbia's and Bosnia's listings
+for Pink Movies differ in a film a night. They often show something else: Space and
+Golden have other hours in each country. A name with `EAST` is left out, because
+Univision East is America's.
+
+A general word names no channel, `EX-YU: FILM`, but it does behind a brand in the
+label: `EX-YU PINK: FILM` is Pink Film.
 
 ## Stations of a network
 

@@ -5021,8 +5021,11 @@ def apply_learned_guide_connections(
     def alike(listed: Sequence[Sequence[str]]) -> str | None:
         """The first country's guide, when at least two have one and all of them show the same programmes."""
         guides = [guide for ids in listed if (guide := next((epg_id for epg_id in ids if epg_id in usable), None))]
-        return guides[0] if len(guides) > 1 and all(
-            guide_lengthening.same_broadcast(schedule(guides[0]), schedule(other)) for other in guides[1:]) else None
+        if len(guides) < 2:
+            return None
+        own, *others = map(schedule, guides)
+        return guides[0] if all(guide_lengthening.same_broadcast(own, other) or guide_lengthening.repeats(own, other)
+                                for other in others) else None
 
     output = list(rows)
     for position, kind, (found, stays, siblings) in candidates:

@@ -291,6 +291,21 @@ class BuilderLaneTests(unittest.TestCase):
             [{"server_id": row.server_id, "channel_name": row.channel_name, "category_name": row.category_name,
               "epg_id": row.epg_id, "action": row.action} for row in rows], [*names, *CATALOG]))
 
+    def test_a_brand_in_the_label_and_listings_that_differ_a_little(self):
+        """Serbia and Bosnia both list Pink's channels. "Pink Extra" is a name, "Extra" and "Film" alone aren't."""
+        day = [f"Emisija {hour}" for hour in range(10)]
+        self.schedule(*(f"Pink.{name}.rs" for name in ("Extra", "Film", "Plus")), "Pink.Extra.(BIH).ba", titles=day)
+        self.schedule("Pink.Film.(BiH).ba", titles=[*day, "Domovina", "Lovac"])  # ten of twelve
+        self.schedule("Pink.Plus.(BIH).ba", titles=[*day, "Domovina", "Lovac", "Elita"])  # ten of thirteen: another feed
+        self.schedule("Film.hr", "Film.(BIH).ba", titles=day)
+        catalog = [*CATALOG, "Film.hr", "Film.(BIH).ba", "Pink.Film.(BiH).ba", *(
+            f"Pink.{name}" for name in ("Film.rs", "Extra.rs", "Extra.(BIH).ba", "Plus.rs", "Plus.(BIH).ba"))]
+        placeholder = "Generic.Dummy.us"
+        output, _ = self.connect(self.rows(*((name, "EUROPE | EX-YU", "AUTO_DUMMY", placeholder) for name in (
+            *(f"EX-YU PINK: {name}" for name in ("EXTRA", "FILM", "PLUS", "KIDS", "FOLK", "ACTION", "HORROR")),
+            "EX-YU: FILM"))), catalog)
+        self.assertEqual([row.epg_id for row in output], ["Pink.Extra.rs", "Pink.Film.rs", *[placeholder] * 6])
+
     def test_free_streaming_channels_take_the_listing_of_the_service_that_shows_them(self):
         streaming = {
             "US Real Crime": "plex.tv.Real.Crime.plex", "US BBC Food": "BBC.Food.distro",

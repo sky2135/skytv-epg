@@ -1783,11 +1783,12 @@ class ListProfile:
         "LAT - FORO TV" stands in Mexico's guide and in El Salvador's. Only
         the programmes can tell whether that is one channel.
         """
-        if (reading.no_guide or reading.unique_only or reading.resold or all(
-                word.isdigit() or word in GENERIC_WORDS for word in reading.words)
+        if (reading.no_guide or reading.unique_only or reading.resold
                 or reading.home or "east" in reading.quality):  # Canada's Cinelatino and America's Univision East
             return ()
-        for words in filter(None, (reading.joined, reading.words, reading.without_plus, reading.carried)):
+        for words in (reading.joined, reading.words, reading.without_plus, reading.carried):
+            if all(word.isdigit() or word in GENERIC_WORDS for word in words):  # "Extra", but not "Pink Extra"
+                continue
             for tier in (reading.preferred, reading.markets):
                 listed = [ids for market in tier if (
                     ids := self.catalog.family(market, words) | self.catalog.also_named(market, words))]
