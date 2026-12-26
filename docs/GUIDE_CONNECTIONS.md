@@ -233,6 +233,27 @@ In the right country, too, an automatic guide may be another channel's:
 `UK SD : Discovery Turbo` showed Discovery's. It gives way when the channel's
 own listing exists and the present guide's name lacks a word of the channel's.
 
+It also gives way when the own listing has the channel's very name, and the
+present one says less or more (`_named_exactly`). Whether they really are two
+channels, the programmes tell: where both show the same, nothing changes. "4K",
+"UHD" and "HQ" have to stand in the channel's name, too.
+
+| Channel | Had the guide | Now |
+| --- | --- | --- |
+| `CA (Asian) B4U MUSIC` | `B4U.Canada.ca2` | `ATN.B4U.Music.ca` |
+| `US CBS Sports HQ` | `CBS.Sports.Network.HD.us2` | `CBS.Sports.HQ.us2` |
+| `PL Discovery HD` | `Discovery.HD.(niem.).pl`, the German edition | `Discovery.Channel.HD.pl` |
+| `FI: MTV HD [SUB FI]` | `MTV.Sub.fi` | `MTV.fi` |
+
+A guide of another country that only the language in the name let in gives way
+to the one of the label's own country: `MY Colors Tamil` has a listing in
+Malaysia, `UK-Colors Gujarati` one in Britain.
+
+A listing of one town's station is nobody else's: `МТВ (Волгоград)` isn't
+Russia's MTV, and `7 канал (Нефтеюганск)` not every channel 7. Only a name that
+no other channel has is found without its town: `RU: Союз HD` has
+`Союз (Екатеринбург)`.
+
 India's networks have a channel for each language, and a list that sorts its
 channels by language leaves it out of the name. `IN-KN | Colors FHD` in `INR |
 Kannada` is Colors Kannada, not the Hindi channel. So the language that a

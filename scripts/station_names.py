@@ -66,7 +66,7 @@ _CANADA: Mapping[str, Mapping[str, str]] = {
     },
     # Radio-Canada, whose Montreal station is also the national feed.
     "ici tele|ici radio canada tele|radio canada tele|radio canada": {
-        "cbft": "|montreal|grand montreal", "cbftmontreal": "|montreal|grand montreal",
+        "cbft": "|montreal|grand montreal|2", "cbftmontreal": "|montreal|grand montreal|2",  # a list's second copy
         "cbaft": "acadie|moncton|atlantique", "cbxft": "alberta|edmonton",
         "cbuft": "cb yukon|colombie britannique|colombie britannique yukon|vancouver",
         "cjbr": "est quebec|est du quebec|rimouski", "cksh": "estrie|sherbrooke",
@@ -293,6 +293,10 @@ _CHANNELS: Mapping[str, Mapping[str, str]] = {
         "calaclassics": "cala classic", "calawesterns": "cala western",
     },
     "bb": {"cbc": "cbc barbados", "rushsports": "rush", "rushprime": "rush sports prime"},
+    "in": {  # News channels of one language whose names don't say it
+        "tv5kannada": "tv5 news kannada|tv5 kannada news",
+        "twentyfournews": "24 malayalam|24 news malayalam|24 malayalam news|news 24 malayalam|news malayalam 24",
+    },
     "bg": {  # In Cyrillic letters, and two by the names they had until 2018
         "бнт1": "bnt 1", "бнт2": "bnt 2", "бнт": "bnt 3", "бнтсвят": "bnt 4|bnt world",
         "българияонеър": "bulgaria on air|bg on air|bon air", "еврокомнктв": "evrokom|evrokom tv|eurocom",

@@ -613,12 +613,25 @@ class GuideCatalog:
             names = [words]
             if len(words) > 1 and _COUNTRY_INDEX.get(words[-1]) in ((market,), ("ru",)):
                 names.append(words[:-1])  # "ТВ-3 Россия", "1+1 Україна", "TiJi Россия"
-            plain = _name_words(shortened_names.split_capitals(
-                _BRACKET.sub(" ", _plain(_name_and_market(epg_id)[0])).replace(".", " ")))
+            name = _plain(_name_and_market(epg_id)[0])
+            plain = _name_words(shortened_names.split_capitals(_BRACKET.sub(" ", name).replace(".", " ")))
             plain = plain[:-1] if plain[-1:] in (("европа",), ("europe",)) else plain
+            if self._of_one_town(market, plain, [" ".join(_words(note[1] or "")) for note in _BRACKET.finditer(name)]):
+                plain = ()
             for step, forms in enumerate((names, [_without_tv(name) for name in names], [plain])):
                 for sound in {sound for form in forms if form for sound in cyrillic_names.sounds(form)}:
                     self.sounds.setdefault((market, step, sound), {}).setdefault(words, set()).add(epg_id)
+
+    def _of_one_town(self, market: str, name: Sequence[str], notes: Sequence[str]) -> bool:
+        """Whether a listing is one town's station: "МТВ (Волгоград)" isn't Russia's MTV, nor "7 канал (Нефтеюганск)" any other.
+
+        Only for names that many have, so "Союз (Екатеринбург)" stays the one
+        channel of its name wherever it is received.
+        """
+        if not any(note.isalpha() and note not in _COUNTRY_INDEX for note in notes):
+            return False
+        return all(word.isdigit() or word in _TV_WORDS for word in shortened_names.tokens(name)) or any(
+            len(self.exact.get(sound, {}).keys() - {market}) > 2 for sound in cyrillic_names.sounds(name))
 
     def sounding(self, market: str, words: Sequence[str]) -> frozenset[str]:
         """The country's one channel that sounds like this name: "Первый.канал.[RU].ua" for "PERVIY KANAL"."""
@@ -1554,7 +1567,7 @@ class ListProfile:
             current in known_markets(word) and word != "america"  # "America TV" is in Argentina
             for word in (*_words(_plain(name)), *_words(_plain(category)))
         ):
-            return (), True
+            return self._of_the_labels_country(name, category, reading, epg_id), True
         from_category = self._category_markets(category)
         agree = not from_category or any(
             _close(own, other) for own in reading.markets for other in from_category)
@@ -1572,6 +1585,21 @@ class ListProfile:
         if stays:
             better = tuple(found for found in better if guide_market(found) in mine)
         return better, stays
+
+    def _of_the_labels_country(self, name: str, category: str, reading: ChannelReading, epg_id: str) -> tuple[str, ...]:
+        """The channel's own guides, where another country's was let in by nothing but a language.
+
+        "UK-Colors Gujarati" and "MY Colors Tamil" have listings in Britain and
+        Malaysia, and every country's Colors Tamil says Tamil. "US France 24
+        (Arabic)" isn't America's France 24, which doesn't say Arabic.
+        """
+        current = guide_market(epg_id)
+        own = () if current in {*reading.markets, *reading.home} else self._own_candidates(reading)
+        if not own or reading.evidence != "label" or len(reading.markets) != 1:
+            return ()
+        foreign = {word for word in _words(_plain(name)) if current in known_markets(word)}
+        only_a_language = foreign and foreign <= {*reading.words} & self._words_of(own[0]) & self._words_of(epg_id)
+        return own if only_a_language or self._named_exactly(name, category, reading, own[0], epg_id) else ()
 
     def _known_there_only(self, words: Sequence[str], mine: Collection[str], epg_id: str) -> bool:
         """Whether this guide's country is the only one with a channel of this name.
@@ -1734,7 +1762,8 @@ class ListProfile:
         found = {
             epg_id for market in (*reading.home, *reading.markets) for form in reading.editions
             for end in range(1, len(reading.words) + 1)
-            for epg_id in self.catalog.family(market, (*reading.words[:end], form, *reading.words[end:]))}
+            for words in [(*reading.words[:end], form, *reading.words[end:])]
+            for epg_id in self.catalog.family(market, words) | self.catalog.also_named(market, words)}
         return tuple(sorted(found, key=lambda epg_id: _variant_order(epg_id, reading)))
 
     def _in_its_language(self, reading: ChannelReading) -> list[tuple[str, ...]]:
@@ -1778,8 +1807,10 @@ class ListProfile:
         own = self._own_candidates(reading)
         if same & {*own}:
             return OwnListing()
-        if _only_a_number_in_common(reading.words, guide):
-            return OwnListing(own, stays=False)
+        if _only_a_number_in_common(reading.words, guide) or parsed and station_names.misleading(*parsed):
+            return OwnListing(own, stays=False)  # "ICI.Tele.ca2" isn't Radio-Canada's ICI Télé
+        if own and self._named_exactly(name, category, reading, own[0], epg_id):
+            return OwnListing(own)
         row, guide = (shortened_names.tokens(words) for words in (reading.words, guide))
         if shortened_names.same_channel(row, guide, generic=(), spare={"tv", "channel"}, slack=2):
             return OwnListing()
@@ -1789,6 +1820,42 @@ class ListProfile:
             and not any(shortened_names.may_stand_for(other, word, generic=GENERIC_WORDS) for other in guide)
             for word in row)
         return OwnListing(own if lacks else ())
+
+    def _words_of(self, epg_id: str) -> set[str]:
+        """Every word of a listing's name, "HQ" and "Arabic" too, Greek ones also in Latin letters."""
+        plain = _words(_plain(_name_and_market(epg_id)[0]).replace(".", " "))
+        return {*plain, *(parse_guide_id(epg_id, by_capitals=True) or ("", ()))[1],
+                *(word for name in greek_names.in_latin(plain) for word in name)}
+
+    def _named_exactly(self, name: str, category: str, reading: ChannelReading, own: str, present: str) -> bool:
+        """Whether the channel's own listing has its very name while the present one's says less, or more.
+
+        Less: "B4U Music" on "B4U Canada", "CBS Sports HQ" on "CBS Sports Network".
+        More: a Polish "Discovery" on "Discovery HD (niem.)", the German edition,
+        "MTV [SUB FI]" on "MTV Sub". Whether they really are two channels, the
+        programmes tell.
+        """
+        market, (_, guide) = guide_market(present), parse_guide_id(present, by_capitals=True) or ("", ())
+        mine, technical = self._words_of(own), {*_words(_plain(name))} & {"4k", "uhd", "hq"}
+        if any(only & mine and not only & technical for only in ({"4k", "uhd"}, {"hq"})):
+            return False  # "CBS Sports HD" isn't CBS Sports HQ
+
+        def told(word: str, listed: Collection[str]) -> bool:
+            """Whether a list of words has this one, perhaps shortened, or it only names the guide's country."""
+            return word in "".join(listed) or market in known_markets(word) or any(
+                shortened_names.may_stand_for(*pair, generic=GENERIC_WORDS)
+                for other in listed for pair in ((word, other), (other, word)))
+
+        same_words = shortened_names.same_channel(  # "SkySp PL" is Sky Sports Premier League
+            shortened_names.tokens(reading.words), shortened_names.tokens(guide), generic=(), slack=2)
+        labels = _words(" ".join(reading.labels))
+        said = {*({"hq"} & technical), *(() if same_words else reading.words),
+                *(word for word in labels if len(word) > 3 and word not in GENERIC_WORDS)}
+        if any(word in mine and not told(word, guide) for word in said):
+            return True
+        known, spare = {*reading.words, *reading.joined, *labels, *_words(_plain(category))}, _QUALITY | GENERIC_WORDS
+        return not same_words and guide_market(own) == market and mine - spare == {*reading.words} - spare and any(
+            word not in spare and not word.isdigit() and not told(word, known) for word in guide)
 
     def _joined_by_chance(self, words: Sequence[str], guide: Sequence[str]) -> bool:
         """Whether a guide fits a row of an unknown country only by a number or a word of many countries.
