@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import build_skytvplayer_catalog as app  # noqa: E402
+import vod_title_names  # noqa: E402
 from vod_copies import Title, settle  # noqa: E402
 
 
@@ -85,7 +86,7 @@ class SpellingTests(unittest.TestCase):
     def title(self, name, year, folder, details, *names, picture=None):
         self.count += 1
         return Title(f"server_1:movie:{self.count}", folder, app.exact_display_key(name), year, picture, details,
-                     app._spelled(name, *names))
+                     frozenset(words for each in (name, *names) for words in vod_title_names.spelled(each)))
 
     def known(self, name, year, identifier, language="en", votes=100, original=None, folder="en", **more):
         return self.title(name, year, folder, dict(

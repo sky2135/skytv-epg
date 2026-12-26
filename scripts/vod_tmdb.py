@@ -13,9 +13,10 @@ import re
 import tempfile
 import time
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from functools import partial
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -808,6 +809,17 @@ def _begun_show(value: object) -> list[Any] | None:
         return None
     show = _listed_show(value[:7])
     return [*show, value[7][:TEXT_BEGINNING]] if show else None
+
+
+def _named_work(value: object) -> list[Any] | None:
+    """The same of a film or a show with its first poster. A film has no countries here, and its description says nothing."""
+    if isinstance(value, dict):
+        about = value if "name" in value else {**value, "overview": ""}
+        value = [*(_begun_show(about) or ()), value.get("poster_path") or ""]
+    if not isinstance(value, list) or len(value) != 9 or not isinstance(value[8], str):
+        return None
+    work = _begun_show(value[:8])
+    return [*work, value[8]] if work else None
 
 
 def _season_lengths(seasons: object) -> dict[int, int]:
@@ -2451,26 +2463,58 @@ class TmdbClient:
     def _called(self, api_kind: str, name: str, year: Mapping[str, str], language: str | None) -> list[list[Any]] | None:
         titled = {"language": language} if language else {}
         key = f"{api_kind}:called-v1{language or ''}:{''.join(year.values())}:{name}"
+        return self._searched(api_kind, key, partial(_listed, undated=True), [
+            {"query": name, **titled, **only} for only in ((year, {}) if year else ({},))])
+
+    def works_named(self, kind: str, name: str, year: str | None, language: str) -> list[list[Any]] | None:
+        """The first works that TMDB finds under a name, as it lists them in a language (see _named_work).
+
+        ``kind`` is "movie" or "series". The answer is None when TMDB could not be asked.
+        """
+        api_kind = self._kind(kind)
+        only = {"primary_release_year" if kind == "movie" else "first_air_date_year": year} if year else {}
+        return self._searched(api_kind, f"{api_kind}:named-v1:{language}:{year or ''}:{name}", _named_work, [
+            {"query": name, "language": language, **only}])
+
+    def _searched(self, api_kind: str, key: str, listed: Callable[[object], list[Any] | None],
+                  queries: Sequence[Mapping[str, str]]) -> list[list[Any]] | None:
+        """The first page of works that TMDB has for each query."""
         cached, fresh = self._read_cache(key)
         known = cached.get("found") if cached else None
-        if not isinstance(known, list) or any(_listed(work, undated=True) != work for work in known):
+        if not isinstance(known, list) or any(listed(work) != work for work in known):
             known = None
         if known is not None and fresh:
             self.stats["cacheHits"] += 1
             return known
         self.stats["cacheMisses"] += 1
         found = {}
-        for only in (year, {}) if year else ({},):
-            state, payload = self._request(
-                f"/search/{api_kind}", {"query": name, "include_adult": "false", **titled, **only})
+        for query in queries:
+            state, payload = self._request(f"/search/{api_kind}", {"include_adult": "false", **query})
             results = payload.get("results") if state == "ok" else None
             if not isinstance(results, list):
                 # An older answer is better than none.
                 self.stats["staleFallbacks"] += known is not None
                 return known
-            found.update((work[0], work) for result in results if (work := _listed(result, undated=True)))
+            found.update((work[0], work) for result in results if (work := listed(result)))
         self._write_cache(key, {"found": list(found.values())}, _spread(NAME_SEARCH_TTL, key))
         return list(found.values())
+
+    def has_poster(self, kind: str, identifier: str, poster: str) -> bool | None:
+        """Whether a picture is one of the posters of a work, in any language. None when TMDB could not be asked."""
+        key = f"{self._kind(kind)}:poster-v1:{identifier}:{poster}"
+        cached, fresh = self._read_cache(key)
+        known = cached.get("has") if cached else None
+        known = known if isinstance(known, bool) else None
+        if known is not None and fresh:
+            self.stats["cacheHits"] += 1
+            return known
+        self.stats["cacheMisses"] += 1
+        state, has = self._localized_poster(self._kind(kind), identifier, poster)
+        if state != "ok":
+            self.stats["staleFallbacks"] += known is not None
+            return known
+        self._write_cache(key, {"has": has}, _spread(NAME_SEARCH_TTL, key))
+        return has
 
     def film(self, identifier: str) -> dict[str, Any] | None:
         """A film by its ID: its "details" as a lookup returns them, and the "countries" that made it.

@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Collection, Iterator, Mapping, Sequence
+from typing import Any, Collection, Iterable, Iterator, Mapping, Sequence
 from urllib.parse import urlsplit
 
 import requests
@@ -37,10 +37,11 @@ import vod_loose_episodes
 import vod_own_ids
 import vod_series_sound
 import vod_show_episodes
+import vod_title_names
 from vod_official_aliases import exact_display_key
 from vod_tmdb import (TmdbClient, _date as tmdb_date, _effective_title_and_year, _enrichment_identity,
-                      _loose_title_key, _provider_query_constraints, _title_and_year, earlier_release,
-                      poster_identity, unmatched_passthrough_fingerprint)
+                      _loose_title_key, _provider_query_constraints, _provider_query_context, _title_and_year,
+                      earlier_release, poster_identity, unmatched_passthrough_fingerprint)
 from vod_series import enrich_series
 from vod_series_language import classify_series_language
 from vod_versions import copy_order, each_work_once
@@ -88,6 +89,8 @@ INDIAN_SHOW_SECONDS = 150
 FIRST_DAY_SECONDS = 300
 # Time for the names of the works whose IDs the servers send with titles that a lookup did not confirm.
 OWN_ID_SECONDS = 300
+# Time for the names in the titles that have no details, for all servers together.
+TITLE_NAME_SECONDS = 300
 # A title has a rating when this many people gave one.
 LEAST_VOTES = 10
 # A folder is clean when this many of its titles were looked up, and at most one in so many of those is for adults.
@@ -471,16 +474,18 @@ def _own_words(groups) -> dict[str, str | None]:
             for group in groups if group["kind"] == "series" for identifier, row in group["prepared"]["raw_rows"].items()}
 
 
+def _folder_languages(names) -> dict[str, str]:
+    """The language that a folder names, by the folder's ID, when it is only one."""
+    resolver = CategoryLanguageResolver()
+    folders = {folder: (base.get("category") or {}).get("name") for _content_id, folder, base, _name, _year in names}
+    named = {folder: resolver.resolve(name) or resolver.named(name) for folder, name in folders.items()}
+    return {folder: language.codes[0] for folder, language in named.items() if language and len(language.codes) == 1}
+
+
 def _wanted(names, words, episodes, results, keys, settled) -> list[vod_first_days.Wanted]:
     """The titles of all lists with what their servers and their folders say about them."""
-    folders = CategoryLanguageResolver()
-
-    def language(base):
-        name = (base.get("category") or {}).get("name")
-        named = folders.resolve(name) or folders.named(name)
-        return named.codes[0] if named and len(named.codes) == 1 else None
-
-    return [vod_first_days.Wanted(title, base.get("releaseDate"), words.get(title.content_id), language(base))
+    languages = _folder_languages(names)
+    return [vod_first_days.Wanted(title, base.get("releaseDate"), words.get(title.content_id), languages.get(title.folder))
             for title, (_content_id, _folder, base, _name, _year) in zip(
                 _shows(names, episodes, results, keys, settled), names)]
 
@@ -542,45 +547,52 @@ def _settle_by_file(names, added, results, keys, settled, client, max_requests, 
             for content_id, folder, base, name, year in names], client)
 
 
-# What stands before an Arabic name, as in "the film", "the Moroccan film" and "the play", or tells that it was filmed in a cinema.
-_BEFORE_A_NAME = re.compile(r"(?<!\w)(?:hdcam|hdam|hdts|(?:الفيلم|فيلم|مسرحية)(?:\s+(?:ال)?(?:مغربي|تونسي|جزائري|مصري))?)(?!\w)",
-                            re.I)
-
-
-def _spelled(*names: str | None) -> frozenset[tuple[str, ...]]:
-    """The words of names, the same however a list writes them, with and without what only tells their kind."""
-    bare = (_BEFORE_A_NAME.sub(" ", vod_first_days.KIND.sub(" ", name)) for name in names if name)
-    spelled = set()
-    for name in filter(None, (*names, *bare)):
-        text = vod_first_days._plain(name).replace("&", " and ").replace("'", "").replace("’", "")
-        words = exact_display_key(vod_first_days.ARTICLE.sub("", text)).split()
-        spelled.add(tuple(filter(None, map(vod_file_lengths._letters, words))))
-    return frozenset(spelled - {()})
-
-
 def _settle_by_own_id(names, words, episodes, results, keys, settled, client, max_requests, files) -> dict[str, dict[str, Any]]:
     """Titles whose server names the work itself (see vod_own_ids)."""
-    films = [(content_id, folder, base, " ".join(_BEFORE_A_NAME.sub(" ", name).split()) or name, year)
+    films = [(content_id, folder, base, " ".join(vod_title_names.KIND.sub(" ", name).split()) or name, year)
              for content_id, folder, base, name, year in names["movie"]]
     shows, films = (_wanted(titles, words, episodes, results, keys, settled) for titles in (names["series"], films))
     with _own_allowance(client, max_requests, OWN_ID_SECONDS):
         return {**vod_own_ids.settle("series", shows, client), **vod_own_ids.settle("movie", films, client, files)}
 
 
-def _settle_copies(names, results, keys, settled) -> dict[str, dict[str, Any]]:
-    """Titles which another copy in the lists identifies (see vod_copies)."""
-    titles = []
+def _several_names(names, kind, words, added, files, episodes, results, keys, settled) -> Iterable[vod_title_names.Title]:
+    languages = _folder_languages(names)
     for content_id, folder, base, name, year in names:
         details = settled.get(content_id) or results[keys[content_id]]
-        titles.append(vod_copies.Title(
-            content_id, folder, exact_display_key(name), year, poster_identity(base), details,
-            _spelled(name, details.get("originalTitle") if vod_copies.identified(details) else None)))
-    return vod_copies.settle(titles)
+        is_searched = vod_copies.identified(details) or not _provider_query_context(
+            base, kind, *_enrichment_identity(base, kind)[2:])[3]
+        yield vod_title_names.Title(
+            content_id, folder, base["title"], name, year, details, base.get("tmdbId"), episodes.get(content_id),
+            poster_identity(base), words.get(content_id) or "", languages.get(folder), added.get(content_id),
+            files[content_id].minutes if content_id in files else None, is_searched, base.get("adult") is True)
+
+
+def _settle_by_names(names, *known, client, max_requests) -> dict[str, dict[str, Any]]:
+    """Titles that hold more than one name, or that no lookup ever searched for (see vod_title_names)."""
+    settled = {}
+    with _own_allowance(client, max_requests, TITLE_NAME_SECONDS):
+        for kind in ("series", "movie"):
+            settled.update(vod_title_names.settle(kind, _several_names(names[kind], kind, *known), client))
+    return settled
+
+
+def _settle_copies(names, results, keys, settled) -> None:
+    """Give titles the details of a copy in the lists that is identified (see vod_copies)."""
+    for kind, titles in names.items():
+        known = {content_id: settled.get(content_id) or results[keys[content_id]] for content_id, *_title in titles}
+        copies = vod_copies.settle([vod_copies.Title(
+            content_id, folder, exact_display_key(name), year, poster_identity(base), known[content_id],
+            vod_title_names.spelled(name) | vod_title_names.spelled(
+                known[content_id].get("originalTitle") or "" if vod_copies.identified(known[content_id]) else ""))
+            for content_id, folder, base, name, year in titles])
+        settled.update(copies)
+        print(f"{kind}: {len(copies):,} titles took the details of an identified copy.")
 
 
 def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last_publish=None, indian_film_requests=0,
                        file_film_requests=0, files=None, show_episode_requests=0, episodes=None, indian_show_requests=0,
-                       first_day_requests=0, own_id_requests=0, *,
+                       first_day_requests=0, own_id_requests=0, title_name_requests=0, *,
                        client_factory=None, session_factory=None):
     """Resolve each physical cache key on one owner, with fixed fair quotas."""
     if type(workers) is not int or not 1 <= workers <= 3:
@@ -696,10 +708,11 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
             names["movie"], added, results, keys, settled, client, file_film_requests, files))
     if own_id_requests:
         settled.update(_settle_by_own_id(names, words, held, results, keys, settled, client, own_id_requests, files))
-    for kind, titles in names.items():
-        copies = _settle_copies(titles, results, keys, settled)
-        settled.update(copies)
-        print(f"{kind}: {len(copies):,} titles took the details of an identified copy.")
+    _settle_copies(names, results, keys, settled)
+    if title_name_requests:
+        settled.update(_settle_by_names(names, words, added, files or {}, held, results, keys, settled,
+                                        client=client, max_requests=title_name_requests))
+        _settle_copies(names, results, keys, settled)
     loose = vod_loose_episodes.settle(*([
         vod_loose_episodes.Title(content_id, name, settled.get(content_id) or results[keys[content_id]])
         for content_id, _folder, _base, name, _year in names[kind]] for kind in ("movie", "series")))
@@ -1642,6 +1655,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
           release_date_limit: int = 0, last_publish: Path | None = None,
           indian_film_requests: int = 0, file_film_requests: int = 0, show_episode_requests: int = 0,
           indian_show_requests: int = 0, first_day_requests: int = 0, own_id_requests: int = 0,
+          title_name_requests: int = 0,
           episode_lists: Path | None = None) -> dict:
     build_started = time.monotonic()
     if type(tmdb_workers) is not int or not 1 <= tmdb_workers <= 3:
@@ -1662,6 +1676,8 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
         raise vod.CatalogBuildError("First day request limit is invalid.")
     if type(own_id_requests) is not int or not 0 <= own_id_requests <= 10_000:
         raise vod.CatalogBuildError("Own ID request limit is invalid.")
+    if type(title_name_requests) is not int or not 0 <= title_name_requests <= 10_000:
+        raise vod.CatalogBuildError("Title name request limit is invalid.")
     output.mkdir(parents=True, exist_ok=True)
     if len({server_id for server_id, _source, _config in sources}) != len(sources):
         raise vod.CatalogBuildError("Each app server must be selected once.")
@@ -1773,10 +1789,11 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
             held = {f"{server_id}:series:{provider_id}": rows
                     for (server_id, _source, _config), (episodes, _stats) in zip(sources, episode_results or ())
                     for provider_id, rows in episodes.items()} if (
-                        show_episode_requests or indian_show_requests or first_day_requests or own_id_requests) else None
+                        show_episode_requests or indian_show_requests or first_day_requests or own_id_requests
+                        or title_name_requests) else None
             prefetched = _prefetch_metadata(groups, client, tmdb_workers, evidence, resolution_queue, last_publish,
                                             indian_film_requests, file_film_requests, files, show_episode_requests, held,
-                                            indian_show_requests, first_day_requests, own_id_requests)
+                                            indian_show_requests, first_day_requests, own_id_requests, title_name_requests)
         else:
             _warm_serial_priorities(groups, client, evidence)
         del groups
@@ -2211,6 +2228,8 @@ def main(argv=None):
     parser.add_argument("--own-id-requests", type=int, default=0,
                         help="Believe the ID that a server sends with a title when TMDB knows the work by that name in any "
                              "language, with at most this many requests.")
+    parser.add_argument("--title-name-requests", type=int, default=0,
+                        help="Ask TMDB for each name that a title without details holds, with at most this many requests.")
     parser.add_argument("--episode-lists", type=Path, metavar="FILE",
                         help="TMDB's lists of the episodes of each show, as episode_names.py keeps them. They tell which "
                              "episodes have the details of another show.")
@@ -2251,6 +2270,8 @@ def main(argv=None):
         raise vod.CatalogBuildError("First day request limit is invalid.")
     if not 0 <= args.own_id_requests <= 10_000:
         raise vod.CatalogBuildError("Own ID request limit is invalid.")
+    if not 0 <= args.title_name_requests <= 10_000:
+        raise vod.CatalogBuildError("Title name request limit is invalid.")
     if not math.isfinite(args.backfill_max_seconds) or not 1 <= args.backfill_max_seconds <= 900:
         raise vod.CatalogBuildError("Release-date backfill time budget is invalid.")
     if (not 1 <= args.resolution_limit <= 1000 or not 0 <= args.max_provider_detail_requests <= 200
@@ -2340,7 +2361,7 @@ def main(argv=None):
                       indian_film_requests=args.indian_film_requests, file_film_requests=args.file_film_requests,
                       show_episode_requests=args.show_episode_requests, indian_show_requests=args.indian_show_requests,
                       first_day_requests=args.first_day_requests, own_id_requests=args.own_id_requests,
-                      episode_lists=args.episode_lists)
+                      title_name_requests=args.title_name_requests, episode_lists=args.episode_lists)
     finally:
         client.close()
     print(f"SkyTVPlayer: published catalogs and Home feeds for {index['serverCount']} servers.")
