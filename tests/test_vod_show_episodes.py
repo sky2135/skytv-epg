@@ -4,6 +4,7 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -69,7 +70,48 @@ SHOWS = {
     "11366": ("Big Brother", "Big Brother", "2000-07-18", 65, "en", "Channel 4", {1: 53, 2: 66, 3: 75, 4: 78, 5: 82, 6: 97}),
     "237243": ("Big Brother", "Big Brother", "2023-10-08", 16, "en", "ITV2", {1: 36, 2: 36, 3: 42, 4: 48}),
     "127642": ("UFO", "UFO", "2021-08-08", 18, "en", "Showtime", {1: 4}),
+    "69158": ("The Good Fight", "The Good Fight", "2017-02-19", 363, "en", "Paramount+", {1: 10, 2: 13, 3: 10, 4: 7, 5: 10, 6: 10}),
+    "121813": ("The Good Fight", "致胜出击", "2019-11-18", 0, "zh", "meWATCH", {1: 20}),
+    "1981": ("Charmed", "Charmed", "1998-10-07", 2648, "en", "The WB", {**dict.fromkeys(range(1, 9), 22), 5: 23, 6: 23}),
+    "79611": ("Charmed", "Charmed", "2018-10-14", 501, "en", "The CW", {1: 22, 2: 19, 3: 18, 4: 13}),
+    "114655": ("The Curse", "The Curse", "2023-11-12", 198, "en", "Showtime", {1: 10}),
+    "156861": ("The Curse", "The Curse", "2022-02-06", 25, "en", "Channel 4", {1: 6, 2: 6}),
+    "217045": ("The Floor", "The Floor", "2023-01-08", 4, "nl", "RTL 4", {1: 8, 2: 9, 3: 9, 4: 8, 5: 8}),
+    "102348": ("Paramedics", "Paramedics", "2018-10-04", 6, "en", "Nine Network", {1: 10, 2: 20, 3: 11, 4: 10, 5: 13, 6: 10, 7: 10}),
+    "11731": ("Paramedics", "Paramedics", "1998-03-15", 1, "en", "TLC", {1: 11, 2: 11, 3: 15}),
+    "4151": ("Location, Location, Location", "Location, Location, Location", "2000-05-17", 8, "en", "Channel 4",
+             {**dict.fromkeys(range(1, 40), 9), 40: 5, 41: 6, 42: 6, 43: 6, 44: 7, 45: 9, 46: 9}),
+    "74045": ("Location, location, location", "Beliggenhed, beliggenhed, beliggenhed", "2014-03-06", 2, "da", "TV 2",
+              {**dict.fromkeys(range(1, 18), 8), 18: 14}),
+    "41227": ("Cash Cab", "Cash Cab", "2008-09-10", 1, "en", "Discovery", {**dict.fromkeys(range(1, 9), 26), 9: 13}),
+    "7934": ("Cash Cab", "Cash Cab", "2005-12-05", 28, "en", "Discovery", {1: 1, 3: 3, 5: 35, 8: 26, 9: 20, 10: 40, 11: 5, 13: 10}),
+    "71694": ("Snowfall", "Snowfall", "2017-07-05", 850, "en", "FX", dict.fromkeys(range(1, 7), 10)),
+    "213086": ("Snow Fall", "冰雪谣", "2024-07-29", 17, "zh", "Tencent Video", {1: 24}),
+    "277872": ("Piano", "Piano", "2024-11-23", 2, "da", "TV 2", {1: 5}),
+    "220532": ("The Piano", "The Piano", "2023-02-15", 5, "en", "Channel 4", {1: 6, 2: 7, 3: 7, 4: 7}),
+    "209607": ("Sister", "Sister", "2022-10-20", 1, "ja", "YTV", {1: 10}),
+    "3755": ("Sister, Sister", "Sister, Sister", "1994-04-01", 141, "en", "ABC", {1: 12, 2: 19, 3: 22, 4: 22, 5: 22, 6: 22}),
+    "116156": ("Planet Earth III", "Planet Earth III", "2023-10-22", 85, "en", "BBC One", {1: 8}),
+    "68595": ("Planet Earth II", "Planet Earth II", "2016-11-06", 1020, "en", "BBC Earth", {1: 6}),
+    "241454": ("Love Next Door", "엄마친구아들", "2024-08-17", 300, "ko", "tvN", {1: 16}),
+    "11301": ("Lakshmi Niwas", "Lakshmi Niwas", "2026-01-12", 0, "hi", "Zee TV", {1: 112}),
+    "131958": ("Danger Decoded", "Danger Decoded", "2026-02-27", 0, "en", "National Geographic", {1: 12, 2: 10}),
+    "276715": ("Maharishi Vaani", "Maharishi Vaani", "2024-09-13", 0, "bn", None, {1: 1}),
 }
+# When the last episode ran, where that is not in the year of the first.
+ENDED = {"69158": "2022-11-10", "121813": "2020-03-30", "1981": "2006-05-21", "79611": "2022-06-10", "114655": "2024-01-14",
+         "156861": "2023-05-11", "217045": "2026-02-22", "102348": "2026-10-07", "11731": "2005-05-25", "4151": "2026-11-18",
+         "74045": "2026-09-03", "45952": "2001-03-31", "41227": "2026-07-15", "7934": "2018-10-05"}
+
+
+def weekly(day, count):
+    """The days of so many episodes, one a week."""
+    return {number: str(date.fromisoformat(day) + timedelta(7 * (number - 1))) for number in range(1, count + 1)}
+
+
+DAYS = {("69158", 5): weekly("2021-06-24", 10), ("79611", 2): weekly("2019-10-11", 19), ("1981", 2): weekly("1999-09-30", 22),
+        ("156861", 1): weekly("2022-02-06", 6), ("114655", 1): weekly("2023-11-12", 10), ("217045", 3): weekly("2025-01-11", 9),
+        ("102348", 5): weekly("2024-04-15", 13), ("45952", 1): weekly("1999-10-16", 62)}
 # How long the episodes of the first season run, where a test asks for it.
 MINUTES = {
     "287230": (57, 56, 58, 55, 58),
@@ -78,6 +120,12 @@ MINUTES = {
     "72549": (28, 32, 29, 34, 35, 29, 32, 28) * 5,
     "63201": (55, 54, 53, 52, 54, 55),
     "71446": (90, 64, 68, 69, 72, 78, 70, 71, 75, 69, 67, 70, 74, 50, 42),
+    "114655": (62, 55, 49, 54, 54, 39, 43, 59, 59, 70),
+    "156861": (24,) * 6,
+    "1981": (42,) * 18 + (44, 45, 45, 44),
+    "79611": (43,) + (45,) * 21,
+    "68595": (50,) * 6,
+    "116156": (60, 59, 59, 59, 58, 59, 58, 58),
 }
 
 
@@ -85,9 +133,9 @@ def details(identifier):
     if identifier is None:
         return tmdb._empty(None, "no_match")
     _name, original, first_day, votes, language, network, seasons = SHOWS[identifier]
-    return dict(tmdb._empty(identifier, "matched_search"), originalTitle=original, releaseDate=first_day or None, voteCount=votes,
-                originalLanguage=language, originalPlatforms=[{"name": network}] if network else [],
-                episodeCount=sum(seasons.values()))
+    return dict(tmdb._empty(identifier, "matched_search"), originalTitle=original, releaseDate=first_day or None,
+                lastAirDate=ENDED.get(identifier), voteCount=votes, originalLanguage=language,
+                originalPlatforms=[{"name": network}] if network else [], episodeCount=sum(seasons.values()))
 
 
 class Tmdb:
@@ -112,15 +160,19 @@ class Tmdb:
         return None if f"{identifier}/{season}" in self.silent else (
             dict(enumerate(MINUTES.get(identifier, ()), 1)) if season == 1 else {})
 
+    def episode_days(self, identifier, season):
+        self.asked.append((identifier, season))
+        return None if f"{identifier}/{season}" in self.silent else DAYS.get((identifier, season), {})
+
 
 def show(name, seasons, shown=None, day=None, year=None, folder="MIXED", minutes=(), title=None, given=None, files=None,
-         at="server_1:series:1"):
+         at="server_1:series:1", came=None, days=None):
     """A show with so many episodes of each season; ``minutes`` are the lengths of the files of the first one.
 
-    ``files`` is what all files call it.
+    ``files`` is what all files call it, ``came`` the day of the first of them and ``days`` when the episodes were shown.
     """
     return Title(at, folder, title or name, name, year, details(shown), given, Episodes(
-        seasons, day, {(1, number): length for number, length in enumerate(minutes, 1)}, files))
+        seasons, day, {(1, number): length for number, length in enumerate(minutes, 1)}, files, came, days or {}))
 
 
 def folder(name, network, language="en"):
@@ -135,8 +187,9 @@ class ReadTests(unittest.TestCase):
             return {"seasonNumber": season, "episodeNumber": number, "airDate": day, "durationSeconds": seconds}
         self.assertEqual(shows.read([
             row(2, 1), row(1, 2, "2020-02-08", 2700), row(1, 1), row(1, 1, "2020-02-01", 3000), row(1, 1, "2024-01-01", 60),
-            row(0, 1, "2019-12-01", 600), row(2019, 1), row(1, 3, None, 30)]),
-            Episodes({1: 3, 2: 1}, "2020-02-01", {(1, 2): 45, (1, 1): 50, (0, 1): 10}))
+            row(0, 1, "2019-12-01", 600), row(2019, 1), row(1, 3, None, 30), row(2, 1, "2021-01-01")]),  # Only a year
+            Episodes({1: 3, 2: 1}, "2020-02-01", {(1, 2): 45, (1, 1): 50, (0, 1): 10},
+                     days={1: {1: "2020-02-01", 2: "2020-02-08"}}))
         self.assertEqual(shows.read([]), Episodes({}, None))
 
     def test_the_files_say_what_their_show_is_called(self):
@@ -178,6 +231,19 @@ class SettleTests(unittest.TestCase):
         self.assertEqual(self.settled(show("Science of Stupid", INDIAN_SCIENCE, "64905", "2014-04-09", "2014", title="Science of Stupid (Tamil)"),
                                       show("Science of Stupid", {1: 14, 2: 30, 3: 34, 4: 14}, "64905", "2014-04-09", "2014")),
                          [("115640", True), None])
+
+    def test_a_show_that_has_no_room_is_looked_for_under_the_other_spelling_of_its_name(self):
+        client = Tmdb()
+        self.assertEqual(self.settled(show("Snow Fall", dict.fromkeys(range(1, 7), 10), "213086", "2024-07-29", "2024"),
+                                      show("Snow Fall", {1: 24}, "213086", None, "2020"), client=client), [("71694", True), None])
+        self.assertEqual(client.asked, [("Snow Fall", "2024"), ("SnowFall", "2024")])
+
+    def test_a_show_that_has_no_room_is_looked_for_under_a_longer_form_of_its_name(self):
+        self.assertEqual(self.settled(
+            show("Piano", {1: 6, 2: 7, 3: 7, 4: 7}, "277872", "2024-11-23", "2024", title="Piano (2024)"),
+            show("Sister", {1: 12, 2: 19, 3: 22, 4: 22, 5: 22, 6: 22}, "209607", "2022-10-20", "2022"),
+            show("Piano", {1: 5}, "277872", "2024-11-23", "2024")),
+            [("220532", True), ("3755", True), None])
 
     def test_the_network_of_the_folder_and_the_first_day_decide_between_shows_with_as_many_episodes(self):
         self.assertEqual(self.settled(
@@ -263,6 +329,71 @@ class SettleTests(unittest.TestCase):
         self.assertEqual(client.asked, [("Suits", "2018"), ("Aura", None), ("Class", "2016")])
 
 
+class DayTests(unittest.TestCase):
+    """Shows whose episodes ran on the days of a namesake, as the server says."""
+    lists = folder("NETFLIX", "Netflix") + folder("SHOWTIME", "Showtime") + folder("MANGA", "TV Tokyo", "ja")
+    settled = SettleTests.settled
+
+    def test_the_days_of_the_episodes_tell_a_show_from_its_namesake(self):
+        def charmed(first, shown="1981"):
+            return show("Charmed", {1: 22, 2: 19}, shown, folder="NETFLIX", days={2: weekly(first, 19)})
+        self.assertEqual(self.settled(show("The Good Fight", {5: 10}, "121813", folder="NETFLIX", days={5: weekly("2021-06-24", 10)}),
+                                      charmed("2019-10-11")), [("69158", True), ("79611", True)])
+        self.assertEqual(self.settled(charmed("2019-10-11", None), charmed("1999-09-30"), charmed("2012-10-11")),
+                         [("79611", False), None, None])
+
+    def test_the_time_that_a_channel_gives_a_show_speaks_against_nothing(self):
+        # The episodes of 1998 stand there with their 42 minutes, those of 2018 with the 45 of a channel.
+        charmed = show("Charmed", {1: 22, 2: 19}, "1981", folder="NETFLIX", minutes=(41.5,) * 22, days={2: weekly("2019-10-11", 19)})
+        self.assertEqual(self.settled(charmed), [("79611", True)])
+
+    def test_a_provider_that_took_the_namesake_itself_changes_nothing(self):
+        dutch = show("The Floor", {3: 9}, None, folder="NETFLIX", days={3: weekly("2025-01-11", 9)})
+        hunter = show("Hunter X Hunter", {1: 10}, None, "1999-10-16", "2011", "MANGA", days={1: weekly("1999-10-16", 10)})
+        self.assertEqual(self.settled(
+            dutch,  # The folder has no other show in Dutch.
+            dutch._replace(title="The Floor (English)"),
+            hunter._replace(title="Hunter X Hunter (2011)"), hunter._replace(year=None),
+            hunter._replace(year=None, episodes=hunter.episodes._replace(seasons={1: 10, 2: 74}))),  # No room for them
+            [None, None, None, ("45952", False), None])
+
+    def test_a_show_of_the_folders_network_only_goes_when_its_files_say_so(self):
+        curse = show("The Curse", {1: 6}, "114655", "2022-02-06", "2022", "SHOWTIME", days={1: weekly("2022-02-06", 6)})
+        files = curse.episodes
+        self.assertEqual(self.settled(
+            curse, curse._replace(episodes=files._replace(minutes={(1, number): 24.3 for number in range(1, 7)})),
+            curse._replace(episodes=files._replace(minutes={(1, number): 55 for number in range(1, 7)})),
+            curse._replace(episodes=files._replace(came="2022-02-15"))),  # Before the other one began
+            [None, ("156861", True), None, ("156861", True)])
+
+    def test_the_days_find_a_show_with_a_country_behind_its_name(self):
+        paramedics = show("Paramedics AU", {5: 13, 6: 10}, title="Paramedics AU (English)", folder="NETFLIX",
+                          days={5: weekly("2024-04-15", 10)})
+        self.assertEqual(self.settled(paramedics, paramedics._replace(episodes=Episodes({5: 13, 6: 10}, None))), [("102348", False), None])
+
+    def test_what_tmdb_did_not_answer_changes_nothing(self):
+        title = show("The Good Fight", {5: 10}, "121813", folder="NETFLIX", days={5: weekly("2021-06-24", 10)})
+        self.assertEqual(self.settled(title, client=Tmdb("69158/5")), [None])
+
+
+class FarAheadTests(unittest.TestCase):
+    lists = folder("NETFLIX", "Netflix") + folder("DANSK", "TV 2", "da")
+    settled = SettleTests.settled
+
+    def test_a_show_with_hardly_any_of_the_episodes_gives_way_to_the_one_that_has_most(self):
+        held = {5: 1, 40: 5, 41: 6, 42: 5, 43: 6, 44: 7, 45: 9, 46: 9}
+        location = show("Location, location, location", held, "74045", folder="NETFLIX")
+        self.assertEqual(self.settled(
+            location, location._replace(folder="DANSK"),
+            location._replace(episodes=Episodes({16: 8, 17: 8, 18: 14, 19: 1}, None))),
+            [("4151", True), None, None])
+
+    def test_a_show_that_was_running_when_the_files_came_stays(self):
+        cab = show("Cash Cab", {10: 26}, "41227", folder="NETFLIX", came="2026-06-08")
+        self.assertEqual(self.settled(cab, cab._replace(folder="DANSK"), cab._replace(episodes=Episodes({10: 26}, None, came="2007-06-08"))),
+                         [None, None, ("7934", True)])
+
+
 class FileNameTests(unittest.TestCase):
     """Shows whose files have another name than the provider's title."""
     lists = folder("NETFLIX", "Netflix") + folder("BANGLA", "Colors Bangla", "bn")
@@ -309,6 +440,12 @@ class FileNameTests(unittest.TestCase):
     def test_two_names_of_one_show_change_nothing(self):
         self.assertIsNone(self.settled(show("Money Heist", {1: 15, 2: 16, 3: 10}, "71446", "2017-05-02", "2017", files="La casa de papel")))
 
+    def test_a_show_that_began_after_its_files_came_is_not_theirs(self):
+        # The files run nearly as long as its episodes, and TMDB has only the time that a channel gave the other one.
+        planet = show("Planet Earth III", {1: 6}, "116156", "2016-11-06", "2023", files="Planet Earth II", minutes=(59, 58, 58, 58, 58, 59))
+        for came, found in (("2022-08-23", ("68595", True, "Planet Earth II")), ("2023-11-01", None)):
+            self.assertEqual(self.settled(planet._replace(episodes=planet.episodes._replace(came=came))), found, came)
+
     def test_a_translated_title_stays_and_only_takes_the_details(self):
         witcher = dict(title="PL - Wiedźmin", year="2019", files="The Witcher")
         self.assertEqual(self.settled(show("Wiedźmin", SHOWS["71912"][-1], **witcher)), ("71912", False, None))
@@ -326,6 +463,28 @@ class FileNameTests(unittest.TestCase):
                          ("230483", True, "Kaalkoot (IN) (Kannada)"))
         self.assertEqual(self.settled(show("(2021) (US)", {1: 26}, None, None, "2021", title="FR - (2021) (US)", files="FR - UFO")),
                          (None, True, "FR - UFO"))
+
+
+class RefuseTests(unittest.TestCase):
+    def refused(self, *titles, client=None):
+        """Which of the titles lose their details."""
+        titles = [title._replace(content_id=f"server_1:series:{n}") for n, title in enumerate(titles)]
+        found = shows.refuse(titles, client or Tmdb())
+        self.assertTrue(all(empty["tmdbId"] is None and empty["rejectedIdentity"] for empty in found.values()))
+        return [title.content_id in found for title in titles]
+
+    def test_a_show_that_began_a_year_after_its_files_came_is_refused(self):
+        self.assertEqual(self.refused(
+            show("Love Next Door", {1: 3}, "241454", came="2022-05-23"), show("Love Next Door", {1: 3}, "241454", came="2024-05-23"),
+            show("Love Next Door", {1: 3}, "241454"), show("Love Next Door", {1: 3}, came="2022-05-23"),
+            show("Lakshmi Niwas", {1: 683}, "11301", came="2024-12-23")), [True, False, False, False, True])
+
+    def test_a_first_day_that_can_be_wrong_refuses_nothing(self):
+        self.assertEqual(self.refused(show("Danger Decoded", {1: 12}, "131958", came="2022-02-19"),
+                                      show("Maharishi Vaani", {1: 1244}, "276715", came="2023-07-19")), [False, False])
+
+    def test_what_tmdb_did_not_answer_changes_nothing(self):
+        self.assertEqual(self.refused(show("Love Next Door", {1: 3}, "241454", came="2022-05-23"), client=Tmdb("241454")), [False])
 
 
 class ClientTests(unittest.TestCase):
@@ -373,6 +532,14 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(self.client(FakeResponse({}, status=404))[0].episode_minutes("230003", 9), {})
         self.assertEqual(self.client(max_requests=0)[0].episode_minutes("230003", 9), {})
 
+    def test_the_day_of_every_episode_is_kept_with_its_length(self):
+        answer = {"season_number": 1, "episodes": [{"episode_number": 1, "air_date": "2024-11-08", "runtime": 42},
+                                                   {"episode_number": 2, "air_date": ""}, {"episode_number": 3, "air_date": "2024-11-15"}]}
+        self.assertIsNone(self.client(max_requests=0)[0].episode_days("230003", 1))
+        self.assertEqual(self.client(FakeResponse(answer))[0].episode_days("230003", 1), {1: "2024-11-08", 3: "2024-11-15"})
+        self.assertEqual(self.client(max_requests=0)[0].episode_days("230003", 1), {1: "2024-11-08", 3: "2024-11-15"})
+        self.assertEqual(self.client(max_requests=0)[0].episode_minutes("230003", 1), {1: 42})
+
 
 class BuilderTests(unittest.TestCase):
     class Client(Tmdb):
@@ -394,13 +561,16 @@ class BuilderTests(unittest.TestCase):
         def close(self):
             pass
 
-    def built(self, titles, files):
-        """The shows of a server that has these titles and first days, and so many episodes which its files name like this."""
+    def built(self, titles, files, came=None):
+        """The shows of a server that has these titles and first days, and so many episodes which its files name like this.
+
+        ``came`` is when it got them.
+        """
         source = {"get_series": [{"series_id": number, "name": title, "category_id": "1", "releaseDate": day,
                                   "cover": f"https://image.tmdb.org/t/p/w500/{number}.jpg"} for number, (title, day) in titles.items()],
                   "get_series_categories": [{"category_id": "1", "category_name": "ENGLISH"}], "series_details": {}}
         held = files and {f"server_1:series:{number}": [
-            {"seasonNumber": season, "episodeNumber": episode, "title": f"{name} - S{season:02}E{episode:02}"}
+            {"seasonNumber": season, "episodeNumber": episode, "title": f"{name} - S{season:02}E{episode:02}", "addedAt": came}
             for season, count in seasons.items() for episode in range(1, count + 1)] for number, (name, seasons) in files.items()}
         ready = app._prefetch_metadata(
             [{"serverId": "server_1", "kind": "series", "prepared": app._prepare_catalog("server_1", "series", source, None)}],
@@ -414,6 +584,12 @@ class BuilderTests(unittest.TestCase):
             for files, wanted in ((None, ("Suits", "83334", "2018-10-08", True)),
                                   ({"7": ("Suits", SUITS)}, ("Suits", "37680", "2011-06-23", False))):
                 self.assertEqual(self.built({"7": ("Suits", "2018-10-08")}, files), [wanted])
+
+    def test_the_builder_takes_the_details_from_a_show_that_began_long_after_its_files_came(self):
+        with patch.object(self.Client, "looked_up", {"7": "241454"}):
+            for came, wanted in (("2024-05-23T10:00:00Z", ("Love Next Door", "241454", "2024-08-17", True)),
+                                 ("2022-05-23T10:00:00Z", ("Love Next Door", None, None, False))):
+                self.assertEqual(self.built({"7": ("Love Next Door", "2024-08-17")}, {"7": ("Love Next Door", {1: 3})}, came), [wanted])
 
     def test_the_builder_goes_on_with_the_name_on_the_files(self):
         # Copies of both names are there, too. One takes the details of its show, and neither the title.
