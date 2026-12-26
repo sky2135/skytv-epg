@@ -166,6 +166,13 @@ class VodNormalizationTests(unittest.TestCase):
         self.assertEqual([facts(name) for name in ("Adult Swimwear", "ADULT", "Adult Swim | Adult")],
                          [(True, ["adult"])] * 3)
 
+    def test_a_folder_for_adults_in_another_language(self) -> None:
+        for folder, adult in (("VOD | ADULTOS", True), ("Для взрослых", True), ("VOD - (+18)", True), ("VOD | DISNEY+ 18", False)):
+            with self.subTest(folder=folder):
+                items, _ = vod.normalize_catalog([{"stream_id": "1", "name": "Film", "category_id": "9", "is_adult": 0}],
+                                                 [{"category_id": "9", "category_name": folder}], {}, kind="movie", label="films")
+                self.assertIs(items[0]["adult"], adult)
+
     def test_multiple_explicit_languages_are_multilingual(self) -> None:
         rows = [{"stream_id": "1", "name": "Film", "language": "English / French"}]
         items, _ = vod.normalize_catalog(
