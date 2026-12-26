@@ -62,8 +62,12 @@ fields; readers must then fall back to their own guide scan.
   `field_hockey`, `rugby`, `tennis`, `golf`, `motorsport`, `mma`, `boxing`,
   `wrestling`, `volleyball`, `handball`, `darts`, `snooker`, `cycling`,
   `winter_sports`, `athletics`, `horse_racing` or `other`.
-* `league`, `home` and `away` are present only when known. "Basketball: NBA" is the
-  league `NBA`, and "Ποδόσφαιρο" is none. The two teams have the
+* `league`, `home` and `away` are present only when known. A card writes the league
+  behind the sport, so it is `NHL` and not "NHL Ice Hockey", without its season
+  ("PL 26/27") and none for "Ποδόσφαιρο" or "SNF". It is the one that most of the
+  game's sources name, on every server the same. Initials count for the name that
+  they stand for ("PL", `Premier League`), and a label such as "GPR 26/27" only
+  where nobody writes a name. The two teams have the
   names that the game's sources use, on every server the same. Of the names that
   two sources use, the longest says most: `South Africa vs England`, not `SA vs
   ENG` as one channel has it.

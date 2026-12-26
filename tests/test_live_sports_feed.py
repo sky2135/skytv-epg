@@ -243,6 +243,33 @@ class SportDetectionTests(unittest.TestCase):
             with self.subTest(league=league):
                 self.assertEqual(feed._clean_league(league, sport=sport), expected)
 
+    def test_a_card_writes_the_league_behind_the_sport(self) -> None:
+        """Home said "Hockey · NHL Ice Hockey", "Rugby · Rugby Top 14" and "Football · PL 26/27"."""
+        for league, sport, expected in (
+            ("NHL Hockey", "ice_hockey", "NHL"), ("NHL Ice Hockey", "ice_hockey", "NHL"), ("TGL Golf", "golf", "TGL"),
+            ("NFL Football", "american_football", "NFL"), ("Cricket WTPL", "cricket", "WTPL"),
+            ("Top 14 Rugby Union", "rugby", "Top 14"), ("Rugby Top 14", "rugby", "Top 14"),
+            ("Premier League Soccer", "soccer", "Premier League"), ("Football Ligue 1", "soccer", "Ligue 1"),
+            ("Football Scottish Premiership", "soccer", "Scottish Premiership"), ("A-League Soccer", "soccer", "A-League"),
+            ("Basketball Herren Superliga", "basketball", "Herren Superliga"),
+            # Its season and week.
+            ("PL 26/27", "soccer", "PL"), ("NFL Domestic 2026/2027", "american_football", "NFL Domestic"),
+            ("NBA Season 2026", "basketball", "NBA"), ("Int CRI '26", "cricket", "Int CRI"),
+            ("English Premier League 2026/2027 Week 17", "soccer", "English Premier League"),
+            ("TAIWAN PROFESSIONAL BASKETBALL LEAGUE 2026-27", "basketball", "Taiwan Professional Basketball League"),
+            ("SUPER SMASH T20", "cricket", "Super Smash T20"),
+            # The evenings of a broadcaster.
+            ("SNF", "soccer", ""), ("Saturday Night Football", "soccer", ""), ("LI 26/27", "soccer", ""),
+            # Without the sport these would say too little.
+            *((name, sport, name) for name, sport in (
+                ("College Football", "american_football"), ("Test Cricket", "cricket"), ("Football League", "soccer"),
+                ("Major League Soccer", "soccer"), ("United Rugby Championship", "rugby"), ("Elior Champ Rugby", "rugby"),
+                ("2027 IIHF World Junior Championship", "ice_hockey"), ("World Cup 2026", "soccer"), ("Top 14", "rugby"),
+            )),
+        ):
+            with self.subTest(league=league):
+                self.assertEqual(feed._league_name(league, sport=sport), expected)
+
     def test_table_tennis_is_no_tennis(self) -> None:
         for text in ("Major League Table Tennis", "Stolni Tenis: Ettu Cup: Varaždin",
                      "Настольный теннис. Мужчины. Чемпионат Германии. Бундеслига"):
@@ -763,6 +790,37 @@ class UnnamedListingTests(unittest.TestCase):
         self.assertEqual(title(
             "Test Cricket", ("England v BLACKCAPS", "Sky.nz"), ("England v New Zealand", "TNT.uk"),
         ), "England vs New Zealand")
+
+    def test_a_card_has_the_league_that_most_sources_name(self) -> None:
+        """Hull City vs Liverpool, 26 December 2026: "SNF" on one server, "PL 26/27" on another."""
+
+        def league(*listings: tuple[str, str]) -> str:
+            candidates = [
+                classify(programme(f"Live: {name}: Hull City v Liverpool", start=NOW + HOUR, categories=["Football"]),
+                         feed.FeedChannel(str(number), f"Sport {number}", "SPORTS", "sports", (), "linear", schedule,
+                                          f"server_{number % 2}"))
+                for number, (name, schedule) in enumerate(listings)
+            ]
+            # On every server the same, whatever its own channels write.
+            found = {
+                event.get("league", "") for number in range(min(2, len(listings)))
+                for event in feed.build_feed(server_id=f"server_{number}", generated_at=NOW, candidates=candidates)["events"]
+            }
+            self.assertEqual(len(found), 1, found)
+            return found.pop()
+
+        self.assertEqual(league(
+            ("SNF", "Sky.uk"), ("PL 26/27", "Sky.nz"), ("Premier League 26/27", "beIN.qa"), ("Premier League Soccer", "NBC.us"),
+        ), "Premier League")
+        # Initials are the name that they stand for, and "EFL" is less than "EFL Championship".
+        self.assertEqual(league(("PL", "Sky.uk"), ("PL", "TNT.uk"), ("PREMIER LEAGUE", "Fox.au")), "Premier League")
+        self.assertEqual(league(("EFL", "Sky.uk"), ("EFL", "ITV.uk"), ("EFL Championship", "CBS.us")), "EFL Championship")
+        # A label counts where nobody writes a name.
+        self.assertEqual(league(("GPR 26/27", "Sky.nz"), ("GPR 26/27", "Fox.au"), ("Gallagher PREM", "TNT.uk")), "Gallagher PREM")
+        self.assertEqual(league(("PL 26/27", "Sky.nz")), "PL")
+        self.assertEqual(league(("SNF", "Sky.uk")), "")
+        # Two that differ: the one that the first listing has.
+        self.assertEqual(league(("Carabao Cup", "Sky.uk"), ("EFL Cup", "ESPN.us")), "Carabao Cup")
 
     def test_a_channel_with_several_games_is_no_game(self) -> None:
         for title in ("Live: NHL: TB vs. FLA • DET vs. NSH", "Live: NHL Hockey: TB vs. FLA, DET vs. NSH"):
