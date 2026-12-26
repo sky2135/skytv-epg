@@ -219,7 +219,7 @@ class Films:
                 if in_latin == name:
                     keys.add(("written", _letters(name), key))
                 if part := _main_part(in_latin):
-                    keys.add(("part", sound(part), key))
+                    keys.update({("part", sound(part), key), ("first words", _letters(part), key)})
             self._ends.update(ends)
             self._sounds[film.released[:4]].extend((film, key) for kind, key, _full in keys if kind == "sound")
             for kind, key, full in keys:
@@ -229,6 +229,10 @@ class Films:
     def written(self, name: str) -> list[Film]:
         """Films whose name is written the same."""
         return [film for film, _sound in self._names.get(("written", _letters(name)), ())]
+
+    def named(self, name: str) -> set[Film]:
+        """The same, and films that have a subtitle behind this name: "Commando - A One Man Army"."""
+        return {*self.written(name), *(film for film, _sound in self._names.get(("first words", _letters(name)), ()))}
 
     def alike(self, name: str) -> list[tuple[str, int, Film]]:
         """Films whose name agrees: how, by how many letters, and which."""
@@ -390,6 +394,11 @@ class IndianFolders:
         """The languages of which all films are needed."""
         return set().union(*(folder.languages for folder in self._folders.values()))
 
+    def languages_of(self, title: Title) -> set[str] | None:
+        """The Indian languages of the folder that holds a title, or None when that folder is not Indian."""
+        folder = self._folders.get(self._place(title))
+        return folder.languages if folder else None
+
     def choose(self, films: Iterable[Film]) -> list[Choice]:
         """The titles that are one of these films, but have no details or those of another film."""
         films, chosen = Films(films), []
@@ -450,23 +459,30 @@ class IndianFolders:
         return Choice(title, film, details["tmdbId"]) if film else None
 
 
+def listed(client: Any, languages: Iterable[str]) -> list[Film] | None:
+    """Every film in these languages, or None while a list of them is still to fetch."""
+    lists = {(language, year): client.films_in(language, year) for language in sorted(languages)
+             for year in range(FIRST_YEAR, client.this_year() + 2)}
+    missing = sum(films is None for films in lists.values())
+    if missing:
+        print(f"movie: {missing:,} of {len(lists):,} lists of Indian films are still to fetch. No name is compared "
+              "before all are there.")
+        return None
+    return [Film(*values, language) for (language, _year), films in lists.items() for values in films]
+
+
 def settle(titles: Iterable[Title], client: Any) -> dict[str, dict[str, Any]]:
     """The details to use instead, by content ID, for the movies of all lists.
 
     [client] asks TMDB for lists and films as far as its allowance goes, and keeps the answers.
     """
     folders = IndianFolders(titles)
-    lists = {(language, year): client.films_in(language, year) for language in sorted(folders.languages)
-             for year in range(FIRST_YEAR, client.this_year() + 2)}
-    missing = sum(films is None for films in lists.values())
-    if missing:
-        print(f"movie: {missing:,} of {len(lists):,} lists of Indian films are still to fetch. No name is compared "
-              "before all are there.")
+    films = listed(client, folders.languages)
+    if films is None:
         return {}
     film = lru_cache(maxsize=None)(client.film)
     settled, waiting = {}, 0
-    for title, found, stranger in folders.choose(
-            Film(*values, language) for (language, _year), films in lists.items() for values in films):
+    for title, found, stranger in folders.choose(films):
         replaced = film(stranger) if stranger else {"countries": ()}
         if replaced and not COUNTRIES.isdisjoint(replaced["countries"]):
             continue

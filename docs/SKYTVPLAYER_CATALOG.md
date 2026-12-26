@@ -352,7 +352,7 @@ Dutch short of 14 minutes, and also the horror film of 104 minutes that TMDB dat
 2014. The provider knows how long its file runs, and
 `scripts/vod_file_lengths.py` compares that with TMDB. It asks the providers about
 the movies that show a film of under 40 minutes first, then about movies without
-details, the newest first, for 150 seconds per server and build. What a file said
+details, the newest first, for 240 seconds per server and build. What a file said
 is kept in the private build cache (`file-lengths/`) as long as its title stays the
 same, and a file that said nothing is asked again after seven days, behind the movies
 that were never asked for: a provider can leave the length out for a while. Only a
@@ -397,6 +397,38 @@ more than three titles have, and one with an address or a word of the login in i
 texts looked at 69 were about their movie, eight were not, and four could not be told;
 those faults are the provider's own. What a file said stays when a later answer leaves
 it out.
+
+### Films whose file holds a namesake
+
+A provider looks its movies up by name, and of two films with one name it takes the wrong
+one now and then. It writes the year of that one behind the title and its ID beside it, so
+our own lookup can only agree. "Parasite (2004)" showed a horror film of 93 minutes, while
+its file runs for 132, like the Korean film of 2019. After the steps above
+`scripts/vod_wrong_films.py` compares the length of the file with the film that a movie
+shows. A length that doesn't fit is mostly another cut of the film, so it proves nothing
+alone. One of these must speak for the other film:
+
+- **The same file.** Servers have many files in common. Of 11,286 pairs of titles with one
+  name whose files were equally long to a tenth of a minute, 94% showed the same film. When
+  another title has the name and the file and shows a film of that length, both hold that
+  film: "The Hunt (2020)" is the Danish one of 2012. A movie without details takes it as
+  well. A film from elsewhere in an Indian folder counts here only when it is as long as
+  the file to the minute.
+- **An Indian folder.** A film from elsewhere is in doubt there from the start. An Indian
+  film of the name takes its place when it fits the file and is from the title's year, was
+  new when the server got the title, or agrees to the minute. The only one of the name in
+  the folder's languages may be 10% longer than the file: "TM - Black" is the Tamil film of
+  2024 and not the French one.
+- **The very same name, and the length to the minute.** By chance that is so for one title
+  in thirty, mostly with a film that nobody knows. So the film must be of about the title's
+  year, or have as many votes as the one shown (100 are always enough, 10 the least). A
+  better known one that fits nearly as well leaves the choice open, and so does one of the
+  title's year in another cut.
+
+A film that came out later than 30 days after the server got the title is never the one,
+and one that is about as long as the file stays in any case. The movies that get measured
+for this have a name that several films in the lists share, or show a film from elsewhere in
+an Indian folder. They follow behind those of the step before.
 
 ### Shows told by their episodes
 

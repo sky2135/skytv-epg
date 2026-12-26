@@ -219,7 +219,7 @@ class KnownFiles:
 
     @staticmethod
     def _is_valid(entry: Any) -> bool:
-        if not isinstance(entry, list) or len(entry) not in (4, 5):  # Before 26 December 2026 no description was read.
+        if not isinstance(entry, list) or len(entry) not in (4, 5):  # The older ones have no description.
             return False
         _mark, day, minutes, tmdb_id, *text = entry
         try:
@@ -231,14 +231,15 @@ class KnownFiles:
                 and all(one is None or isinstance(one, str) for one in text))
 
     def waiting(self, wanted: Iterable[str]) -> list[str]:
-        """Those that were never asked for, those whose description was not read, and those that said nothing long ago."""
+        """Those that were never asked for, those that were not read as now, and those that said nothing long ago."""
         again = (date.fromisoformat(self._today) - ASK_AGAIN).isoformat()
 
         def turn(identifier: str) -> int:
             entry = self._kept.get(identifier)
             if entry is None:
                 return 1
-            if len(entry) == 4 and entry[3] is None:
+            # Until 26 December 2026 no description was read, and no length from a clock beside a wrong number of seconds.
+            if len(entry) == 4 and None in entry[2:]:
                 return 2
             return 3 if entry[2] is None and entry[1] <= again else 0
 
