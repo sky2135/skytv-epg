@@ -660,6 +660,28 @@ class MissingIconOverrideTests(unittest.TestCase):
             self.assertEqual(summary["coverage"][category], 1)
         self.assertEqual(summary["coverage"]["real_channel_no_override"], 3)
 
+    def test_only_a_radio_shows_the_picture_of_a_radio(self):
+        def row(category, name, genre="unknown", locked=""):
+            return {"category_name": category, "channel_name": name, "genre": genre,
+                    "channel_role": "radio", "metadata_locked": locked}
+
+        # "|AM|" stands for the Americas, and a game has a clock. Both were once taken for AM radio.
+        for category, name, genre, picture in (
+            ("|AM| AHL PPV", "CA: CALGARY WRANGLERS", "events", "events"),
+            ("|AM| ECUADOR DAZN PPV", "EC-DAZN 1", "sports", "sports"),
+            ("CA | Sports", "CA-DAZN 98: Frauen Bundesliga| Bayern vs. Köln 11:00 AM", "sports", "sports"),
+            ("|EU| FRANCE GÉNÉRAL", "FR - Fusion FM", "entertainment", "radio"),
+            ("AFRICA | CARIBBEAN", "Carib Radio Pulse (89.5 FM) (TG)", "music", "radio"),
+        ):
+            with self.subTest(name):
+                self.assertTrue(generator.generated_category_fallback_allowed(row(category, name, genre)))
+                self.assertEqual(generator.category_for(row(category, name, genre)), picture)
+        # A television channel keeps its place free for its own logo.
+        for category, name in (("|AM| ARGENTINA", "LAT - AMC"), ("|AM| CANADA", "CA - VIP OWN HD")):
+            self.assertFalse(generator.generated_category_fallback_allowed(row(category, name)))
+        # What a person has set stays.
+        self.assertEqual(generator.category_for(row("|AM| CANADA", "CA - VIP OWN HD", locked="TRUE")), "radio")
+
     def test_registry_logo_precedes_generated_artwork(self):
         row = {
             "server_id": "server_1", "stream_id": "1", "enabled": "TRUE",
