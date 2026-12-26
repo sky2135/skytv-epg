@@ -191,6 +191,32 @@ class BuilderTests(unittest.TestCase):
             "loc.CBS (WKRC) Cincinnati, OH"])
         self.assertEqual(counts, {"server_2": {"other-station": 2, "own-call-sign": 2}})
 
+    def test_a_station_by_its_network_and_city_without_a_channel_number(self):
+        """The call signs come from the other names; New York's Telemundo is at home in Norwalk."""
+        self.locals(WSCV=(), WNJU=(), KSTS=(), WXTV=(), KDTV=(), KLKN=(), WHUT=(), WLTV=(), WTTG=())
+        for name, sign in {
+            "US Telemundo 51 (WSCV) Miami": "WSCV", "US Telemundo (WNJU) Norwalk": "WNJU",
+            "US Telemundo 48 (KSTS) San Jose": "KSTS", "US Univision 41 (WXTV) New York": "WXTV",
+            "US Univision 14 (KDTV) San Francisco": "KDTV", "US ion Mystery (KLKN)": "KLKN",
+            "US PBS 32 (WHUT) Washington DC": "WHUT", "US Univision 23 (WLTV) Miami": "WLTV",
+            "US FOX 5 News (WTTG)": "WTTG",
+        }.items():
+            self.named = {**getattr(self, "named", {}), name: f"{sign}-DT.us_locals1"}
+        wanted = {
+            "LAT - TELEMUNDO MIAMI UHD": "WSCV-DT.us_locals1", "LAT - TELEMUNDO NEW YORK UHD": "WNJU-DT.us_locals1",
+            "LAT - TELEMUNDO SAN FRANSISCO UHD": "KSTS-DT.us_locals1", "LAT - UNIVISION NEW YORK UHD": "WXTV-DT.us_locals1",
+            "LAT - UNIVISION FORT LAUDERDALE UHD": "WLTV-DT.us_locals1",
+            "LAT - UNIVISION HOUSTON UHD": "",    # no name says which station that is
+            "LAT - ION MYSTERY": "",              # no city
+            "LAT - PBS WASHINGTON DC": "",        # it has two
+            "LAT - FOX NEWS": "",                 # another channel
+            "PH - UNIVISION MIAMI": "",           # not in the Americas
+        }
+        guides, _, _ = self.repair(
+            *(self.row(name, guide, "epgshare01", "US | Locals") for name, guide in self.named.items()),
+            *(self.row(name, category="|SA| LATINO") for name in wanted))
+        self.assertEqual(dict(zip(wanted, guides[len(self.named):])), wanted)
+
     def test_a_neighbours_station_by_its_call_sign(self):
         self.catalog = (*CATALOG, "CHOT-DT.ca2", "CHOT-DT.us_locals1", "CITY-DT.ca2", "XHIJ-TDT.us_locals1",
                         "XHILA-TDT.us_locals1", "Discovery.Channel.ca2")

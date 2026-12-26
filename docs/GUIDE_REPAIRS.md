@@ -85,6 +85,11 @@ Many names have no call sign, or no network:
 
 * `USA - FOX 2 SAINT LOUIS` is KTVI, because another list writes `US FOX 2
   (KTVI) St. Louis`. Network, number and city must fit, and only one station.
+* `LAT - TELEMUNDO MIAMI` has no number either. It is WSCV, because every name with
+  Telemundo and Miami, or one of Miami's suburbs, says so (`_SUBURBS`). Where the
+  names give two stations, as for ABC in Columbus, Ohio, and Columbus, Georgia, it
+  gets none, and PBS never: a city often has two of its stations. One wrong letter
+  is read over (`SAN FRANSISCO`).
 * `7NEWS BOSTON (WHDH)` and `CA-F | WSBK` name the station alone. Without
   brackets nothing but the station's own city may follow, so `WAVE TV` is no
   station.

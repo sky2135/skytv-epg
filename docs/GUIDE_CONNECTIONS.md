@@ -21,6 +21,7 @@ applies to every list; a provider's private code never stands in a table.
 | The first of several has no number | `Super Écran 1` is `Super.Écran.ca2`, beside `Super.Écran.2` | learned |
 | A note says for whom a feed is made | `BBC News` is `BBC.News.(North.America).ca2` in Canada | learned |
 | A whole area is listed under one of its countries | `Carib ESPN` is `ESPN.Caribbean.jm` | `_AREA_WORDS` in `scripts/provider_list_profile.py` |
+| The list of a whole area holds channels of the United States | `LAT - STARZ ENCORE` is `Starz.Encore.HD.us2`, `CAR - BET HER` is `BET.Her.us2` | [see below](#american-channels-in-the-lists-of-latin-america-and-the-caribbean) |
 | The country stands in the name | `CNN` in Turkey is `CNN.Türk.tr` | learned, for the brands in `worldwide_channels.py` |
 
 Two listings carry another channel than their name says, and are only used for
@@ -268,6 +269,21 @@ Two more connections prove nothing and are taken off:
 * for a row whose country isn't known, only a number or a word that is a channel
   in several countries, behind a word that nobody can read: `CRI: Star 4K` on
   Canada's Star.
+
+## American channels in the lists of Latin America and the Caribbean
+
+Folders for all of Latin America or the Caribbean also hold channels that only the
+United States have: Starz Encore, MSNBC, Telemundo Miami. On 25 December 2026 nine
+of them could be compared with a listing made for the islands. AWE, Cooking
+Channel, Daystar, Fox Sports 2, Lifetime Real Women, MTV, TLC and World Fishing had
+the same programmes to the minute, truTV 39 of 45. ESPN, ESPN2, HBO Family, History
+and AMC had others: those have an edition of their own there.
+
+So such a row gets the American guide where no other country's list has a channel
+of its name (Canada's may), and where the name says enough: `COMEDY TV` doesn't. A
+coast says it too, for the Spanish networks: `LAT - TELEMUNDO EAST` is America's,
+`LAT - TELEMUNDO` Latin America's. A row that also names one country, as in `LAT -
+MXC| CINEMA DINAMITA`, stays that country's.
 
 ## A channel sold in another country
 

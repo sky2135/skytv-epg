@@ -133,6 +133,8 @@ _AREA_WORDS: Mapping[str, tuple[str, ...]] = {
     "latam": ("mx", "ar", "co", "cl", "pe", "ec", "uy", "cr", "pa", "sv", "do"),
     **dict.fromkeys(("caribbean", "carribean", "carribbean", "carib"), ("jm", "bb", "do")),
 }
+AMERICAS = frozenset({"us", "ca", *_AREA_WORDS["latin"], *_AREA_WORDS["carib"]})
+_SPANISH_NETWORKS = frozenset({"telemundo", "univision", "unimas"})  # of the United States
 # Languages as their speakers write them, where the table above has only the English word.
 _OWN_SPELLING: Mapping[str, str] = {"portugues": "portuguese", "espanol": "spanish", "turkce": "turkish"}
 # Words behind a channel's name that make it another edition: "COLORS EU", "Nickelodeon Português".
@@ -1603,11 +1605,43 @@ class ListProfile:
             *self._language_editions(reading), *self._own_candidates(reading)) or self._in_its_language(reading)[0]
         if _of_bangladesh(reading):
             own = tuple(epg_id for epg_id in own if not _indian_namesake(epg_id))
+        own = own or self._american(reading)
         names = (reading.joined, reading.words, reading.without_plus)
         streaming = next(filter(None, (
             self.catalog.streaming(words, markets) for words in (names[:1] if reading.branded else names))), ())
         abroad = next(filter(None, (self.catalog.worldwide(words, markets) for words in (*names, reading.carried))), ())
         return tuple(dict.fromkeys((*own, *streaming, *abroad[:_GUIDES_FROM_ABROAD])))
+
+    def _american(self, reading: ChannelReading) -> tuple[str, ...]:
+        """The United States' channel in a list of all Latin America or the Caribbean: "LAT - STARZ ENCORE", "CAR - BET HER".
+
+        Such a channel is the same one on the islands: AWE, TLC, Daystar, MTV and
+        four more have the American programmes there to the minute. HBO, ESPN and
+        History have others, so no country besides the United States and Canada may
+        know the name. Telemundo's channel for Latin America has no coasts. A row
+        that also names one country, "LAT - MXC| CINEMA DINAMITA", is that country's.
+        """
+        if (len(reading.markets) < 3 or reading.preferred or not AMERICAS.issuperset(reading.markets)
+                or any(map(str.isdigit, reading.words))):
+            return ()
+        found = self._own_candidates(replace(
+            reading, markets=("us",), named=False, preferred=(), home=(), elsewhere=()))
+        words = tuple(word for word in reading.words if word != "pacific")
+        if words[:1] and words[0] in _SPANISH_NETWORKS and ("east" in reading.quality or words != reading.words):
+            return found
+        return tuple(epg_id for epg_id in found if self._only_in_north_america(words) or (
+            not self._known_in(words) and self._only_in_north_america(self.catalog.ids[epg_id][1])))
+
+    def _known_in(self, words: Sequence[str]) -> frozenset[str]:
+        """The countries whose feed has a channel of this name, today's or another one of its names."""
+        return self.catalog.markets_like(words) | {
+            market for market in self.catalog.sizes if self.catalog.also_named(market, words)}
+
+    def _only_in_north_america(self, words: Sequence[str]) -> bool:
+        """"BET Her" and "3ABN", but no name of general words: "Comedy TV" could be anybody's."""
+        own = "".join(word for word in words if word not in _GENERIC)
+        known = self._known_in(words)
+        return len(own) >= 4 and bool(known) and known <= _NORTH_AMERICA
 
     def renamed(self, reading: ChannelReading, names: TodaysNames) -> tuple[str, ...]:
         """Guides under the name the channel has today: MGM+ for "EPIX" (see ``register_names``).

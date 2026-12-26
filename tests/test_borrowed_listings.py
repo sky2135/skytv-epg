@@ -85,6 +85,22 @@ class BorrowedListingTests(unittest.TestCase):
         for listings in ({**ARABIC, **own}, few, short):
             self.assertEqual(runs(listings), {})
 
+    def test_the_plus_one_channel_tells_which_listing_of_a_name_is_right(self):
+        """On 25 December 2026 "U.and.Gold.uk" listed the radio station Gold."""
+        comedy, radio = day("Bottom"), day("Gold Radio Through the Night")
+        later = [(start + HOUR, stop + HOUR, title) for start, stop, title in comedy]
+        listings = {"U.and.Gold.uk": radio, "U.and.GOLD.HD.uk": comedy, "U.and.GOLD+1.uk": later}
+        self.assertEqual(borrowed_listings.disowned(listings), {"U.and.Gold.uk"})
+        for name, changed in {
+            "the +1 repeats neither": {"U.and.GOLD+1.uk": day("Repairs")},
+            "both show the same": {"U.and.Gold.uk": comedy},
+            "too few programmes": {"U.and.Gold.uk": radio[:5]},
+            "another country's": {"U.and.GOLD+1.uk": [], "U.and.GOLD+1.ie": later},
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(borrowed_listings.disowned({**listings, **changed}), set())
+        self.assertEqual(borrowed_listings.disowned({"Dave.uk": radio, "Dave+1.uk": later}), set())
+
     def test_from_the_source_through_the_sealed_selection_to_the_builder(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

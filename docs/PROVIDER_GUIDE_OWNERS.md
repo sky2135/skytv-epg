@@ -64,6 +64,12 @@ The source keeps the website's order, so it shows this by itself. The reader
 A name the feed has twice is doubtful when one of the two borrows: `One.TV.ae` is
 Lebanon's and `One.Tv.ae` Dubai's, so both are dropped.
 
+Other feeds have single listings with a name twice. `U.and.Gold.uk` lists the radio
+station Gold, `U.and.GOLD.HD.uk` UKTV's channel. The channel's own +1 tells which is
+right: `U.and.GOLD+1.uk` repeats the second one an hour later and nothing of the
+first, so the first loses its programmes (`disowned`). Its channels then get the
+other listing from `apply_guide_repairs`.
+
 The other channels show a placeholder with `guideFallbackReason`
 `listingOfAnotherChannel`, also where a reviewer had chosen the listing, unless
 `apply_guide_repairs` finds them another guide. When the website learns a

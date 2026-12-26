@@ -193,8 +193,11 @@ class CaribbeanTests(unittest.TestCase):
         "Travel Channel", "National Geographic", "Discovery Channel", "Comedy Central", "Nickelodeon", "Freeform",
         "Cartoon Network", "Paramount Network", "Animal Planet", "Disney Channel", "Disney Junior", "Golf Channel",
         "Hallmark Channel", "Oxygen")
+    ONLY_THERE = ("Freeform", "Hallmark Channel", "Oxygen")
     CATALOG = profile.GuideCatalog.from_ids((
-        *(f"{name.replace(' ', '.')}.HD.us2" for name in AMERICAN), "ESPN.Caribbean.jm", "ESPN2.Caribbean.jm",
+        *(f"{name.replace(' ', '.')}.HD.us2" for name in AMERICAN),
+        *(f"{name.replace(' ', '.')}.au" for name in sorted({*AMERICAN} - {*ONLY_THERE})),
+        "ESPN.Caribbean.jm", "ESPN2.Caribbean.jm",
         "Television.Jamaica.jm", "TVJ.Sports.jm", "CVM.Television.Limited.jm", "Rush.Sports.bb", "Rush.Sports.2.bb",
         "Canal.ESPN.(República.Dominicana).do", "Euronews.uk"))
 
@@ -213,7 +216,9 @@ class CaribbeanTests(unittest.TestCase):
             "Carib TVJ": ("Television.Jamaica.jm",), "Carib TVJ_Sports_Network": ("TVJ.Sports.jm",),
             "Carib CVMTV": ("CVM.Television.Limited.jm",), "Carib Rush Sports 2": ("Rush.Sports.2.bb",),
             "Carib Euronews": ("Euronews.uk",),
-        })  # but not America's listing for "Carib FX": the islands have their own hours
+            # Channels that nobody but the United States has. FX has editions in other countries.
+            **{f"Carib {name} (D)": (f"{name.replace(' ', '.')}.HD.us2",) for name in self.ONLY_THERE},
+        })
 
     def test_the_area_only_in_the_category(self):
         rows = [(f"CAR - {name}", "|SA| CARRIBEAN") for name in (
