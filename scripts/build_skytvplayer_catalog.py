@@ -851,8 +851,8 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
             # An ID that was not looked up this time was not refused either: an earlier yes still counts.
             accepted = item["metadataMatch"] == "matched_id" or (
                 item["metadataMatch"] == "unavailable" and base["tmdbId"] == _known(old, base["title"])[0])
-            # Of a title with details the picture is only worth keeping when it helps to find them.
-            picture = provider_picture if not verified_external or poster_identity(
+            # Of a title with details the picture is worth keeping when it helps to find them, or when it is the only one.
+            picture = provider_picture if not verified_external or not metadata.get("posterUrl") or poster_identity(
                 {"artwork": {"posterUrl": provider_picture}}) else None
             if picture or accepted and base["tmdbId"]:
                 next_state["knownId"] = _known_note(base["tmdbId"] if accepted else None, base["title"], picture)
