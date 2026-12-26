@@ -249,6 +249,7 @@ _CHANNELS: Mapping[str, Mapping[str, str]] = {
         # The programmes made in Cambridge and Oxford ended in 2022.
         "bbconeeasthd": "bbc one cambridge", "bbconesth": "bbc one oxford",
         "bbconeyandl": "bbc one yk li|bbc one yorkshire and lincolnshire|bbc one yorks and lincs|bbc one hull",
+        "hummasala": "hum news",  # took over the place of Hum Masala on 7 January 2026
     },
     "de": {"swrsr": "sr|sr fernsehen|swr saarland"},  # Saarland's edition, not that of Stuttgart or Mainz
     "us": {
@@ -303,10 +304,11 @@ _CHANNELS: Mapping[str, Mapping[str, str]] = {
     },
 }
 # The source's own name for these is another channel's name: "ICI.Tele.ca2" is
-# Montréal's ICI Télévision, and "CNN.International.ae" carries France 24. An
-# Arab list's Sky News is Sky News Arabia, while "Sky.News.ae" is Britain's.
+# Montréal's ICI Télévision, "CNN.International.ae" carries France 24, and
+# "HUM.Masala.uk" Hum News. An Arab list's Sky News is Sky News Arabia, while
+# "Sky.News.ae" is Britain's.
 _MISLEADING: Mapping[str, frozenset[str]] = {
-    "ca": frozenset({"icitele"}), "ae": frozenset({"cnninternational", "skynews"}),
+    "ca": frozenset({"icitele"}), "ae": frozenset({"cnninternational", "skynews"}), "uk": frozenset({"hummasala"}),
     "il": frozenset({"ערוץ24בשידורחי"}),  # Spain's TVE
 }
 

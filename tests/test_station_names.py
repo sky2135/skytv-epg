@@ -21,7 +21,7 @@ CATALOG = (
     # Other countries
     "Canal.HISTORIA.es", "CANAL+.Sport.HD.pl", "CNN.Türk.HD.tr", "CNN.International.HD.se", "TVR.International.ro",
     "TVR.1.ro", "CNN.International.ae", "Euronews.uk", "Euronews.Albania.al", "BBC.NEWS.HD.uk", "NFL.Network.HD.us2",
-    "Sky.News.HD.uk", "Cartoon.Network.HD.us2", "France.24.HD.be", "France24.id",
+    "Sky.News.HD.uk", "HUM.Masala.uk", "Cartoon.Network.HD.us2", "France.24.HD.be", "France24.id",
     # Networks that are listed once, and stations with a listing of their own
     "ITV1.HD.uk", "ITV1+1.uk", "Channel.4.HD.uk", "Channel.4+1.uk", "BBC.One.EastHD.uk", "BBC.One.Lon.HD.uk", "UTV.uk",
     "WDR.de", "RTL.de", "RTL.Living.de", "SWR/SR.de", "[SVT1HD].SVT1.HD.se", "NRK1.Norway.(NO,nb-NO).no", "Globo.br",
@@ -107,6 +107,10 @@ class StationNameTests(NamesTestCase):
             "CA: ICI Tele": "CBFT-DT.ca2", "CA: ICI TV Montreal": "ICI.Tele.ca2",
         })
         self.assertTrue(station_names.misleading("ca", ("ici", "tele")))
+
+    def test_hum_news_stands_in_the_british_listing_under_hum_masala(self):
+        self.assertGuides("UK | ASIAN", {"UK: Hum News": "HUM.Masala.uk", "UK: Hum Masala": ""})
+        self.assertFalse(LEARNED.own_listing("UK: Hum Masala", "UK | ASIAN", "HUM.Masala.uk").stays)
 
     def test_channels_that_the_source_calls_by_another_name(self):
         """By today's name where the list still has the former one, or the other way round."""
