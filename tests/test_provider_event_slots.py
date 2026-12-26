@@ -50,6 +50,15 @@ class ProviderEventSlotTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIsNone(slots.event_slot_identity(name, "MLB"))
 
+    def test_a_place_is_empty_when_nothing_stands_at_its_mark(self):
+        for name in ("TSN+ 96 :", "EFL11:", "CHL 53 HD (D):", "UK - MATCHROOM EVENTS 15:", "NHL  | 15 -", "LOI TV 11|",
+                     "FR| DISNEY+ 15 -", ":Paramount+  15"):
+            self.assertTrue(slots.is_empty_place(name), name)
+        for name in ("CBC 1: FIS Alpine Skiing World Cup", "Serie A: Inter vs Lazio @ Dec 22 2:00 PM :Paramount+  01",
+                     "NBA 05: Lakers vs Celtics, Game 7 -", "NCAAF 04", "GB DAZN 26 (LIVE EVENT ONLY)", "BBC 1",
+                     "FR - FRANCE INFO:", "---------- GREEK CINEMA ----------", "EX-YU: SMILE | TEST |", "", None):
+            self.assertFalse(slots.is_empty_place(name), name)
+
     def test_unnumbered_nba_matchup_is_descriptive_without_a_stable_identity(self):
         for separator in ("vs", "vs.", "versus", "at"):
             name = f"NBA Summer League Mavericks {separator} Thunder jul 16"

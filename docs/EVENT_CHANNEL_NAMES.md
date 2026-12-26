@@ -14,12 +14,18 @@ examples; SKytv reads the same file for its own reader.
 | --- | --- |
 | day, clock and a known zone | `Next game: … on Dec 26, 2026 7:30 AM EST` |
 | a day that is over everywhere | `No upcoming event announced` |
+| a place and nothing on it: `TSN+ 96 :`, `:NBA 06`, `NHL \| 18 -` | `No Event Scheduled`, or `Event To Be Announced` for the leagues and services in `_PREFIXES` |
 | anything less | the event and the provider's own words: `Paul v Doumbe (7:30 AM, date not given)` |
 
 The place of the channel in its row is left out: `EPL 01 |`, `TH | MonoMax PL 01:`,
 `WHL 00:`. A number that belongs to the event stays: `UFC 310:`, `Oktagon 99:`,
 `Week 5:`. A name without any time loses its slot only when two sides follow, so
 `NCAAF 01: ESPN` stays as it is.
+
+A place is empty when nothing stands behind the colon, bar or dash that follows its
+number, or before the colon in front of it (`is_empty_place`). SKytv takes such a channel
+out of its lists until it has a game. `NCAAF 04` and `GB DAZN 26 (LIVE EVENT ONLY)` have
+no such mark, and some services never name their games, so those keep their own name.
 
 It does not guess:
 

@@ -250,6 +250,23 @@ def dated_event_slot(value: object) -> DatedEventSlot | None:
     )
 
 
+# "TSN+ 96 :", "CHL 53 HD (D):", "NHL | 18 -" and ":Paramount+  15" are places for a game without one: the provider
+# writes it behind the mark that follows the number, or in front of the mark before the place. A name with a second
+# number may hold a game: "NBA 05: Lakers vs Celtics, Game 7 -".
+_EMPTY_PLACE_RE = re.compile(
+    r"(?=\D*\d{1,4}\D*$)(?:"
+    r"[^\d]{1,60}\d+\s*(?:(?:UHD|FHD|HD|SD|HEVC|\([A-Z]{1,3}\))\s*)*[:|–—-]"
+    r"|:\s*[^\d:|]{1,60}\d+)",
+    re.IGNORECASE,
+)
+
+
+def is_empty_place(value: object) -> bool:
+    """Whether a name is only the number of a place for a game, with nothing on it."""
+
+    return _EMPTY_PLACE_RE.fullmatch(unicodedata.normalize("NFKC", str(value or "")).strip()) is not None
+
+
 def descriptive_event_family(value: object, category: object = "") -> str:
     """Classify one unnumbered event label without granting a stable identity."""
 
