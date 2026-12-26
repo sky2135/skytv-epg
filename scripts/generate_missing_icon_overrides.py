@@ -470,8 +470,6 @@ def own_name_logo(
         return f"iptv-org: {found[0]}, its own name in its country; {source}", found[1]
     if near and (found := near.find(own)):
         return f"iptv-org: {found[0]}, a name like its own in its country; {source}", found[1]
-    if near and near.only_with_label(own):
-        return None
     if countries and (found := registry.brand(own.name, countries, own.countries or own.area)):
         return f"iptv-org: {found[0]}, the same name in {countries} countries; {source}", found[1]
     return None

@@ -131,7 +131,9 @@ the guide. `logoProvenance.match` is then `own_name_and_country`,
   The lists show the difference: with "Pink" in front most names are known,
   with "Canal+" in front most are known only without it. Behind a label of the
   first kind a name counts only together with it, so `EX-YU PINK: FOLK` does
-  not get the logo of Folk TV in North Macedonia.
+  not get the logo of Folk TV in North Macedonia. A brand that many countries
+  have keeps its logo: `OSN - TLC` is TLC, though OSN's own channels have its
+  name.
 - An area instead of a country: `EX-YU`, `Carib`, `DSTV`. Its own countries'
   channels come first. Cable services in the Caribbean also carry American
   channels, so `Carib CNBC` gets the logo of CNBC, provided the lists have the
