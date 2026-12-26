@@ -93,8 +93,8 @@ SAME_RELEASE_DAYS = 7
 # The list of all films in one language and year: new films come every day, old ones hardly ever.
 FILM_LIST_TTL = 30 * 24 * 60 * 60
 NEW_FILM_LIST_TTL = 4 * 24 * 60 * 60
-# The films found under one name.
-FILM_SEARCH_TTL = 45 * 24 * 60 * 60
+# The films or shows found under one name.
+NAME_SEARCH_TTL = 45 * 24 * 60 * 60
 UNMATCHED_PASSTHROUGH_POLICY = 1
 PASSTHROUGH_REASONS = frozenset({"missing_identity", "no_search_results", "title_mismatch",
                                  "year_mismatch", "ambiguous_title_year", "alias_candidate_limit"})
@@ -767,16 +767,38 @@ def earlier_release(days: Mapping[str, str], main_date: str, named_year: str) ->
     return early[0] if early else None
 
 
-def _listed_film(value: object, *, undated: bool = False) -> list[Any] | None:
-    """[ID, title, original title, first release, votes] of a film in a list of TMDB."""
+def _listed(value: object, *, undated: bool = False) -> list[Any] | None:
+    """[ID, title, original title, first release, votes] of a film or a show in a list of TMDB."""
     if isinstance(value, dict):
-        value = [value.get(field) for field in ("id", "title", "original_title", "release_date", "vote_count")]
+        fields = ("name", "original_name", "first_air_date") if "name" in value else (
+            "title", "original_title", "release_date")
+        value = [value.get(field) for field in ("id", *fields, "vote_count")]
     if not isinstance(value, list) or len(value) != 5:
         return None
     identifier, title, original, released, votes = value
     film = [_identifier(identifier), _text(title), _text(original), _date(released) or ("" if undated else None),
             _integer(votes)]
     return None if None in film else film
+
+
+def _season_lengths(seasons: object) -> dict[int, int]:
+    """How many episodes the seasons of a show have, without the specials."""
+    lengths = {}
+    for season in seasons if isinstance(seasons, list) else ():
+        if isinstance(season, dict):
+            number = _integer(season.get("season_number"), 1, MAX_SERIES_FACT_SEASONS)
+            count = _integer(season.get("episode_count"), 1, MAX_SERIES_SEASON_EPISODES)
+            if number and count:
+                lengths[number] = count
+    return lengths
+
+
+def _episode_minutes(season: Mapping[str, Any]) -> dict[int, int]:
+    """How long the episodes of a season run, by their number."""
+    episodes = season.get("episodes")
+    pairs = [(_integer(episode.get("episode_number"), 1, MAX_SERIES_SEASON_EPISODES), _integer(episode.get("runtime"), 1))
+             for episode in (episodes if isinstance(episodes, list) else ()) if isinstance(episode, dict)]
+    return {number: minutes for number, minutes in pairs if number and minutes}
 
 
 def _spread(lifetime: int, key: str) -> int:
@@ -2315,11 +2337,11 @@ class TmdbClient:
         return days
 
     def films_in(self, language: str, year: int) -> list[list[Any]] | None:
-        """Every film of a language and year (see _listed_film), or None when TMDB could not be asked."""
+        """Every film of a language and year (see _listed), or None when TMDB could not be asked."""
         key = f"movie:films-in-v1:{language}:{year}"
         cached, fresh = self._read_cache(key)
         known = cached.get("films") if cached else None
-        if not isinstance(known, list) or any(_listed_film(film) != film for film in known):
+        if not isinstance(known, list) or any(_listed(film) != film for film in known):
             known = None
         if known is not None and fresh:
             self.stats["cacheHits"] += 1
@@ -2336,7 +2358,7 @@ class TmdbClient:
                 # An older answer is better than none.
                 self.stats["staleFallbacks"] += known is not None
                 return known
-            films.extend(film for film in map(_listed_film, results) if film)
+            films.extend(film for film in map(_listed, results) if film)
             pages = min(_integer(payload.get("total_pages")) or 0, 500)  # TMDB serves no more.
         self._write_cache(key, {"films": films},
                           _spread(NEW_FILM_LIST_TTL if year >= self.this_year() - 1 else FILM_LIST_TTL, key))
@@ -2345,27 +2367,35 @@ class TmdbClient:
     def films_called(self, name: str, year: str | None) -> list[list[Any]] | None:
         """The first films that TMDB finds under a name, those of its year included, or None when it could not be asked.
 
-        A film without a date is one of them, with an empty date (see _listed_film).
+        A film without a date is one of them, with an empty date (see _listed).
         """
-        key = f"movie:films-called-v1:{year or ''}:{name}"
+        return self._called("movie", name, {"primary_release_year": year} if year else {})
+
+    def shows_called(self, name: str, year: str | None) -> list[list[Any]] | None:
+        """The same for the shows of a name."""
+        return self._called("tv", name, {"first_air_date_year": year} if year else {})
+
+    def _called(self, api_kind: str, name: str, year: Mapping[str, str]) -> list[list[Any]] | None:
+        key = f"{api_kind}:called-v1:{''.join(year.values())}:{name}"
         cached, fresh = self._read_cache(key)
-        known = cached.get("films") if cached else None
-        if not isinstance(known, list) or any(_listed_film(film, undated=True) != film for film in known):
+        known = cached.get("found") if cached else None
+        if not isinstance(known, list) or any(_listed(work, undated=True) != work for work in known):
             known = None
         if known is not None and fresh:
             self.stats["cacheHits"] += 1
             return known
         self.stats["cacheMisses"] += 1
-        films = {}
-        for only in ({"primary_release_year": year}, {}) if year else ({},):
-            state, payload = self._request("/search/movie", {"query": name, "include_adult": "false", **only})
+        found = {}
+        for only in (year, {}) if year else ({},):
+            state, payload = self._request(f"/search/{api_kind}", {"query": name, "include_adult": "false", **only})
             results = payload.get("results") if state == "ok" else None
             if not isinstance(results, list):
+                # An older answer is better than none.
                 self.stats["staleFallbacks"] += known is not None
                 return known
-            films.update((film[0], film) for result in results if (film := _listed_film(result, undated=True)))
-        self._write_cache(key, {"films": list(films.values())}, _spread(FILM_SEARCH_TTL, key))
-        return list(films.values())
+            found.update((work[0], work) for result in results if (work := _listed(result, undated=True)))
+        self._write_cache(key, {"found": list(found.values())}, _spread(NAME_SEARCH_TTL, key))
+        return list(found.values())
 
     def film(self, identifier: str) -> dict[str, Any] | None:
         """A film by its ID: its "details" as a lookup returns them, and the "countries" that made it.
@@ -2393,6 +2423,51 @@ class TmdbClient:
             [*(payload.get("origin_country") or ()),
              *(country.get("iso_3166_1") for country in made_in or () if isinstance(country, dict))])}
         self._write_cache(key, found, DETAIL_TTL)
+        return found
+
+    def show(self, identifier: str) -> dict[str, Any] | None:
+        """A show by its ID: its "details" as a lookup returns them, and how many episodes its "seasons" have.
+
+        Nothing is in it when TMDB has no such show, and it is None when TMDB could not be asked.
+        """
+        key = f"series:show-v1:{identifier}"
+        cached, fresh = self._read_cache(key)
+        details = _cached_metadata(cached.get("details")) if cached else None
+        known = {"details": details, "seasons": _season_lengths(cached.get("seasons"))} if details else (
+            {} if cached == {"gone": True} else None)
+        if known is not None and fresh:
+            self.stats["cacheHits"] += 1
+            return known
+        self.stats["cacheMisses"] += 1
+        state, payload = self._request(f"/tv/{identifier}", {"append_to_response": "credits,videos"})
+        if state == "not_found":
+            self._write_cache(key, {"gone": True}, DETAIL_TTL)
+            return {}
+        if state != "ok" or _identifier(payload.get("id")) != identifier:
+            self.stats["staleFallbacks"] += known is not None
+            return known
+        found = {"details": _metadata(payload, "series", "matched_search"),
+                 "seasons": _season_lengths(payload.get("seasons"))}
+        self._write_cache(key, dict(found, seasons=[
+            {"season_number": season, "episode_count": count} for season, count in found["seasons"].items()]), DETAIL_TTL)
+        return found
+
+    def episode_minutes(self, identifier: str, season: int) -> dict[int, int] | None:
+        """How long the episodes of a season run, by their number, or None when TMDB could not be asked."""
+        key = f"series:episode-minutes-v1:{identifier}:{season}"
+        cached, fresh = self._read_cache(key)
+        known = _episode_minutes(cached) if cached else None
+        if known is not None and fresh:
+            self.stats["cacheHits"] += 1
+            return known
+        self.stats["cacheMisses"] += 1
+        state, payload = self._request(f"/tv/{identifier}/season/{season}")
+        if state not in ("ok", "not_found"):
+            self.stats["staleFallbacks"] += known is not None
+            return known
+        found = _episode_minutes(payload if state == "ok" else {})
+        self._write_cache(key, {"episodes": [
+            {"episode_number": number, "runtime": minutes} for number, minutes in found.items()]}, DETAIL_TTL)
         return found
 
     def trending(self, kind: str) -> dict[str, int]:

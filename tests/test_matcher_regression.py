@@ -313,6 +313,7 @@ class MatcherIntegrityTests(unittest.TestCase):
             ("vodSeriesSoundSha256", "scripts/vod_series_sound.py"),
             ("vodIndianFilmsSha256", "scripts/vod_indian_films.py"),
             ("vodFileLengthsSha256", "scripts/vod_file_lengths.py"),
+            ("vodShowEpisodesSha256", "scripts/vod_show_episodes.py"),
             ('aliasIndexSha256', 'scripts/matcher_alias_index.py'),
             ('matcherDecisionCacheSha256', 'scripts/matcher_decision_cache.py'),
             ('privateMatcherCacheSha256', 'scripts/private_matcher_cache.py'),

@@ -60,19 +60,28 @@ def _year(metadata: Mapping[str, Any]) -> int | None:
     return int(value) if value.isdigit() else None
 
 
-class _Folder:
-    def __init__(self, shows: list[Mapping[str, Any]]):
+class Folder:
+    """What is identified in a folder of one server."""
+
+    def __init__(self, shows: Iterable[Mapping[str, Any]]):
         known = [show for show in shows if _identified(show)]
-        counts = Counter(network for show in known for network in _networks(show))
-        self.networks = {network for network, count in counts.items() if count >= NETWORK_SHARE * len(known)}
+        self._size = len(known)
+        self._counts = Counter(network for show in known for network in _networks(show))
+        self.networks = {network for network, count in self._counts.items() if count >= NETWORK_SHARE * len(known)}
         own = sum(bool(_networks(show) & self.networks) for show in known)
         self.speaks_for_networks = len(known) >= MIN_IDENTIFIED and own >= FOLDER_SHARE * len(known)
-        languages = Counter(show.get("originalLanguage") for show in known)
-        language, count = languages.most_common(1)[0] if languages else (None, 0)
+        self.languages = Counter(show.get("originalLanguage") for show in known)
+        language, count = self.languages.most_common(1)[0] if known else (None, 0)
         self.language = language if count >= LANGUAGE_SHARE * len(known) else None
 
+    def share(self, show: Mapping[str, Any]) -> float:
+        """How large a part of the folder is from the network of this show."""
+        if self._size < MIN_IDENTIFIED:
+            return 0
+        return max((self._counts[network] for network in _networks(show)), default=0) / self._size
 
-def _better_known(own: Mapping[str, Any], current: Mapping[str, Any], folder: _Folder) -> bool:
+
+def _better_known(own: Mapping[str, Any], current: Mapping[str, Any], folder: Folder) -> bool:
     """Whether the network's own show clearly is what the folder holds."""
     votes, others = (int(show.get("voteCount") or 0) for show in (own, current))
     if votes >= KNOWN_VOTES and votes >= KNOWN_RATIO * max(others, 1):
@@ -97,7 +106,7 @@ def settle(shows: Iterable[Show]) -> dict[str, dict[str, Any]]:
         by_folder[show.folder].append(show.details)
         if show.name and _identified(show.details):
             works[show.name][show.details["tmdbId"]] = show.details
-    folders = {folder: _Folder(details) for folder, details in by_folder.items()}
+    folders = {folder: Folder(details) for folder, details in by_folder.items()}
     settled = {}
     for show in shows:
         folder, details = folders[show.folder], show.details
