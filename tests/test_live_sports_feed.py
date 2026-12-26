@@ -214,6 +214,10 @@ class SportDetectionTests(unittest.TestCase):
             "LaLiga HL 26/27: Barcelona v R Madrid": "soccer",
             "תקצירי כדורגל ישראלי": "soccer",
             "NCAA, americký fotbal": "american_football",
+            "Live: Αμερικάνικο Ποδόσφαιρο: Ντιτρόιτ Λάιονς - Νιου Γιορκ Τζάιαντς": "american_football",
+            "Amerikai futball: Detroit Lions - New York Giants": "american_football",
+            "Američki fudbal: Detroit - New York": "american_football",
+            "Ποδόσφαιρο: Χαλ - Λίβερπουλ": "soccer",
             "Resumen Final Copa Davis": "tennis",
             "Τένις: Γαλλικό Οπεν": "tennis",
             "Formel 1: Großer Preis von Mexiko": "motorsport",
@@ -225,6 +229,19 @@ class SportDetectionTests(unittest.TestCase):
         for text, sport in cases.items():
             with self.subTest(text=text):
                 self.assertEqual(feed.detect_sport(text), sport)
+
+    def test_the_name_of_a_sport_is_no_league(self) -> None:
+        """A card says "Basketball" in front of the league, and "Basketball · Basketball: NBA" stood there."""
+        for league, sport, expected in (
+            ("Basketball: NBA", "basketball", "NBA"), ("CRICKET-SUPER SMASH T20", "cricket", "SUPER SMASH T20"),
+            ("Μπάσκετ", "basketball", ""), ("Αμερικάνικο Ποδόσφαιρο", "american_football", ""), ("Hockey", "ice_hockey", ""),
+            ("Live: Football - Premier League", "soccer", "Premier League"),
+            # These say which.
+            ("NHL Hockey", "ice_hockey", "NHL Hockey"), ("Rugby Championship", "rugby", "Rugby Championship"),
+            ("College Football", "american_football", "College Football"), ("Football League One", "soccer", "Football League One"),
+        ):
+            with self.subTest(league=league):
+                self.assertEqual(feed._clean_league(league, sport=sport), expected)
 
     def test_table_tennis_is_no_tennis(self) -> None:
         for text in ("Major League Table Tennis", "Stolni Tenis: Ettu Cup: Varaždin",

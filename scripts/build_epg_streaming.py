@@ -6311,8 +6311,9 @@ def sports_title_with_matchup(title: str, description: object) -> str:
 
     Many guides title a live game "Live - One-Day International Cricket" and keep
     the teams in the description ("3rd ODI of the Sri Lanka tour of India"). The
-    app's compact guide carries titles only, so the matchup is appended to the
-    title: "Live - One-Day International Cricket: India v Sri Lanka, 3rd ODI".
+    app's compact guide carries titles only, and TiviMate's rows show nothing else,
+    so the matchup is appended to the title: "Live - One-Day International Cricket:
+    India v Sri Lanka, 3rd ODI".
     A game with "LIVE coverage of Match Week 17" below it becomes "Live: Premier League:
     Everton v Sunderland", one with "Highlights of Match Week 16" becomes "Premier
     League: Arsenal v Man Utd (highlights)". Titles that already name both sides are
@@ -6401,7 +6402,8 @@ def _shortest_name(entry: XmlEntry) -> str:
 
 def _programme_xml(row: Sequence[Any], channel_name: str) -> tuple[str, str]:
     """One programme, as the text before and the text after its channel ID."""
-    start, stop, title, subtitle, description, categories_json, programme_details = row
+    start, stop, _title, subtitle, description, categories_json, programme_details = row
+    title = shown_programme_title(row, channel_name)
     if "metadataAttribution" in programme_details:
         description = tvmaze_programme_fill.xmltv_description(
             description, parse_details_json(programme_details)
@@ -6410,7 +6412,7 @@ def _programme_xml(row: Sequence[Any], channel_name: str) -> tuple[str, str]:
         categories = json.loads(categories_json)
     except json.JSONDecodeError:
         categories = []
-    lines = [f"<title>{xml_escape_text(output_programme_title(title, channel_name))}</title>"]
+    lines = [f"<title>{xml_escape_text(title)}</title>"]
     if subtitle:
         lines.append(f"<sub-title>{xml_escape_text(subtitle)}</sub-title>")
     if description:
@@ -6776,8 +6778,8 @@ def app_window_that_fits(
     return window_end
 
 
-def app_programme_title(item: tuple[Any, ...], channel_name: str) -> str:
-    """What the app calls a programme, in its guide and in the list of live games."""
+def shown_programme_title(item: Sequence[Any], channel_name: str) -> str:
+    """What viewers read as a programme's title: in the app's guide, in TiviMate's and in the list of live games."""
 
     return sports_title_with_matchup(output_programme_title(item[2], channel_name), item[4])
 
@@ -6795,7 +6797,7 @@ def _app_programmes(schedule: Iterable[tuple[Any, ...]], channel_name: str) -> I
     programmes than the manifest counts, and throws the whole guide away.
     """
     for item in schedule:
-        title = app_programme_title(item, channel_name)
+        title = shown_programme_title(item, channel_name)
         if app_keeps((item[0], item[1], title)):
             yield item, title
 
@@ -8338,7 +8340,7 @@ def collect_live_sports_candidates(
                 window_start=window_start - live_sports_feed.REPEAT_LOOKBACK_SECONDS,
                 window_end=window_end, include_details=True,
             ):
-                title = app_programme_title(item, row.channel_name)
+                title = shown_programme_title(item, row.channel_name)
                 if not live_sports_feed.may_be_sports_programme(title, str(item[3])):
                     continue
                 programmes.append(

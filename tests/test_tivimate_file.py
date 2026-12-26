@@ -60,6 +60,17 @@ class TivimateFileTests(unittest.TestCase):
         # Eleven copies of a guide of 100 KB, far longer than the packer's reach.
         self.assertLess(size, 1.5 * one)
 
+    def test_a_game_is_named_in_the_title_as_in_the_app(self):
+        """TiviMate's rows show the title alone, and "Live: NHL Hockey" doesn't say who plays."""
+        says = ["The Calgary Flames play host to the Vancouver Canucks in NHL regular-season play at Scotiabank Saddledome.",
+                "LIVE coverage of Match Week 17: Everton v Sunderland.", "News and weather."]
+        self.guide("Sport", ["Live: NHL Hockey", "Premier League: Everton v Sunderland", "Sport Tonight"], lambda n: says[n])
+        _, found = self.write({"A": ("Sport", ["Alpha Sport"]), "B": ("Sport", ["Beta Sport"])})
+        self.assertEqual([title for _, title, _ in found["A"]], [
+            "Live: NHL Hockey: Calgary Flames v Vancouver Canucks", "Live: Premier League: Everton v Sunderland", "Sport Tonight"])
+        self.assertEqual([text for _, _, text in found["A"]], says)
+        self.assertEqual(found["A"], found["B"])
+
     def test_the_retired_title_still_takes_each_channels_own_name(self):
         self.guide("Old", ["Schedule unavailable", "Late News"])
         _, found = self.write({"A": ("Old", ["Alpha TV"]), "B": ("Old", ["Beta TV"])})

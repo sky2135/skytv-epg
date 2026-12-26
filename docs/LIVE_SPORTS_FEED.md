@@ -62,7 +62,8 @@ fields; readers must then fall back to their own guide scan.
   `field_hockey`, `rugby`, `tennis`, `golf`, `motorsport`, `mma`, `boxing`,
   `wrestling`, `volleyball`, `handball`, `darts`, `snooker`, `cycling`,
   `winter_sports`, `athletics`, `horse_racing` or `other`.
-* `league`, `home` and `away` are present only when known. The two teams have the
+* `league`, `home` and `away` are present only when known. "Basketball: NBA" is the
+  league `NBA`, and "Ποδόσφαιρο" is none. The two teams have the
   names that the game's sources use, on every server the same. Of the names that
   two sources use, the longest says most: `South Africa vs England`, not `SA vs
   ENG` as one channel has it.
@@ -125,9 +126,9 @@ cricket in three live parts has one airing.
 ## What only the description says
 
 Many guides write "Premier League" or "Live: NBA Basketball" as the title and
-keep the rest in the description. The app's guide carries titles only, so the
-build adds to the title what the app needs (`sports_title_with_matchup`). This
-list reads the same titles.
+keep the rest in the description. The app's guide carries titles only, and
+TiviMate's rows show nothing else, so the build adds to the title what viewers
+need (`sports_title_with_matchup`). This list reads the same titles.
 
 * **Who plays** (`described_teams`), only for sports titles without two sides:
   `PL: Everton v Sunderland Coverage of Match Week 17` or
