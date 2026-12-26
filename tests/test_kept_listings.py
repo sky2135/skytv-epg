@@ -27,6 +27,7 @@ def kept(rows):
 
 
 class KeptListingTests(unittest.TestCase):
+    maxDiff = None
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
@@ -34,10 +35,10 @@ class KeptListingTests(unittest.TestCase):
         self.db = builder.create_database(self.folder / "test.sqlite")
         self.addCleanup(self.db.close)
 
-    def insert(self, channel, rows):
+    def insert(self, channel, rows, source="epgshare01"):
         self.db.executemany(
             "INSERT INTO programmes VALUES(?,?,?,?,?,?,?,?,?,?)",
-            [("epgshare01", channel, *programme) for programme in kept(rows)],
+            [(source, channel, *programme) for programme in kept(rows)],
         )
 
     def rows(self, channel):
@@ -46,9 +47,10 @@ class KeptListingTests(unittest.TestCase):
             (channel,),
         ).fetchall()
 
-    def bridge(self, listings, *channels):
+    def bridge(self, listings, *channels, **source):
         return kept_listings.bridge(
-            self.db, {channel: kept(rows) for channel, rows in listings.items()}, channels or set(listings), now=NOW)
+            self.db, {channel: kept(rows) for channel, rows in listings.items()}, channels or set(listings), now=NOW,
+            **source)
 
     def test_the_older_listing_fills_the_time_until_the_new_one_begins(self):
         older = schedule("One", "Arsenal vs Chelsea", "Miami vs Boston")
@@ -82,26 +84,69 @@ class KeptListingTests(unittest.TestCase):
         # Days later nothing of it is left.
         self.assertEqual(kept_listings.bridge(self.db, {"Two.bein": kept(older)}, {"Two.bein"}, now=NOW + 4 * DAY), {})
 
+    # Discovery Channel of South Africa, 26 December 2026: the renewed listing lacked the hours from midnight there.
+    DISCOVERY = [
+        (NOW - HOUR, NOW + HOUR, "Gold Rush"), (NOW + HOUR, NOW + 2 * HOUR, "Lone Star Law"),
+        (NOW + 2 * HOUR, NOW + 4 * HOUR, "Homestead Rescue"), (NOW + 4 * HOUR, NOW + 6 * HOUR, "Naked And Afraid XL"),
+        (NOW + 6 * HOUR, NOW + 7 * HOUR, "Meet The Penguins"), (NOW + 7 * HOUR, NOW + 8 * HOUR, "Auction Kings")]
+
+    def test_hours_in_the_middle_of_a_listing_are_filled(self):
+        renewed = [self.DISCOVERY[0], *self.DISCOVERY[4:]]
+        self.insert("Discovery.Channel.HD.za", renewed)
+        self.assertEqual(self.bridge({"Discovery.Channel.HD.za": self.DISCOVERY}), {"Discovery.Channel.HD.za": 3})
+        self.assertEqual(self.rows("Discovery.Channel.HD.za"), self.DISCOVERY)
+
+    def test_a_few_minutes_between_two_programmes_are_no_hole(self):
+        renewed = [(start, stop - HOUR // 4, title) for start, stop, title in self.DISCOVERY]
+        self.insert("Discovery.Channel.HD.za", renewed)
+        older = [*self.DISCOVERY, (NOW + HOUR - HOUR // 4, NOW + HOUR, "Advertising")]
+        self.assertEqual(self.bridge({"Discovery.Channel.HD.za": older}), {})
+        self.assertEqual(self.rows("Discovery.Channel.HD.za"), renewed)
+
+    def test_a_provider_that_leaves_a_channel_out_or_breaks_off(self):
+        """Its next guide has the channel again. The same name in another source is another listing."""
+        self.insert("SeriesPlus.ca", self.DISCOVERY[:1], source="panel:server_3")
+        self.insert("SeriesPlus.ca", self.DISCOVERY[3:4])
+        older = {"SeriesPlus.ca": self.DISCOVERY, "Showcase.ca": self.DISCOVERY}
+        self.assertEqual(self.bridge(older, source_key="panel:server_3"), {"SeriesPlus.ca": 5, "Showcase.ca": 6})
+        self.assertEqual(self.rows("Showcase.ca"), self.DISCOVERY)
+        self.assertEqual(self.db.execute(
+            "SELECT source_key, COUNT(*) FROM programmes WHERE channel_key='SeriesPlus.ca' GROUP BY 1 ORDER BY 1"
+        ).fetchall(), [("epgshare01", 1), ("panel:server_3", 6)])
+
     def test_the_file_holds_what_is_still_to_come(self):
+        picture = '{"icon":"https://example.org/x.png","previouslyShown":{}}'
         self.db.executemany("INSERT INTO programmes VALUES(?,?,?,?,?,?,?,?,?,?)", [
             ("epgshare01", "One.bein", NOW - 2 * HOUR, NOW, "Over", "", "", "[]", 0, "{}"),
-            ("epgshare01", "One.bein", NOW, NOW + HOUR, "سباق الخيل", "Final", "Live.", '["الرياضة"]', 60, '{"icon":"https://example.org/x.png"}'),
-            ("panel:server_2", "One.bein", NOW, NOW + HOUR, "A provider's", "", "", "[]", 0, "{}"),
+            ("epgshare01", "One.bein", NOW + 60 * HOUR, NOW + 61 * HOUR, "سباق الخيل", "Final", "Live.", '["الرياضة"]', 60, picture),
+            ("epgshare01", "Film.za", NOW, NOW + HOUR, "Speed", "", "A bus must not slow down.", '["Film"]', 60, picture),
+            ("epgshare01", "Film.za", NOW + 60 * HOUR, NOW + 61 * HOUR, "Too far ahead", "", "", "[]", 0, "{}"),
+            ("epgshare01", "Unused.za", NOW, NOW + HOUR, "News", "", "", "[]", 0, "{}"),
+            ("panel:server_2", "One.bein", NOW, NOW + HOUR, "Premier League Football", "", "Everton v Leeds.", "[]", 7, "{}"),
         ])
-        content = kept_listings.listing_bytes(self.db, {"One.bein", "Empty.bein"}, now=NOW)
-        self.assertEqual(content, kept_listings.listing_bytes(self.db, {"One.bein"}, now=NOW))
+        told = kept_listings.remember(
+            self.db, now=NOW, whole={("epgshare01", "One.bein")}, needs_summary=builder.summary_tells_a_game)
+        used = {("epgshare01", "One.bein"), ("epgshare01", "Film.za"), ("panel:server_2", "One.bein"), ("synthetic:1", "x")}
         path = self.folder / kept_listings.FILE_NAME
-        path.write_bytes(content)
-        self.assertEqual(kept_listings.read(path), {"One.bein": [
-            (NOW, NOW + HOUR, "سباق الخيل", "Final", "Live.", '["الرياضة"]', 60, '{"icon":"https://example.org/x.png"}')]})
+        path.write_bytes(kept_listings.file_bytes(told, used))
+        self.assertEqual(path.read_bytes(), kept_listings.file_bytes(told, sorted(used)))
+        self.assertEqual(kept_listings.read(path), {
+            "epgshare01": {
+                "One.bein": [(NOW + 60 * HOUR, NOW + 61 * HOUR, "سباق الخيل", "Final", "Live.", '["الرياضة"]', 60, picture)],
+                "Film.za": [(NOW, NOW + HOUR, "Speed", "", "", '["Film"]', 0, '{"previouslyShown":{}}')]},
+            # Only the summary says who plays.
+            "panel:server_2": {"One.bein": [
+                (NOW, NOW + HOUR, "Premier League Football", "", "Everton v Leeds.", "[]", 0, "{}")]}})
 
     def test_an_unreadable_file_counts_as_none(self):
         path = self.folder / kept_listings.FILE_NAME
         self.assertEqual(kept_listings.read(None), {})
         self.assertEqual(kept_listings.read(path), {})
         good = [NOW, NOW + HOUR, "News", "", "", [], 0, {}]
-        for payload in ([], {}, {"schemaVersion": 2, "listings": {}}, {"schemaVersion": 1, "listings": []},
-                        {"schemaVersion": 1, "listings": {"One.bein": [good[:5]]}},
+        for payload in ([], {}, {"schemaVersion": 3, "listings": {}}, {"schemaVersion": 1, "listings": []},
+                        {"schemaVersion": 2, "listings": {"epgshare01": {"One.bein": [good, [NOW, NOW + HOUR]]}}},
+                        {"schemaVersion": 2, "listings": {"epgshare01": {"One.bein": [good + [1]]}}},
+                        {"schemaVersion": 1, "listings": {"One.bein": [good[:2]]}},
                         {"schemaVersion": 1, "listings": {"One.bein": [good, [NOW, NOW, "News", "", "", [], 0, {}]]}},
                         {"schemaVersion": 1, "listings": {"One.bein": [[NOW, NOW + HOUR, None, "", "", [], 0, {}]]}},
                         {"schemaVersion": 1, "listings": {"One.bein": [[NOW, NOW + HOUR, "News", "", "", {}, 0, {}]]}},
@@ -114,7 +159,7 @@ class KeptListingTests(unittest.TestCase):
                 self.assertEqual(kept_listings.read(path), {})
         whole = gzip.compress(json.dumps({"schemaVersion": 1, "listings": {"One.bein": [good]}}).encode())
         path.write_bytes(whole)
-        self.assertEqual(list(kept_listings.read(path)), ["One.bein"])
+        self.assertEqual(list(kept_listings.read(path)["epgshare01"]), ["One.bein"])
         for broken in (b"", b"<html>404</html>", whole[:-12]):
             with self.subTest(broken=broken[:10]):
                 path.write_bytes(broken)
@@ -180,7 +225,54 @@ class RenewedSourceBuildTests(unittest.TestCase):
             self.assertEqual(build("after", renewed, NOW, "--kept-listings", str(memory)), on)
             # What was filled in is remembered too, until the new listing begins.
             memory = root / "after" / "EPG" / kept_listings.FILE_NAME
-            self.assertIn(on[0], [row[2] for row in kept_listings.read(memory)["One.bein"]])
+            self.assertIn(on[0], [row[2] for row in kept_listings.read(memory)["epgshare01"]["One.bein"]])
+
+    def test_a_guide_keeps_the_hours_that_its_sources_leave_out(self):
+        day = [(NOW + hour * HOUR, NOW + (hour + 1) * HOUR, f"Film {hour}") for hour in range(-4, 12)]
+        night = [row for row in day if not NOW - HOUR <= row[0] < NOW + 6 * HOUR]
+        channels = {"1": ("server_1", "Discovery.za", "epgshare01"), "2": ("server_1", "Wrong.za", "epgshare01"),
+                    "3": ("server_3", "SeriesPlus.ca", "panel"), "4": ("server_3", "Other.ca", "panel")}
+
+        def take_out(rows, connection, **_):
+            """What the last guide said of a listing that turns out to be wrong must not come back."""
+            connection.execute("DELETE FROM programmes WHERE channel_key='Wrong.za' AND start_epoch >= ?", (NOW - HOUR,))
+            return {}
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            mapping = root / "mapping.csv"
+            mapping.write_bytes(_mapping_bytes([
+                _mapping_row(server_id=server_id, stream_id=stream, channel_name=name, category_name="Films",
+                             epg_id=name, source=source, epg_feed="ALL_SOURCES1" if source == "epgshare01" else "PANEL")
+                for stream, (server_id, name, source) in channels.items()
+            ]))
+
+            def build(name, now, discovery, series_plus, *more):
+                """The film that each channel shows at that hour, in the app's guide and in TiviMate's."""
+                self.source(root / f"{name}.xml.gz", {"Discovery.za": discovery, "Wrong.za": day})
+                self.source(root / f"{name}.panel.gz", {"Other.ca": day, **series_plus})
+                (root / f"{name}.panel").write_bytes(gzip.decompress((root / f"{name}.panel.gz").read_bytes()))
+                self.assertEqual(builder.main([
+                    "--mapping-file", str(mapping), "--all-source-file", str(root / f"{name}.xml.gz"),
+                    "--panel-file", f"server_3={root / name}.panel", "--public-dir", str(root / name),
+                    "--work-dir", str(root / f"work-{name}"), "--icon-config", str(root / "no-icons.csv"),
+                    "--servers", "server_1", "server_3", "--now-epoch", str(now), *more,
+                ]), 0)
+                shown = {}
+                for stream, (server_id, _name, _source) in channels.items():
+                    with gzip.open(root / name / "EPG" / f"{server_id}_epg.json.gz", "rt", encoding="utf-8") as handle:
+                        guide = json.load(handle)
+                    shown[stream] = [title for start, stop, title in guide["programmes"].get(guide["streamToEpg"][stream], [])
+                                     if start <= now < stop]
+                return shown
+
+            hours_before = NOW - 3 * HOUR
+            self.assertEqual(build("before", hours_before, day, {"SeriesPlus.ca": day}), dict.fromkeys("1234", ["Film -3"]))
+            memory = root / "before" / "EPG" / kept_listings.FILE_NAME
+            with mock.patch.object(builder, "drop_borrowed_listings", side_effect=take_out):
+                self.assertEqual(build("alone", NOW, night, {}), {"1": [], "2": [], "3": [], "4": ["Film 0"]})
+                self.assertEqual(build("after", NOW, night, {}, "--kept-listings", str(memory)),
+                                 {"1": ["Film 0"], "2": [], "3": ["Film 0"], "4": ["Film 0"]})
 
 
 if __name__ == "__main__":

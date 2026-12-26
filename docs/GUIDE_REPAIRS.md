@@ -14,6 +14,7 @@ The order in `main()` of `scripts/build_epg_streaming.py`:
 | `close_repeated_days` | takes out an evening that a listing prints twice and moves the rest back a day | [sources at the wrong time](SOURCE_CLOCKS.md) |
 | `correct_late_parts` | moves channels back a day that came out of their listing a day late | the same document |
 | `drop_borrowed_listings` | takes the programmes off EPGShare listings that show another channel's | [whose programmes a guide shows](PROVIDER_GUIDE_OWNERS.md) |
+| `kept_listings.bridge` | fills hours that a renewed listing or a provider's guide leaves out with what the last guide said | [when a renewed listing leaves hours out](SOURCE_CLOCKS.md#when-a-renewed-listing-leaves-hours-out) |
 | `apply_guide_repairs` | gives a channel its own guide where the present one is empty or another's | `scripts/guide_repair.py` |
 | `lengthen_short_guides` | fills a guide that ends soon up to 36 hours, and moves a provider's guide that stands hours off | `scripts/guide_lengthening.py` |
 | `connect_by_programmes` | lets a guide that still ends soon go on with a listing under another name, and gives a channel its own listing where the provider sends another channel's | `scripts/same_programmes.py`, `scripts/guide_lengthening.py` |
@@ -23,9 +24,9 @@ The order in `main()` of `scripts/build_epg_streaming.py`:
 | `drop_doubled_programmes` | takes out programmes a guide lists twice | `scripts/doubled_programmes.py` |
 
 The counts stand in the build's source provenance under `listingClocks`,
-`repeatedDays`, `lateListings`, `borrowedListings`, `guideRepairs`,
-`lengthenedGuides`, `guidesByProgrammes`, `westFeeds`, `secondGuideSource`,
-`harmandirSahib` and `doubledProgrammes`.
+`repeatedDays`, `lateListings`, `borrowedListings`, `keptListings`,
+`guideRepairs`, `lengthenedGuides`, `guidesByProgrammes`, `westFeeds`,
+`secondGuideSource`, `harmandirSahib` and `doubledProgrammes`.
 
 ## A guide that is empty
 
