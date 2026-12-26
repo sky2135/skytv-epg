@@ -882,6 +882,15 @@ A title without a poster has a `popularity` only with that many votes, too. Apps
 order their rows by it, and TMDB gives entries that nobody has rated a value now
 and then: "Society (1973)" led the row of Pakistani movies with an empty card.
 
+`popularity` is TMDB's number from the day the title was looked up, which can be
+two months ago, and two languages of one film can have it from different days.
+`popularNow` is the number of the day of the build. TMDB writes those of all
+films and shows into two files every morning (`scripts/vod_popularity.py`, the
+option `--popular-today`). Home orders its rows by it, and an app that has the
+list order "Popular" should, too. It is absent when the files could not be read,
+and for a title without a `popularity`. On 26 December 2026 the old numbers
+agreed with it on 14 to 16 of the first 20 titles of a server.
+
 When a movie has neither provider poster nor backdrop and matching reaches a
 definite `no_match`, further attempts stop for that unchanged provider record.
 The movie remains in the app catalog with its sanitized provider title, facts
@@ -1191,6 +1200,12 @@ the lists on the device:
   are in the manifest because they change every day, and a changed title file is
   fetched again: they cost a device at most 60 KB a day. Apps up to beta 2.0
   don't read them.
+- `popular` is the same for the list "Popular", from `popularNow`: a place is 80
+  times the logarithm of 1 + TMDB's number to the base 2 (80 for 1, 277 for 10,
+  533 for 100). Titles below 1 are not named. They follow by the `popularity` in
+  the title files, which changes seldom, so that those are not fetched again
+  every day. The text is empty when today's numbers are not known: then all
+  titles go by `popularity`. Apps up to beta 2.1 don't read it.
 
 `index.json` names both manifests in `library` of each server, as `movies` and
 `series`. `library.previous` names those of the publish before; its files stay

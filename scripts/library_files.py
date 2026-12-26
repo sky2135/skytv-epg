@@ -13,7 +13,8 @@ exactly as it is, and these files are published beside it.
   title touches one file and all others keep their name;
 * one manifest for each server and kind, in the form of the ordinary manifest.
   Its ``catalogueSha256`` names the ordinary manifest that it was made from.
-  Its ``topRated`` says what the list "Top rated" begins with (see ``top_rated``).
+  Its ``topRated`` says what the list "Top rated" begins with (see ``top_rated``),
+  and its ``popular`` the same for "Popular" (see ``popular``).
 
 ``skytvplayer/index.json`` names them in ``library`` of each server. The files
 of the publish before stay, named in ``library.previous``, for a device that is
@@ -27,6 +28,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 import shutil
 import sys
@@ -61,6 +63,7 @@ FIELDS = {
 }
 MAX_OVERVIEW = 2048  # The Android app keeps no more of a description.
 MIDDLE_RATING, MIDDLE_VOTES = 6.0, 100  # What "Top rated" thinks of a title before it hears how people rated it.
+LEAST_POPULAR = 1.0  # Below it the order says little: two thirds of all films and a sixth of all shows.
 
 
 class LibraryError(ValueError):
@@ -91,9 +94,25 @@ def top_rated(items: list[dict]) -> str:
         if item.get("tmdbId") and count and rating and rating >= MIDDLE_RATING:
             number = int(item["tmdbId"])
             votes[number] = max(votes.get(number, (0, 0.0)), (count, rating))
+    return _order({number: round(100 * (count * rating + MIDDLE_VOTES * MIDDLE_RATING) / (count + MIDDLE_VOTES))
+                   for number, (count, rating) in votes.items()})
+
+
+def popular(items: list[dict]) -> str:
+    """The TMDB numbers of the titles that lead the list "Popular" today, written like ``top_rated``.
+
+    The place is 80 times the logarithm of 1 + TMDB's popularity to the base 2: 80 for 1, 277 for 10, 533 for 100 and 797
+    for 1,000. An app keeps ten bits of it. The titles that are left out follow by the popularity in the title files, which
+    is weeks old. Empty when today's numbers (see vod_popularity) are not known: all titles go by that one then.
+    """
+    return _order({int(item["tmdbId"]): min(1023, round(80 * math.log2(1 + item["popularNow"])))
+                   for item in items if item.get("tmdbId") and (item.get("popularNow") or 0) >= LEAST_POPULAR})
+
+
+def _order(titles: dict[int, int]) -> str:
+    """Numbers by their place, the highest first. The numbers of a place are in their order, each as a step."""
     places: dict[int, list[int]] = {}
-    for number, (count, rating) in sorted(votes.items()):
-        place = round(100 * (count * rating + MIDDLE_VOTES * MIDDLE_RATING) / (count + MIDDLE_VOTES))
+    for number, place in sorted(titles.items()):
         places.setdefault(place, []).append(number)
     return ";".join(f"{place}:" + ",".join(str(number - before) for before, number in zip([0, *numbers], numbers))
                     for place, numbers in sorted(places.items(), reverse=True))
@@ -148,7 +167,7 @@ def _write(directory: Path, server_id: str, kind: str, manifest: dict, catalogue
         "schemaVersion": SCHEMA_VERSION, "serverId": server_id, "dataset": f"vod-{kind}",
         "generatedAt": manifest["generatedAt"], "catalogueSha256": catalogue_sha,
         "totalRecords": len(facts), "categories": manifest["categories"], "topRated": top_rated(items),
-        "shards": shards}, count=len(shards))
+        "popular": popular(items), "shards": shards}, count=len(shards))
 
 
 def _files(directory: Path, library: dict) -> dict[str, dict]:
@@ -295,8 +314,8 @@ def _compare(app_dir: Path, directory: Path, server: dict, kind: str, provider: 
             or not len(library["shards"]) == server["library"][kind]["recordCount"] <= MAX_MANIFEST_FILES):
         raise LibraryError("A library manifest does not match its catalogue.")
     titles = _titles(app_dir, manifest)
-    if not published and library.get("topRated") != top_rated(titles):
-        raise LibraryError("The order of the best rated titles does not match the catalogue.")
+    if not published and (library.get("topRated") != top_rated(titles) or library.get("popular") != popular(titles)):
+        raise LibraryError("The order of the best rated or most popular titles does not match the catalogue.")
 
     def print_of(item):
         return item["contentId"] if published else _digest(json.dumps(item, sort_keys=True))
