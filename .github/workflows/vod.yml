@@ -41,8 +41,9 @@ jobs:
     name: Build movies, series, languages and release metadata
     if: github.ref == 'refs/heads/main' && inputs.prepared_component_artifact_id == ''
     runs-on: ubuntu-latest
-    # About 50 minutes on an ordinary machine and 75 on a slow one.
-    timeout-minutes: 150
+    # 45 to 50 minutes on an ordinary machine and 75 on a slow one, and up to 45 more while TMDB is asked for many new
+    # titles.
+    timeout-minutes: 180
     outputs:
       artifact_id: ${{ steps.component_snapshot.outputs.artifact-id }}
     steps:
@@ -226,6 +227,7 @@ jobs:
               --indian-show-requests 2500
               --first-day-requests 5000
               --own-id-requests 5000
+              --title-name-requests 8000
               --episode-lists .build/episode-names/names.json.gz
               --max-series-requests 6000
               --series-workers 6
@@ -237,10 +239,10 @@ jobs:
           if [[ -x /usr/bin/time ]]; then
             app_command=(/usr/bin/time -f "SkyTVPlayer peak RSS KiB: %M" "${app_command[@]}")
           fi
-          # 16 to 21 minutes on an ordinary machine and 28 on a slow one, and up to 24 more for Indian
-          # films and shows, the lengths of files, and the episodes and first days of shows while most
-          # of them are new.
-          timeout --signal=TERM --kill-after=30s 60m "${app_command[@]}"
+          # 16 to 21 minutes on an ordinary machine and 28 on a slow one, and up to 35 more for Indian
+          # films and shows, the lengths of files, the episodes and first days of shows, the servers' own
+          # IDs and the names in titles while most of them are new.
+          timeout --signal=TERM --kill-after=30s 75m "${app_command[@]}"
 
       # Default off. Set this repository variable only after the controlled rollout gates.
       - name: Retain catalogue closures and optionally attach series resume lookup

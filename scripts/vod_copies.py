@@ -65,8 +65,13 @@ def _at_home(details: Mapping[str, Any], languages: Counter[str]) -> bool:
     return count >= HOME_TITLES and count >= HOME_SHARE * languages.total()
 
 
-def _name_is_enough(title: Title, details: Mapping[str, Any], languages: Counter[str], is_of_year: bool) -> bool:
-    words = min(title.spelled, key=lambda words: len("".join(words)), default=tuple(title.name.split()))
+def name_is_enough(names: Iterable[tuple[str, ...]], year: str | None, details: Mapping[str, Any], languages: Counter[str],
+                   is_of_year: bool) -> bool:
+    """Whether a name says enough for a work that nothing else proves.
+
+    ``names`` are the words of the name as it can be written, and ``languages`` what the folder's titles are in.
+    """
+    words = min(names, key=lambda words: len("".join(words)), default=("",))
     letters = len("".join(words)) * (WITHOUT_VOWELS if ABJAD.search(words[0]) else 1)
     is_long, is_short = letters >= LONG_NAME, letters < SHORT_NAME or len(words) < 2
     is_known = int(details.get("voteCount") or 0) >= KNOWN_VOTES
@@ -74,9 +79,9 @@ def _name_is_enough(title: Title, details: Mapping[str, Any], languages: Counter
     if is_of_year:
         return is_long or speaks_only or (is_known or not is_short) and _at_home(details, languages)
     # In another year any work of that name can be meant, also one that no list has.
-    if not title.year and letters < SHORT_NAME:
+    if not year and letters < SHORT_NAME:
         return False
-    return (is_known or is_long) and (bool(title.year) and is_long or _at_home(details, languages)) or (
+    return (is_known or is_long) and (bool(year) and is_long or _at_home(details, languages)) or (
         speaks_only and not is_short)
 
 
@@ -116,7 +121,8 @@ def settle(titles: Iterable[Title]) -> dict[str, dict[str, Any]]:
         (work, details), = found.items()
         shown = pictures.get(title.picture or "", set())
         is_of_year = bool(of_year) or title.year == str(details.get("releaseDate") or "")[:4]
-        if work in shown or not shown and _name_is_enough(title, details, languages[title.category], is_of_year):
+        if work in shown or not shown and name_is_enough(
+                title.spelled or [tuple(title.name.split())], title.year, details, languages[title.category], is_of_year):
             settled[title.content_id] = dict(details, matchStatus="matched_search", rejectedIdentity=False)
             settled[title.content_id].pop("title", None)  # That is the other copy's (see vod_show_episodes).
     return settled

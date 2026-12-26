@@ -485,6 +485,52 @@ speaks against it.
 others the titles that have neither a picture nor a text. The first three builds take all of
 their five minutes; later ones ask little. Without it nothing is searched.
 
+### Titles that hold several names
+
+"Golden Boy (Yalı Çapkını)", "بیگانه : زمین / Alien: Earth", "The X-Files (US)" and "فيلم باب
+الحديد" (the film *Cairo Station*) are one or two names and something else, and TMDB finds nothing
+under the whole. A code in front such as `LAT` or `AF` could be a part of the name, so the usual
+lookup wants a TMDB picture as proof and doesn't even search without one. On 26 December 2026 some
+9,000 titles had no details for one of these reasons. `scripts/vod_title_names.py` takes a title
+apart and asks TMDB for the works of each name: with the year first, then without, in the language of
+its letters and in that of the category.
+
+Many works share a name, so something has to speak for the one that is taken.
+
+| What the title has | What it needs besides |
+|---|---|
+| one of the work's own pictures, in any language: the server looked it up at TMDB too | the year, at most one off, or the name (see below for another year) |
+| the work's own description (shows) | the same |
+| two names of the work | the year, at most one off or not given, and no second work that has both |
+| one name and the year | the work is the only one of that name and year, or has 20 votes and ten times those of the next, or is the only one in the language of its category. The name says enough, as for copies (above), or the work is one that a server would have: with 50 votes, or in the language of the title or its category |
+| one name without a year, or a year that is one off | the work is the only one of that name, and the name says enough |
+
+- The server's own lookup goes by the name too, and finds a namesake here and there: "Sleepy
+  Hollow (1999)" has the picture of *The Legend of Sleepy Hollow*. So a work of the very name and
+  year that more people know goes first, and what the server says about the other one is dropped.
+- The picture of a work from another year counts only when the name agrees and the work has 50
+  votes, a name of 15 letters or the language of the title or its category. "Fatwa (2022)" from
+  India has the picture of a film from Tunisia.
+- A name alone is not enough when the title names another country, when the work came out more than
+  30 days after the server got the title, when the file runs much longer or shorter, when the
+  episodes of a show in the same language don't fit, or when a category that holds the titles of one
+  year ("2026 رمضانك مصري") would get one of another time. A show whose name says too little is taken
+  when its seasons are as long as those on the server.
+- "1970" stands for no year when nothing of that year fits. Some lists write it where they have none.
+- A number that the work's name lacks is another part ("The Mission 3" with the picture of *The
+  Mission*), unless the year is the work's own. The last number of a show without a year counts its
+  seasons: "Bigg Boss 18" is looked for as *Bigg Boss* too.
+- An app joins all titles with one ID to one card and opens only one of them. So pieces of a fight
+  night ("Prelims", "Main Card", a single fight), parts with one picture ("Vol 1" and "Vol 2") and
+  seasons of a show take the description, genres, cast and pictures, and no ID, as a season of an
+  Indian show does (above). A movie called "Part 2" is asked for only when it has a TMDB picture.
+- A work for adults is never given in this way, and titles that their server marks so are not asked for.
+
+Titles with a picture come first. `--title-name-requests` is the most that one build may ask. The
+first three builds take all of their five minutes, later ones ask little; answers are kept for about
+six weeks. Copies of the titles found here take their details right after. Without it nothing is
+searched.
+
 ### Episodes with the details of another show
 
 A server looks up the episodes of a show by its name too. The Indian *The Family Man* of
