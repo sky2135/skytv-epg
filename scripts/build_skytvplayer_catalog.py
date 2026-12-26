@@ -77,6 +77,7 @@ NEW_SERIES_WINDOW_DAYS = 30
 NEW_RELEASE_DAYS = 365
 # Time for asking TMDB when movies first came out, for all servers together.
 RELEASE_DATE_SECONDS = 60
+NEW_FILE_DAYS = 182  # The apps' rows of new episodes look no further back.
 # Time for the lists of Indian films and for the details of those that were found. The
 # first 4,200 requests took two to three minutes, a later day needs a small part of them.
 INDIAN_FILM_SECONDS = 300
@@ -1679,10 +1680,12 @@ def _renew_last_days(series: Sequence[dict[str, Any]], listed: Mapping[str, str 
 
     TMDB is asked for the facts of a show every few weeks only, and before its first day a show has no last one. The app
     then takes a show with an episode of this week for one that rests. TMDB's lists of episodes are asked for every week.
+    A show that got no file for half a year keeps its day: nothing in it is new, and the apps need not fetch it again.
     """
-    renewed = 0
+    renewed, oldest = 0, (datetime.fromisoformat(today) - timedelta(days=NEW_FILE_DAYS)).date().isoformat()
     for item in series:
-        if not item["tmdbId"]:
+        changed = item.get("latestEpisodeAddedAt") or item.get("providerLastModified") or ""
+        if not item["tmdbId"] or changed[:10] < oldest:
             continue
         known, first = item["lastAirDate"] or "", item["releaseDate"] or ""
         newest = max(known, listed.get(item["tmdbId"]) or "")

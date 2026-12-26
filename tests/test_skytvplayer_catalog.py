@@ -138,9 +138,11 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
         lists, start = self.root / "names.json.gz", date(2026, 10, 2).toordinal()
         weekly = episode_names.ListedSeason(4, {}, {number: start + 7 * (number - 1) for number in range(1, 5)})
         episode_names.save(lists, {"202": episode_names.ListedShow("2026-10-12", True, {1: weekly})})
+        source = app_source()
+        next(row for row in source["get_series"] if row["series_id"] == 202)["last_modified"] = "2026-10-15T08:00:00Z"
         for given, expected in ((lists, "2026-10-16"), (self.root / "none.json.gz", None), (None, None)):
             with redirect_stdout(io.StringIO()) as said:
-                index = app.build(self.output, self.cache, [("server_1", app_source(), None)], FakeTmdbClient(), NOW,
+                index = app.build(self.output, self.cache, [("server_1", source, None)], FakeTmdbClient(), NOW,
                                   episode_lists=given)
             shows, _ = self.catalog(index["servers"][0], "series")
             self.assertEqual({"202": expected, "204": None},

@@ -172,8 +172,10 @@ class EpisodeDetailsTests(unittest.TestCase):
         self.assertIsNone(weekly.last_shown("2026-11-09"))
         self.assertIsNone(show(s1=ListedSeason(3)).last_shown("2026-12-26"))
 
-        def item(tmdb_id: str | None, last: str | None, first: str | None) -> dict:
-            return {"tmdbId": tmdb_id, "lastAirDate": last, "releaseDate": first}
+        def item(tmdb_id: str | None, last: str | None, first: str | None, *, added: str | None = None,
+                 changed: str | None = "2026-12-20T08:00:00Z") -> dict:
+            return {"tmdbId": tmdb_id, "lastAirDate": last, "releaseDate": first,
+                    "latestEpisodeAddedAt": added, "providerLastModified": changed}
 
         series = [item("1", "2026-10-22", "2005-05-30"),  # TMDB was asked two months ago
                   item("2", "2026-12-24", "1999-01-01"),  # and here after the list was read
@@ -181,10 +183,13 @@ class EpisodeDetailsTests(unittest.TestCase):
                   item("4", None, "2027-03-01"),          # it has not begun yet
                   item("5", None, "2026"),                # only the year is known
                   item("6", "2020-05-01", "2016-01-01"),  # without a list
-                  item(None, None, "2026-12-01")]         # nobody knows which show it is
+                  item(None, None, "2026-12-01"),         # nobody knows which show it is
+                  # The server has nothing new of these, whatever it changed in them.
+                  item("1", "2026-10-22", "2005-05-30", added="2023-03-01T08:00:00Z"),
+                  item("1", "2026-10-22", "2005-05-30", changed=None)]
         listed = {"1": "2026-12-10", "2": "2026-12-17", "3": None, "4": None}
         self.assertEqual(2, app._renew_last_days(series, listed, "2026-12-26"))
-        self.assertEqual(["2026-12-10", "2026-12-24", "2026-12-25", None, None, "2020-05-01", None],
+        self.assertEqual(["2026-12-10", "2026-12-24", "2026-12-25", None, None, "2020-05-01", None, "2026-10-22", "2026-10-22"],
                          [one["lastAirDate"] for one in series])
 
     def test_the_title_build_has_the_lists_before_it_begins(self):
