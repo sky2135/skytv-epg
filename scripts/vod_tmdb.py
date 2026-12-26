@@ -13,6 +13,7 @@ import re
 import tempfile
 import time
 import unicodedata
+from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -93,6 +94,8 @@ SAME_RELEASE_DAYS = 7
 # The list of all films in one language and year: new films come every day, old ones hardly ever.
 FILM_LIST_TTL = 30 * 24 * 60 * 60
 NEW_FILM_LIST_TTL = 4 * 24 * 60 * 60
+# The list of all shows in one language, or from one country, of any year.
+SHOW_LIST_TTL = 7 * 24 * 60 * 60
 # The films or shows found under one name.
 NAME_SEARCH_TTL = 45 * 24 * 60 * 60
 UNMATCHED_PASSTHROUGH_POLICY = 1
@@ -779,6 +782,16 @@ def _listed(value: object, *, undated: bool = False) -> list[Any] | None:
     film = [_identifier(identifier), _text(title), _text(original), _date(released) or ("" if undated else None),
             _integer(votes)]
     return None if None in film else film
+
+
+def _listed_show(value: object) -> list[Any] | None:
+    """The same of a show, dated or not, with its original language and the countries that made it."""
+    if isinstance(value, dict):
+        value = [*(_listed(value, undated=True) or ()), value.get("original_language"), value.get("origin_country")]
+    if not isinstance(value, list) or len(value) != 7:
+        return None
+    show, language = _listed(value[:5], undated=True), _original_language(value[5])
+    return [*show, language, _strings(value[6])] if show and language else None
 
 
 def _season_lengths(seasons: object) -> dict[int, int]:
@@ -2338,31 +2351,44 @@ class TmdbClient:
 
     def films_in(self, language: str, year: int) -> list[list[Any]] | None:
         """Every film of a language and year (see _listed), or None when TMDB could not be asked."""
-        key = f"movie:films-in-v1:{language}:{year}"
+        return self._all("movie", f"movie:films-in-v1:{language}:{year}", "films", _listed, {
+            "with_original_language": language, "primary_release_year": year, "sort_by": "primary_release_date.asc"},
+            NEW_FILM_LIST_TTL if year >= self.this_year() - 1 else FILM_LIST_TTL)
+
+    def shows_in(self, language: str) -> list[list[Any]] | None:
+        """Every show in a language (see _listed_show), or None when TMDB could not be asked."""
+        return self._all("tv", f"series:shows-in-v1:{language}", "shows", _listed_show, {
+            "with_original_language": language, "sort_by": "first_air_date.desc"}, SHOW_LIST_TTL)
+
+    def shows_from(self, country: str) -> list[list[Any]] | None:
+        """Every show from a country, in whatever language TMDB has it."""
+        return self._all("tv", f"series:shows-from-v1:{country}", "shows", _listed_show, {
+            "with_origin_country": country, "sort_by": "first_air_date.desc"}, SHOW_LIST_TTL)
+
+    def _all(self, api_kind: str, key: str, field: str, listed: Callable[[object], list[Any] | None],
+             query: Mapping[str, Any], lifetime: int) -> list[list[Any]] | None:
+        """All works that TMDB has under a query, page by page."""
         cached, fresh = self._read_cache(key)
-        known = cached.get("films") if cached else None
-        if not isinstance(known, list) or any(_listed(film) != film for film in known):
+        known = cached.get(field) if cached else None
+        if not isinstance(known, list) or any(listed(work) != work for work in known):
             known = None
         if known is not None and fresh:
             self.stats["cacheHits"] += 1
             return known
         self.stats["cacheMisses"] += 1
-        films, page, pages = [], 0, 1
+        works, page, pages = [], 0, 1
         while page < pages:
             page += 1
-            state, payload = self._request("/discover/movie", {
-                "with_original_language": language, "primary_release_year": year, "include_adult": "false",
-                "sort_by": "primary_release_date.asc", "page": page})
+            state, payload = self._request(f"/discover/{api_kind}", {**query, "include_adult": "false", "page": page})
             results = payload.get("results") if state == "ok" else None
             if not isinstance(results, list):
                 # An older answer is better than none.
                 self.stats["staleFallbacks"] += known is not None
                 return known
-            films.extend(film for film in map(_listed, results) if film)
+            works.extend(work for work in map(listed, results) if work)
             pages = min(_integer(payload.get("total_pages")) or 0, 500)  # TMDB serves no more.
-        self._write_cache(key, {"films": films},
-                          _spread(NEW_FILM_LIST_TTL if year >= self.this_year() - 1 else FILM_LIST_TTL, key))
-        return films
+        self._write_cache(key, {field: works}, _spread(lifetime, key))
+        return works
 
     def films_called(self, name: str, year: str | None) -> list[list[Any]] | None:
         """The first films that TMDB finds under a name, those of its year included, or None when it could not be asked.

@@ -374,6 +374,31 @@ show's files have it, the first one among them, or nine of ten. Where it is not 
 three for each name; without it nothing is compared. Answers are kept, and the log says
 how many shows still wait.
 
+### Indian and Pakistani shows under another spelling
+
+Shows from India and Pakistan have no fixed spelling in Latin letters either, and many
+servers write more behind the name: "Pandian Stores", "Qurbaan Hua ZEE5", "Bigg Boss 17".
+TMDB has fewer than 6,000 of them, so `scripts/vod_indian_shows.py` asks for the lists of
+all languages of India and Pakistan and of all shows made there, and compares the names
+itself, as for the films. It only looks at shows without details in categories where at
+least half of what is identified is Indian or Pakistani.
+
+- The language must be at home in the category (as above). A name proves little alone, so
+  the category's main language, its network, the year, the episodes or the server's own ID
+  must back the show. The less does, the longer the name has to be.
+- Nothing may speak against it: another network where the category stands for one, another
+  year, files that are over 30 days older than the show, or far more episodes than it has.
+  "Bigg Boss Marathi" is no "Bigg Boss", because such shows are made anew for each
+  language. Soaps are translated.
+- "Bigg Boss 17" is a season of *Bigg Boss* only when TMDB has a season 17.
+- One season of a show takes its description, genres, cast and pictures, as far as it has
+  none, but neither its TMDB ID nor its rating and date. With the ID an app would join
+  all seasons of a server to one card, and open only one of them.
+
+The lists are kept for about a week, and nothing is compared before all are there.
+`--indian-show-requests` is the most that one build may ask, about 1,100 for the first and
+few for a later one; without it nothing is searched.
+
 ### Titles that wait for a new lookup
 
 A title's details are stored under its name, year, ID and picture. When a

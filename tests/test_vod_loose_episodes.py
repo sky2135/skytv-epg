@@ -26,7 +26,7 @@ SHOWS = [show("a", "The Kapil Sharma Show", "66465", "Kapil Sharma is back with 
 class LooseEpisodeTests(unittest.TestCase):
     def described(self, *names, details=UNKNOWN):
         settled = loose.settle([Title(name, name, details) for name in names], SHOWS)
-        return {name: details["showOverview"].split()[0] for name, details in settled.items()}
+        return {name: details["ofShow"]["overview"].split()[0] for name, details in settled.items()}
 
     def test_an_episode_gets_the_description_of_its_show(self):
         names = ("The Kapil Sharma Show (2020) Season 2 - Episode 161", "The Kapil Sharma Show Season 2 Episode 56 Melodious Armaan",
@@ -35,7 +35,7 @@ class LooseEpisodeTests(unittest.TestCase):
 
     def test_nothing_else_of_the_show_goes_to_the_episode(self):
         settled = loose.settle([Title("1", "Indian Idol 12.S12E01", UNKNOWN)], SHOWS)
-        self.assertEqual(settled, {"1": {**UNKNOWN, "showOverview": "The Indian version of the Pop Idol format."}})
+        self.assertEqual(settled, {"1": {**UNKNOWN, "ofShow": {"overview": "The Indian version of the Pop Idol format."}}})
 
     def test_a_film_and_a_show_of_two_works_get_nothing(self):
         self.assertEqual(self.described(
@@ -46,7 +46,7 @@ class LooseEpisodeTests(unittest.TestCase):
     def test_the_provider_own_text_comes_first(self):
         class Client:
             def enrich(self, item, _kind):
-                return {**UNKNOWN, "showOverview": "About the show."}
+                return {**UNKNOWN, "ofShow": {"overview": "About the show."}}
 
         rows = [{"stream_id": 1, "name": "Indian Idol 12.S12E01", "category_id": "1"},
                 {"stream_id": 2, "name": "Indian Idol 12.S12E02", "category_id": "1", "plot": "The second evening."}]
@@ -78,7 +78,7 @@ class LooseEpisodeTests(unittest.TestCase):
         (episode, movies), (_show, shows) = group("server_1", "movie", "Indian Idol 12.S12E01"), group("server_2", "series", "Indian Idol")
         ready = app._prefetch_metadata([movies, shows], Client(), 1, None, None, client_factory=Client,
                                        session_factory=lambda *_args: Client())
-        self.assertEqual(ready.enrich(episode, "movie"), {**UNKNOWN, "showOverview": "The Indian version of the Pop Idol format."})
+        self.assertEqual(ready.enrich(episode, "movie"), {**UNKNOWN, "ofShow": {"overview": "The Indian version of the Pop Idol format."}})
 
 
 if __name__ == "__main__":
