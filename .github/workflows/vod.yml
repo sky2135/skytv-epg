@@ -215,6 +215,7 @@ jobs:
               --file-film-requests 5000
               --show-episode-requests 8000
               --indian-show-requests 2500
+              --first-day-requests 5000
               --max-series-requests 6000
               --series-workers 6
               --series-seconds 300
@@ -225,8 +226,9 @@ jobs:
           if [[ -x /usr/bin/time ]]; then
             app_command=(/usr/bin/time -f "SkyTVPlayer peak RSS KiB: %M" "${app_command[@]}")
           fi
-          # 16 to 21 minutes on an ordinary machine and 28 on a slow one, and up to 19 more for Indian
-          # films and shows, the lengths of files and the episodes of shows while most of them are new.
+          # 16 to 21 minutes on an ordinary machine and 28 on a slow one, and up to 24 more for Indian
+          # films and shows, the lengths of files, and the episodes and first days of shows while most
+          # of them are new.
           timeout --signal=TERM --kill-after=30s 60m "${app_command[@]}"
 
       # Default off. Set this repository variable only after the controlled rollout gates.

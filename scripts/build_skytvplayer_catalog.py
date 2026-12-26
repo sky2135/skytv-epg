@@ -27,6 +27,7 @@ import build_vod_catalogs as vod
 import folder_networks
 import vod_copies
 import vod_file_lengths
+import vod_first_days
 import vod_indian_films
 import vod_indian_shows
 import vod_last_publish
@@ -40,7 +41,7 @@ from vod_tmdb import (TmdbClient, _date as tmdb_date, _effective_title_and_year,
 from vod_series import enrich_series
 from vod_series_language import classify_series_language
 from vod_versions import copy_order, each_work_once
-from category_language import CategoryLanguage, ProviderLanguageProfile, title_code
+from category_language import CategoryLanguage, CategoryLanguageResolver, ProviderLanguageProfile, title_code
 from series_original_language import EnglishOriginals
 from shared_pictures import SharedPictures, share_artwork
 from vod_reviewed_corrections import apply_reviewed_correction, correction_for
@@ -80,6 +81,8 @@ FILE_FILM_SECONDS = 240
 SHOW_EPISODE_SECONDS = 300
 # Time for the lists of Indian and Pakistani shows, 530 requests a week, and for the shows found in them.
 INDIAN_SHOW_SECONDS = 150
+# Time for the lists of all shows that began on the days which servers name, and for the shows found in them.
+FIRST_DAY_SECONDS = 300
 # A title has a rating when this many people gave one.
 LEAST_VOTES = 10
 # A folder is clean when this many of its titles were looked up, and at most one in so many of those is for adults.
@@ -457,6 +460,28 @@ def _settle_indian_shows(names, episodes, results, keys, settled, client, max_re
         return vod_indian_shows.settle(_shows(names, episodes, results, keys, settled), client)
 
 
+def _own_words(groups) -> dict[str, str | None]:
+    """How the servers describe their shows, by content ID."""
+    return {f"{group['serverId']}:series:{identifier}": vod._first_value((row,), ("plot", "description", "overview"))
+            for group in groups if group["kind"] == "series" for identifier, row in group["prepared"]["raw_rows"].items()}
+
+
+def _settle_by_first_day(names, words, episodes, results, keys, settled, client, max_requests) -> dict[str, dict[str, Any]]:
+    """Shows that the first day tells which their server names (see vod_first_days)."""
+    folders = CategoryLanguageResolver()
+
+    def language(base):
+        name = (base.get("category") or {}).get("name")
+        named = folders.resolve(name) or folders.named(name)
+        return named.codes[0] if named and len(named.codes) == 1 else None
+
+    with _own_allowance(client, max_requests, FIRST_DAY_SECONDS):
+        return vod_first_days.settle([
+            vod_first_days.Wanted(show, base.get("releaseDate"), words.get(show.content_id), language(base))
+            for show, (_content_id, _folder, base, _name, _year) in zip(
+                _shows(names, episodes, results, keys, settled), names)], client)
+
+
 def _under_its_title(show, details):
     """An entry of _names under the title that the episodes gave its show, if any."""
     content_id, folder, base, name, year = show
@@ -517,7 +542,8 @@ def _settle_copies(names, results, keys, settled) -> dict[str, dict[str, Any]]:
 
 
 def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last_publish=None, indian_film_requests=0,
-                       file_film_requests=0, files=None, show_episode_requests=0, episodes=None, indian_show_requests=0, *,
+                       file_film_requests=0, files=None, show_episode_requests=0, episodes=None, indian_show_requests=0,
+                       first_day_requests=0, *,
                        client_factory=None, session_factory=None):
     """Resolve each physical cache key on one owner, with fixed fair quotas."""
     if type(workers) is not int or not 1 <= workers <= 3:
@@ -621,6 +647,9 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
         names["series"] = [_under_its_title(show, by_episodes.get(show[0], {})) for show in names["series"]]
     if indian_show_requests:
         settled.update(_settle_indian_shows(names["series"], held, results, keys, settled, client, indian_show_requests))
+    if first_day_requests:
+        settled.update(_settle_by_first_day(
+            names["series"], _own_words(groups), held, results, keys, settled, client, first_day_requests))
     added = _added(groups)
     if indian_film_requests:
         settled.update(_settle_indian_films(names["movie"], added, results, keys, settled, client, indian_film_requests))
@@ -736,8 +765,9 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
         if (item["voteCount"] or 0) < LEAST_VOTES:
             item["rating"] = None  # "Top rated" would begin with the film that one person gave a 10
         if not rejected_identity:
-            item["overview"] = item["overview"] or vod.clean_text(
-                vod._first_value(sources, ("plot", "description", "overview")), 4000)
+            own = vod.clean_text(vod._first_value(sources, ("plot", "description", "overview")), 4000)
+            # Of a show that the server knows itself, its text is right and in the language of the title.
+            item["overview"] = own or item["overview"] if metadata.get("keepsText") else item["overview"] or own
         item["overview"] = item["overview"] or of_show.get("overview")
         item["cast"] = item["cast"] or of_show.get("cast") or []
         item["releaseDate"] = metadata.get("releaseDate") or item["releaseDate"]
@@ -1550,7 +1580,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
           episode_workers: int = 1, episode_time_budget: float = 90,
           release_date_limit: int = 0, last_publish: Path | None = None,
           indian_film_requests: int = 0, file_film_requests: int = 0, show_episode_requests: int = 0,
-          indian_show_requests: int = 0) -> dict:
+          indian_show_requests: int = 0, first_day_requests: int = 0) -> dict:
     build_started = time.monotonic()
     if type(tmdb_workers) is not int or not 1 <= tmdb_workers <= 3:
         raise vod.CatalogBuildError("Metadata worker count must be between 1 and 3.")
@@ -1566,6 +1596,8 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
         raise vod.CatalogBuildError("Show episode request limit is invalid.")
     if type(indian_show_requests) is not int or not 0 <= indian_show_requests <= 10_000:
         raise vod.CatalogBuildError("Indian show request limit is invalid.")
+    if type(first_day_requests) is not int or not 0 <= first_day_requests <= 10_000:
+        raise vod.CatalogBuildError("First day request limit is invalid.")
     output.mkdir(parents=True, exist_ok=True)
     if len({server_id for server_id, _source, _config in sources}) != len(sources):
         raise vod.CatalogBuildError("Each app server must be selected once.")
@@ -1676,10 +1708,11 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
                                 episode_workers, now) if file_film_requests else None
             held = {f"{server_id}:series:{provider_id}": rows
                     for (server_id, _source, _config), (episodes, _stats) in zip(sources, episode_results or ())
-                    for provider_id, rows in episodes.items()} if show_episode_requests or indian_show_requests else None
+                    for provider_id, rows in episodes.items()} if (
+                        show_episode_requests or indian_show_requests or first_day_requests) else None
             prefetched = _prefetch_metadata(groups, client, tmdb_workers, evidence, resolution_queue, last_publish,
                                             indian_film_requests, file_film_requests, files, show_episode_requests, held,
-                                            indian_show_requests)
+                                            indian_show_requests, first_day_requests)
         else:
             _warm_serial_priorities(groups, client, evidence)
         del groups
@@ -2100,6 +2133,9 @@ def main(argv=None):
                              "TMDB for the shows of a name.")
     parser.add_argument("--indian-show-requests", type=int, default=0,
                         help="Find Indian and Pakistani shows by their name in TMDB's lists, with at most this many requests.")
+    parser.add_argument("--first-day-requests", type=int, default=0,
+                        help="Find shows among all that began on the day which their server names, with at most this many "
+                             "requests.")
     parser.add_argument("--backfill-release-dates", action="append", metavar="SERVER",
                         help="Warm current-year English movie metadata caches for selected offline servers; do not publish.")
     parser.add_argument("--backfill-max-seconds", type=float, default=600)
@@ -2131,6 +2167,8 @@ def main(argv=None):
         raise vod.CatalogBuildError("Show episode request limit is invalid.")
     if not 0 <= args.indian_show_requests <= 10_000:
         raise vod.CatalogBuildError("Indian show request limit is invalid.")
+    if not 0 <= args.first_day_requests <= 10_000:
+        raise vod.CatalogBuildError("First day request limit is invalid.")
     if not math.isfinite(args.backfill_max_seconds) or not 1 <= args.backfill_max_seconds <= 900:
         raise vod.CatalogBuildError("Release-date backfill time budget is invalid.")
     if (not 1 <= args.resolution_limit <= 1000 or not 0 <= args.max_provider_detail_requests <= 200
@@ -2218,7 +2256,8 @@ def main(argv=None):
                       episode_workers=args.series_workers, episode_time_budget=args.series_seconds,
                       release_date_limit=args.release_date_limit, last_publish=args.last_publish_dir,
                       indian_film_requests=args.indian_film_requests, file_film_requests=args.file_film_requests,
-                      show_episode_requests=args.show_episode_requests, indian_show_requests=args.indian_show_requests)
+                      show_episode_requests=args.show_episode_requests, indian_show_requests=args.indian_show_requests,
+                      first_day_requests=args.first_day_requests)
     finally:
         client.close()
     print(f"SkyTVPlayer: published catalogs and Home feeds for {index['serverCount']} servers.")

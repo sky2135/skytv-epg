@@ -399,6 +399,36 @@ The lists are kept for about a week, and nothing is compared before all are ther
 `--indian-show-requests` is the most that one build may ask, about 1,100 for the first and
 few for a later one; without it nothing is searched.
 
+### Shows told by the day on which they began
+
+A server looks its shows up at TMDB too. It passes on the first day and the description of
+what it found, but the name in its own way: cut ("Self Made" for *Self Made: Inspired by
+the Life of Madam C.J. Walker*), in two languages, with a word for dubbed, or with a typing
+mistake. Arabic names are spelled in several ways on top of that. On 25 December 2026 some
+2,500 shows had a first day and no details. `scripts/vod_first_days.py` asks TMDB for all
+shows that began on such a day, named and described in the languages of the title, and looks
+for the name and the description among them.
+
+- A name agrees in any order of its words, and without the season, the year, a word for
+  dubbed or subtitled, articles and the marks that Arabic may leave out. A part of the name
+  or one with a typing mistake agree too when they are long enough. The description is
+  compared by the words at its beginning.
+- The day and the description come from one lookup by name, which can have found a
+  namesake: "The Office (U.S.)" had both of the Indian one. So nothing may speak against a
+  show: another country, language or year in the title, more episodes than it has, another
+  network where the category stands for one, or another show in TMDB with the very name of
+  the title that more people know.
+- Some titles are only taken for a part of the show: one season or a later year of it, a
+  title that has its description under quite another name, and a title beside another one
+  of the same server and language with another name of the show. A part takes the same as
+  one season of an Indian show (above), and no ID.
+- The server's own description stays, because it is in the language of the title.
+
+The lists are kept for two months, and those of this year and the last for a week.
+`--first-day-requests` is the most that one build may ask. The first two or three builds
+take all of their five minutes, beginning with the days that most titles share; later ones
+ask little. Without it nothing is searched.
+
 ### Titles that wait for a new lookup
 
 A title's details are stored under its name, year, ID and picture. When a
