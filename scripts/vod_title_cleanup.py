@@ -116,6 +116,9 @@ COMPOUND_LABEL = re.compile(r"^(?P<label>[A-Z0-9+]{1,6}(?:-[A-Z0-9+]{1,6}){1,3})
 # "EN: Film". Only labels that are not a word: "IT: Chapter Two" is "ES: Kapitel 2" in German.
 COLON_LABEL = re.compile(r"^(?P<label>[A-Z]{2,3}):\s+(?=\S)")
 COLON_LABELS = frozenset("EN ENG FR TR PL NL RU PT AR GR BG RO HU CS UK".split())
+# "Pk- Qurban", "Hu - The Goldsmith": the label in small letters, if it is no word that way either.
+SMALL_LABEL = re.compile(r"^(?P<label>[A-Za-z][a-z]{1,2})\s*-\s+(?=\S)")
+SMALL_LABELS = COLON_LABELS | {"PK"}
 RANK = re.compile(r"^\d{1,3}\.\s*(?=\S)")
 LABEL_EXTRAS = frozenset("SUB SUBS DUB DUBS S D B HDR HDR10 DV KIDS MULTI 8K 4K UHD FHD HD".split())
 # Raised letters are decoration ("\u1d34\u1d30", "\u2074\u1d37"); a lone raised digit may be "Alien\u00b3".
@@ -138,7 +141,8 @@ BARE_YEAR_RELEASE = re.compile(
 LEGACY_TAIL = re.compile(r"(?:\s*(?:\[(?:4K|FHD|UHD|HD|SD|CAM|HDCAM|HDTS|HDTC|TS|TC|DUBBED)\]"
                          r"|\((?:4K|FHD|UHD|HD|SD|CAM|HDCAM|HDTS|HDTC|TS|TC|DUBBED)\)))+", re.I)
 FILE_NAME = re.compile(r"((?:[A-Z0-9+]{2,4}\s+[-|]\s+)?)(.+)")
-DOTTED_YEAR = re.compile(r"(?P<head>[^\s.]+(?:\.[^\s.]+)*)\.(?P<year>(?:19|20)\d{2})\Z")
+# "40-Love.2021", also with the year once more: "40-Love.2021 (2021)".
+DOTTED_YEAR = re.compile(r"(?P<head>[^\s.]+(?:\.[^\s.]+)*)\.(?P<year>(?:19|20)\d{2})(?:\s*\((?P=year)\))?\Z")
 
 # -- Marks around the year -------------------------------------------------
 # A provider often writes more there than the year: "Leo (2023)'", "Vettai (2012)
@@ -201,14 +205,15 @@ def provider_layout(title: str, source_year: str | None = None) -> str:
     raised = RAISED.sub(" ", current).strip()
     if any(character.isalnum() for character in raised):
         current = raised
-    for pattern in (WRAPPED_LABEL, COMPOUND_LABEL, COLON_LABEL):
+    for pattern in (WRAPPED_LABEL, COMPOUND_LABEL, COLON_LABEL, SMALL_LABEL):
         match = pattern.match(current)
         if not match:
             continue
         text = next(value for value in match.groupdict().values() if value)
-        label = _known_label(text)
+        label = _known_label(text.upper() if pattern is SMALL_LABEL else text)
         rest = current[match.end():].strip()
         if (label is None or pattern is COLON_LABEL and label not in COLON_LABELS
+                or pattern is SMALL_LABEL and label not in SMALL_LABELS
                 or not any(character.isalnum() for character in rest)
                 or _only_year_and_terminal_descriptors(rest)):
             continue

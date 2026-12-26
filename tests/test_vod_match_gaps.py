@@ -153,6 +153,21 @@ class ProviderPrefixTests(unittest.TestCase):
                 self.assertEqual(clean(original), expected)
                 self.assertTrue(needs_proof(original))
 
+    def test_a_label_in_small_letters_is_one_when_it_is_no_word(self):
+        for title, name in (("Pk- Laal Ishq", "Laal Ishq"), ("pk- romeo weds heer", "romeo weds heer"),
+                            ("Pk - malika aliya", "malika aliya"), ("Hu - The Goldsmith (2022)", "The Goldsmith (2022)")):
+            self.assertEqual(clean(title, kind="series"), name)
+        self.assertTrue(needs_proof("Pk- Laal Ishq", kind="series"))
+        for title in ("It - Chapter Two", "No - Man", "Ex- Wives", "Mr- Bean", "Pk-Laal Ishq", "Es - Kapitel 2"):
+            self.assertEqual(clean(title, kind="series"), title)
+
+    def test_a_file_name_can_be_followed_by_its_year_once_more(self):
+        self.assertEqual(clean("40-Love.2021 (2021)", kind="movie"), "40-Love (2021)")
+        self.assertEqual(clean("Shang-Chi.And.The.Legend.Of.The.Ten.Rings.2021 (2021)", kind="movie"),
+                         "Shang-Chi And The Legend Of The Ten Rings (2021)")
+        for title in ("40-Love.2021 (2020)", "WWE Monday Night Raw 08.06.2020"):
+            self.assertEqual(clean(title, kind="movie"), title)
+
     def test_glued_dashes_unknown_labels_and_word_case_are_titles(self):
         for title in ("EX-Husbands (2024)", "Ex-Wife (2020)", "In - A Real Title (2025)",
                       "XYZ - A Film (2026)", "D+ Example", "A+ Students", "Ex Machina (2014)",

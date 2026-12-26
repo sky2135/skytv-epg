@@ -9,11 +9,13 @@ import vod_loose_episodes as loose
 from vod_loose_episodes import Title
 
 UNKNOWN = {"matchStatus": "unavailable", "tmdbId": None, "overview": None}
-POP_IDOL = {"overview": "The Indian version of the Pop Idol format.", "adult": False}
+POP_IDOL = {"overview": "The Indian version of the Pop Idol format.", "adult": False, "posterUrl": "poster 13700",
+            "backdropUrl": None}
 
 
 def show(content_id, name, tmdb_id, overview="About the show."):
-    return Title(content_id, name, {"matchStatus": "matched_search", "tmdbId": tmdb_id, "overview": overview, "adult": False})
+    return Title(content_id, name, {"matchStatus": "matched_search", "tmdbId": tmdb_id, "overview": overview, "adult": False,
+                                    "posterUrl": f"poster {tmdb_id}", "backdropUrl": None, "releaseDate": "2004-10-28"})
 
 
 SHOWS = [show("a", "The Kapil Sharma Show", "66465", "Kapil Sharma is back with his gang."),
@@ -21,7 +23,8 @@ SHOWS = [show("a", "The Kapil Sharma Show", "66465", "Kapil Sharma is back with 
          show("c", "Indian Idol", "13700", POP_IDOL["overview"]),
          show("d", "WWE 24", "63191", "A journey through a day in the company."), show("e", "Star Wars", "1"),
          show("f", "House of Cards", "1425", "An American congressman."), show("g", "House of Cards", "79", "A British whip."),
-         show("h", "Silent", "2", ""), Title("i", "Unknown", UNKNOWN)]
+         show("h", "Silent", "2", ""), Title("i", "Unknown", UNKNOWN), show("j", "WWE NXT", "31991", "Wrestlers portray heroes."),
+         show("k", "Umang", "3")]
 
 
 class LooseEpisodeTests(unittest.TestCase):
@@ -33,6 +36,16 @@ class LooseEpisodeTests(unittest.TestCase):
         names = ("The Kapil Sharma Show (2020) Season 2 - Episode 161", "The Kapil Sharma Show Season 2 Episode 56 Melodious Armaan",
                  "The Kapil Sharma Show - Ep167", "Indian Idol 12.S12E01", "WWE.24.S01E28.WrestleMania.The.Show.Must.Go.On")
         self.assertEqual(list(self.described(*names).values()), ["Kapil", "Kapil", "Kapil", "The", "A"])
+
+    def test_episodes_that_are_called_by_their_day_get_it_when_there_are_several(self):
+        days = ("WWE.NXT.2020.08.05", "WWE NXT 2025 08 12", "WWE NXT - 2025-07-22", "WWE NXT 16th Sept 2020", "WWE NXT 7th August",
+                "WWE NXT 19.8.20", "WWE.NXT.12th.June.2025.YT")
+        self.assertEqual(self.described(*days), dict.fromkeys(days, "Wrestlers"))
+        self.assertEqual(self.described(*days[:3]), dict.fromkeys(days[:3], "Wrestlers"))
+        self.assertEqual(self.described(*days[:2]), {})  # One evening can be an event of its own.
+        self.assertEqual(self.described("Umang 27th January 2024", *days[:2]), {})
+        self.assertEqual(self.described("WWE NXT TakeOver 2020.8.24", "WWE NXT TakeOver 2021.8.24", "WWE NXT TakeOver 2022.8.24",
+                                        "WWE NXT 2020", "WWE NXT 24", "WWE NXT"), {})
 
     def test_nothing_else_of_the_show_goes_to_the_episode(self):
         settled = loose.settle([Title("1", "Indian Idol 12.S12E01", UNKNOWN)], SHOWS)

@@ -335,9 +335,15 @@ the details of a film and how many still wait for them.
 Some providers sell the episodes of a show one by one, as movies: "Indian Idol
 12.S12E01". No lookup can find them. When the show with exactly the name in front of
 "S12E01", "Season 2 - Episode 161" or "- Ep167" is identified in the list of any
-server, they take its description, unless the provider has its own, and its adult
-mark (`scripts/vod_loose_episodes.py`). They stay movies without a TMDB ID, because the
-number of a show is another work's among the movies, and they don't take its date.
+server, they take its description and its pictures, unless the provider has its own, and
+its adult mark (`scripts/vod_loose_episodes.py`). They stay movies without a TMDB ID,
+because the number of a show is another work's among the movies, and they don't take its
+date.
+
+The weekly evenings of a show are called by their day: "WWE.NXT.2020.08.05", "WWE Main
+Event 7th August 2025". They take the same from the show with exactly the name in front of
+the day when the lists have three or more such titles of that name. A single one can be
+an event of its own.
 
 ### Films told by the length of their file
 
@@ -459,6 +465,9 @@ of them are Indian or Pakistani.
   another way. A show may be older than the year of a title that holds its later seasons.
   "Bigg Boss Marathi" is no "Bigg Boss", because such shows are made anew for each
   language. Soaps are translated.
+- When no show has the name in any of these ways, one whose sound has a letter more, less
+  or another is taken: "Behen Darr Gayi Naa" is *Behan Darr Gayi Na*. The name needs 12
+  letters when only the language backs the show, 9 otherwise, and the same numbers.
 - "Bigg Boss 17" is a season of *Bigg Boss* only when TMDB has a season 17.
 - One season of a show takes its description, genres, cast and pictures, as far as it has
   none, but neither its TMDB ID nor its rating and date. With the ID an app would join

@@ -25,14 +25,14 @@ try:
     from .folder_networks import LABEL, NETWORK_SHARE, Folder, _networks
     from .vod_copies import HOME_SHARE, HOME_TITLES, identified
     from .vod_file_lengths import LONG_NAME, _NoAnswer
-    from .vod_indian_films import COUNTRIES, EARLY, INDIAN, Films, _letters, latin
+    from .vod_indian_films import _LABEL, COUNTRIES, EARLY, INDIAN, Films, _letters, latin, sound
     from .vod_series_language import language_word
     from .vod_show_episodes import ALIKE, FEW_EPISODES, NEAR_DAYS, Title, _alike, _is_same_day, _Show
 except ImportError:
     from folder_networks import LABEL, NETWORK_SHARE, Folder, _networks
     from vod_copies import HOME_SHARE, HOME_TITLES, identified
     from vod_file_lengths import LONG_NAME, _NoAnswer
-    from vod_indian_films import COUNTRIES, EARLY, INDIAN, Films, _letters, latin
+    from vod_indian_films import _LABEL, COUNTRIES, EARLY, INDIAN, Films, _letters, latin, sound
     from vod_series_language import language_word
     from vod_show_episodes import ALIKE, FEW_EPISODES, NEAR_DAYS, Title, _alike, _is_same_day, _Show
 
@@ -42,8 +42,10 @@ HOME, MIN_IDENTIFIED = 0.5, 5
 # How two names can agree, the closest first, and how many letters the compared part needs when only
 # the language of the folder backs a show, when its network, year or episodes do, and when the episodes
 # and one of the others do. Measured by taking the right show of 4,900 known titles out of the lists:
-# with fewer letters "Shoorveer" became "Survivor", and "Shikaari" "Scary".
-LETTERS = {"written": (4, 3, 3), "sound": (6, 4, 4), "consonants": (None, 9, 6), "part": (None, 8, 8)}
+# with fewer letters "Shoorveer" became "Survivor", and "Shikaari" "Scary". "Nearly" is one letter
+# more, less or another in the sound: "Behen Darr Gayi Naa" and "Behan Darr Gayi Na".
+LETTERS = {"written": (4, 3, 3), "sound": (6, 4, 4), "consonants": (None, 9, 6), "part": (None, 8, 8),
+           "nearly": (12, 9, 9)}
 # The kinds that settle it: beside a show of the same name, none that is only alike is looked for.
 SAME_NAME = ("written", "sound")
 # A server that holds so many more episodes than a show has holds another one, unless TMDB lacks most
@@ -137,12 +139,30 @@ class _Found(NamedTuple):
     is_part: bool  # whether the title is one season of it, or may be
 
 
+def _less_a_letter(key: str) -> set[str]:
+    """A sound, and what is left of it without one of its letters. Two that share any differ by one letter."""
+    return {key, *(key[:at] + key[at + 1:] for at in range(len(key)))}
+
+
 class _Finder:
     """Finds the show of a title among all from these countries."""
 
     def __init__(self, shows: Iterable[Show], networks: Collection[str], client: Any):
         self._shows, self._networks, self._client = Films(shows), networks, client
         self.show = lru_cache(maxsize=None)(self._ask)
+        self._nearly: dict[str, set[tuple[str, str]]] = defaultdict(set)
+        for show in self._shows.by_id.values():
+            for key in {sound(latin(name)) for name in (show.title, show.original)}:
+                if len(key) >= min(LETTERS["nearly"]) - 1:
+                    for rest in _less_a_letter(key):
+                        self._nearly[rest].add((show.tmdb_id, key))
+
+    def nearly(self, name: str) -> tuple[int, set[Show]]:
+        """How many letters the sound of a name has, and the shows whose sound differs from it by one."""
+        key = sound(latin(_LABEL.sub("", name).strip() or name))
+        found = {entry for rest in _less_a_letter(key) for entry in self._nearly.get(rest, ())}
+        return len(key), {self._shows.by_id[tmdb_id] for tmdb_id, other in found
+                          if re.findall("[0-9]+", other) == re.findall("[0-9]+", key)}
 
     def _ask(self, tmdb_id: str) -> _Show | None:
         answer = self._client.show(tmdb_id)
@@ -156,6 +176,8 @@ class _Finder:
         for name in wanted.names:
             for kind, letters, show in self._shows.alike(name.text):
                 alike[kind, name][show] = max(letters, alike[kind, name][show])
+            letters, shows = self.nearly(name.text)
+            alike["nearly", name].update(dict.fromkeys(shows, letters))
         for kind, needed in LETTERS.items():
             for name in wanted.names:
                 fitting, namesakes = [], alike[kind, name]
