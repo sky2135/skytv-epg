@@ -79,6 +79,7 @@ class Episodes(NamedTuple):
     first_day: str | None  # when the first of all was shown, as the provider says
     minutes: Mapping[tuple[int, int], float] = {}  # how long the files run, by season and number
     name: str | None = None  # what the files call the show
+    came: str | None = None  # when the server got the first of them
 
     @property
     def total(self) -> int:
@@ -147,16 +148,18 @@ def _called_on_files(names: Mapping[tuple[int, int], str]) -> str | None:
 def read(rows: Iterable[Mapping[str, Any]]) -> Episodes:
     """What a server's list of episodes says about its show."""
     days: dict[tuple[int, int], str | None] = {}
-    minutes, names = {}, {}
+    minutes, names, came = {}, {}, None
     for row in rows:
         episode = row["seasonNumber"], row["episodeNumber"]
         days[episode] = days.get(episode) or row.get("airDate")
+        if row.get("addedAt"):
+            came = min(came or row["addedAt"], row["addedAt"])
         file = FILE.match(html.unescape(row.get("title") or ""))
         names.setdefault(episode, file[1].strip() if file else "")
         if (row.get("durationSeconds") or 0) >= 60:
             minutes.setdefault(episode, row["durationSeconds"] / 60)
     seasons = Counter(season for season, _number in days if 1 <= season < LEAST_YEAR)
-    return Episodes(dict(sorted(seasons.items())), days.get((1, 1)), minutes, _called_on_files(names))
+    return Episodes(dict(sorted(seasons.items())), days.get((1, 1)), minutes, _called_on_files(names), came and came[:10])
 
 
 class _Show(NamedTuple):

@@ -58,6 +58,6 @@ def settle(movies: Iterable[Title], shows: Iterable[Title]) -> dict[str, dict[st
             continue
         for name in show_names(movie.name):
             if len(works.get(name, ())) == 1:  # Two shows of one name say nothing.
-                settled[movie.content_id] = dict(movie.details, showOverview=next(iter(works[name].values())))
+                settled[movie.content_id] = dict(movie.details, ofShow={"overview": next(iter(works[name].values()))})
                 break
     return settled
