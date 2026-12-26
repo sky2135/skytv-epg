@@ -1060,6 +1060,16 @@ def known_markets(label: str) -> tuple[str, ...]:
         set(found) <= set(area) for area in _AREA_WORDS.values()) else ()
 
 
+def _behind_the_country(label: str) -> str:
+    """"pink" of "EX-YU PINK", where a label holds more than a country, its picture quality or a code."""
+    words = label_key(label).split()
+    for count in range(len(words) - 1, 0, -1):
+        if " ".join(words[:count]) in _COUNTRY_INDEX:
+            rest = words[count:]
+            return " ".join(rest) if all(len(word) > 3 and word not in _QUALITY for word in rest) else ""
+    return ""
+
+
 @dataclass(frozen=True)
 class LabelEvidence:
     """What the names behind one label say about its country."""
@@ -1405,6 +1415,7 @@ class ListProfile:
             words.pop()
         brand = [part for part in (*labels, *behind)
                  if label_key(part) != "tv" and not known_markets(label_key(part))][-1:]
+        brand = brand or [part for part in map(_behind_the_country, labels) if part][-1:]
         joined = tuple(_name_words(" ".join(brand))) + tuple(words) if brand else ()
         front = next(filter(None, (known_markets(label_key(part)) for part in reversed(labels))), ())
         languages = _LANGUAGE_NOTES.get(front[0], ()) if len(front) == 1 else ()

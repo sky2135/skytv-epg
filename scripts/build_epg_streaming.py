@@ -75,6 +75,7 @@ if __package__:
     from . import register_names
     from . import same_programmes
     from . import borrowed_listings
+    from . import brand_logos
     from . import commons_logos
     from . import event_days, event_replays
     from . import west_feeds
@@ -116,6 +117,7 @@ else:
     import register_names
     import same_programmes
     import borrowed_listings
+    import brand_logos
     import commons_logos
     import event_days
     import event_replays
@@ -4369,6 +4371,8 @@ class IconOverrides:
     # (server_id, stream_id) -> the one logo that every other server's row
     # with the identical approved EPGShare mapping already publishes.
     shared_mapping_logos: dict[tuple[str, str], str] = field(default_factory=dict)
+    # (server_id, stream_id) -> the note and the logo of the row's network, where a row has no other.
+    network_logos: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict)
     # (server_id, stream_id) -> the public channel list's channel and its logo, where a row has no other.
     listed_logos: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict)
     # Place of a picture at Wikimedia Commons -> this site's copy of it.
@@ -6571,6 +6575,12 @@ def own_name_logo(row: MappingRow, overrides: IconOverrides) -> str:
     return _unless_broken(url, overrides) if notes.startswith(OWN_NAME_LOGO) else ""
 
 
+def network_logo(row: MappingRow, overrides: IconOverrides) -> tuple[str, str]:
+    """The note and the logo of the row's network, for a row that has no other (``find_network_logos``)."""
+    notes, url = getattr(overrides, "network_logos", {}).get((row.server_id, row.stream_id), ("", ""))
+    return notes, _unless_broken(url, overrides)
+
+
 def listed_logo(row: MappingRow, overrides: IconOverrides) -> tuple[str, str]:
     """The public channel list's channel and its logo, for a row that has no other (``find_listed_logos``)."""
     channel, url = getattr(overrides, "listed_logos", {}).get((row.server_id, row.stream_id), ("", ""))
@@ -6582,14 +6592,36 @@ def found_row_icon(
     connection: sqlite3.Connection,
     overrides: IconOverrides,
 ) -> str:
-    """Identity logo first, then cross-server reuse, the provider icon, the own name's and the channel list's."""
+    """Identity logo first, then cross-server reuse, the provider icon, the own name's, the network's and the list's."""
     return (
         _identity_row_icon(row, connection, overrides)
         or shared_mapping_logo(row, overrides)
         or provider_stream_logo(row, overrides)
         or own_name_logo(row, overrides)
+        or network_logo(row, overrides)[1]
         or listed_logo(row, overrides)[1]
     )
+
+
+def find_network_logos(
+    rows: Iterable[MappingRow],
+    connection: sqlite3.Connection,
+    overrides: IconOverrides,
+    brands: Mapping[str, Mapping[str, str]],
+) -> dict[tuple[str, str], tuple[str, str]]:
+    """The logo of their network for the channels that have none under the name of today.
+
+    The list of logos goes by the names in the Sheet. Since then event channels have taken the title of their next
+    game, and the logo for "US (ESPN+ 500) | Duke vs. Lipscomb" is not found for "US (ESPN+ 500) | Kansas vs. Baylor".
+    """
+    found = {}
+    for row in rows:
+        brand = brands.get(brand_logos.network_id(
+            {"channel_name": row.channel_name, "category_name": row.category_name}))
+        if (brand and row.runtime_eligible and _unless_broken(brand["icon_url"], overrides)
+                and not found_row_icon(row, connection, overrides)):
+            found[row.server_id, row.stream_id] = brand_logos.brand_note(brand), brand["icon_url"]
+    return found
 
 
 def find_listed_logos(
@@ -7042,10 +7074,12 @@ def write_metadata_json(
                 payload["metadataEvidence"] = row.metadata_evidence
             _source_name, source_icon = source_channel_info(connection, row.source_key, row.schedule_channel_key)
             configured_url, configured_notes = configured_icon(icon_overrides, row, with_notes=True)
+            network_notes, network_url = network_logo(row, icon_overrides)
             listed_channel, listed_url = listed_logo(row, icon_overrides)
             payload["logoProvenance"] = logo_provenance(
                 logo, mapping_url=row.logo_url,
                 override_notes=(configured_notes if configured_url == logo else
+                                network_notes if network_url == logo else
                                 f"REGISTRY_LOGO: {listed_channel}" if listed_url == logo else ""),
                 source_icon=source_icon,
                 verification=getattr(icon_overrides, "verification", {}),
@@ -8635,6 +8669,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default="epgshare-only",
     )
     parser.add_argument("--icon-config", type=Path, default=Path("config/channel_icons.csv"))
+    parser.add_argument("--brand-catalog", type=Path, help="The networks' logos (config/brand_logos.csv).")
     parser.add_argument("--channel-registry-dir", type=Path)
     parser.add_argument("--logo-verification-cache", type=Path)
     parser.add_argument("--logo-copies", type=Path, help="Folder that keeps the copies of logos at Wikimedia Commons.")
@@ -9368,6 +9403,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"icon(s) accepted, {provider_logo_counts['refused']:,} refused.",
             flush=True,
         )
+        if args.brand_catalog is not None:
+            icon_overrides.network_logos = find_network_logos(
+                rows, connection, icon_overrides, brand_logos.brand_logo_index(args.brand_catalog))
+            print(f"Logos of their network, for want of another: {len(icon_overrides.network_logos):,}", flush=True)
         if channel_registry is not None:
             icon_overrides.listed_logos = find_listed_logos(
                 rows, connection, icon_overrides, RegistryLogoIndex.read(args.channel_registry_dir, channel_registry))

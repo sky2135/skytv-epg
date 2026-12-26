@@ -23,7 +23,6 @@ import gzip
 import hashlib
 import json
 import re
-import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Iterable, Mapping
@@ -31,8 +30,9 @@ from urllib.parse import urljoin, urlparse
 
 from lxml import etree
 
+from brand_logos import NOTE as BRAND_LOGO_NOTE_PREFIX, brand_logo_index, brand_note, exact_brand_id, exact_logo_name_key
 from build_epg_streaming import infer_role
-from channel_logos import ListedName, in_many_countries, read_names
+from channel_logos import ListedName, NearNames, in_many_countries, read_names
 from logo_enrichment import normalize_logo_url, RegistryLogoIndex
 
 from epg_catalog_stream import (
@@ -90,7 +90,6 @@ GENERATED_NOTE_PREFIX = "AUTO-GENERATED category fallback:"
 NAMED_FALLBACK_NOTE_PREFIX = "NAMED_FALLBACK:"
 NAMED_PORTRAIT_NOTE_PREFIX = "NAMED_PORTRAIT:"
 NAMED_SYMBOL_NOTE_PREFIX = "NAMED_SYMBOL:"
-BRAND_LOGO_NOTE_PREFIX = "BRAND_LOGO:"
 SOURCE_NAME_LOGO_NOTE_PREFIX = "SOURCE_NAME_LOGO:"
 REGISTRY_LOGO_NOTE_PREFIX = "REGISTRY_LOGO:"
 OWN_NAME_LOGO_NOTE_PREFIX = "OWN_NAME_LOGO:"  # used last, where no nearer source has a logo
@@ -105,28 +104,6 @@ EPHEMERAL_NOTE_PREFIXES = (
 )
 TRUE_VALUES = frozenset({"1", "true", "yes", "y", "on", "enabled"})
 FALSE_VALUES = frozenset({"0", "false", "no", "n", "off", "disabled"})
-BRAND_CATALOG_COLUMNS = (
-    "brand_id",
-    "icon_url",
-    "source_page_url",
-    "rights_notes",
-)
-SUPPORTED_BRAND_IDS = frozenset(
-    {
-        "abc",
-        "cbs",
-        "cw",
-        "espn",
-        "flosports",
-        "fox",
-        "mynetworktv",
-        "nbc",
-        "nfl",
-        "pbs",
-        "tsn",
-        "wgn",
-    }
-)
 GENERATED_FALLBACK_ROLES = frozenset({"event", "ppv", "radio", "virtual"})
 
 
@@ -147,45 +124,6 @@ def identifier(value: object) -> str:
 
 def folded_identifier(value: object) -> str:
     return identifier(value).casefold()
-
-
-_MARKET_PREFIX_RE = re.compile(
-    r"^(?:US|USA|UK|CA|CAN|SP|LAT|BR|AU|NZ|IE|FR|DE|ES|IT|PT|NL|BE|"
-    r"SE|NO|DK|FI|IN|ZA|AF|AR|MX|PK|BD|LK|NP|PH|TH|VN|MY|ID|SG|"
-    r"KR|JP|CN|HK|TW|TR|GR|CY|PL|CZ|SK|HU|RO|BG|HR|RS|BA|AL|"
-    r"MK|SI|UA|RU|IL|AE|SA|QA|KW|BH|OM|JO|LB|EG|MA|DZ|TN|NG|KE)\s*[-:|]\s*",
-    re.IGNORECASE,
-)
-_QUALITY_PREFIX_RE = re.compile(
-    r"^(?:SD|HD|FHD|UHD|4K|8K|HEVC|H\.?(?:264|265)|1080P|720P)\s*[:|]\s*",
-    re.IGNORECASE,
-)
-_QUALITY_SUFFIX_RE = re.compile(
-    r"(?:\s+|\s*[-:|]\s*)(?:SD|HD|FHD|UHD|4K|8K|HEVC|H\.?(?:264|265)|"
-    r"1080P|720P)\s*$",
-    re.IGNORECASE,
-)
-
-
-def exact_logo_name_key(value: object) -> str:
-    """Return a conservative provider/display-name equality key.
-
-    This is not fuzzy matching: the same deterministic cleanup is applied to
-    both names, and a catalog key is usable only when every matching channel
-    agrees on one icon URL. Provider market wrappers and display-quality
-    suffixes are presentation metadata rather than channel identity.
-    """
-
-    text = unicodedata.normalize("NFKC", str(value or ""))
-    text = re.sub(r"^[#*_\s]+|[#*_\s]+$", "", text)
-    text = re.sub(r"^\[\s*[A-Z]{2,3}\s*\]\s*", "", text, flags=re.IGNORECASE)
-    previous = ""
-    while text != previous:
-        previous = text
-        text = _MARKET_PREFIX_RE.sub("", text.strip())
-        text = _QUALITY_PREFIX_RE.sub("", text.strip())
-        text = _QUALITY_SUFFIX_RE.sub("", text).strip()
-    return " ".join(text.casefold().split())
 
 
 def is_enabled(value: object) -> bool:
@@ -280,102 +218,6 @@ def portrait_asset_index(
             )
 
     return portraits
-
-
-def brand_logo_index(path: Path) -> dict[str, dict[str, str]]:
-    """Load the small reviewed public brand catalog."""
-
-    headers, rows = read_csv(path)
-    if tuple(headers) != BRAND_CATALOG_COLUMNS:
-        raise ValueError("Brand-logo catalog has an unsupported schema.")
-    result: dict[str, dict[str, str]] = {}
-    for row in rows:
-        brand_id = normalized(row.get("brand_id", ""))
-        icon_url = safe_http_url(row.get("icon_url", ""))
-        source_page_url = safe_http_url(row.get("source_page_url", ""))
-        if brand_id not in SUPPORTED_BRAND_IDS:
-            raise ValueError(f"Brand-logo catalog has unknown ID: {brand_id!r}.")
-        if not icon_url or not source_page_url or not row.get("rights_notes", "").strip():
-            raise ValueError(f"Brand-logo catalog row {brand_id!r} is incomplete.")
-        if brand_id in result:
-            raise ValueError(f"Brand-logo catalog has duplicate ID: {brand_id!r}.")
-        result[brand_id] = {
-            "brand_id": brand_id,
-            "icon_url": icon_url,
-            "source_page_url": source_page_url,
-            "rights_notes": str(row.get("rights_notes", "")).strip(),
-        }
-    return result
-
-
-def exact_brand_id(row: Mapping[str, str]) -> str:
-    """Return one reviewed brand only for an anchored provider-name grammar."""
-
-    raw_name = str(row.get("channel_name", "") or "")
-    if re.search(r"[#*_]{2,}", raw_name):
-        return ""
-    name = " ".join(unicodedata.normalize("NFKC", raw_name).upper().split())
-    category = " ".join(
-        unicodedata.normalize(
-            "NFKC", str(row.get("category_name", "") or "")
-        ).upper().split()
-    )
-
-    # These are complete channel identities after presentation wrappers are
-    # removed. Do not use substring matches (e.g. CBS Justice is not US CBS).
-    exact_name = exact_logo_name_key(raw_name)
-    if re.fullmatch(r"tsn\s*[1-5]", exact_name):
-        return "tsn"
-    if re.fullmatch(r"espn(?:\s*[1-8])?(?:\s+(?:deportes|news|classic|university|u|extra))?", exact_name):
-        return "espn"
-    if exact_name in {"nfl network", "nfl redzone", "nfl red zone"}:
-        return "nfl"
-    if exact_name in {"flosports", "flo sports"}:
-        return "flosports"
-
-    if re.fullmatch(
-        r"(?:SP|CA)\s*-\s*(?:VIP\s+)?TSN\s+[1-5]"
-        r"(?:\s+(?:4K|UHD|FHD|HD|SD))?",
-        name,
-    ):
-        return "tsn"
-    if (
-        re.match(r"^US\s*\(\s*ESPN\+?\s*[0-9]{3}\s*\)\s*\|", name)
-        or re.match(r"^(?:SP|USA|US|LAT|BR)\s*[-:]\s*ESPN(?:\s|$)", name)
-        or re.match(r"^USA\s*-\s*ESPN\s+PLAY\s+EVENTS?\s+[0-9]+", name)
-    ):
-        return "espn"
-    if (
-        re.match(r"^NFL\s*\|\s*[0-9]{2,3}\s*-", name)
-        or re.match(r"^(?:SP|USA|US|NFL)\s*-\s*NFL(?:\s|$)", name)
-        or ("USA NFL" in category and re.match(r"^NFL\s+(?:CBS|FOX|NBC)\b", name))
-    ):
-        return "nfl"
-    if (
-        re.match(r"^\(\s*FLSP\s+[0-9]{1,4}\s*\)\s*\|", name)
-        or re.match(r"^US\s*\(\s*FLO\s+[0-9]{1,4}\s*\)\s*\|", name)
-        or re.match(r"^USA\s*-\s*FLO\s+[0-9]{1,4}\s*:", name)
-    ):
-        return "flosports"
-
-    # Network-family fallbacks are limited to the explicit North-American
-    # provider namespace. An exact station/manual/source icon still wins.
-    if not re.search(r"\bUSA\b", category):
-        return ""
-    if re.match(r"^USA\s*-\s*WGN\s*9?\b", name):
-        return "wgn"
-    for token, brand_id in (
-        ("MY", "mynetworktv"),
-        ("ABC", "abc"),
-        ("CBS", "cbs"),
-        ("CW", "cw"),
-        ("FOX", "fox"),
-        ("NBC", "nbc"),
-        ("PBS", "pbs"),
-    ):
-        if re.match(rf"^USA\s*-\s*{token}(?:\s|$)", name):
-            return brand_id
-    return ""
 
 
 def override_matches(row: Mapping[str, str], override: Mapping[str, str]) -> bool:
@@ -612,7 +454,7 @@ def usable_exact_name_icon(
 
 def own_name_logo(
     own: ListedName, icons: Mapping[str, str], variants_by_fold: Mapping[str, set[str]],
-    registry: RegistryLogoIndex | None, countries: int = 0,
+    registry: RegistryLogoIndex | None, countries: int = 0, near: NearNames | None = None,
 ) -> tuple[str, str] | None:
     """(where it is from, the logo) of the channel with this name in this country.
 
@@ -624,9 +466,13 @@ def own_name_logo(
     if registry is None:
         return None
     source = "https://iptv-org.github.io/api/logos.json"
-    if found := registry.named(own.name, own.countries):
+    if own.countries and (found := registry.named(own.name, own.countries)):
         return f"iptv-org: {found[0]}, its own name in its country; {source}", found[1]
-    if countries and (found := registry.brand(own.name, countries, own.countries)):
+    if near and (found := near.find(own)):
+        return f"iptv-org: {found[0]}, a name like its own in its country; {source}", found[1]
+    if near and near.only_with_label(own):
+        return None
+    if countries and (found := registry.brand(own.name, countries, own.countries or own.area)):
         return f"iptv-org: {found[0]}, the same name in {countries} countries; {source}", found[1]
     return None
 
@@ -806,6 +652,7 @@ def generate(
     own_names = read_names(enabled_rows, (
         entry.epg_id for entry in parse_all_sources_text(guide_catalog.read_bytes()).entries)) if guide_catalog else {}
     many = in_many_countries(own_names.values())
+    near = NearNames(registry_logos, own_names.values()) if registry_logos else None
 
     wanted_source_ids = {
         identifier(row.get("epg_id", ""))
@@ -944,10 +791,7 @@ def generate(
                     "icon_url": brand["icon_url"],
                     "local_file": "",
                     "priority": "300",
-                    "notes": (
-                        f"{BRAND_LOGO_NOTE_PREFIX} {brand_id}; exact anchored "
-                        f"brand family; source {brand['source_page_url']}"
-                    ),
+                    "notes": brand_note(brand),
                 }
             )
             covered_by["brand_logo"] += 1
@@ -1019,7 +863,7 @@ def generate(
         ) or not generated_category_fallback_allowed(row):
             own = own_names.get(identity)
             own_logo = own and own_name_logo(
-                own, source_icons, source_variants, registry_logos, many.get(own.name, 0))
+                own, source_icons, source_variants, registry_logos, many.get(own.name, 0), near)
             if own_logo:
                 note, icon_url = own_logo
                 ephemeral_rows.append({
