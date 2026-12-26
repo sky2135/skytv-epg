@@ -17,6 +17,7 @@ on:
           - audio_tracks
           - audio_speech
           - audio_sample
+          - audio_details
         default: live
 
 permissions:
@@ -87,6 +88,10 @@ jobs:
             if [[ "${ALLOW_INSECURE_PANEL_HTTP,,}" == "true" ]]; then insecure=(--allow-insecure-http); fi
             python -m pip install -q --only-binary=:all: av faster-whisper
             timeout --signal=TERM --kill-after=10s 26m python -u scripts/probe_audio_sample.py "${insecure[@]}"
+          elif [[ "$DIAGNOSTIC_MODE" == "audio_details" ]]; then
+            insecure=()
+            if [[ "${ALLOW_INSECURE_PANEL_HTTP,,}" == "true" ]]; then insecure=(--allow-insecure-http); fi
+            timeout --signal=TERM --kill-after=10s 9m python -u scripts/probe_audio_details.py "${insecure[@]}"
           elif [[ "$DIAGNOSTIC_MODE" == "live" ]]; then
             python -u scripts/diagnose_provider_transport.py
           elif [[ "$DIAGNOSTIC_MODE" == "native_epg" ]]; then
