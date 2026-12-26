@@ -307,7 +307,7 @@ _SPORT_NAMES = {
                          r"ameriški\s+nogomet|futboll(?:i)?\s+amerikan",
     "ice_hockey": r"hockey|ice\s+hockey|ishockey|eishockey|hóquei|hockey\s+sur\s+glace|ijshockey|hokej|jääkiekko|"
                   r"jégkorong|хокк?ей",
-    "basketball": r"basketball|basquete|baloncesto|μπάσκετ|basket|pallacanestro|košarka|koszykówka|basketbol|basketbal|"
+    "basketball": r"basketball|basquete(?:bol)?|baloncesto|μπάσκετ|basket|pallacanestro|košarka|koszykówka|basketbol|basketbal|"
                   r"basketboll|baschet|kosárlabda|koripallo|баскетбол|ל?כדורסל|ل?كرة\s+السلة",
     "tennis": r"tennis|tênis|tenis|теннис|тенис|теніс|τένις|טניס|ال?تنس|تنس",
     "volleyball": r"volleyball|voleibol|vôlei|volley|βόλεϊ|pallavolo|odbojka|siatkówka|voleybol|volejbal|volei|röplabda|"
@@ -410,6 +410,23 @@ _LEAGUE_ALIASES = {
     "championnat": "championship", "lnh": "nhl", "lphf": "pwhl", "mondial": "world", "premiership": "premier league",
     "w": "women",
 }
+# A league's name also carries its season and week: "PL 26/27", "NFL Domestic 2026/2027", "Int CRI '26".
+_SEASON_RE = re.compile(
+    r"\b(?:season\s+20\d\d|20\d\d\s*[/-]\s*(?:20)?\d{0,2}(?!\d)|\d\d\s*/\s*\d\d)\b|['’]\d\d\b|"
+    r"\b(?:week|matchday|round)\s+\d+\b", re.I,
+)
+# What Sky calls its evenings, and its code for "live". None of these is a league.
+_NO_LEAGUE_RE = re.compile(
+    r"li|[fmst]nf|(?:\w+day\s+)?night\s+football|super\s+sunday|the\s+match|goal\s+rush\b.*", re.I
+)
+# "PL", "URC", "Int CRI".
+_LABEL_RE = re.compile(r"(?:\w+\s)?[A-Z]{2,4}")
+# "NHL", or a name that says itself that it is a league. "College Football", "Test Cricket" and "Major League
+# Soccer" stay whole.
+_NAMES_A_LEAGUE_RE = re.compile(
+    r"[A-Z][A-Z\d]{2,5}|(?i:(?!major\s+league$)(?:.*\b(?:bundesliga|superliga|premiership|serie\s+a|top\s*14)\b.*|"
+    r".*[^\W\d_][\s-]+(?:league|liga|ligue|championship|cup|trophy)\b.*|(?:league|liga|ligue)\s+\w.*))"
+)
 # "From Rogers Place in Edmonton", "Från Craven Cottage i London", "En provenance de la Place Bell, à Laval".
 _PLACE_RE = re.compile(
     r"\b(?:From|Från|En provenance d(?:u|e l['’]|e la|e))\s*(?:the\s+)?(?P<place>[^\W\d_].*?)"
@@ -1646,14 +1663,54 @@ def _usual_names(game: _Cluster) -> tuple[str, str]:
     return max(sources, key=worth)
 
 
+def _league_name(league: str, *, sport: str) -> str:
+    """A league as a card writes it behind the sport: "NHL" for "NHL Ice Hockey", "PL" for "PL 26/27"."""
+
+    name = clean_text(_SEASON_RE.sub(" ", league)).strip(" -–—:|,;•")
+    called = _SPORT_NAMES.get(sport) or re.escape(sport.replace("_", " "))
+    called = {"american_football": rf"{called}|football", "rugby": r"rugby(?:\s+(?:union|league))?"}.get(sport, called)
+    for around in (rf"(?:{called})\s+(?P<league>.+)", rf"(?P<league>.+?)\s+(?:{called})"):
+        found = re.fullmatch(around, name, re.I)
+        if found and _NAMES_A_LEAGUE_RE.fullmatch(found["league"]):
+            name = found["league"]
+    if " " in name and name.isupper():
+        name = " ".join(word if len(word) < 5 else word.capitalize() for word in name.split())
+    return "" if _NO_LEAGUE_RE.fullmatch(name) else name
+
+
+def _usual_league(game: _Cluster) -> str:
+    """The league in the words that most of the game's sources use, else in those of the first.
+
+    Sky writes "PL 26/27", and "SNF" on a Saturday evening, where others write
+    "Premier League". Initials count for the name that they stand for, and "EFL"
+    for "EFL Championship". A label such as "GPR 26/27" counts only where nobody
+    writes a name.
+    """
+
+    told_by, sport = _told_by(game.members), game.lead.sport
+    sources: dict[str, set[str]] = defaultdict(set)
+    written: dict[str, str] = {}
+    for member in sorted(game.members, key=_candidate_preference):
+        name = "" if member.placed or not _same_sport(member.sport, sport) else _league_name(member.league, sport=sport)
+        key = fold(name)
+        if not key:
+            continue
+        written.setdefault(key, name)
+        sources[key] |= set() if _SEASON_RE.search(member.league) and _LABEL_RE.fullmatch(name) else {told_by(member)}
+    for short in [key for key in sources if " " not in key]:
+        for key in sources:
+            initials = "".join(word[0] for word in written[key].casefold().split())
+            if key != short and (short == initials
+                                 or key.startswith(f"{short} ") and _NAMES_A_LEAGUE_RE.fullmatch(written[key])):
+                sources[key] |= sources.pop(short)
+                break
+    return written[max(sources, key=lambda key: len(sources[key]))] if sources else ""
+
+
 def _event_payload(
-    cluster: _Cluster, *, generated_at: int, names: tuple[str, str] | None = None
+    cluster: _Cluster, *, generated_at: int, names: tuple[str, str] | None = None, league: str = ""
 ) -> dict[str, Any]:
     lead, start, stop = cluster.lead, cluster.start, cluster.stop
-    league = lead.league or next(
-        (member.league for member in sorted(cluster.members, key=_candidate_preference) if member.league),
-        "",
-    )
     sport = lead.sport if lead.sport != UNKNOWN_SPORT else next(
         (member.sport for member in cluster.members if member.sport != UNKNOWN_SPORT),
         UNKNOWN_SPORT,
@@ -1739,7 +1796,7 @@ def build_feed(
         if members and game.stop > window_start:
             events.append(_event_payload(
                 _Cluster(members, game.played), generated_at=int(generated_at),
-                names=_usual_names(game) if game.lead.has_teams else None,
+                names=_usual_names(game) if game.lead.has_teams else None, league=_usual_league(game),
             ))
     # Live now first, then upcoming by start, then recently ended.
     order = {STATUS_LIVE: 0, STATUS_UPCOMING: 1, STATUS_ENDED: 2}
