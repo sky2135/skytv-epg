@@ -27,6 +27,7 @@ import build_vod_catalogs as vod
 import folder_networks
 import vod_copies
 import vod_file_lengths
+import vod_episode_details
 import vod_first_days
 import vod_indian_films
 import vod_indian_shows
@@ -1573,6 +1574,24 @@ def _priority_series_ids(source: Mapping[str, Any]) -> list[str]:
     return sorted(set(result), key=lambda value: (len(value), value))[:1000]
 
 
+def _drop_strange_details(sources: Sequence[tuple], episode_results: Sequence[tuple[dict[str, list], Mapping]],
+                          show_ids: Mapping[str, str | None], episode_lists: Path) -> None:
+    """Take the details of other shows off the episodes (see vod_episode_details)."""
+    import episode_names  # which reads the published lists with this module
+    listed = episode_names.load(episode_lists)
+    if not listed:
+        print("series: TMDB's lists of episodes were not available, so nothing was compared with them.")
+    files = shows = 0
+    for (server_id, _source, _config), (episodes, _stats) in zip(sources, episode_results):
+        for provider_id, rows in episodes.items():
+            own = vod_episode_details.own(rows, listed.get(show_ids.get(f"{server_id}:series:{provider_id}")))
+            if own is not rows:
+                episodes[provider_id] = own  # its key exists, so the iteration goes on
+                shows += 1
+                files += sum(before is not after for before, after in zip(rows, own))
+    print(f"series: {files:,} episodes of {shows:,} shows had the details of another show and stay without any.")
+
+
 def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClient,
           now: str, epg_dir: Path | None = None, fetch_episodes=False,
           max_episode_requests=600, timings: dict | None = None,
@@ -1580,7 +1599,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
           episode_workers: int = 1, episode_time_budget: float = 90,
           release_date_limit: int = 0, last_publish: Path | None = None,
           indian_film_requests: int = 0, file_film_requests: int = 0, show_episode_requests: int = 0,
-          indian_show_requests: int = 0, first_day_requests: int = 0) -> dict:
+          indian_show_requests: int = 0, first_day_requests: int = 0, episode_lists: Path | None = None) -> dict:
     build_started = time.monotonic()
     if type(tmdb_workers) is not int or not 1 <= tmdb_workers <= 3:
         raise vod.CatalogBuildError("Metadata worker count must be between 1 and 3.")
@@ -1722,6 +1741,8 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
     dates_left, date_seconds = release_date_limit, 0
     pictures = SharedPictures()
     if prefetched is not None and episode_results is not None:
+        if episode_lists is not None:
+            _drop_strange_details(sources, episode_results, prefetched.show_ids, episode_lists)
         # A show can take pictures from a server that is built later, so every server's come first.
         for (server_id, _source, _config), (episodes, _stats) in zip(sources, episode_results):
             for provider_id, rows in episodes.items():
@@ -2142,6 +2163,9 @@ def main(argv=None):
     parser.add_argument("--first-day-requests", type=int, default=0,
                         help="Find shows among all that began on the day which their server names, with at most this many "
                              "requests.")
+    parser.add_argument("--episode-lists", type=Path, metavar="FILE",
+                        help="TMDB's lists of the episodes of each show, as episode_names.py keeps them. They tell which "
+                             "episodes have the details of another show.")
     parser.add_argument("--backfill-release-dates", action="append", metavar="SERVER",
                         help="Warm current-year English movie metadata caches for selected offline servers; do not publish.")
     parser.add_argument("--backfill-max-seconds", type=float, default=600)
@@ -2265,7 +2289,7 @@ def main(argv=None):
                       release_date_limit=args.release_date_limit, last_publish=args.last_publish_dir,
                       indian_film_requests=args.indian_film_requests, file_film_requests=args.file_film_requests,
                       show_episode_requests=args.show_episode_requests, indian_show_requests=args.indian_show_requests,
-                      first_day_requests=args.first_day_requests)
+                      first_day_requests=args.first_day_requests, episode_lists=args.episode_lists)
     finally:
         client.close()
     print(f"SkyTVPlayer: published catalogs and Home feeds for {index['serverCount']} servers.")
