@@ -22,6 +22,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Mapping
 
+from adult_folders import SAYS_ADULT
+
 
 class ResumeLookupError(ValueError):
     """The candidate is incomplete, inconsistent, unsupported, or over limit."""
@@ -76,7 +78,6 @@ _FILE = re.compile(r"[a-z0-9_.-]+\.[a-f0-9]{16}\.json(?:\.gz)?\Z")
 _LANGUAGE = re.compile(r"[a-z]{2,3}\Z")
 # Every released app refuses a bucket that names another language.
 LANGUAGE_CODES = frozenset("ar bn cs da de el en es fa fi fr gu he hi hu id it ja km kn ko lo ml mr ms mul ne nl no pa pl pt ro ru si sk so sv sw ta te th tl tr uk und ur vi zh".split())
-_ADULT_EVIDENCE = re.compile(r"(?:^|[^a-z0-9])(?:adult|xxx|18\+|porn)(?:$|[^a-z0-9])", re.I)
 
 
 def _require(condition: bool, message: str) -> None:
@@ -256,7 +257,7 @@ def _parent_projection(item: object, server_id: str, generated_at: str) -> dict:
              and ((row["genre"] == "unknown" and not genres) or (bool(genres) and row["genre"] == genres[0])),
              "Invalid parent genre classification.")
     _require(row["adult"] is True or not ("adult" in genres or isinstance(category["name"], str)
-             and _ADULT_EVIDENCE.search(category["name"])), "Source parent contradicts strong adult evidence.")
+             and SAYS_ADULT.search(category["name"])), "Source parent contradicts strong adult evidence.")
     language, languages = row["language"], row["languages"]
     _require(isinstance(language, str) and isinstance(languages, list) and 1 <= len(languages) <= 100
              and all(isinstance(code, str) and _LANGUAGE.fullmatch(code) for code in [language, *languages])
