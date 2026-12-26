@@ -95,6 +95,8 @@ class ReadTests(unittest.TestCase):
                 ({"duration": "01:44:30", "video": {"width": 1920}, "tmdb_id": "0"}, File(104.5, None)),
                 ({"duration_secs": 6240, "bitrate": 0, "video": []}, File(None, None)),  # TMDB's own running time
                 ({"duration_secs": 98, "bitrate": 1500}, File(None, None)),  # Minutes where seconds belong
+                ({"duration_secs": 98, "duration": "01:38:06", "bitrate": 1500}, File(98.1, None)),
+                ({"duration_secs": 6240, "duration": "00:00:00", "bitrate": 1500}, File(104.0, None)),
                 ({"duration_secs": "nan", "duration": "soon", "bitrate": "1500", "tmdb_id": "tt12"}, File(None, None)),
                 ([], File(None, None))):
             self.assertEqual(lengths.read({"info": info}), wanted)
@@ -144,12 +146,13 @@ class KnownFileTests(unittest.TestCase):
         known = KnownFiles(self.path, {"1": "Oculus (2013)", "2": "Rail (2024)", "3": "Sting (2024)"}, "2026-12-01")
         self.assertEqual(known.waiting(["3", "1", "2", "gone"]), ["3", "1", "2"])
         known.add({"1": File(104.0, None), "2": File(None, None)})
-        known = KnownFiles(self.path, {"1": "Oculus (2013)", "2": "Rail (2024)", "3": "Sting (2024)"}, "2026-12-30")
+        known = KnownFiles(self.path, {"1": "Oculus (2013)", "2": "Rail (2024)", "3": "Sting (2024)"}, "2026-12-07")
         self.assertEqual(known.files(), {"1": File(104.0, None), "2": File(None, None)})
         self.assertEqual(known.waiting(["3", "1", "2"]), ["3"])
-        # A file that said nothing is asked again after a month, and a number can go to another movie.
-        known = KnownFiles(self.path, {"1": "Another (2026)", "2": "Rail (2024)"}, "2026-12-31")
-        self.assertEqual(known.waiting(["1", "2"]), ["1", "2"])
+        # A file that said nothing is asked again after a week, behind those that were never asked for,
+        # and a number can go to another movie.
+        known = KnownFiles(self.path, {"1": "Another (2026)", "2": "Rail (2024)"}, "2026-12-08")
+        self.assertEqual(known.waiting(["2", "1"]), ["1", "2"])
         self.assertEqual(known.files(), {"2": File(None, None)})
 
     def test_a_broken_file_is_read_again(self):

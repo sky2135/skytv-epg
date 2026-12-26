@@ -468,7 +468,7 @@ def _settle_by_episodes(names, episodes, results, keys, settled, client, max_req
 def _settle_indian_shows(names, episodes, results, keys, settled, client, max_requests) -> dict[str, dict[str, Any]]:
     """Indian and Pakistani shows that a lookup by name missed (see vod_indian_shows)."""
     with _own_allowance(client, max_requests, INDIAN_SHOW_SECONDS):
-        return vod_indian_shows.settle(_shows(names, episodes, results, keys, settled), client)
+        return vod_indian_shows.settle(_shows(names, episodes, results, keys, settled), client, _folder_languages(names))
 
 
 def _own_words(groups) -> dict[str, str | None]:

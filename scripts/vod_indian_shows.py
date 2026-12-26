@@ -9,7 +9,8 @@ Their names have no fixed spelling in Latin letters: "SeethaRama" and "Seetha Ra
 TMDB has fewer than 6,000 shows from there, so every title is compared with all of them by
 its sound (see vod_indian_films). A name alone proves little, because many shows share one.
 So the folder has to back what is found, with its networks or its language, or the title with
-its year, and nothing may speak against it.
+its year, its language or the day on which its first files came, and nothing may speak
+against it.
 """
 from __future__ import annotations
 
@@ -24,19 +25,20 @@ try:
     from .folder_networks import LABEL, NETWORK_SHARE, Folder, _networks
     from .vod_copies import HOME_SHARE, HOME_TITLES, identified
     from .vod_file_lengths import LONG_NAME, _NoAnswer
-    from .vod_indian_films import COUNTRIES, EARLY, INDIAN, MIN_IDENTIFIED, Films, _letters, latin
+    from .vod_indian_films import COUNTRIES, EARLY, INDIAN, Films, _letters, latin
     from .vod_series_language import language_word
     from .vod_show_episodes import ALIKE, FEW_EPISODES, NEAR_DAYS, Title, _alike, _is_same_day, _Show
 except ImportError:
     from folder_networks import LABEL, NETWORK_SHARE, Folder, _networks
     from vod_copies import HOME_SHARE, HOME_TITLES, identified
     from vod_file_lengths import LONG_NAME, _NoAnswer
-    from vod_indian_films import COUNTRIES, EARLY, INDIAN, MIN_IDENTIFIED, Films, _letters, latin
+    from vod_indian_films import COUNTRIES, EARLY, INDIAN, Films, _letters, latin
     from vod_series_language import language_word
     from vod_show_episodes import ALIKE, FEW_EPISODES, NEAR_DAYS, Title, _alike, _is_same_day, _Show
 
-# A folder speaks for a language, or a country, that at least half of what is identified in it has.
-HOME = 0.5
+# A folder speaks for a language, or a country, that its name says or that at least half of what is
+# identified in it has, when that is so much.
+HOME, MIN_IDENTIFIED = 0.5, 5
 # How two names can agree, the closest first, and how many letters the compared part needs when only
 # the language of the folder backs a show, when its network, year or episodes do, and when the episodes
 # and one of the others do. Measured by taking the right show of 4,900 known titles out of the lists:
@@ -45,8 +47,9 @@ LETTERS = {"written": (4, 3, 3), "sound": (6, 4, 4), "consonants": (None, 9, 6),
 # The kinds that settle it: beside a show of the same name, none that is only alike is looked for.
 SAME_NAME = ("written", "sound")
 # A server that holds so many more episodes than a show has holds another one, unless TMDB lacks most
-# of them, or the name is too long to be shared by chance.
-MORE_EPISODES = 1.5
+# of them, or the name is too long to be shared by chance. The second one counts when more than the
+# language backs the show, but its name is written in another way: "Fitrat" is no "Fittrat".
+MORE_EPISODES, FAR_MORE_EPISODES = 1.5, 4
 # These are made anew for each language, all others are translated.
 MADE_FOR_EACH_LANGUAGE = frozenset({"Reality", "Talk", "News"})
 # Everything from the season on is no part of the name.
@@ -77,15 +80,16 @@ class Show(NamedTuple):
 
 
 class _Place:
-    """What the shows identified in a folder say about the others."""
+    """What the name of a folder and the shows identified in it say about the others."""
 
-    def __init__(self, details: Iterable[Mapping[str, Any]]):
+    def __init__(self, details: Iterable[Mapping[str, Any]], named: str | None):
         known = [show for show in details if identified(show)]
-        self.folder, size = Folder(known), len(known)
+        self.folder, self.size, own = Folder(known), len(known), INDIAN & {named}  # "SUN TAMIL"
         languages = {language: count for language, count in self.folder.languages.items() if language in INDIAN}
-        self.is_indian = size >= MIN_IDENTIFIED and sum(languages.values()) >= HOME * size
-        self.languages = {language for language, count in languages.items() if count >= max(HOME_TITLES, HOME_SHARE * size)}
-        self.main_language = {language for language, count in languages.items() if count >= HOME * size}
+        self.is_indian = bool(own) or self.size >= MIN_IDENTIFIED and sum(languages.values()) >= HOME * self.size
+        self.languages = own | {language for language, count in languages.items()
+                                if count >= max(HOME_TITLES, HOME_SHARE * self.size)}
+        self.main_language = own | {language for language, count in languages.items() if count >= HOME * self.size}
         years = sorted(int(show["releaseDate"][:4]) for show in known if show.get("releaseDate"))
         self.first_year = years[len(years) // 50] if years else 0  # One in fifty is a wrong year, not a rule.
 
@@ -118,6 +122,7 @@ class _Wanted:
         self.networks = {_letters(label) for label in (*LABEL.findall(title.title), last) if len(_letters(label)) > 2}
         self._languages = {word: language for word in re.findall(r"[^\W\d_]{3,}", title.title)
                            if (language := language_word(word)) in INDIAN}
+        self.languages = set(self._languages.values())  # "Weekend With Ramesh Kannada"
 
     def is_other_edition(self, show: Show, genres: Collection[str]) -> bool:
         """Whether the title is the same show in another language: "Bigg Boss Marathi"."""
@@ -153,47 +158,51 @@ class _Finder:
                 alike[kind, name][show] = max(letters, alike[kind, name][show])
         for kind, needed in LETTERS.items():
             for name in wanted.names:
-                fitting = []
-                for show, letters in alike[kind, name].items():
+                fitting, namesakes = [], alike[kind, name]
+                is_alone = kind in SAME_NAME and len({show.language for show in namesakes}) == 1
+                for show, letters in namesakes.items():
                     if name.season and not ((known := self.show(show.tmdb_id)) and name.season in known.seasons):
                         continue
-                    proofs = self._proofs(title, wanted, show, place, is_written=kind == "written")
+                    proofs = self._proofs(title, wanted, show, place, kind, is_alone=is_alone)
                     enough = needed[min(2, len(proofs - {"language"})) if "episodes" in proofs else proofs != {"language"}]
                     if proofs and enough and letters >= enough:
                         fitting.append((proofs, show))
                 if fitting:
                     return self._only(title, wanted, name, fitting)
-                if alike[kind, name] and kind in SAME_NAME:
+                if namesakes and kind in SAME_NAME:
                     return None
         return None
 
-    def _proofs(self, title: Title, wanted: _Wanted, listed: Show, place: _Place, *, is_written: bool) -> set[str]:
+    def _proofs(self, title: Title, wanted: _Wanted, listed: Show, place: _Place, kind: str, *, is_alone: bool) -> set[str]:
         """What backs a show with the name of a title. Nothing does when something speaks against it."""
-        show = self.show(listed.tmdb_id) if not place.languages.isdisjoint(listed.languages) else None
+        show = self.show(listed.tmdb_id) if not (place.languages | wanted.languages).isdisjoint(listed.languages) else None
         if show is None or wanted.is_other_edition(listed, show.details.get("genres") or ()):
             return set()
         if not any(show.details.get(key) for key in ("releaseDate", "overview", "posterUrl")):
             return set()  # An empty entry, sometimes beside the real one: "Pakistan Idol".
-        held, has = title.episodes, sum(show.seasons.values())
-        proofs, networks = set(), _networks(show.details)
-        if place.folder.share(show.details) >= NETWORK_SHARE or any(
+        held, has, is_long = title.episodes, sum(show.seasons.values()), len(_letters(title.plain_name)) >= LONG_NAME
+        proofs, networks, share = set(), _networks(show.details), place.folder.share(show.details)
+        if share >= NETWORK_SHARE or any(
                 _letters(network).startswith(label) for network in networks for label in wanted.networks):
             proofs.add("network")
-        elif networks and place.folder.speaks_for_networks:
+        elif networks and place.folder.speaks_for_networks and share * place.size < HOME_TITLES:
             return set()
-        if not place.main_language.isdisjoint(listed.languages):
-            proofs.add("language")
+        spoken = place.main_language | wanted.languages
+        if not spoken.isdisjoint(listed.languages) or not spoken and is_alone and is_long:
+            proofs.add("language")  # In a folder of several, a long name that no show of another language has tells it.
         if held.total > FEW_EPISODES and _alike(held, show) >= ALIKE:
             proofs.add("episodes")
         if listed.tmdb_id == title.tmdb_id:
             proofs.add("server")  # It gave this ID itself.
-        is_long = len(_letters(title.plain_name)) >= LONG_NAME
-        if held.came and listed.released and not (is_written and has <= FEW_EPISODES) and (
-                date.fromisoformat(listed.released) - EARLY > date.fromisoformat(held.came)):
-            return set()  # Its files are older than that show. TMDB's own dates are guesses where it lacks the episodes.
+        if held.came and listed.released:
+            passed = date.fromisoformat(held.came) - date.fromisoformat(listed.released)
+            if passed < -EARLY and not (kind == "written" and has <= FEW_EPISODES):
+                return set()  # Its files are older than that show. TMDB's own dates are guesses where it lacks the episodes.
+            if kind in SAME_NAME and timedelta(0) <= passed <= timedelta(days=NEAR_DAYS):
+                proofs.add("day")  # The files began to come when the show began.
         if listed.released:
-            began = int(listed.released[:4])
-            is_older = wanted.is_later_season or "network" in proofs and (
+            began, latest = int(listed.released[:4]), max(held.seasons, default=1)
+            is_older = wanted.is_later_season or latest > 1 and latest in show.seasons or "network" in proofs and (
                 is_long or "episodes" in proofs or not wanted.year)
             if began < (wanted.year - 1 if wanted.year else place.first_year) and not is_older:
                 return set()
@@ -201,7 +210,8 @@ class _Finder:
                 return set()
             if wanted.year and began >= wanted.year - 1:
                 proofs.add("year")
-        if proofs == {"language"} and has > FEW_EPISODES and held.total > MORE_EPISODES * has and not is_long:
+        more = MORE_EPISODES if proofs == {"language"} else FAR_MORE_EPISODES if kind != "written" else None
+        if more and has > FEW_EPISODES and held.total > more * has and not is_long:
             return set()
         return proofs
 
@@ -222,16 +232,17 @@ class _Finder:
         return _Found(show, name.is_part or not begins or bool(wanted.year) and "year" not in proofs)
 
 
-def settle(titles: Iterable[Title], client: Any) -> dict[str, dict[str, Any]]:
+def settle(titles: Iterable[Title], client: Any, languages: Mapping[str, str]) -> dict[str, dict[str, Any]]:
     """The details to use, by content ID, for the shows of all lists that have none.
 
     ``client`` asks TMDB for its lists and shows as far as its allowance goes, and keeps the answers.
+    ``languages`` are those that the names of the folders say.
     """
     titles = list(titles)
     shown = defaultdict(list)
     for title in titles:
         shown[title.folder].append(title.details)
-    places = {folder: place for folder, details in shown.items() if (place := _Place(details)).is_indian}
+    places = {folder: place for folder, details in shown.items() if (place := _Place(details, languages.get(folder))).is_indian}
     unknown = [title for title in titles if title.folder in places and not identified(title.details)]
     if not unknown:
         return {}

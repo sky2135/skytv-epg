@@ -318,8 +318,11 @@ Dutch short of 14 minutes, and also the horror film of 104 minutes that TMDB dat
 the movies that show a film of under 40 minutes first, then about movies without
 details, the newest first, for 150 seconds per server and build. What a file said
 is kept in the private build cache (`file-lengths/`) as long as its title stays the
-same, and a file that said nothing is asked again after 30 days. Only a length that
-the provider measured counts, which its answer shows by a bit rate or a picture size.
+same, and a file that said nothing is asked again after seven days, behind the movies
+that were never asked for: a provider can leave the length out for a while. Only a
+length that the provider measured counts, which its answer shows by a bit rate or a
+picture size. The clock (`01:23:08`) goes before the number of seconds, in whose place
+one provider writes minutes.
 
 - A file of an hour or more, at least twice as long as the film shown, holds another
   film. A movie without details can be any film.
@@ -407,14 +410,23 @@ Shows from India and Pakistan have no fixed spelling in Latin letters either, an
 servers write more behind the name: "Pandian Stores", "Qurbaan Hua ZEE5", "Bigg Boss 17".
 TMDB has fewer than 6,000 of them, so `scripts/vod_indian_shows.py` asks for the lists of
 all languages of India and Pakistan and of all shows made there, and compares the names
-itself, as for the films. It only looks at shows without details in categories where at
-least half of what is identified is Indian or Pakistani.
+itself, as for the films. It only looks at shows without details in categories that name
+one of these languages ("SUN TAMIL"), or where at least five shows are identified and half
+of them are Indian or Pakistani.
 
-- The language must be at home in the category (as above). A name proves little alone, so
-  the category's main language, its network, the year, the episodes or the server's own ID
-  must back the show. The less does, the longer the name has to be.
-- Nothing may speak against it: another network where the category stands for one, another
-  year, files that are over 30 days older than the show, or far more episodes than it has.
+- The language must be at home in the category (as above), or the title must name it:
+  "Weekend With Ramesh Kannada" in a category of Hindi shows. A name proves little alone,
+  so the main language of the category or the one in the title, the network, the year, the
+  episodes, the server's own ID or the day must back the show. The day does when the first
+  file came within three days after a show began that has the very name. The less does, the
+  longer the name has to be.
+- A category of many languages has no main one. A name of 16 letters or more is enough
+  there when no show of another language has it: "Aai Kuthe Kaay Karte".
+- Nothing may speak against it: another network where the category stands for some, and
+  fewer than three of its shows are from that one, another year, files that are over 30
+  days older than the show, or far more episodes than it has: half as many again when only
+  the language backs it, and more than four times as many when its name is written in
+  another way. A show may be older than the year of a title that holds its later seasons.
   "Bigg Boss Marathi" is no "Bigg Boss", because such shows are made anew for each
   language. Soaps are translated.
 - "Bigg Boss 17" is a season of *Bigg Boss* only when TMDB has a season 17.

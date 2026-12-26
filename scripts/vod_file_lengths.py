@@ -43,7 +43,7 @@ except ImportError:
     from vod_provider_evidence import DeadlineSession
     from vod_tmdb import DOMINANT_MATCH_MIN_VOTES, DOMINANT_MATCH_RATIO, _empty
 
-# Shorter lengths are not believed: one provider writes minutes where seconds belong.
+# Shorter lengths are not believed: they are trailers, extras and single episodes.
 LEAST_MINUTES, LONGEST_MINUTES = 40, 24 * 60
 # A file this long, and twice as long as the film, holds another film.
 FEATURE_MINUTES = 60
@@ -56,8 +56,9 @@ ID_YEARS = 3
 COMMON_NAME = 8
 # Two films rarely share a name with so many letters.
 LONG_NAME = 16
-# A file that said nothing is asked again after so long.
-ASK_AGAIN = timedelta(days=30)
+# A file that said nothing is asked again after so long. On 26 December 2026 server 1 left
+# out the length of 30 files in 40, and had told all of them seven minutes before.
+ASK_AGAIN = timedelta(days=7)
 # When so many requests in a row fail, the provider answers nobody.
 REFUSALS = 12
 LAST_REQUEST_SECONDS = 10
@@ -110,8 +111,9 @@ def read(detail: Any) -> File:
     info = info if isinstance(info, Mapping) else {}
     video, tmdb_id = info.get("video"), str(info.get("tmdb_id") or info.get("tmdb") or "")
     clock = str(info.get("duration") or "").split(":")
-    minutes = _number(info.get("duration_secs")) / 60 or (
-        sum(_number(part) * unit for part, unit in zip(clock, (60, 1, 1 / 60))) if len(clock) == 3 else 0)
+    # One provider writes minutes where seconds belong: 83 beside "01:23:08".
+    minutes = (sum(_number(part) * unit for part, unit in zip(clock, (60, 1, 1 / 60))) if len(clock) == 3 else 0
+               ) or _number(info.get("duration_secs")) / 60
     # Without a bit rate or a picture size nobody opened the file: the length is TMDB's own.
     measured = _number(info.get("bitrate")) or isinstance(video, Mapping) and _number(video.get("width"))
     return File(round(minutes, 1) if measured and LEAST_MINUTES <= minutes <= LONGEST_MINUTES else None,
@@ -201,10 +203,11 @@ class KnownFiles:
                 and (tmdb_id is None or isinstance(tmdb_id, str) and bool(_TMDB_ID.fullmatch(tmdb_id))))
 
     def waiting(self, wanted: Iterable[str]) -> list[str]:
-        """Those that were never asked for, or said nothing long ago."""
+        """Those that were never asked for, and then those that said nothing long ago."""
         again = (date.fromisoformat(self._today) - ASK_AGAIN).isoformat()
-        return [identifier for identifier in wanted if identifier in self._titles and (
-            identifier not in self._kept or self._kept[identifier][2] is None and self._kept[identifier][1] <= again)]
+        return sorted((identifier for identifier in wanted if identifier in self._titles and (
+            identifier not in self._kept or self._kept[identifier][2] is None and self._kept[identifier][1] <= again)),
+            key=self._kept.__contains__)
 
     def add(self, files: Mapping[str, File]) -> None:
         for identifier, file in files.items():

@@ -31,6 +31,11 @@ SHOWS = {
     "237083": ("Fairy Tale", "Fairy Tale", "2023-03-23", 0, "ur", "PK", None, "Drama", {1: 1}),
     "238396": ("Fairy Tale", "Fairy Tale", "2023-03-23", 2, "ur", "PK", "Hum TV", "Drama", {1: 57}),
     "337185": ("Bano", "بانو", "2026-10-13", 0, "ur", "PK", "Har Pal Geo", "Drama", {1: 1}),
+    "281135": ("Kaatrukkenna Veli", "Kaatrukkenna Veli", "2021-01-18", 0, "ta", "IN", None, "Soap", {1: 1}),
+    "205130": ("Aai Kuthe Kay Karte!", "Aai Kuthe Kay Karte!", "2019-12-23", 0, "mr", "IN", None, "Soap", {1: 1}),
+    "76791": ("Naagin", "नागिन", "2015-10-25", 7, "hi", "IN", "Colors", "Drama", {1: 62, 2: 75, 3: 103, 4: 37, 5: 52, 6: 146, 7: 38}),
+    "94690": ("Fittrat", "Fittrat", "2019-10-18", 1, "hi", "IN", "ALTBalaji", "Drama", {1: 15}),
+    "272745": ("Mohishashur Mordini", "Mohishashur Mordini", "2024-10-02", 0, "bn", "IN", None, "Drama", {1: 1}),
     "14800": ("Pakistan Idol", "Pakistan Idol", "", 0, "en", "PK", None, "Reality", {}),
 }
 UNKNOWN = tmdb._empty(None, "no_match")
@@ -74,12 +79,13 @@ def folder(name, *shows, **known):
 class ShowTests(unittest.TestCase):
     lists = [*folder("HINDI", "93352", "11436", originalPlatforms=[]), *folder("COLORS", "11436"), *folder("ZEE5", "215315"),
              *folder("STAR VIJAY", "72908"), *folder("PAKISTAN", "286319", "237083", originalPlatforms=[]),
-             *folder("TELUGU", "212259"), *folder("ENGLISH", "14544", originalPlatforms=[])]
+             *folder("TELUGU", "212259"), *folder("ENGLISH", "14544", originalPlatforms=[]),
+             *folder("ALTBALAJI", "89471"), *folder("DAILY SOAP", "93352", "72908", "212259", "205130", originalPlatforms=[])]
 
     def found(self, name, place="HINDI", seasons=(), *, year=None, came=None, given=None, silent=()):
         """The ID that a title gets, or "part of" the show that only describes it."""
         title = Title("title", place, name, name, year, UNKNOWN, given, Episodes(dict(seasons), None, came=came))
-        settled = indian.settle([*self.lists, title], Tmdb(*silent)).get("title")
+        settled = indian.settle([*self.lists, title], Tmdb(*silent), {"SUN TAMIL": "ta", "SUN BANGLA": "bn"}).get("title")
         return settled and (settled["tmdbId"] or settled["ofShow"]["overview"].replace("About", "part of")[:-1])
 
     def test_a_name_in_another_spelling_is_the_same_show(self):
@@ -113,16 +119,53 @@ class ShowTests(unittest.TestCase):
         for place in ("STAR VIJAY", "PAKISTAN", "ENGLISH"):
             self.assertIsNone(self.found("Rab Se Hai Dua", place), place)
 
+    def test_the_name_of_a_folder_tells_its_language_too(self):
+        name = "Kaatrukkenna Veli Season 1 Tamil HOTSTAR"
+        self.assertEqual(self.found(name, "SUN TAMIL"), "part of 281135")  # Nothing is identified in it.
+        self.assertIsNone(self.found(name, "SERIES"))
+        self.assertIsNone(self.found("Rab Se Hai Dua", "SUN TAMIL"))
+
+    def test_five_identified_shows_are_enough_to_know_a_folder(self):
+        few = folder("AUR LIFE", "286319", originalPlatforms=[])
+        title = Title("title", "AUR LIFE", "Hum Dono", "Hum Dono", None, UNKNOWN, None, Episodes({}, None))
+        for known, wanted in ((5, "286319"), (4, None)):
+            self.assertEqual(indian.settle([*few[:known], title], Tmdb(), {}).get("title", {}).get("tmdbId"), wanted, known)
+
+    def test_a_title_can_name_a_language_that_is_not_at_home_in_the_folder(self):
+        self.assertIsNone(self.found("Pandian Stores"))
+        self.assertEqual(self.found("Pandian Stores (Tamil)"), "97257")
+        self.assertIsNone(self.found("Pandian Stores (Telugu)"))
+
+    def test_a_long_name_that_one_show_has_is_enough_in_a_folder_of_many_languages(self):
+        self.assertEqual(self.found("Aai Kuthe Kaay Karte", "DAILY SOAP"), "205130")
+        self.assertIsNone(self.found("Jhansi", "DAILY SOAP"))
+
+    def test_the_day_on_which_the_files_came_can_be_the_first_day_of_the_show(self):
+        for came, wanted in (("2022-10-28", "212259"), ("2022-10-26", None), ("2022-11-01", None), (None, None)):
+            self.assertEqual(self.found("Jhansi", "DAILY SOAP", {1: 4}, came=came), wanted, came)
+        # On a feast day many channels show the same story.
+        self.assertIsNone(self.found("Mahishasuramardini", "SUN BANGLA", {1: 1}, came="2024-10-02"))
+
     def test_the_network_of_the_folder_decides_between_two(self):
         self.assertEqual(self.found("Bekaaboo", "COLORS"), "222281")
         self.assertIsNone(self.found("Bekaaboo"))
         self.assertIsNone(self.found("Qurbaan Hua", "COLORS"))  # It ran on Zee TV.
         self.assertEqual(self.found("Qurbaan Hua (Zee TV)", "COLORS"), "99811")
+        # A few shows of a large folder can be from a network without making it one of the folder's own.
+        title = Title("title", "COLORS", "Qurbaan Hua", "Qurbaan Hua", None, UNKNOWN, None, Episodes({}, None))
+        for others, wanted in ((3, "99811"), (2, None)):
+            lists = [*folder("COLORS", "11436"), *folder("COLORS", "11436"), *folder("COLORS", "99811")[:others], title]
+            self.assertEqual(indian.settle(lists, Tmdb(), {}).get("title", {}).get("tmdbId"), wanted, others)
 
     def test_the_year_decides_too(self):
         self.assertEqual(self.found("Bekaaboo", year="2019"), "89471")
         self.assertEqual(self.found("Baukaal", year="2021"), "100732")
         self.assertIsNone(self.found("Baukaal", year="2015"))
+
+    def test_a_later_season_is_younger_than_its_show(self):
+        self.assertIsNone(self.found("Naagin", year="2021"))
+        self.assertEqual(self.found("Naagin", seasons={6: 122, 7: 50}, year="2021"), "part of 76791")
+        self.assertIsNone(self.found("Naagin", seasons={8: 50}, year="2021"))
 
     def test_a_show_that_began_after_its_files_came_is_another_one(self):
         self.assertEqual(self.found("Qurbaan Hua", came="2020-03-01"), "99811")
@@ -132,6 +175,9 @@ class ShowTests(unittest.TestCase):
     def test_too_many_episodes_are_of_another_show(self):
         self.assertEqual(self.found("Jhansi", "TELUGU", {1: 10}), "212259")
         self.assertIsNone(self.found("Jhansi", "TELUGU", {1: 599}))
+        # Where the network agrees, TMDB may know a small part of a soap. "Fitrat" is one of Pakistan.
+        for name, episodes, wanted in (("Fitrat", 15, "94690"), ("Fitrat", 93, None), ("Fittrat", 93, "94690")):
+            self.assertEqual(self.found(name, "ALTBALAJI", {1: episodes}), wanted, (name, episodes))
 
     def test_a_show_that_tmdb_has_twice_is_the_known_one(self):
         self.assertEqual(self.found("Fairy Tale", "PAKISTAN"), "238396")
@@ -147,15 +193,15 @@ class ShowTests(unittest.TestCase):
     def test_what_a_server_has_with_the_id_of_another_show_is_about_that_one(self):
         for given, refused in ((None, False), ("99811", False), ("1435", True)):
             title = Title("title", "HINDI", "Qurbaan Hua ZEE5", "Qurbaan Hua ZEE5", None, UNKNOWN, given, Episodes({}, None))
-            self.assertEqual(indian.settle([*self.lists, title], Tmdb())["title"]["rejectedIdentity"], refused)
+            self.assertEqual(indian.settle([*self.lists, title], Tmdb(), {})["title"]["rejectedIdentity"], refused)
 
     def test_what_tmdb_did_not_answer_changes_nothing(self):
         self.assertIsNone(self.found("Qurbaan Hua", silent=["99811"]))
         # Two shows of one name can stand in different lists, so an unfinished set of lists decides nothing.
         client, title = Tmdb("bn"), Title("title", "HINDI", "Qurbaan Hua", "Qurbaan Hua", None, UNKNOWN, None, Episodes({}, None))
-        self.assertEqual(indian.settle([*self.lists, title], client), {})
+        self.assertEqual(indian.settle([*self.lists, title], client, {}), {})
         self.assertEqual(client.asked, [])
-        self.assertEqual(indian.settle(self.lists, None), {})  # Without an unknown show nobody is asked.
+        self.assertEqual(indian.settle(self.lists, None, {}), {})  # Without an unknown show nobody is asked.
 
 
 class ClientTests(unittest.TestCase):
