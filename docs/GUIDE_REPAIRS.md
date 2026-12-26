@@ -45,11 +45,13 @@ company has dropped the channel. Then the build tries, in this order:
 4. the network's guide, where the name says that a station carries it
    (`US Court TV (KSWB)`),
 5. the guide of another entry of the same channel in the same list,
-6. the guide under the name the channel has today (`EPIX` is MGM+;
+6. the guide under another name of the channel, or of the guide that is empty
+   (`EPIX` is MGM+, `Sony.Entertainment.Television.in` is SET;
    [how it is known](GUIDE_CONNECTIONS.md#names-of-yesterday)).
 
 The same check as for every connection applies: something must be on now and
-more must follow. If nothing passes, the row stays as it was.
+more must follow. If nothing passes, the row stays as it was. Of India's two
+listings of one channel the one with titles in Latin letters is taken.
 
 A provider's own ID can be wrong, so step 1 asks whether it names the channel.
 It is a second witness, and may differ more from the name than a listing that

@@ -24,6 +24,7 @@ applies to every list; a provider's private code never stands in a table.
 | Channels of India and Pakistan have an edition for Europe | `IN - COLORS EU` is `COLORS.HD.uk`, `PAK - HUM EU` is `HUM.EUROPE.uk` | [see below](#indian-and-pakistani-channels-for-europe) |
 | The list of a whole area holds channels of the United States | `LAT - STARZ ENCORE` is `Starz.Encore.HD.us2`, `CAR - BET HER` is `BET.Her.us2` | [see below](#american-channels-in-the-lists-of-latin-america-and-the-caribbean) |
 | The country stands in the name | `CNN` in Turkey is `CNN.Türk.tr` | learned, for the brands in `worldwide_channels.py` |
+| The listing names the maker last | `M+ COMEDIA` is `Comedia.por.M+.es` | `_maker_first` in `scripts/provider_list_profile.py` |
 
 Three listings carry another channel than their name says, and are only used for
 the channel they carry: `ICI.Tele.ca2` is Montréal's ICI Télévision, not
@@ -38,21 +39,29 @@ says which language is spoken there doesn't move the channel to another country.
 
 Lists keep a channel's old name for years, and guide sources don't. `EPIX` is
 MGM+ today, Canada's `OLN` is Bravo, Romania's `PRO X` is Pro Arena. Others are
-listed under the long form of the name in use: `BTN` is the Big Ten Network. The
-public register of channels, which the build loads for countries and genres,
-knows both: the further names of a channel, and which channel took the place of
-a closed one. `scripts/register_names.py` reads them. They come last, when a
-channel finds no guide under its own name, and only where the channel is told
-beyond doubt:
+listed under the long form of the name in use: `BTN` is the Big Ten Network. And
+the source has old and short names of its own: `STAR VIJAY` is `VIJAY.TV.in`
+there, `UNITE8 SPORTS 1` is `ZEE.CAFE.in`, and what it used to call
+`Sony.Entertainment.Television.in` is `SET.HD.in` today. The public register of
+channels, which the build loads for countries and genres, knows them all: the
+further names of a channel, and which channel took the place of a closed one.
+`scripts/register_names.py` reads them. They come last, when a channel finds no
+guide under its own name nor under the ID of its present one, and only where the
+channel is told beyond doubt:
 
-* within one country. A row that names no country needs an old name that no
-  other country has (`SONY SIX`, but not `TEN SPORTS`, which Pakistan has too).
-* not when the name belongs to a living channel of that country, or leads to
+* within one country. A row that names no country needs a name that no other
+  country has (`SONY SIX`, but not `TEN SPORTS`, which Pakistan has too).
+* not when the name is another living channel's own in that country, leads to
   two of them, or to one that closed for good.
 * not when several channels were joined into one, because their streams may show
   anything now.
 * not when a children's channel made room for another kind. Spain's Canal Panda
   became Enfamilia, and that a channel for old series.
+* not the edition for abroad, when the row doesn't say that it is one:
+  `Шансон.ТВ.International` has other hours than Russia's Shanson TV.
+
+A further name also counts without the country at its end, as lists write it:
+`TNT` for TNT Romania, which is Warner TV today. `UK History` isn't History.
 
 ## Marks that are no part of the name
 

@@ -319,15 +319,18 @@ class BuilderLaneTests(unittest.TestCase):
         for epg_id, words in (("EN:.Asharq.sa", ("asharq",)), ("ar:.Al.Jadeed.ae", ("al", "jadeed"))):
             self.assertEqual((profile.guide_market(epg_id), profile.parse_streaming_id(epg_id)), ("ae", ("ae", words)))
         streaming = {"AR - ASHARQ": "EN:.Asharq.sa", "LB - ALJADEED FHD": "en:.Al.Jadeed.ae",
-                     "AR - MARAYA": "EN:.Maraya.Channel.sa"}
+                     "AR - MARAYA": "EN:.Maraya.Channel.sa",
+                     "Sport | Ar: Abu Dhabi Sports 1 HD": "en:.Abu.Dhabi.Sports.1.ae"}
         others = {
             "OSN - MOVIES ACTION": "EN:.Movies.Action.sa",  # a general name, and that one is Shahid's
             "AR - SKY NEWS": "en:.Sky.News.ae",  # Britain's, not Sky News Arabia
             "UK: GB News": "UK:.GB.News.be"}  # some of Rakuten's channels stand two hours early
         self.schedule(*streaming.values(), *others.values(), "ar:.Al.Jadeed.ae")
         placeholder = "Generic.Dummy.us"
+        sports = [f"Sport | Ar: Dubai Sports {number}" for number in range(4)]  # so "Sport" is a label, and no maker's name
         output, _ = self.connect(self.rows(*(
-            (name, "UK" if name.startswith("UK") else "ARABIC", "AUTO_DUMMY", placeholder) for name in (*streaming, *others))),
+            (name, "UK" if name.startswith("UK") else "ARABIC", "AUTO_DUMMY", placeholder)
+            for name in (*streaming, *others, *sports))),
             [*CATALOG, *streaming.values(), *others.values(), "ar:.Al.Jadeed.ae"])
         self.assertEqual({row.channel_name: row.epg_id for row in output if row.epg_id != placeholder}, streaming)
 
@@ -471,6 +474,16 @@ class CategoryCountryTests(unittest.TestCase):
 
         # Another country's edition is no guide for "somewhere in Latin America".
         self.assertEqual(learned.candidates(learned.read("TCM HD", "LATINO")), ())
+
+    def test_a_listing_that_names_the_maker_last(self):
+        catalog = profile.GuideCatalog.from_ids([
+            "Comedia.por.M+.es", "Cine.Español.por.M+.es", "Por.la.Mañana.es", "Comedia.es"])
+        learned = profile.ListProfile([("ES - X", "ESPAÑA")], catalog)
+        for name, guides in (("ES - M+ COMEDIA HD", ("Comedia.por.M+.es",)), ("ES - COMEDIA HD", ("Comedia.es",)),
+                             ("ES - M+ CINE ESPAÑOL", ("Cine.Español.por.M+.es",)), ("ES - LA MAÑANA", ())):
+            with self.subTest(name=name):
+                self.assertEqual(learned.candidates(learned.read(name, "ESPAÑA")), guides)
+        self.assertEqual(catalog.same_name("M+.Comedia.es"), {"Comedia.por.M+.es"})
 
     def test_two_agreeing_categories_define_a_code(self):
         self.assertEqual(self.first("IS| 5 Stars", "IS| BOXES"), "5STARS.il")

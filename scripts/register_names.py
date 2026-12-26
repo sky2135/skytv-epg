@@ -1,10 +1,11 @@
-"""What a channel is called today, from the public register of channels.
+"""What else a channel is called, from the public register of channels.
 
 Lists keep a channel's old name for years: "EPIX" is MGM+ today, and Canada's
 "OLN" is Bravo. Others use a name that the guide source doesn't: "FXM" for FX
-Movie Channel. The register (iptv-org, which the build loads for countries and
-genres) knows both: further names in use, and which channel took the place of a
-closed one.
+Movie Channel. And the source has names of its own: Sony Entertainment
+Television is "SET" there, and Star Vijay "VIJAY TV". The register (iptv-org,
+which the build loads for countries and genres) knows them all: further names in
+use, and which channel took the place of a closed one.
 
 One name stands for another only within a country, and not when it is a living
 channel's own or fits two of them. Where several channels were joined into one,
@@ -55,28 +56,45 @@ def today(channels: Iterable[Mapping[str, Any]]) -> profile.TodaysNames:
             seen.add(channel_id)
         return "" if by_id[channel_id].get("closed") else channel_id
 
-    own: set[tuple[str, tuple[str, ...]]] = set()
+    own: dict[tuple[str, tuple[str, ...]], set[str]] = defaultdict(set)
     other: dict[tuple[str, tuple[str, ...]], set[str]] = defaultdict(set)
     markets: dict[tuple[str, ...], set[str]] = defaultdict(set)
+    further: dict[str, list[str]] = defaultdict(list)
     for channel_id, channel in by_id.items():
         market = _MARKETS.get(channel["country"], channel["country"].casefold())
-        names = [name for name in (_tokens(name) for name in (channel["name"], *(channel.get("alt_names") or ()))) if name]
-        for name in names:
-            markets[name].add(market)
-            markets[_bare(name, market)].add(market)
+        names = [name for name in (channel["name"], *(channel.get("alt_names") or ())) if _tokens(name)]
+        for name in map(_tokens, names):
+            for form in {name, _bare(name, market), _short(name, market)}:
+                markets[form].add(market)
         now = present(channel_id)
         if now == channel_id:
-            own.update((market, form) for name in names[:1] for form in (name, _bare(name, market)))
+            for name in map(_tokens, names[:1]):
+                for form in {name, _bare(name, market)}:
+                    own[market, form].add(now)
             names = names[1:]
         elif not now or by_id[now]["country"] != channel["country"]:
             now = ""  # closed for good; whoever else has the name isn't told apart from it
         for name in names:
-            other[market, name].add(now)
-    return {
-        (market, name): profile.TodaysName(words, only_here=len(markets[name]) == 1)
-        for (market, name), found in other.items()
-        if (market, name) not in own and len(found) == 1 and (now := next(iter(found)))
-        and (words := profile._name_words(profile._plain(str(by_id[now]["name"]))))}
+            for form in {_tokens(name), _short(_tokens(name), market)}:
+                other[market, form].add(now)
+        # Its own further names come before those of a channel whose place it took.
+        further[now] = names + further[now] if now == channel_id else further[now] + names
+
+    def further_names(channel_id: str, market: str) -> tuple[tuple[str, ...], ...]:
+        """Those that no other channel of the country has."""
+        return tuple(dict.fromkeys(
+            _words(name) for name in further[channel_id] if {channel_id} == other[market, _tokens(name)].union(
+                own.get((market, _tokens(name)), ()))))
+
+    result = {}
+    for (market, name), found in other.items():
+        if (market, name) not in own and len(found) == 1 and (now := next(iter(found))) and _words(by_id[now]["name"]):
+            result[market, name] = profile.TodaysName(
+                _words(by_id[now]["name"]), len(markets[name]) == 1, further_names(now, market))
+    for (market, name), found in own.items():
+        if len(found) == 1 and _says_something(name) and (more := further_names(next(iter(found)), market)):
+            result[market, name] = profile.TodaysName((), len(markets[name]) == 1, more)
+    return result
 
 
 def _bare(name: tuple[str, ...], market: str) -> tuple[str, ...]:
@@ -85,9 +103,30 @@ def _bare(name: tuple[str, ...], market: str) -> tuple[str, ...]:
                  and profile.known_markets(word) != (market,)) or name
 
 
+def _short(name: tuple[str, ...], market: str) -> tuple[str, ...]:
+    """A further name as lists write it: "Mega Channel" is "MEGA", and "TNT Romania" is "TNT".
+
+    The country must stand at the end: "UK History" was Yesterday, and not the
+    channel called History.
+    """
+    words = [word for word in name if word not in profile._TV_WORDS]
+    while len(words) > 1 and (words[-1] in profile._NO_FEED_WORDS or profile.known_markets(words[-1]) == (market,)):
+        words.pop()
+    return tuple(words) if _says_something(words) else name
+
+
+def _says_something(name: Iterable[str]) -> bool:
+    """Whether a name has a word of its own: not "TV 1" or "Sport"."""
+    return any(len(word) > 2 and word.isalpha() and word not in profile.GENERIC_WORDS for word in name)
+
+
 def _for_children(channel: Mapping[str, Any]) -> bool:
     return "kids" in (channel.get("categories") or ())
 
 
+def _words(name: str) -> tuple[str, ...]:
+    return profile._name_words(profile._plain(str(name)))
+
+
 def _tokens(name: str) -> tuple[str, ...]:
-    return shortened_names.tokens(profile._name_words(profile._plain(str(name))))
+    return shortened_names.tokens(_words(name))

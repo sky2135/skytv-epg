@@ -32,7 +32,7 @@ import unicodedata
 import xml.parsers.expat as expat
 from bisect import bisect_left
 from collections import Counter, defaultdict
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
@@ -4917,6 +4917,18 @@ def _guide_country_correctable(row: MappingRow) -> bool:
     )
 
 
+def _first_readable(
+    guides: Sequence[str], schedule: Callable[[str], Sequence[tuple[Any, ...]]],
+) -> str | None:
+    """The first guide. India's channels are listed twice; then the one with titles in Latin letters."""
+    if not guides or provider_list_profile.guide_market(guides[0]) != "in" or (
+            guide_lengthening.in_latin_letters(schedule(guides[0]))):
+        return next(iter(guides), None)
+    return next((
+        epg_id for epg_id in guides[1:] if guide_lengthening.in_latin_letters(schedule(epg_id))
+        and guide_lengthening.same_broadcast(schedule(epg_id), schedule(guides[0]))), guides[0])
+
+
 def apply_learned_guide_connections(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
     catalog_ids: Iterable[str], now_epoch: int, names: provider_list_profile.TodaysNames | None = None,
@@ -4983,15 +4995,6 @@ def apply_learned_guide_connections(
             "SELECT start_epoch, stop_epoch, title FROM programmes "
             "WHERE source_key='epgshare01' AND channel_key=? AND stop_epoch > ?", (channel, now_epoch)))
 
-    def readable(guides: Sequence[str]) -> str | None:
-        """The first guide. India's channels are listed twice; then the one with titles in Latin letters."""
-        if not guides or provider_list_profile.guide_market(guides[0]) != "in" or (
-                guide_lengthening.in_latin_letters(schedule(guides[0]))):
-            return next(iter(guides), None)
-        return next((
-            epg_id for epg_id in guides[1:] if guide_lengthening.in_latin_letters(schedule(epg_id))
-            and guide_lengthening.same_broadcast(schedule(epg_id), schedule(guides[0]))), guides[0])
-
     def alike(listed: Sequence[Sequence[str]]) -> str | None:
         """The first country's guide, when at least two have one and all of them show the same programmes."""
         guides = [guide for ids in listed if (guide := next((epg_id for epg_id in ids if epg_id in usable), None))]
@@ -5000,11 +5003,11 @@ def apply_learned_guide_connections(
 
     output = list(rows)
     for position, kind, (found, stays, siblings) in candidates:
-        selected = readable([epg_id for epg_id in found if epg_id in usable]) or alike(
+        selected = _first_readable([epg_id for epg_id in found if epg_id in usable], schedule) or alike(
             in_every_country.get(position, ()))
         if kind == "ownListingRows" and selected:
             present = output[position].schedule_channel_key
-            if readable((present, selected)) == present and guide_lengthening.same_broadcast(
+            if _first_readable((present, selected), schedule) == present and guide_lengthening.same_broadcast(
                     schedule(present), schedule(selected)):
                 continue  # Nick is one channel in every language
         row = output[position]
@@ -5369,8 +5372,8 @@ def apply_guide_repairs(
             **{epg_id: "film-channel-name" for epg_id in films if epg_id in showing_films},
         }
         if choices:
-            epg_id, method = next(iter(choices.items()))
-            change(position, method, action="AUTO_EPGSHARE", requested_source="epgshare01",
+            epg_id = _first_readable(tuple(choices), lambda channel: _schedule(connection, "epgshare01", channel))
+            change(position, choices[epg_id], action="AUTO_EPGSHARE", requested_source="epgshare01",
                    effective_source="epgshare01", epg_feed=feeds.get(epg_id, "ALL_SOURCES1"),
                    epg_id=epg_id, runtime_epg_id="")
         elif position in sisters:

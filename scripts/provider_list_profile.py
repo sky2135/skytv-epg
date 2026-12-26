@@ -575,6 +575,8 @@ class GuideCatalog:
                 names.append(words[1:])
             if (market, words[-1]) in endings and single[market] == 1 and _usable_key(words[:-1]):
                 names.append(words[:-1])
+            if maker_first := _maker_first(words):
+                names.append(maker_first)
             if station_names.misleading(market, words):
                 names = []
             for name in names:
@@ -598,6 +600,8 @@ class GuideCatalog:
                           if len(form) > 1 and (market, form[-1]) in endings and single[market] == 1])
             if catalog._without_its_number(epg_id, written):
                 forms.append((*words, "1"))
+            if maker_first := _maker_first(words):
+                forms.append(maker_first)
             for form in forms:
                 names.setdefault(shortened_names.tokens(form), set()).add(epg_id)
         catalog._learn_other_names(parsed_ids)
@@ -880,6 +884,12 @@ class GuideCatalog:
         return frozenset(m for m in self.sizes if self.family(m, words))
 
 
+def _maker_first(words: tuple[str, ...]) -> tuple[str, ...]:
+    """"Comedia por M+" as lists write it: "M+ COMEDIA"."""
+    at = words.index("por") if "por" in words[1:-1] else 0
+    return (*words[at + 1:], *words[:at]) if at else ()
+
+
 def _without_feed_note(market: str, words: tuple[str, ...]) -> tuple[str, ...]:
     """"BBC News (North America)", "CNBC Canadian Feed": the name without whom it is made for."""
     if market in _NORTH_AMERICA and words[-2:] == ("north", "america"):
@@ -1147,13 +1157,14 @@ class ChannelReading:
 
 
 class TodaysName(NamedTuple):
-    """The name of a channel that lists still call something else, see ``register_names``."""
+    """What else a channel is called than in a list, see ``register_names``."""
 
-    words: tuple[str, ...]
-    only_here: bool  # no other country has a channel with the old name
+    words: tuple[str, ...]  # its name of today, or nothing when the list uses that
+    only_here: bool  # no other country has a channel with the list's name
+    further: tuple[tuple[str, ...], ...] = ()  # its other names, also those of yesterday
 
 
-# {(country, the name a list uses, as ``shortened_names.tokens``): the name of today}
+# {(country, the name a list uses, as ``shortened_names.tokens``): the channel's other names}
 TodaysNames = Mapping[tuple[str, tuple[str, ...]], TodaysName]
 
 
@@ -1480,9 +1491,9 @@ class ListProfile:
             elsewhere=elsewhere, home=home, without_plus=without_plus if without_plus != words else (),
             resold=bool(sold_in) and not any(_close(mine, theirs) for mine in markets for theirs in sold_in),
             editions=_editions((*home, *markets), about, words),
-            branded=any(
-                len(label) > 3 and label not in opening and not self._label_markets((label,), category_label)[0]
-                for label in labels),
+            branded=any(  # but "Sport | Ar: Abu Dhabi Sports 1" only says what kind of channel it is
+                len(label) > 3 and label not in opening and not GENERIC_WORDS.issuperset(label.split())
+                and not self._label_markets((label,), category_label)[0] for label in labels),
             carried=words[1:] if words and words[0] == self._companies.get(category_label) else (),
             in_europe=words[:-1] if words[-1:] and words[-1] in _FOR_EUROPE and (
                 markets == (_INDIA,) or not markets and about & _NEAR_INDIA) else ())
@@ -1699,10 +1710,10 @@ class ListProfile:
         return len(own) >= 4 and bool(known) and known <= _NORTH_AMERICA
 
     def renamed(self, reading: ChannelReading, names: TodaysNames) -> tuple[str, ...]:
-        """Guides under the name the channel has today: MGM+ for "EPIX" (see ``register_names``).
+        """Guides under another name of the channel: MGM+ for "EPIX", VIJAY TV for "STAR VIJAY" (see ``register_names``).
 
         A row that doesn't name its one country, or is marked for another one,
-        needs an old name that no other country has: Madagascar's "MATV" isn't
+        needs a name that no other country has: Madagascar's "MATV" isn't
         the French one, but "MOI et CIE (FR)" is only in Canada.
         """
         markets = reading.home or reading.preferred or reading.markets
@@ -1715,9 +1726,19 @@ class ListProfile:
             market in (known_markets(label) or markets) for label in reading.labels)
         if not (in_its_country or name.only_here):
             return ()
-        return self._own_candidates(replace(
-            reading, words=name.words, joined=name.words, without_plus=(), markets=(market,), preferred=(), home=(),
-            elsewhere=()))
+        return self.listed_as(reading, market, name)
+
+    def listed_as(self, reading: ChannelReading, market: str, name: TodaysName) -> tuple[str, ...]:
+        """The country's guides under each of these names, best first.
+
+        "Шансон.ТВ.International" has other hours than "SHANSON TV", so a row
+        gets the edition for abroad only when it says so.
+        """
+        found = dict.fromkeys(epg_id for words in (name.words, *name.further) if words for epg_id in self._own_candidates(
+            replace(reading, words=words, joined=words, without_plus=(), markets=(market,), preferred=(), home=(),
+                    elsewhere=())))
+        return tuple(epg_id for epg_id in found if "international" in reading.words
+                     or "international" not in _words(epg_id.replace(".", " ")))
 
     def _shortened(self, reading: ChannelReading) -> frozenset[str]:
         """"SKY SPORTS PL" is "SkySp.PL.HD" in the guides.
