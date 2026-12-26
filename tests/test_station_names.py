@@ -37,6 +37,9 @@ CATALOG = (
     "Canal.11.de.México.mx", "Canal.22.de.México.mx",
     "France.3.fr", "France.3.-.Haute-Normandie.fr", "France.3.-.Paris.Ile-de-France.fr", "France.3.-.Languedoc.fr",
     "France.3.-.Via.Stella.fr",
+    "Polsat.Sport.HD.pl", "Polsat.Sport.Extra.HD.pl", "Polsat.Sport.News.HD.pl", "Polsat.Viasat.History.HD.pl",
+    "CANAL+.KUCHNIA.HD.pl", "Play.be", "Play.Fictie.be", "Play.Actie.be", "TV.MIDTVEST.dk", "Kosmopol.dk", "Iris.it",
+    "Real.Time.it",
 )
 LEARNED = profile.ListProfile(
     [("CA: CTV Ottawa", "CANADA | TV"), ("|AU| 7 MATE HD", "ASIA | AUSTRALIA")], profile.GuideCatalog.from_ids(CATALOG))
@@ -104,6 +107,19 @@ class StationNameTests(NamesTestCase):
             "CA: ICI Tele": "CBFT-DT.ca2", "CA: ICI TV Montreal": "ICI.Tele.ca2",
         })
         self.assertTrue(station_names.misleading("ca", ("ici", "tele")))
+
+    def test_channels_that_the_source_calls_by_another_name(self):
+        """By today's name where the list still has the former one, or the other way round."""
+        for category, expected in {
+            "|EU| POLAND": {
+                "PL - POLSAT SPORT 2": "Polsat.Sport.Extra.HD.pl", "PL - POLSAT SPORT 3 HD": "Polsat.Sport.News.HD.pl",
+                "PL - KUCHNIA+": "CANAL+.KUCHNIA.HD.pl", "PL - VIASAT HISTORY": "Polsat.Viasat.History.HD.pl",
+                "PL - POLSAT SPORT 1": "Polsat.Sport.HD.pl"},
+            "|EU| BELGIUM": {"BE - PLAY 5": "Play.Fictie.be", "BE - PLAY 4": "Play.be", "BE - PLAY FICTIE": "Play.Fictie.be"},
+            "|EU| DENMARK": {"DK - TV2 MIDTVEST": "TV.MIDTVEST.dk", "DK - TV2 LORRY": "Kosmopol.dk", "DK - TV2 NEWS": ""},
+            "|EU| ITALY": {"IT - IRIS MEDIASET": "Iris.it", "IT - SKY REAL TIME": "Real.Time.it", "IT - SKY ARTE": ""},
+        }.items():
+            self.assertGuides(category, expected)
 
     def test_australias_channels_without_their_city(self):
         self.assertGuides("ASIA | AUSTRALIA", {
@@ -262,6 +278,14 @@ class WorldwideChannelTests(NamesTestCase):
 
     def test_listings_that_carry_another_channel_are_left_out(self):
         self.assertNotIn("CNN.International.ae", guides("AE: CNN International", "ARABIC"))
+
+    def test_sky_news_in_an_arab_list_is_sky_news_arabia(self):
+        """The second source has Britain's among the Emirates' channels, and Arabia's in the list with Arabic titles."""
+        catalog = profile.GuideCatalog.from_ids(("Sky.News.ae", "Sky.News.Arabia.Arabic.sa", *CATALOG))
+        learned = profile.ListProfile([("AR - SKY NEWS LQ", "ARABIC"), ("UK - SKY NEWS", "UK")], catalog)
+        self.assertEqual([learned.candidates(learned.read(*row)) for row in (
+            ("AR - SKY NEWS LQ", "ARABIC"), ("UK - SKY NEWS", "UK"))],
+            [("Sky.News.Arabia.Arabic.sa",), ("Sky.News.HD.uk",)])
 
     def test_a_call_sign_tells_a_neighbours_station(self):
         for epg_id, station in {

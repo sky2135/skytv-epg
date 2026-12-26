@@ -54,6 +54,8 @@ ONE_LIST = (
     ("UK: CHANNEL 5 HD", "UK | GENERAL", "Channel 5"),
     ("UK: NATGEO WILD HD", "UK | DOCUMENTARY", "Nat Geo Wild"),
     ("UK: Nat Geo Wild SD", "UK | DOCUMENTARY", "Nat Geo Wild"),
+    ("IT| ƧKЧ ƧPӨЯT 24 FHD", "EUROPE | ITALY", "Sky Sport 24"),
+    ("Discovery -HD (Local) ''hevc h.265''", "EUROPE | GERMANY", "Discovery"),
     ("PL | Canal+ | Eurosport 1 HD", "EUROPE | POLAND", "Eurosport 1"),
     ("PL | Canal+ | HBO FHD", "EUROPE | POLAND", "HBO"),
     ("PL | Canal+ | TVN24 HD", "EUROPE | POLAND", "TVN 24"),

@@ -14,7 +14,7 @@ applies to every list; a provider's private code never stands in a table.
 | The name states the station's call sign | `CA TVA Hull (CHOT)`, `44 XHIJ TV Juarez` | `scripts/guide_repair.py` |
 | A channel has an everyday name | `CA TLN` is `Telelatino.Network.ca2`, `F3 HNORMANDIE` is `France.3.-.Haute-Normandie.fr` | `scripts/station_names.py` |
 | Australia's free channels exist only per city | `AU 7 MATE` is `7mateSydney.au`; `9 Life` and `9 Rush` differ by city and need one | `scripts/station_names.py` |
-| A channel was renamed, or its listing has another name | `10 Shake` is `NickelodeonSydney.au`, `TBD` is `ROAR.TV.us2` | `scripts/station_names.py` |
+| A channel was renamed, or its listing has another name | `10 Shake` is `NickelodeonSydney.au`, `TBD` is `ROAR.TV.us2`, `Polsat Sport 2` is `Polsat.Sport.Extra.HD.pl` | `scripts/station_names.py` |
 | A network is listed once, its stations differ only in the local news | `ITV Granada` is `ITV1.HD.uk`, `WDR Köln` is `WDR.de` | `scripts/station_names.py` |
 | The short form stands in brackets | `CMT` is `Country.Music.Television.(CMT).ca2` | learned |
 | A word stands before nearly every name | `Punjabi` is `ATN.Punjabi.ca`, `HISTORIA` is `Canal.HISTORIA.es` | learned |
@@ -54,6 +54,7 @@ beyond doubt:
 
 * Small raised letters: `NOVA SPORTS 5 ᴿᴬᵂ ᴱᴼᴺ`, `KANAL Dᴴᴰ`.
 * A picture height behind the channel's number: `BEIN SPORTS 4 480`.
+* The codec: `Sky Krimi -HD (Local) ''hevc h.265''`.
 * A word the list puts behind many channels, as in `Das Erste -HD (Local)
   Magneta`. It is learned for each label in front of the names: without the word
   they must be known channels, at least eight of them, and with it hardly one
@@ -111,7 +112,9 @@ hours, but it does the same for Azteca 7 in Tijuana, which comes two hours later
 ## Letters of another table
 
 Letters that were read with the wrong table on the way (`TÃ©lÃ©`) are put right
-before a name is read.
+before a name is read, and so are words drawn with letters of another alphabet
+(`ƧKЧ ƧPӨЯT` is Sky Sport). A word that is Russian stays Russian, also when some of
+its letters were typed in Latin.
 
 ## Names in Cyrillic letters
 
@@ -161,6 +164,13 @@ between. Besides:
   is taken, its times are to the minute;
 * one name must lead to one channel. `YALDUT` and `Yalduti` are two.
 
+## Names in Greek letters
+
+Greece's list writes many channels in Greek. Provider lists use their sound
+(`VERGINA TV` for `Βεργίνα.TV`, `VOULI` for `ΒΟΥΛΗ`) or their look (`EPT 1` for
+`ΕΡΤ1`), and `scripts/greek_names.py` gives both. The channel's own Latin spelling
+goes first where the source has one.
+
 ## Channels that are the same everywhere
 
 Euronews, CGTN, NHK World or BBC News show the same programmes at the same
@@ -186,6 +196,18 @@ This was measured, too: on 25 December 2026 nearly all channels that stand both
 in Plex's list and in Peacock's or America's showed the same programmes at the
 same minute. The same names in Britain's Rakuten list did so in only half the
 cases, so a channel of another country takes none of them.
+
+Two Arab services stand in the lists of the Emirates and of Saudi Arabia, with the
+language of their titles in front: `en:.LBC.Sat.ae`, `EN:.Asharq.sa`. They are used
+the same way for Arab channels, English titles first. Their hours are right: 25
+channels show what independent listings have at the same minute. A name of general
+words takes none of them (`EN:.Movies.Action.sa` is Shahid's own), nor does a brand
+with an Arab edition (`en:.Sky.News.ae` is Britain's Sky News).
+
+Rakuten's channels for eleven countries stand in Belgium's list, `UK:.GB.News.be`.
+They are not used. On 25 December 2026 more than half of those that could be
+compared stood exactly two hours early (GB News, POP, Gambero Rosso), the others
+were right, and nothing in the list tells which is which.
 
 The words in front of a name count here. `US Music Choice: Smooth Jazz` is a
 channel of Music Choice, and `24/7: Dr Phil` the provider's own loop. Neither is

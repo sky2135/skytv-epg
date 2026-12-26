@@ -315,6 +315,22 @@ class BuilderLaneTests(unittest.TestCase):
                          {**streaming, "US AMC": "AMC.HD.us2"})
         self.assertEqual(stats["connectedRows"], len(streaming) + 1)
 
+    def test_arab_channels_take_the_listing_of_a_streaming_service(self):
+        for epg_id, words in (("EN:.Asharq.sa", ("asharq",)), ("ar:.Al.Jadeed.ae", ("al", "jadeed"))):
+            self.assertEqual((profile.guide_market(epg_id), profile.parse_streaming_id(epg_id)), ("ae", ("ae", words)))
+        streaming = {"AR - ASHARQ": "EN:.Asharq.sa", "LB - ALJADEED FHD": "en:.Al.Jadeed.ae",
+                     "AR - MARAYA": "EN:.Maraya.Channel.sa"}
+        others = {
+            "OSN - MOVIES ACTION": "EN:.Movies.Action.sa",  # a general name, and that one is Shahid's
+            "AR - SKY NEWS": "en:.Sky.News.ae",  # Britain's, not Sky News Arabia
+            "UK: GB News": "UK:.GB.News.be"}  # some of Rakuten's channels stand two hours early
+        self.schedule(*streaming.values(), *others.values(), "ar:.Al.Jadeed.ae")
+        placeholder = "Generic.Dummy.us"
+        output, _ = self.connect(self.rows(*(
+            (name, "UK" if name.startswith("UK") else "ARABIC", "AUTO_DUMMY", placeholder) for name in (*streaming, *others))),
+            [*CATALOG, *streaming.values(), *others.values(), "ar:.Al.Jadeed.ae"])
+        self.assertEqual({row.channel_name: row.epg_id for row in output if row.epg_id != placeholder}, streaming)
+
     def test_channels_guessed_to_be_events_get_their_guide_but_event_slots_do_not(self):
         self.schedule("NFL-NewYorkJets.us", "Eleven.Sports.1.pl", "NDTV.24x7.in", "Friends.in")
         placeholder = ("AUTO_DUMMY", "PPV.EVENTS.Dummy.us")
@@ -515,7 +531,7 @@ class NearlyTheSameNameTests(unittest.TestCase):
         "Super.Écran.ca2", "Super.Écran.2.ca2", "Super.Écran.3.ca2", "M+.LALIGA.TV.es", "M+.LALIGA.TV.2.es",
         "CNBC.AWAAZ.in", "BBC.One.Wal.HD.uk", "DD.Sports.in", "Colors.Rishtey.in", "Colors.Marathi.in", "Colors.Tamil.in",
         *(f"ATN.{name}.ca" for name in ("Colors.Rishtey", "Colors.Marathi", "Colors.Bangla", *(f"Sur.{n}" for n in range(30)))),
-        "Comedy.Gold.ca", "Fashion.ca")
+        "Comedy.Gold.ca", "Fashion.ca", "E!.Entertainment.HD.pt")
 
     @classmethod
     def setUpClass(cls):
@@ -540,6 +556,7 @@ class NearlyTheSameNameTests(unittest.TestCase):
             ("IN - STAR PARVAH UHD", "INDIA"): "STAR.PRAVAH.in", ("IN - DD SAPTGIRI", "INDIA"): "DD.Saptagiri.in",
             ("AR - AL JAZERA FHD", "ARABIC"): "Al.Jazeera.HD.ae", ("AR - AL SHQRQIYA NEWS", "ARABIC"): "Al.sharqiya.News.HD.ae",
             ("NL: Comedy Cetral", "NETHERLANDS"): "Comedy.Central.nl", ("CA: Smithonian Channel", "CANADA"): "Smithsonian.Channel.ca2",
+            ("PT: E! Entertainement FHD", "PORTUGAL"): "E!.Entertainment.HD.pt",
         })
 
     def test_two_letters_swapped_in_a_short_word(self):
@@ -632,6 +649,22 @@ class MarksTests(unittest.TestCase):
                             ("V Sport Ultra HD", "v sport ultra"), ("Full House", "full house")):
             with self.subTest(name=text):
                 self.assertEqual(" ".join(profile._name_words(text)), words)
+
+    def test_the_codec_is_no_part_of_the_name(self):
+        for name in ("TR: Kanal D -HD (Local) ''hevc h.265''", "TR: Kanal D HD x264", "TR: Kanal D (H 265)"):
+            with self.subTest(name=name):
+                self.assertEqual(guide([], name), "Kanal.D.HD.tr")
+
+    def test_letters_drawn_with_those_of_another_alphabet(self):
+        for text, read in (("ƧKЧ ƧPӨЯT 24", "SKY SPORT 24"), ("ЯTL", "RTL"), ("Первый", "Первый"), ("ЧЕ!", "ЧЕ!"),
+                           ("POCCИЯ 24", "POCCИЯ 24")):  # written with a Latin P, O and C
+            with self.subTest(text=text):
+                self.assertEqual(profile.undisguised(text), read)
+        italy = profile.GuideCatalog.from_ids(("Sky.Sport.24.HD.it", "Sky.Sport.Uno.HD.it"))
+        rows = [("IT| ƧKЧ ƧPӨЯT 24 FHD", "EUROPE | ITALY"), ("IT| ƧKЧ ƧPӨЯT UNO", "EUROPE | ITALY")]
+        learned = profile.ListProfile(rows, italy)
+        self.assertEqual([learned.candidates(learned.read(*row)) for row in rows],
+                         [("Sky.Sport.24.HD.it",), ("Sky.Sport.Uno.HD.it",)])
 
     def test_a_word_behind_many_names_is_the_lists_own(self):
         rows = names(TURKEY, lambda n: f"{n} -HD (Local) Vexo")

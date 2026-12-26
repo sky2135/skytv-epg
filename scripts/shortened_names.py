@@ -19,11 +19,11 @@ import re
 from collections.abc import Collection, Sequence
 from functools import lru_cache
 
-_NUMBER_WORDS = {word: str(number) for number, word in enumerate(
-    "one two three four five six seven eight nine ten".split(), 1)}
+_NUMBER_WORDS = {word: str(number) for words in (
+    "one two three four five six seven eight nine ten", "eins zwei drei") for number, word in enumerate(words.split(), 1)}
 # Short forms too short to be recognised by their letters.
 _SHORT_FORMS: dict[str, frozenset[str]] = {
-    "jr": frozenset({"junior"}), "sp": frozenset({"sport", "sports"}), "ev": frozenset({"event", "events"}),
+    "sp": frozenset({"sport", "sports"}), "ev": frozenset({"event", "events"}),
     "int": frozenset({"international", "internacional", "internazionale"}),
     "en": frozenset({"english"}), "eng": frozenset({"english"}), "ar": frozenset({"arabic"}),
     "fr": frozenset({"french", "francais"}), "es": frozenset({"spanish", "espanol"}),
@@ -32,10 +32,11 @@ _SHORT_FORMS: dict[str, frozenset[str]] = {
 _BRANDS = (
     (("nat", "geo"), ("national", "geographic")), (("natgeo",), ("national", "geographic")),
     (("ng", "wild"), ("national", "geographic", "wild")), (("ngc",), ("national", "geographic")),
-    (("national", "geo"), ("national", "geographic")), (("nick",), ("nickelodeon",)),
+    (("national", "geo"), ("national", "geographic")), (("nick",), ("nickelodeon",)), (("jr",), ("junior",)),
     (("id", "investigation", "discovery"), ("investigation", "discovery")),
     (("discovery", "id"), ("investigation", "discovery")),
-    (("discovery", "investigation"), ("investigation", "discovery")), (("formula", "1"), ("f", "1")),
+    (("discovery", "investigation"), ("investigation", "discovery")), (("id", "discovery"), ("investigation", "discovery")),
+    (("id",), ("investigation", "discovery")), (("formula", "1"), ("f", "1")),
     *(((word,), ("tv",)) for word in "television televisie televisione televizia televizija televizyon telewizja".split()),
 )
 # "Movies & Mysteries" is "Movies Mysteries"; "Crime + Investigation" too.
@@ -59,7 +60,7 @@ def tokens(words: Sequence[str]) -> tuple[str, ...]:
         for start in range(len(result) - len(short) + 1):
             if tuple(result[start:start + len(short)]) == short:
                 result[start:start + len(short)] = long
-    return tuple(result)
+    return ("e", "entertainment") if result == ["e"] else tuple(result)  # "E!"
 
 
 def typing_mistake(word: str, other: str) -> bool:
@@ -99,7 +100,7 @@ def _spelled_alike(first: str, second: str, letters: int = 2) -> bool:
 
 
 def _short_for(short: str, long: str, generic: Collection[str]) -> bool:
-    """"cent" for "central", "geo" for "geographic", "jr" for "junior", but not "tele" for "telekids"."""
+    """"cent" for "central", "geo" for "geographic", "sp" for "sports", but not "tele" for "telekids"."""
     if long in _SHORT_FORMS.get(short, ()):
         return True
     rest = long[len(short):]  # "Telekids" lacks its second word in "Tele"; "Citytv" is only "City"
