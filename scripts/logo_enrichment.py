@@ -173,12 +173,14 @@ class RegistryLogoIndex:
     @classmethod
     def from_directory(cls, directory: Path | str):
         from channel_metadata_enrichment import ChannelRegistry
-        directory = Path(directory)
-        path = directory / "logos.json"
+        return cls.read(directory, ChannelRegistry.from_directory(directory))
+
+    @classmethod
+    def read(cls, directory: Path | str, registry):
+        path = Path(directory) / "logos.json"
         if path.stat().st_size > 16 * 1024 * 1024:
             raise ValueError("Registry logo catalog exceeds its size limit.")
-        return cls(ChannelRegistry.from_directory(directory),
-                   json.loads(path.read_text(encoding="utf-8-sig")))
+        return cls(registry, json.loads(path.read_text(encoding="utf-8-sig")))
 
     def _country_hints(self, row: Mapping[str, object]) -> list[str]:
         explicit = row.get("countries", row.get("country_codes", ()))
@@ -529,9 +531,11 @@ def main() -> int:
     parser.add_argument("--max-checks", type=int, default=2_000)
     parser.add_argument("--deadline-seconds", type=float, default=180)
     args = parser.parse_args()
-    urls = collect_logo_verification_urls(args.source_icon_catalog,
+    from commons_logos import place
+    # The build fetches those at Wikimedia Commons itself, one after the other. Asked for twelve at once it answers 429.
+    urls = [url for url in collect_logo_verification_urls(args.source_icon_catalog,
         icon_config=args.icon_config, mapping_csv=args.mapping_csv,
-        provider_inventory_csv=args.provider_inventory_csv)
+        provider_inventory_csv=args.provider_inventory_csv) if not place(url)]
     records = verify_logo_urls(urls, cache_path=args.cache, max_checks=args.max_checks,
                                deadline_seconds=args.deadline_seconds)
     from collections import Counter

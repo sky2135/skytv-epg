@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import csv
+import gzip
+import json
 import sys
 import tempfile
 import unittest
@@ -186,6 +188,49 @@ class OrderTests(unittest.TestCase):
                          ("source_channel_logo", "iptv-org", "own_name_and_country", False))
         self.assertEqual(told("iptv-org: TLC.us, the same name in 31 countries; https://logos.test"),
                          ("source_channel_logo", "iptv-org", "own_name_in_many_countries", False))
+
+
+class ListedLogoTests(unittest.TestCase):
+    """A channel with a guide whose own logo is missing or broken."""
+
+    def test_the_name_or_the_guide_says_which_channel_it_is(self):
+        registry = ChannelRegistry([
+            {"id": f"{name.replace(' ', '')}.{country.casefold()}", "name": name, "country": country}
+            for name, country in (("Pink Kuvar", "RS"), ("Canal Panda", "PT"), ("Panda", "ES"), ("TLC", "PL"), ("Rebel", "CZ"), ("Showcase", "CA"))
+        ], [], [{"code": code, "name": code} for code in "RS PT ES PL CZ CA US".split()])
+        index = logos.RegistryLogoIndex(registry, [
+            {"channel": channel, "feed": None, "in_use": True, "url": f"https://logos.test/{channel}.png"} for channel in registry.records])
+        rows = builder.parse_mapping_csv(_mapping_bytes([_mapping_row(
+            server_id="server_3", stream_id=str(stream), channel_name=name, category_name=category, epg_id=epg_id)
+            for stream, (name, category, epg_id) in enumerate((
+                ("RS - PINK KUVAR", "SERBIA", "Pink.Kuvar.rs"),       # its guide's source names a broken picture
+                ("PT: Panda", "PORTUGAL", "Canal.Panda.pt"),
+                ("CZ | Bravo", "CZECH", "Rebel.cz.openepg"),          # a listing of the second source
+                ("PL - TLC HD", "POLAND", "TLC.pl"),                  # has a logo
+                ("USA - SHOWCASE HD", "USA MOVIES", "Showcase.ca"),   # a disputed guide says nothing
+                ("PL - NOBODY KNOWS IT", "POLAND", "Nobody.Knows.It.pl")))]), {"server_3"})
+        rows[4].metadata_evidence["identityReview"] = {"reason": "fixture"}
+        overrides = builder.empty_icon_overrides()
+        overrides.provider_logos = {("server_3", "3"): "https://logos.test/its-own.png"}
+        with tempfile.TemporaryDirectory() as directory:
+            connection = builder.create_database(Path(directory) / "guide.sqlite3")
+            try:
+                overrides.listed_logos = builder.find_listed_logos(rows, connection, overrides, index)
+                self.assertEqual({stream: channel for (_, stream), (channel, _) in overrides.listed_logos.items()},
+                                 {"0": "PinkKuvar.rs", "1": "CanalPanda.pt", "2": "Rebel.cz"})
+                self.assertEqual(builder.resolve_row_icon(rows[1], connection, overrides), "https://logos.test/CanalPanda.pt.png")
+                self.assertEqual(builder.resolve_row_icon(rows[3], connection, overrides), "https://logos.test/its-own.png")
+                builder.write_metadata_json(
+                    destination=Path(directory) / "metadata.json.gz", rows=rows, connection=connection, generated_at=1_790_000_000,
+                    mapping_sha256="fixture", icon_overrides=overrides)
+                told = json.loads(gzip.decompress((Path(directory) / "metadata.json.gz").read_bytes()))["streamMetadata"]["1"]
+                self.assertEqual((told["logoUrl"], told["logoProvenance"]["source"], told["logoProvenance"]["match"]),
+                                 ("https://logos.test/CanalPanda.pt.png", "iptv-org", "exact_registry_channel"))
+                overrides.verification = {"https://logos.test/CanalPanda.pt.png": {"status": "http_error"}}
+                self.assertEqual(builder.resolve_row_icon(rows[1], connection, overrides), "")
+                self.assertNotIn(("server_3", "1"), builder.find_listed_logos(rows, connection, overrides, index))
+            finally:
+                connection.close()
 
 
 class GeneratorTests(unittest.TestCase):

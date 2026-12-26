@@ -79,6 +79,48 @@ fills a gap: it never replaces the provider's own icon and says nothing about
 the guide. `logoProvenance.match` is then `own_name_and_country` or
 `own_name_in_many_countries`.
 
+## A logo by the channel's guide
+
+A channel with a guide shows the logo that the guide source names for it. For
+some that picture can't be loaded (`RS - PINK KUVAR`), others have none, and
+the channel's own name doesn't always tell which one it is (`PT: Panda`). When
+nothing else has a logo, `find_listed_logos` in `scripts/build_epg_streaming.py`
+takes the public registry's: that of the channel's own name, or else that of
+the channel whose guide it shows, `Canal.Panda.pt`, by its exact name in its
+country. A guide that is disputed (`identityReview`) says nothing about the
+logo.
+
+On 26 December 2026 this gave 468 of the 2,040 channels with a guide and
+without a logo theirs. A fresh Claude agent read 40 of them without knowing the
+rule: 38 right, none wrong, 2 unsure. The two are the register's present names,
+NewTV for Lubelska TV and Nova TV for Nova BH.
+
+## Logos at Wikimedia Commons
+
+Since 25 August 2025 Wikimedia answers 403 to every request that only names a
+library, such as the `okhttp/5.4.0` of the TV app
+(<https://phabricator.wikimedia.org/T400119>). The logos of 4,631 channels lay
+there on 26 December 2026, those of ESPN+, NBC, CBS and FOX among them. For
+2,433 of these the provider names no picture that loads, so viewers of the app
+saw letters. The pictures of Wikimedia Commons (4,381 channels, 382 pictures)
+are free to copy, so `scripts/commons_logos.py` puts copies on this site, 330
+pixels wide, under `logos/commons/`, with a `SOURCES.txt` that links the page
+with author and licence of each. The logos of the other 250 channels lie at a
+single Wikipedia, are mostly not free, and stay where they are.
+
+- `logoUrl`, `streamLogos` and the XMLTV icons name the copy. `logoProvenance`
+  still tells where the logo is from.
+- Commons hands out about ten pictures a minute to an agent that gives no
+  address, and answers 429 to more. So each build asks for one after the other
+  for at most four minutes, those first that most channels show: the first 40
+  are the logos of 3,407 channels, and all are there after about ten builds.
+  Until then a guide names the address at Commons, as before.
+- `.build/logo-cache/commons` keeps the copies between builds. A picture is
+  asked for again after a month. One that Commons has no more counts as failed,
+  and the channel shows its next logo.
+- A copy's name holds a hash of its content, because players keep a picture
+  under its address.
+
 ## Guides, files and checks
 
 Exact registry spelling aliases can improve EPGShare matching only when a

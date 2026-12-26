@@ -50,7 +50,7 @@ if __package__:
     from .adult_channels import fold as _security_normalize_text
     from .app_guide_check import app_keeps
     from .channel_metadata_enrichment import COUNTRY_REGIONS, ChannelRegistry, RegistryError, enrich_metadata
-    from .logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
+    from .logo_enrichment import RegistryLogoIndex, normalize_logo_url, logo_provenance, load_logo_verification
     from .epg_selection_spool import SpoolError, copy_and_open_verified_spool
     from .epg_programme_details import details_json, parse_details_json, xmltv_programme_details
     from . import event_name_clock, event_name_history
@@ -75,6 +75,7 @@ if __package__:
     from . import register_names
     from . import same_programmes
     from . import borrowed_listings
+    from . import commons_logos
     from . import event_replays
     from . import west_feeds
 else:
@@ -82,7 +83,7 @@ else:
     from adult_channels import fold as _security_normalize_text
     from app_guide_check import app_keeps
     from channel_metadata_enrichment import COUNTRY_REGIONS, ChannelRegistry, RegistryError, enrich_metadata
-    from logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
+    from logo_enrichment import RegistryLogoIndex, normalize_logo_url, logo_provenance, load_logo_verification
     from epg_selection_spool import SpoolError, copy_and_open_verified_spool
     from epg_programme_details import details_json, parse_details_json, xmltv_programme_details
     import event_name_clock
@@ -115,6 +116,7 @@ else:
     import register_names
     import same_programmes
     import borrowed_listings
+    import commons_logos
     import event_replays
     import west_feeds
 
@@ -4356,6 +4358,10 @@ class IconOverrides:
     # (server_id, stream_id) -> the one logo that every other server's row
     # with the identical approved EPGShare mapping already publishes.
     shared_mapping_logos: dict[tuple[str, str], str] = field(default_factory=dict)
+    # (server_id, stream_id) -> the public channel list's channel and its logo, where a row has no other.
+    listed_logos: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict)
+    # Place of a picture at Wikimedia Commons -> this site's copy of it.
+    copies: dict[str, str] = field(default_factory=dict)
 
 
 SUPPORTED_LOGO_EXTENSIONS = frozenset(
@@ -6524,10 +6530,14 @@ def _identity_row_icon(
     return ""
 
 
-def shared_mapping_logo(row: MappingRow, overrides: IconOverrides) -> str:
-    url = getattr(overrides, "shared_mapping_logos", {}).get((row.server_id, row.stream_id), "")
+def _unless_broken(url: str, overrides: IconOverrides) -> str:
     status = getattr(overrides, "verification", {}).get(url, {}).get("status")
-    return "" if not url or status in {"http_error", "invalid_image"} else url
+    return "" if status in {"http_error", "invalid_image"} else url
+
+
+def shared_mapping_logo(row: MappingRow, overrides: IconOverrides) -> str:
+    return _unless_broken(
+        getattr(overrides, "shared_mapping_logos", {}).get((row.server_id, row.stream_id), ""), overrides)
 
 
 def provider_stream_logo(row: MappingRow, overrides: IconOverrides) -> str:
@@ -6545,8 +6555,59 @@ OWN_NAME_LOGO = "OWN_NAME_LOGO:"
 def own_name_logo(row: MappingRow, overrides: IconOverrides) -> str:
     """The logo of the channel with this row's own name in its country (channel_logos)."""
     url, notes = configured_icon(overrides, row, with_notes=True)
-    status = getattr(overrides, "verification", {}).get(url, {}).get("status")
-    return url if notes.startswith(OWN_NAME_LOGO) and status not in {"http_error", "invalid_image"} else ""
+    return _unless_broken(url, overrides) if notes.startswith(OWN_NAME_LOGO) else ""
+
+
+def listed_logo(row: MappingRow, overrides: IconOverrides) -> tuple[str, str]:
+    """The public channel list's channel and its logo, for a row that has no other (``find_listed_logos``)."""
+    channel, url = getattr(overrides, "listed_logos", {}).get((row.server_id, row.stream_id), ("", ""))
+    return channel, _unless_broken(url, overrides)
+
+
+def found_row_icon(
+    row: MappingRow,
+    connection: sqlite3.Connection,
+    overrides: IconOverrides,
+) -> str:
+    """Identity logo first, then cross-server reuse, the provider icon, the own name's and the channel list's."""
+    return (
+        _identity_row_icon(row, connection, overrides)
+        or shared_mapping_logo(row, overrides)
+        or provider_stream_logo(row, overrides)
+        or own_name_logo(row, overrides)
+        or listed_logo(row, overrides)[1]
+    )
+
+
+def find_listed_logos(
+    rows: Sequence[MappingRow],
+    connection: sqlite3.Connection,
+    overrides: IconOverrides,
+    registry_logos: RegistryLogoIndex,
+) -> dict[tuple[str, str], tuple[str, str]]:
+    """The public channel list's logo for the channels with a guide that have no other.
+
+    "RS - PINK KUVAR" needs it because the picture that its guide's source names can't be loaded, and "PT: Panda"
+    because only its guide, Canal.Panda.pt, says which channel it is.
+    """
+    found = {}
+    for row in rows:
+        if not row.runtime_eligible or row.uses_local_synthetic or found_row_icon(row, connection, overrides):
+            continue
+        logo = registry_logos.lookup({
+            "channel_name": row.channel_name, "canonical_name": row.canonical_name, "epg_id": row.epg_id,
+            "countries": row.metadata.countries})
+        if not logo and not row.metadata_evidence.get("identityReview"):
+            listing = provider_list_profile.parse_guide_id(row.epg_id.removesuffix(".openepg"))  # the second source's
+            logo = registry_logos.named(" ".join(listing[1]), listing[:1]) if listing else None
+        if logo and _unless_broken(logo[1], overrides):
+            found[row.server_id, row.stream_id] = logo
+    return found
+
+
+def published_logo(url: str, overrides: IconOverrides) -> str:
+    """This site's copy of a logo that players can't load where it lies (``commons_logos``)."""
+    return getattr(overrides, "copies", {}).get(commons_logos.place(url), url)
 
 
 def resolve_row_icon(
@@ -6554,13 +6615,30 @@ def resolve_row_icon(
     connection: sqlite3.Connection,
     overrides: IconOverrides,
 ) -> str:
-    """Identity logo first, then cross-server reuse, the provider icon and the own name's."""
-    return (
-        _identity_row_icon(row, connection, overrides)
-        or shared_mapping_logo(row, overrides)
-        or provider_stream_logo(row, overrides)
-        or own_name_logo(row, overrides)
-    )
+    """The logo's address in the guides."""
+    return published_logo(found_row_icon(row, connection, overrides), overrides)
+
+
+def copy_commons_logos(
+    rows: Sequence[MappingRow],
+    connection: sqlite3.Connection,
+    overrides: IconOverrides,
+    directory: Path,
+    *,
+    staging_public: Path,
+    public_base_url: str,
+) -> dict[str, Any]:
+    """Puts copies of the rows' logos at Wikimedia Commons on this site.
+
+    A logo that Commons doesn't have any more counts as failed, so that the row shows its next one.
+    """
+    addresses = [found_row_icon(row, connection, overrides) for row in rows]
+    pictures = commons_logos.refresh(addresses, directory)
+    overrides.verification.update(commons_logos.checks(pictures, addresses))
+    overrides.copies = commons_logos.publish(directory, staging_public, public_base_url)
+    there = [place for address in addresses if (place := commons_logos.place(address))]
+    return {"rows": len(there), "rowsWithCopy": sum(place in overrides.copies for place in there),
+            "pictures": len(set(there)), "copies": len(overrides.copies)}
 
 
 # Logo evidence that may be reused for the identical mapping on another
@@ -6922,6 +7000,7 @@ def write_metadata_json(
             )
             if personalization_eligible:
                 eligible_count += 1
+            logo = found_row_icon(row, connection, icon_overrides)
             payload = {
                 "channelName": row.channel_name,
                 "canonicalName": row.canonical_name,
@@ -6934,7 +7013,7 @@ def write_metadata_json(
                 "categoryId": row.category_id,
                 "channelNumber": row.channel_number,
                 "sortPriority": row.sort_priority,
-                "logoUrl": resolve_row_icon(row, connection, icon_overrides),
+                "logoUrl": published_logo(logo, icon_overrides),
                 "enabled": row.enabled,
                 "personalizationEligible": personalization_eligible,
                 "personalizationEligibleDimensions": eligible_dimensions,
@@ -6950,9 +7029,11 @@ def write_metadata_json(
                 payload["metadataEvidence"] = row.metadata_evidence
             _source_name, source_icon = source_channel_info(connection, row.source_key, row.schedule_channel_key)
             configured_url, configured_notes = configured_icon(icon_overrides, row, with_notes=True)
+            listed_channel, listed_url = listed_logo(row, icon_overrides)
             payload["logoProvenance"] = logo_provenance(
-                payload["logoUrl"], mapping_url=row.logo_url,
-                override_notes=configured_notes if configured_url == payload["logoUrl"] else "",
+                logo, mapping_url=row.logo_url,
+                override_notes=(configured_notes if configured_url == logo else
+                                f"REGISTRY_LOGO: {listed_channel}" if listed_url == logo else ""),
                 source_icon=source_icon,
                 verification=getattr(icon_overrides, "verification", {}),
                 shared_mapping_icon=shared_mapping_logo(row, icon_overrides),
@@ -8486,6 +8567,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--icon-config", type=Path, default=Path("config/channel_icons.csv"))
     parser.add_argument("--channel-registry-dir", type=Path)
     parser.add_argument("--logo-verification-cache", type=Path)
+    parser.add_argument("--logo-copies", type=Path, help="Folder that keeps the copies of logos at Wikimedia Commons.")
     parser.add_argument("--public-base-url", default=os.environ.get("EPG_PUBLIC_BASE_URL", ""))
     parser.add_argument("--panel-file", action="append", default=[])
     parser.add_argument(
@@ -9216,6 +9298,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"icon(s) accepted, {provider_logo_counts['refused']:,} refused.",
             flush=True,
         )
+        if channel_registry is not None:
+            icon_overrides.listed_logos = find_listed_logos(
+                rows, connection, icon_overrides, RegistryLogoIndex.read(args.channel_registry_dir, channel_registry))
+            print(f"Logos from the public channel list, for want of another: {len(icon_overrides.listed_logos):,}", flush=True)
+        if args.logo_copies is not None:
+            print("Logos at Wikimedia Commons: " + json_compact(copy_commons_logos(
+                rows, connection, icon_overrides, args.logo_copies,
+                staging_public=staging_public, public_base_url=public_base_url)), flush=True)
         # What a game is shows in the guides of all servers together.
         listed_games = collect_live_sports_candidates(rows=rows, connection=connection, generated_at=generated_at)
         tivimate_builds: list[dict[str, Any]] = []
