@@ -43,8 +43,10 @@ languages in the catalogue ([SKYTVPLAYER_CATALOG.md](SKYTVPLAYER_CATALOG.md))
 and needs none of this.
 
 **Picture** is one of: 4K (`4K`, `UHD`, `2160p`), Full HD, HD, SD or not
-stated, cinema recording. That is also the order they are offered in. The title
-counts before the category, except that either one can say "cinema recording":
+stated, low quality (`LQ`, `LQ720p`), cinema recording. That is also the order
+they are offered in. Many new films come twice on one day, as `HQ` and as `LQ`,
+so without that word the poor copy opened. The title counts before the category,
+except that either one can say "cinema recording":
 
 - `HDCAM`, `HDTS`, `HDTC`, `CAMRIP`, `TELESYNC`, `TELECINE` and `PREDVD` say so
   anywhere.
@@ -53,10 +55,30 @@ counts before the category, except that either one can say "cinema recording":
   (`EN - CAM - Wicker (2026)`). "Court Cam" and "Cam (2018)" are names.
 
 **Name on a card:** the title's own name and year. A card stands for every
-copy, so what the server says about one of them is left out: a code in front
-(`EN - `, `DE-TOP - `), and brackets or a part after a bar that hold only
-language and picture words (`(Tam, Tel)`, `| HINDI`). Other brackets are part of
-the name. An app may mark a card whose only copies are cinema recordings.
+copy, so what the server says about one of them is left out:
+
+- a code in front (`EN - `, `DE-TOP - `) or behind the year in brackets
+  (`(2003) (US)`, `(1972) (D)`),
+- brackets or a part after a bar that hold only language and picture words
+  (`(Tam, Tel)`, `| HINDI`),
+- what follows the year without brackets when it begins with such a word or with
+  what lists write there: `(2023) LQ`, `(2012) BG-AUDIO`, `(2025) Polski`,
+  `(2024) DOKUMENT`.
+
+The rest is part of the name. In front of the year `(US)` tells "The Traitors"
+from the British show, and `UFC on ESPN 63 (2024) Prelims` is another part. An
+app may mark a card whose only copies are cinema recordings. Where the year of
+release stands beside the name, the name leaves its own year out: providers now
+and then write another one.
+
+**Copy on a card:** the one that the page opens (see "What opens first"), so
+that the name is in the viewer's language: "Bad Day" and not "Zły dzień". A
+service or a genre belongs to the title as a whole, whichever copy the catalogue
+said it of. A category and the list of one language show a copy that stands
+there. The place of the card in a row is still that of the title's best copy (of
+a show the one with the most episodes, then the best picture, then the newest):
+a show whose Hindi copy has a new episode is new for somebody who watches in
+English too. Only a list from A to Z goes by the name on the card.
 
 **Artwork:** the copies of a title share one poster, one background and one
 picture for each episode, so an app downloads them once for all languages. The

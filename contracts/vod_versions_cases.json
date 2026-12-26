@@ -1,5 +1,5 @@
 {
- "about": "Titles of one server. 'works' lists the copies that share one card. 'choices' is what the title page offers a viewer whose languages are in 'viewerLanguages': languages in order, each with its pictures in order, and the copies behind each picture in the order to try. 'pictures' says what a title and its category state: 'cam' is a cinema recording. 'names' says what a card calls a title: its own name and year, without what the server says about one copy. 'severalTracks' says whether a title and its category state that a copy has several sound tracks. 'moreLanguages' has copies of one film each and what a viewer is offered. Rules: docs/VOD_VERSIONS.md in this repository",
+ "about": "Titles of one server. 'works' lists the copies that share one card. 'choices' is what the title page offers a viewer whose languages are in 'viewerLanguages': languages in order, each with its pictures in order, and the copies behind each picture in the order to try. 'pictures' says what a title and its category state: 'cam' is a cinema recording, 'low' a copy marked LQ. 'names' says what a card calls a title: its own name and year, without what the server says about one copy. 'severalTracks' says whether a title and its category state that a copy has several sound tracks. 'moreLanguages' has copies of one film each and what a viewer is offered. 'cards' says which copy of a film its card shows. Rules: docs/VOD_VERSIONS.md in this repository",
  "viewerLanguages": [
   "hi",
   "en"
@@ -357,6 +357,26 @@
    "quality": ""
   },
   {
+   "title": "ES - The Creator (LQ)(2023)",
+   "category": "VOD - SPAIN [ES]",
+   "quality": "low"
+  },
+  {
+   "title": "FR - M3GAN 2.0 (2025) LQ",
+   "category": "VOD - FRENCH 4K",
+   "quality": "low"
+  },
+  {
+   "title": "Oppenheimer (2023) LQ720p",
+   "category": "VOD | English 2023",
+   "quality": "low"
+  },
+  {
+   "title": "ES - The Creator (HQ) (2023)",
+   "category": "VOD - SPAIN [ES]",
+   "quality": ""
+  },
+  {
    "title": "Kurup (2021)(HD)",
    "category": "INDIAN | FHD 2021",
    "quality": "hd"
@@ -440,6 +460,50 @@
   {
    "title": "19(1)(a) (2022).",
    "name": "19(1)(a) (2022)"
+  },
+  {
+   "title": "EN - NCIS (2003) (US)",
+   "name": "NCIS (2003)"
+  },
+  {
+   "title": "GR - Paddington 2 (2017)(D)",
+   "name": "Paddington 2 (2017)"
+  },
+  {
+   "title": "EN - Suga (MULTI-SUBS) (2025) (NL)",
+   "name": "Suga (2025)"
+  },
+  {
+   "title": "PL - Planeta Singli 4: Wyspa (2025) Polski",
+   "name": "Planeta Singli 4: Wyspa (2025)"
+  },
+  {
+   "title": "BG - Chronicle (2012) Bg.Audio",
+   "name": "Chronicle (2012)"
+  },
+  {
+   "title": "ES - The Creator (LQ)(2023)",
+   "name": "The Creator (2023)"
+  },
+  {
+   "title": "Rambo III (1988) Tamil + Telugu + Hindi + English",
+   "name": "Rambo III (1988)"
+  },
+  {
+   "title": "Kamli - 2022 | PK",
+   "name": "Kamli (2022)"
+  },
+  {
+   "title": "The Traitors (US) (2023)",
+   "name": "The Traitors (US) (2023)"
+  },
+  {
+   "title": "UFC on ESPN 63: Covington vs. Buckley (2024) Prelims",
+   "name": "UFC on ESPN 63: Covington vs. Buckley (2024) Prelims"
+  },
+  {
+   "title": "AR - (2020) فيلم الهفوة",
+   "name": "(2020) فيلم الهفوة"
   }
  ],
  "severalTracks": [
@@ -803,6 +867,216 @@
    ],
    "opensOn": "1",
    "backupsForOpening": []
+  }
+ ],
+ "cards": [
+  {
+   "says": "The English name, although the Polish copy is sharper and newer",
+   "viewerLanguages": [
+    "en",
+    "pl"
+   ],
+   "copies": [
+    {
+     "id": "1",
+     "title": "PL - Zły dzień (2026) 4K",
+     "languages": [
+      "en",
+      "pl"
+     ],
+     "category": "VOD - LEKTOR / DUBBING / NAPISY [PL]",
+     "addedAt": "2026-12-15",
+     "originalLanguage": "en"
+    },
+    {
+     "id": "2",
+     "title": "EN - Bad Day (2026)",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD - NEW ADDED [EN]",
+     "addedAt": "2026-12-14",
+     "originalLanguage": "en"
+    },
+    {
+     "id": "3",
+     "title": "EN - Bad Day (2026) CAM",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD - NEW ADDED [EN]",
+     "addedAt": "2026-12-16",
+     "originalLanguage": "en"
+    },
+    {
+     "id": "4",
+     "title": "FR - Mauvais jour (2026)",
+     "languages": [
+      "fr"
+     ],
+     "category": "VOD - RÉCEMMENT AJOUTER [FR]",
+     "addedAt": "2026-12-17",
+     "originalLanguage": "en"
+    }
+   ],
+   "shows": "2"
+  },
+  {
+   "says": "The first language of the viewer",
+   "viewerLanguages": [
+    "pl",
+    "en"
+   ],
+   "copies": [
+    {
+     "id": "1",
+     "title": "PL - Zły dzień (2026) 4K",
+     "languages": [
+      "en",
+      "pl"
+     ],
+     "category": "VOD - LEKTOR / DUBBING / NAPISY [PL]",
+     "addedAt": "2026-12-15",
+     "originalLanguage": "en"
+    },
+    {
+     "id": "2",
+     "title": "EN - Bad Day (2026)",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD - NEW ADDED [EN]",
+     "addedAt": "2026-12-14",
+     "originalLanguage": "en"
+    },
+    {
+     "id": "3",
+     "title": "EN - Bad Day (2026) CAM",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD - NEW ADDED [EN]",
+     "addedAt": "2026-12-16",
+     "originalLanguage": "en"
+    },
+    {
+     "id": "4",
+     "title": "FR - Mauvais jour (2026)",
+     "languages": [
+      "fr"
+     ],
+     "category": "VOD - RÉCEMMENT AJOUTER [FR]",
+     "addedAt": "2026-12-17",
+     "originalLanguage": "en"
+    }
+   ],
+   "shows": "1"
+  },
+  {
+   "says": "A cinema recording before a copy in another language",
+   "viewerLanguages": [
+    "en"
+   ],
+   "copies": [
+    {
+     "id": "3",
+     "title": "EN - Bad Day (2026) CAM",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD - NEW ADDED [EN]",
+     "addedAt": "2026-12-16",
+     "originalLanguage": "en"
+    },
+    {
+     "id": "4",
+     "title": "FR - Mauvais jour (2026)",
+     "languages": [
+      "fr"
+     ],
+     "category": "VOD - RÉCEMMENT AJOUTER [FR]",
+     "addedAt": "2026-12-17",
+     "originalLanguage": "en"
+    }
+   ],
+   "shows": "3"
+  },
+  {
+   "says": "Nobody chose a language, so it is the one it was made in",
+   "viewerLanguages": [],
+   "copies": [
+    {
+     "id": "1",
+     "title": "PL - Zły dzień (2026) 4K",
+     "languages": [
+      "en",
+      "pl"
+     ],
+     "category": "VOD - LEKTOR / DUBBING / NAPISY [PL]",
+     "addedAt": "2026-12-15",
+     "originalLanguage": "en"
+    },
+    {
+     "id": "2",
+     "title": "EN - Bad Day (2026)",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD - NEW ADDED [EN]",
+     "addedAt": "2026-12-14",
+     "originalLanguage": "en"
+    },
+    {
+     "id": "3",
+     "title": "EN - Bad Day (2026) CAM",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD - NEW ADDED [EN]",
+     "addedAt": "2026-12-16",
+     "originalLanguage": "en"
+    },
+    {
+     "id": "4",
+     "title": "FR - Mauvais jour (2026)",
+     "languages": [
+      "fr"
+     ],
+     "category": "VOD - RÉCEMMENT AJOUTER [FR]",
+     "addedAt": "2026-12-17",
+     "originalLanguage": "en"
+    }
+   ],
+   "shows": "2"
+  },
+  {
+   "says": "Of two uploads the better one",
+   "viewerLanguages": [
+    "es"
+   ],
+   "copies": [
+    {
+     "id": "1",
+     "title": "ES - The Creator (LQ)(2023)",
+     "languages": [
+      "es"
+     ],
+     "category": "VOD - SPAIN [ES]",
+     "addedAt": "2024-02-04",
+     "originalLanguage": "en"
+    },
+    {
+     "id": "2",
+     "title": "ES - The Creator (HQ) (2023)",
+     "languages": [
+      "es"
+     ],
+     "category": "VOD - SPAIN [ES]",
+     "addedAt": "2024-02-03",
+     "originalLanguage": "en"
+    }
+   ],
+   "shows": "2"
   }
  ]
 }

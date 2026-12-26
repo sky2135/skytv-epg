@@ -48,7 +48,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Iterable, Mapping
 
@@ -140,6 +140,11 @@ _SUB_WORDS = re.compile(
     r"(?<![a-z])(?:sub|subs|subbed|subtitles?|subtitled|subtitulad[oa]s?|multisub|multi-sub|"
     r"napisy|vost|vostfr|vose|legendad[oa]s?|altyaz[ıi]l[ıi]|untertitel|ondertiteld|"
     r"tekstet|textad[e]?)(?![a-z])|مترجم", re.I)
+# "FR - Shelter (2007) VOSTFR": the word for subtitles in the language of the copy. Titles use words
+# such as "Sub" as names too, and "(ENG-SUB)" says nothing about a French copy.
+_SUBTITLED_TITLE = {language: re.compile(rf"(?<![^\W\d_])(?:{words})(?![^\W\d_])", re.I) for language, words in {
+    "fr": "vost(?:fr?)?|sous[- ]titr[eé]e?s?", "es": "vose|subtitulad[oa]s?", "it": "vosi|sottotitolat[oa]|sottotitoli",
+    "de": "omd?u|untertitel", "pl": "napisy", "tr": "altyaz[ıi]l[ıi]"}.items()}
 
 # Market words for single-language countries, in English and the local spelling.
 _MARKET_WORDS = {
@@ -235,6 +240,11 @@ class CategoryLanguage:
 
     def gives_way_to(self, original: str | None) -> bool:
         return self.mode == "fallback" and original in self.keeps
+
+    def of_copy(self, title: str | None) -> CategoryLanguage:
+        """The same for one title, which can say itself that it kept its sound and has subtitles."""
+        words = _SUBTITLED_TITLE.get(self.codes[0]) if len(self.codes) == 1 and self.mode in {"market", "dub"} else None
+        return replace(self, mode="sub") if words and words.search(title or "") else self
 
     def combine(self, original: str | None) -> list[str]:
         """Published languages for an item whose verified original is known or not."""

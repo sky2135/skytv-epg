@@ -29,14 +29,16 @@ _LABELLED_RECORDED = re.compile(
 # "EN - CAM - Wicker (2026)", but not the film "Cam - 2018".
 _CODED_RECORDED = re.compile(r"\s*(?:[A-Z]{2,4}\s*(?:-\s|\||:)\s*)?CAM\s*[-|:]\s*(?!(?:19|20)\d{2}\s*$)")
 _LEADING_CODE = re.compile(r"\s*[A-Z]{2,4}\s*(?:-\s|\||:)\s*")
-_PICTURES = tuple((name, re.compile(_word(words), re.I)) for name, words in (
-    ("4k", "4K|UHD|2160P"), ("fhd", "FHD|FULL ?HD|1080P"), ("hd", "HD|720P"), ("sd", "SD|480P")))
+# "LQ720p" is no HD picture.
+_PICTURES = (("low", re.compile(r"(?<![^\W_])LQ(?![^\W\d_])", re.I)),) + tuple(
+    (name, re.compile(_word(words), re.I)) for name, words in (
+        ("4k", "4K|UHD|2160P"), ("fhd", "FHD|FULL ?HD|1080P"), ("hd", "HD|720P"), ("sd", "SD|480P")))
 # The order versions are offered in. A cinema recording always comes last.
-_ORDER = {"4k": 0, "fhd": 1, "hd": 2, "sd": 3, "": 3, "cam": 4}
+_ORDER = {"4k": 0, "fhd": 1, "hd": 2, "sd": 3, "": 3, "low": 4, "cam": 5}
 
 
 def picture(title: str, category: str | None) -> str:
-    """"4k", "fhd", "hd", "sd", "cam", or "" when neither says. The title counts first."""
+    """"4k", "fhd", "hd", "sd", "low", "cam", or "" when neither says. The title counts first."""
     category = category or ""
     if (_RECORDED_CATEGORY.search(category) or _RECORDED_WORD.search(title) or _CODED_RECORDED.match(title)
             or _LABELLED_RECORDED.search(_LEADING_CODE.sub("", title, count=1))):
