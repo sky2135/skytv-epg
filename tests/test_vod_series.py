@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import json
 import sys
 import tempfile
@@ -392,6 +393,20 @@ class SilentProviderTests(unittest.TestCase):
             _, second = self.run_with(cache, value, self.refuse, "2026-10-16T13:00:00Z")
             self.assertFalse(set(first) & set(second))
 
+    def test_the_run_says_why_shows_gave_nothing(self) -> None:
+        def answer(*_args, item_id, **_kwargs):
+            if item_id == "1":
+                raise vod.CatalogBuildError("server_1: provider response is too large.")
+            if item_id == "2":
+                raise vod.TransientPanelRequestError("server_1: get_series_info provider returned HTTP 503.", http_status=503)
+            repeated = detail("94")
+            repeated["episodes"]["0"].append(dict(repeated["episodes"]["0"][0], title="Another title"))
+            return {"3": {"episodes": []}, "4": repeated, "5": {}, "6": detail("96")}[item_id]
+
+        with tempfile.TemporaryDirectory() as folder:
+            stats, _ = self.run_with(Path(folder), source("1", "2", "3", "4", "5", "6"), answer, NOW)
+        self.assertEqual(stats["withoutEpisodes"], {"conflictingIds": 1, "empty": 1, "httpError": 1, "tooLarge": 1, "unclear": 1})
+
     def test_an_older_mark_without_proof_is_no_reading(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             cache = Path(folder)
@@ -448,6 +463,28 @@ class SilentProviderTests(unittest.TestCase):
                 row["last_modified"] = modified
             _, asked = self.run_with(cache, value, self.answer, self.DAY)
             self.assertEqual(asked, ["1", "4", "3", "5", "2"])
+
+    def test_unread_shows_come_by_how_well_known_they_are_behind_the_new_ones(self) -> None:
+        value = source("1", "2", "3", "4", "5")
+        # The third was added four days ago, and nobody knows it yet.
+        for row, modified in zip(value["get_series"], ("1750000000", "1740000000", "1792000000", "1730000000", "1760000000")):
+            row["last_modified"] = modified
+        with tempfile.TemporaryDirectory() as folder:
+            _, asked = self.run_with(Path(folder), value, self.answer, self.DAY, popularity={"1": 3.5, "2": 250.0, "4": 40.0, "5": 3.5})
+            self.assertEqual(asked, ["3", "2", "4", "5", "1"])
+
+    def test_shows_that_wait_for_something_get_the_longer_time(self) -> None:
+        def ask(**limits):
+            with tempfile.TemporaryDirectory() as folder:
+                cache = Path(folder)
+                self.run_with(cache, source("1"), self.answer, NOW)
+                with mock.patch.object(series.time, "monotonic", side_effect=itertools.count(0, 6)):
+                    return self.run_with(cache, source("1", "2", "3"), self.answer, self.DAY, deadline_seconds=10, **limits)
+
+        stats, asked = ask(waiting_seconds=100)  # the first was read before and has not changed
+        self.assertEqual((asked, stats["deadlineReached"], stats["budgetDeferred"], stats["waiting"]), (["2", "3"], True, 1, 0))
+        stats, asked = ask()
+        self.assertEqual((asked, stats["deadlineReached"], stats["budgetDeferred"], stats["waiting"]), (["2"], True, 2, 1))
 
 
 class EpisodeSoundTests(unittest.TestCase):

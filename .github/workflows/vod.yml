@@ -252,6 +252,7 @@ jobs:
               --max-series-requests 6000
               --series-workers 6
               --series-seconds 300
+              --waiting-series-seconds 900
           )
           if [[ "${ALLOW_INSECURE_PANEL_HTTP,,}" == "true" ]]; then
             app_command+=(--allow-insecure-http)
@@ -261,8 +262,9 @@ jobs:
           fi
           # 16 to 21 minutes on an ordinary machine and 28 on a slow one, and up to 35 more for Indian
           # films and shows, the lengths of files, the episodes and first days of shows, the servers' own
-          # IDs and the names in titles while most of them are new.
-          timeout --signal=TERM --kill-after=30s 75m "${app_command[@]}"
+          # IDs and the names in titles while most of them are new. Ten more while a server has many shows
+          # whose episodes nobody has read yet.
+          timeout --signal=TERM --kill-after=30s 90m "${app_command[@]}"
 
       # Default off. Set this repository variable only after the controlled rollout gates.
       - name: Retain catalogue closures and optionally attach series resume lookup

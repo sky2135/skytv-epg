@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -44,6 +45,8 @@ RETRIED_SHOWS = 20
 # next runs, until it gave so many bare lists in a row. Some servers never say more of a show.
 BARE_LISTS = 3
 PRIORITY, UNHEARD, CHANGED, BARE, UNREAD, KNOWN = range(6)  # the order of requests
+# Among the shows nobody could read yet, those the provider added or changed in this time come before the best known.
+NEW_SHOW = timedelta(days=30)
 MAX_CACHE_BYTES = 8 * 1024 * 1024
 MAX_EPISODES_PER_SERIES = 50_000
 EPISODE_KEYS = {
@@ -347,6 +350,18 @@ def _write_cache(path: Path, value: dict[str, Any]) -> None:
             os.unlink(temporary)
 
 
+# Why a show was asked for in vain. The index with these words is public, so nothing of an error's own text goes in.
+FAILURES = (("too large", "tooLarge"), ("size limit", "sizeLimit"), ("item limit", "tooManyEpisodes"),
+            ("conflicting episode", "conflictingIds"), ("were rejected", "refused"), ("returned HTTP", "httpError"),
+            ("not valid UTF-8 JSON", "notJson"), ("request failed", "noAnswer"), ("download failed", "noAnswer"))
+
+
+def _why_nothing(error: Exception | None, complete: bool) -> str:
+    if error is None:
+        return "empty" if complete else "unclear"
+    return next((word for words, word in FAILURES if words in str(error)), "other")
+
+
 class _LockedDownloadBudget(vod.DownloadBudget):
     """The shared provider byte budget, safe for concurrent requests."""
 
@@ -372,6 +387,8 @@ def enrich_series(
     priority_series_ids: Sequence[str] = (),
     workers: int = 1,
     unheard_series_ids: Collection[str] = (),
+    waiting_seconds: float | None = None,
+    popularity: Mapping[str, float] | None = None,
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, Any]]:
     """Return episodes and per-series availability using a bounded request budget.
 
@@ -380,8 +397,11 @@ def enrich_series(
 
     Explicit priorities come first, then once the ``unheard_series_ids``, whose
     language only their sound can settle, changed inventories and those that came
-    as a bare list. Shows without episodes follow, the newest provider change
-    first, and then the oldest inventories. Failed attempts are timestamped: a few are tried again early in
+    as a bare list. Shows without episodes follow: those of the last 30 days, the
+    newest provider change first, and then by their ``popularity``. The oldest
+    inventories come last. Asking for these ends after ``deadline_seconds``; for
+    all others it goes on for ``waiting_seconds``, because they wait for
+    something. Failed attempts are timestamped: a few are tried again early in
     each run, and the others wait behind the shows nobody asked for yet, so the
     same failing titles cannot consume every later run's request budget. When
     the provider answers nobody, that is no failed attempt: the run stops
@@ -397,6 +417,9 @@ def enrich_series(
         raise vod.CatalogBuildError("The series request limit must be a non-negative integer.")
     if isinstance(deadline_seconds, bool) or not isinstance(deadline_seconds, (int, float)) or not math.isfinite(deadline_seconds) or deadline_seconds < 0:
         raise vod.CatalogBuildError("The series time limit must be a finite non-negative number.")
+    waiting_seconds = deadline_seconds if waiting_seconds is None else waiting_seconds
+    if isinstance(waiting_seconds, bool) or not isinstance(waiting_seconds, (int, float)) or not math.isfinite(waiting_seconds) or waiting_seconds < 0:
+        raise vod.CatalogBuildError("The time limit for waiting series must be a finite non-negative number.")
     if not isinstance(priority_series_ids, (tuple, list, set, frozenset)) or len(priority_series_ids) > 1000:
         raise vod.CatalogBuildError("Series priorities must be a bounded collection of identifiers.")
     priorities = {identifier for value in priority_series_ids if (identifier := vod.normalize_item_id(value))}
@@ -426,13 +449,14 @@ def enrich_series(
     statuses: dict[str, str] = {}
     inventories: dict[str, dict[str, Any]] = {}
     sounds: dict[str, dict[str, Any] | None] = {}
-    queue: list[tuple[int, str, float, str, dict[str, Any] | None, Path, str]] = []
+    queue: list[tuple[int, str, tuple[float, ...], str, dict[str, Any] | None, Path, str]] = []
     read_before: list[tuple[str, str]] = []
     requests_used = 0
     cache_hits = 0
     deadline_reached = False
     provider_refused = False
     attempted_series_ids = []
+    without_episodes: Counter[str] = Counter()
 
     def retain_inventory(series_id: str) -> None:
         old = inventories[series_id]
@@ -545,18 +569,22 @@ def enrich_series(
                 else BARE if bare else UNREAD if unread else KNOWN)
         modified = _timestamp(_last_modified(row))
         newest_first = -datetime.fromisoformat(modified.replace("Z", "+00:00")).timestamp() if modified else 0.0
-        queue.append((rank, checked_at, newest_first, series_id, cached, path, fingerprint))
+        place = (newest_first,)
+        if rank == UNREAD:
+            is_new = -newest_first >= (current - NEW_SHOW).timestamp()
+            place = (0.0, newest_first) if is_new else (1.0, -float((popularity or {}).get(series_id) or 0), newest_first)
+        queue.append((rank, checked_at, place, series_id, cached, path, fingerprint))
     if session is not None and config is not None:
         if isinstance(workers, bool) or not isinstance(workers, int) or not 1 <= workers <= 16:
             raise vod.CatalogBuildError("The series worker count must be from 1 to 16.")
         budget = _LockedDownloadBudget()
 
-        def fetch(series_id: str) -> tuple[list[dict[str, Any]], bool, dict[str, Any] | None]:
+        def fetch(series_id: str) -> tuple[list[dict[str, Any]], bool, dict[str, Any] | None, Exception | None]:
             try:
                 detail = vod.request_panel_json(session, config, "get_series_info", item_id=series_id, maximum_bytes=vod.MAX_DETAIL_RESPONSE_BYTES, budget=budget)
-                return *_normalize_inventory(detail, config), sound.read(detail)
-            except (vod.CatalogBuildError, requests.RequestException):
-                return [], False, None
+                return *_normalize_inventory(detail, config), sound.read(detail), None
+            except (vod.CatalogBuildError, requests.RequestException) as error:
+                return [], False, None, error
 
         def record_unanswered() -> None:
             for series_id, *place in unanswered:
@@ -575,17 +603,14 @@ def enrich_series(
             exhausted = False
             while True:
                 while not exhausted and len(in_flight) < workers and len(unanswered) < UNANSWERED_LIMIT:
-                    if requests_used >= max_requests:
-                        exhausted = True
-                        break
-                    if time.monotonic() - started >= deadline_seconds:
-                        deadline_reached = exhausted = True
-                        break
-                    entry = next(pending_queue, None)
+                    entry = next(pending_queue, None) if requests_used < max_requests else None
                     if entry is None:
                         exhausted = True
                         break
-                    _, _, _, series_id, cached, path, fingerprint = entry
+                    rank, _, _, series_id, cached, path, fingerprint = entry
+                    if time.monotonic() - started >= (deadline_seconds if rank == KNOWN else waiting_seconds):
+                        deadline_reached = exhausted = True
+                        break
                     requests_used += 1
                     attempted_series_ids.append(series_id)
                     in_flight[executor.submit(fetch, series_id)] = (series_id, cached, path, fingerprint)
@@ -593,7 +618,9 @@ def enrich_series(
                     done, _ = wait(in_flight, return_when=FIRST_COMPLETED)
                     for future in done:
                         series_id, cached, path, fingerprint = in_flight.pop(future)
-                        episodes, complete, heard = future.result()
+                        episodes, complete, heard, error = future.result()
+                        if not episodes:
+                            without_episodes[_why_nothing(error, complete)] += 1
                         if episodes or complete:
                             record_unanswered()  # The provider answers, so those failures were theirs.
                             store_inventory(series_id, episodes, complete, heard, cached, path, fingerprint)
@@ -603,7 +630,7 @@ def enrich_series(
                 if unanswered:
                     streak = len(unanswered)
                     requests_used += len(known_shows)
-                    answers = any(episodes or complete for episodes, complete, _heard in executor.map(fetch, known_shows))
+                    answers = any(episodes or complete for episodes, complete, *_rest in executor.map(fetch, known_shows))
                     if answers or not known_shows:
                         record_unanswered()
                     provider_refused = not answers and (bool(known_shows) or streak >= UNANSWERED_LIMIT)
@@ -614,6 +641,7 @@ def enrich_series(
               "the remaining shows wait for the next run.", file=sys.stderr)
     return result, {"requests": requests_used, "cacheHits": cache_hits, "statusBySeries": statuses,
                     "budgetDeferred": len(queue) - len(attempted_series_ids), "deadlineReached": deadline_reached,
-                    "providerRefused": provider_refused,
+                    "waiting": len({entry[3] for entry in queue if entry[0] != KNOWN}.difference(attempted_series_ids)),
+                    "providerRefused": provider_refused, "withoutEpisodes": dict(sorted(without_episodes.items())),
                     "attemptedSeriesIds": attempted_series_ids, "inventoryBySeries": inventories,
                     "soundBySeries": {series_id: heard for series_id, heard in sounds.items() if heard}}

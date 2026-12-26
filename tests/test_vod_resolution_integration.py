@@ -221,7 +221,8 @@ class ResolutionIntegrationTests(unittest.TestCase):
         seen = []
         lock = threading.Lock()
 
-        def refresh(_source, server_id, cache, config, session, *, max_requests, now, deadline_seconds, previous=None, priority_series_ids=(), workers=1, unheard_series_ids=()):
+        def refresh(_source, server_id, cache, config, session, *, max_requests, now, deadline_seconds, previous=None, priority_series_ids=(), workers=1, unheard_series_ids=(),
+                    waiting_seconds=None, popularity=None):
             with lock:
                 seen.append((server_id, max_requests, previous))
             count = max_requests if server_id == "server_3" else 0
@@ -240,12 +241,40 @@ class ResolutionIntegrationTests(unittest.TestCase):
         self.assertEqual(sum(server["episodeRefresh"]["requests"] for server in index["servers"]), 8)
         self.assertTrue(all("attemptedSeriesIds" not in server["episodeRefresh"] for server in index["servers"]))
 
+    def test_a_server_with_waiting_shows_gets_more_time_and_the_popularity_of_the_last_publish(self):
+        seen = []
+
+        def refresh(_source, server_id, *_args, max_requests, deadline_seconds, waiting_seconds, popularity, previous=None, **_values):
+            seen.append((server_id, max_requests, deadline_seconds, waiting_seconds, popularity, previous is not None))
+            is_waiting = server_id == "server_2" and previous is None
+            return {}, {"requests": max_requests if server_id == "server_2" else 0, "cacheHits": 0, "statusBySeries": {},
+                        "budgetDeferred": 7, "deadlineReached": False, "waiting": 7 if is_waiting else 0,
+                        "withoutEpisodes": {"empty": 1} if server_id == "server_2" else {}}
+
+        sources = [(f"server_{i}", app_source(), vod.ServerConfig(f"server_{i}", "https://provider.invalid", "user", "password"))
+                   for i in range(1, 3)]
+        app.build(self.root / "published", self.cache, sources, FakeTmdbClient(), NOW)
+        with mock.patch.object(app, "enrich_series", side_effect=refresh):
+            index = app.build(self.root / "output", self.cache, sources, FakeTmdbClient(), NOW, fetch_episodes=True, max_episode_requests=8,
+                              episode_time_budget=0, waiting_time_budget=600, last_publish=self.root / "published")
+        first, again = [entry for entry in seen if not entry[5]], [entry for entry in seen if entry[5]]
+        self.assertEqual(sorted(entry[:4] for entry in first), [("server_1", 4, 0, 600), ("server_2", 4, 0, 600)])
+        shows = list(app.published_titles(self.root / "published", {"server_2"}, ("series",)))
+        self.assertTrue(shows)
+        self.assertEqual({entry[0]: entry[4] for entry in first}["server_2"], {show["id"]: show["popularity"] or 0 for show in shows})
+        # What server 1 did not need goes to the one whose shows still wait, and never to one that has none.
+        (server_id, requests, _deadline, waiting, _popularity, _previous), = again
+        self.assertEqual((server_id, requests), ("server_2", 4))
+        self.assertTrue(590 < waiting <= 600)
+        self.assertEqual(index["servers"][1]["episodeRefresh"]["withoutEpisodes"], {"empty": 2})
+
     def test_independent_episode_sources_overlap_and_keep_isolated_sessions_and_quotas(self):
         barrier = threading.Barrier(3)
         lock = threading.Lock()
         observed = []
 
-        def refresh(_source, server_id, cache, config, session, *, max_requests, now, deadline_seconds, previous=None, priority_series_ids=(), workers=1, unheard_series_ids=()):
+        def refresh(_source, server_id, cache, config, session, *, max_requests, now, deadline_seconds, previous=None, priority_series_ids=(), workers=1, unheard_series_ids=(),
+                    waiting_seconds=None, popularity=None):
             with lock:
                 observed.append((server_id, id(session), max_requests, session))
             barrier.wait(timeout=3)
