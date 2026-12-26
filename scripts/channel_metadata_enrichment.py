@@ -191,10 +191,107 @@ LANGUAGE_WORDS = {
     "spanish": "es", "arabic": "ar", "mandarin": "zh", "cantonese": "yue",
     "japanese": "ja", "korean": "ko", "portuguese": "pt", "german": "de", "italian": "it",
 }
+# The language in its own word, "CNN Español" and "Kinema Shqip", and in a spelling that channels use, "Colors Gujrati".
+_OWN_LANGUAGE_WORDS = {
+    "español": "es", "espanol": "es", "espanhol": "es", "castellano": "es", "français": "fr", "francais": "fr", "deutsch": "de",
+    "português": "pt", "portugues": "pt", "italiano": "it", "türkçe": "tr", "turkce": "tr", "shqip": "sq",
+    "hrvatski": "hr", "srpski": "sr", "polski": "pl", "magyar": "hu", "română": "ro", "русский": "ru",
+    "svenska": "sv", "norsk": "no", "dansk": "da", "suomi": "fi", "nederlands": "nl", "ελληνικά": "el",
+    "gujrati": "gu", "malyalam": "ml", "bangali": "bn", "marthi": "mr",
+}
+# These are a nationality as well: "Tring Turkish" shows Turkish series to Albania. They count alone in brackets only,
+# "US PolSat News (Polish)".
+_LANGUAGES_IN_BRACKETS = {
+    "polish": "pl", "russian": "ru", "ukrainian": "uk", "turkish": "tr", "greek": "el", "albanian": "sq", "serbian": "sr",
+    "croatian": "hr", "bosnian": "bs", "bulgarian": "bg", "romanian": "ro", "hungarian": "hu", "czech": "cs", "dutch": "nl",
+    "swedish": "sv", "norwegian": "no", "danish": "da", "finnish": "fi", "hebrew": "he", "persian": "fa", "farsi": "fa",
+    "kurdish": "ku", "pashto": "ps", "chinese": "zh", "vietnamese": "vi", "thai": "th", "filipino": "tl", "tagalog": "tl",
+    "somali": "so", "amharic": "am",
+}
+_LANGUAGE_IN_BRACKETS_RE = re.compile(rf"[(\[]\s*({'|'.join(_LANGUAGES_IN_BRACKETS)})\s*[)\]]", re.IGNORECASE)
+
+# A channel for events is named by what is on: "French Open Round 2 (2026-09-25 21:30:00)", "Punjab Kings vs Delhi
+# Capitals". There a word is the language only where the name uses it as one: "(In French)", "UFC 300 en Español",
+# "(U.S., French, German Game Commentary", "HIN: India vs Australia", "Spanish 2 | Lyon vs Nice".
+_EVENT_IN_NAME_RE = re.compile(r"\s(?:vs?\.?|@)\s|(?<!\d)\d{1,2}:\d{2}(?!\d)|(?<!\d)20\d{2}-\d{2}-\d{2}(?!\d)", re.IGNORECASE)
+_A_LANGUAGE = "(?:" + "|".join(sorted([*LANGUAGE_WORDS, *_OWN_LANGUAGE_WORDS], key=len, reverse=True)) + r")(?![^\W\d_])"
+_AS_LANGUAGE = r"(?:commentary|feed|audio|dub(?:bed|bing)?|version|broadcast|language|coverage)(?![^\W\d_])"
+_LANGUAGE_OF_EVENT_RE = re.compile(
+    r"^\W*[^\W\d_]{2,12}\s*[-:|]"
+    rf"|[(\[]\s*(?:(?:in|en|em|auf|and|with|only|{_A_LANGUAGE}|{_AS_LANGUAGE})(?![^\W\d_])[\s,/&+.-]*)+[)\]]"
+    rf"|(?<![^\W\d_])(?:in|en|em|auf)\s+{_A_LANGUAGE}"
+    rf"|(?<![^\W\d_])(?:{_A_LANGUAGE}[\s,/&+.-]*(?:and\s+)?)+(?:game\s+)?{_AS_LANGUAGE}"
+    rf"|(?<![^\W\d_]){_A_LANGUAGE}\s*\d{{1,3}}\s*(?=[|:])"
+    rf"|[:|–-]\s*{_A_LANGUAGE}\s*(?=[(\[|:]|$)", re.IGNORECASE)
+_SUBTITLES_RE = re.compile(rf"(?<![^\W\d_]){_A_LANGUAGE}\s+(?:sub(?:s|titles?|titled|titulad[oa]s?)?|alt\s?yaz\w*|untertitel\w*)(?![^\W\d_])", re.IGNORECASE)
+
+# "CA (FR) Canal D", "US (CN) CCTV-4": a code in brackets behind the country that sells the channel is its language. Other
+# lists write the word there, "US (Arabic) BBC Arabic". A code that is also one of that country's states says neither.
+# Lists file some channels by where they come from: CGTN and NHK World are in English, All TV is in Korean though it stands
+# under "ZH", and TLN shows more in English than in Italian and Spanish.
+_LANGUAGE_CODE_RE = re.compile(r"^\W*([A-Z]{2,3})\W{0,2}\s*[(\[]([A-Z]{2})[)\]]\s*\S")
+_LANGUAGE_CODES = {
+    "FR": "fr", "ES": "es", "IT": "it", "PT": "pt", "DE": "de", "NL": "nl", "GR": "el", "EL": "el", "PL": "pl", "RU": "ru",
+    "UA": "uk", "RO": "ro", "HU": "hu", "BG": "bg", "HR": "hr", "RS": "sr", "TR": "tr", "AR": "ar", "HE": "he", "IL": "he",
+    "CN": "zh", "ZH": "zh", "JP": "ja", "JA": "ja", "KR": "ko", "KO": "ko", "VN": "vi", "VI": "vi", "PH": "tl",
+    "HI": "hi", "PA": "pa", "UR": "ur", "TA": "ta", "TE": "te", "ML": "ml", "BN": "bn", "GU": "gu", "EN": "en",
+}
+_FILED_BY_ORIGIN_RE = re.compile(r"\b(?:CGTN|NHK World|Arirang|TRT World|All TV|TLN|EWTN)\b", re.IGNORECASE)
+_SELLS_IN_SEVERAL_LANGUAGES = {
+    "US": {"AR", "DE", "HI", "IL", "PA"}, "USA": {"AR", "DE", "HI", "IL", "PA"}, "CA": {"NL"}, "CAN": {"NL"},
+    "UK": set(), "GB": set(), "AU": set(), "NZ": set(), "IE": set(),
+}
+
+# Networks of the United States that are in Spanish, "US NBC (KVDA) Telemundo", and the words that others use in their
+# name, "ESPN Deportes". In other countries they say nothing: Telemundo Africa is in English.
+_SPANISH_IN_THE_US = frozenset((
+    "telemundo", "univision", "univisión", "unimas", "unimás", "galavision", "galavisión", "tudn", "estrella", "azteca",
+    "telexitos", "teleritmo", "cinelatino", "pasiones", "deportes", "mundo", "familia", "hogar", "enlace", "universo"))
+
+
+# The folder of an English-speaking country: "US | NBC", "|NA| USA NEWS", "CANADA | TV".
+_ENGLISH_FOLDER_RE = re.compile(r"^\W*(?:[A-Z]{2}\W+)?(?:US|USA|CA|CANADA|UK|GB|AU|NZ|IE)(?=[\s|)\]]|$)")
+
+
+def _language_code(name: Any) -> str:
+    """The language in the code behind the country: "CA (FR) Canal D"."""
+    label = _LANGUAGE_CODE_RE.match(_text(name))
+    if (not label or label[2] in _SELLS_IN_SEVERAL_LANGUAGES.get(label[1], {label[2]})
+            or _FILED_BY_ORIGIN_RE.search(_text(name))):
+        return ""
+    return _LANGUAGE_CODES.get(label[2], "")
+
+
+def language_evidence(name: Any) -> str:
+    """The part of a channel's name that can say in which language it is."""
+    text = _SUBTITLES_RE.sub(" ", _text(name))
+    if not _EVENT_IN_NAME_RE.search(text):
+        return text
+    return " | ".join(found[0] for says in (_LANGUAGE_OF_EVENT_RE, _LANGUAGE_IN_BRACKETS_RE) for found in says.finditer(text))
+
+
+def _foreign_in_english_folder(name: Any, folder: Any, countries: Sequence[str]) -> list[str]:
+    """The language of a channel that stands in the folder of an English-speaking country, but is in another language.
+
+    Only there. The app decides about a folder whose name says no language by the channels whose language is known, and
+    versions up to 2.3 close it to everybody else from three such channels on: 11 games "en Español" would have closed
+    "SPORTS | ESPN+" with its 1,200 channels.
+    """
+    if not _ENGLISH_FOLDER_RE.match(_text(folder)):
+        return []
+    evidence = language_evidence(name)
+    words = re.findall(r"[^\W\d_]+", evidence.casefold())
+    found = [_OWN_LANGUAGE_WORDS[word] for word in words if word in _OWN_LANGUAGE_WORDS]
+    found += [_LANGUAGES_IN_BRACKETS[word.casefold()] for word in _LANGUAGE_IN_BRACKETS_RE.findall(evidence)]
+    if not found and (code := _language_code(name)):
+        found = [code]
+    if not found and countries and set(countries) <= {"US", "CA"} and not _SPANISH_IN_THE_US.isdisjoint(words):
+        found = ["es"]
+    return list(dict.fromkeys(found))
 
 
 def _language_words(value: Any) -> list[str]:
-    words = re.findall(r"[^\W\d_]+", _text(value).casefold())
+    words = re.findall(r"[^\W\d_]+", language_evidence(value).casefold())
     return list(dict.fromkeys(LANGUAGE_WORDS[word] for word in words if word in LANGUAGE_WORDS))
 
 
@@ -503,9 +600,10 @@ def enrich_metadata(raw: Mapping[str, Any], metadata: Any, registry: ChannelRegi
 
     # Category labels are never positive language evidence. They can expose a
     # conflict requiring a feed/audio review, such as Tamil-bank Sony PIX.
-    literal_languages = _language_words(stripped_name)
+    folder = raw.get("category_name", raw.get("providerCategory"))
+    literal_languages = _language_words(stripped_name) or _foreign_in_english_folder(name, folder, countries)
     bank_languages = _provider_language(raw)
-    category_languages = _language_words(raw.get("category_name", raw.get("providerCategory")))
+    category_languages = _language_words(folder)
     fact_language = []
     if fact and fact.get("language") and (
         fact.get("directExactNameOnly") is True

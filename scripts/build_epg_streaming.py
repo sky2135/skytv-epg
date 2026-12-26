@@ -49,7 +49,8 @@ if __package__:
     from . import adult_channels
     from .adult_channels import fold as _security_normalize_text
     from .app_guide_check import app_keeps
-    from .channel_metadata_enrichment import COUNTRY_REGIONS, ChannelRegistry, RegistryError, enrich_metadata
+    from .channel_metadata_enrichment import (
+        COUNTRY_REGIONS, ChannelRegistry, RegistryError, enrich_metadata, language_evidence)
     from .logo_enrichment import RegistryLogoIndex, normalize_logo_url, logo_provenance, load_logo_verification
     from .epg_selection_spool import SpoolError, copy_and_open_verified_spool
     from .epg_programme_details import details_json, parse_details_json, xmltv_programme_details
@@ -83,7 +84,8 @@ else:
     import adult_channels
     from adult_channels import fold as _security_normalize_text
     from app_guide_check import app_keeps
-    from channel_metadata_enrichment import COUNTRY_REGIONS, ChannelRegistry, RegistryError, enrich_metadata
+    from channel_metadata_enrichment import (
+        COUNTRY_REGIONS, ChannelRegistry, RegistryError, enrich_metadata, language_evidence)
     from logo_enrichment import RegistryLogoIndex, normalize_logo_url, logo_provenance, load_logo_verification
     from epg_selection_spool import SpoolError, copy_and_open_verified_spool
     from epg_programme_details import details_json, parse_details_json, xmltv_programme_details
@@ -804,6 +806,8 @@ LANGUAGE_RULES: tuple[tuple[str, str], ...] = (
 
 
 def infer_language(text: str) -> tuple[str, list[str], float]:
+    """The languages that the lines of ``text``, a channel's names and guide ID, say it is in."""
+    text = "\n".join(map(language_evidence, text.splitlines()))
     found: list[str] = []
     for pattern, code in LANGUAGE_RULES:
         if re.search(pattern, text, re.I) and code not in found:
