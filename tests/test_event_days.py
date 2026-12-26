@@ -1,4 +1,4 @@
-"""Names such as "1pm Panthers at Steelers" give no day. The guides of other channels know it."""
+"""Names such as "1pm Panthers at Steelers" give no day, others no time zone. The guides of other channels know it."""
 import unittest
 from datetime import datetime, timezone
 
@@ -27,7 +27,7 @@ def found_start(*listings, name=NAME, now=NOW, seen=None, absent=None):
     starts = provider_event_guide.possible_starts(name, first=first, last=last, category="US | NFL")
     listed, = event_replays.listings_of(
         table(*listings), [announced("Football: Panthers vs. Steelers", now)], first=first - DAY, last=last + DAY)
-    return event_days.proven_start(starts, listed, now=now)
+    return event_days.proven_start(starts.get("", ()), listed, now=now)
 
 
 class ProvenStartTests(unittest.TestCase):
@@ -72,14 +72,36 @@ class ProvenStartTests(unittest.TestCase):
         self.assertIsNone(found_start(TEAM, seen=NOW - 8 * DAY, absent=NOW - 9 * DAY))
 
 
-class GuideOfAGameWithoutADayTests(unittest.TestCase):
-    def guide(self, *listings, names):
+class ProvenClockTests(unittest.TestCase):
+    LONDON, PARIS = "Europe/London", "Europe/Paris"
+
+    def test_two_games_and_twice_as_many_as_any_other_zone(self):
+        for games, clock in (
+            (({self.LONDON}, {self.LONDON}), self.LONDON),
+            (({self.LONDON}, {self.LONDON, self.PARIS}), self.LONDON),
+            (({self.LONDON}, {self.LONDON}, {self.LONDON}, {self.PARIS}, {self.PARIS}), ""),
+            (({self.LONDON},), ""), (({self.LONDON}, {self.PARIS}), ""), ((), ""),
+        ):
+            with self.subTest(games=games):
+                self.assertEqual(event_days.proven_clock(games), clock)
+
+    def test_two_zones_with_the_same_hour_count_once(self):
+        self.assertNotIn("UTC", event_days.clocks(NOW))
+        self.assertIn("UTC", event_days.clocks(epoch("2026-07-01T12:00")))
+        for now in (NOW, epoch("2026-07-01T12:00")):
+            self.assertIn(self.LONDON, event_days.clocks(now))
+
+
+class GuideOfAnOpenGameTests(unittest.TestCase):
+    def guide(self, *listings, names, category="US | NFL", is_new=False):
         sheet = [
-            _mapping_row(server_id="server_2", stream_id=stream_id, channel_name=name, category_name="US | NFL",
+            _mapping_row(server_id="server_2", stream_id=stream_id, channel_name=name, category_name=category,
                          epg_id="PPV.EVENTS.Dummy.us", source="dummy", epg_feed="DUMMY_CHANNELS")
             for stream_id, name in names.items()
         ]
         rows = runner.parse_mapping_csv(_snapshot_mapping_bytes(sheet), {"server_2"}, require_enabled_servers=False)
+        for row in rows if is_new else ():
+            row.name_seen_epoch, row.name_absent_epoch = NOW, NOW - 6 * HOUR
         connection = table(*listings)
         summary = runner.mark_event_games(rows, connection, now_epoch=NOW)
         runner.insert_synthetic_guides(connection=connection, rows=rows, window_start=NOW - DAY,
@@ -96,14 +118,15 @@ class GuideOfAGameWithoutADayTests(unittest.TestCase):
         summary, lines, feed = self.guide(TEAM, names={
             "11": NAME, "12": "NFL  | 12 - 1pm Browns at Ravens", "18": "NFL  | 18 -",
         })
-        self.assertEqual(summary, {"announcedGames": 0, "replays": [], "gamesWithoutADay": 2, "daysFound": 1})
+        self.assertEqual(summary, {"announcedGames": 0, "replays": [], "openGames": 2, "startsFound": 1,
+                                   "clocksFound": {}})
         self.assertEqual(
             [line[0] for line in lines["11"]],
             ["Next game: Panthers at Steelers on Dec 27, 2026 1:00 PM EST", "Live (scheduled): Panthers at Steelers",
              "No upcoming event announced"])
         self.assertEqual(lines["11"][1][1], SUNDAY)
         for _title, _start, description in lines["11"][:2]:
-            self.assertIn("The day is read from the guides of other channels.", description)
+            self.assertIn("the rest is from the guides of other channels.", description)
         self.assertEqual([line[0] for line in lines["12"]], ["Browns at Ravens (1 PM, date not given)"])
         self.assertEqual(feed, {"11": SUNDAY})
 
@@ -112,6 +135,48 @@ class GuideOfAGameWithoutADayTests(unittest.TestCase):
         now = [title for title, start, _ in lines["11"] if start <= NOW]
         self.assertEqual(now[-1], "No upcoming event announced")
         self.assertEqual(feed, {"11": SUNDAY - 2 * DAY})
+
+    # A list of server 2 on 26 December 2026. Other channels had 5 of its 35 games.
+    EFL = {
+        "21": "EFL01: (CH) Bolton 12:30 Burnley 27/12", "22": "EFL03: (CH) Blackburn 15:00 Birmingham 27/12",
+        "23": "EFL35: (L2) Shrewsbury 15:00 Swindon 27/12",
+    }
+    BOLTON = ("SkySportsFootball.uk", "Live EFL: Bolton Wanderers v Burnley", epoch("2026-12-27T12:30"))
+    BLACKBURN = ("SkySportsMix.uk", "Live EFL: Blackburn Rovers v Birmingham City", epoch("2026-12-27T15:00"))
+
+    def test_two_games_tell_the_time_zone_of_their_list(self):
+        summary, lines, feed = self.guide(
+            self.BOLTON, self.BLACKBURN, names=self.EFL, category="LIVE | EFL Events", is_new=True)
+        self.assertEqual(summary["clocksFound"], {"server_2 / LIVE | EFL Events / efl": "Europe/London"})
+        self.assertEqual(summary["startsFound"], 3)
+        self.assertEqual(
+            [line[0] for line in lines["23"]],
+            ["Next game: (L2) Shrewsbury vs Swindon on Dec 27, 2026 10:00 AM EST",
+             "Live (scheduled): (L2) Shrewsbury vs Swindon", "No upcoming event announced"])
+        self.assertEqual(feed, {"21": self.BOLTON[2], "22": self.BLACKBURN[2], "23": self.BLACKBURN[2]})
+
+    def test_the_stamps_of_a_service_that_nobody_listed(self):
+        """They have the year, so it doesn't matter how long they have stood there."""
+        _summary, _lines, feed = self.guide(self.BOLTON, self.BLACKBURN, category="LIVE | XYZ", names={
+            "31": "XYZ SPORT 01 | Bolton vs Burnley (2026-12-27 13:30:00)",
+            "32": "XYZ SPORT 02 | Blackburn vs Birmingham (2026-12-27 16:00:00)",
+            "33": "XYZ SPORT 03 | Shrewsbury vs Swindon (2026-12-28 16:00:00)",
+        })
+        self.assertEqual(feed, {"31": self.BOLTON[2], "32": self.BLACKBURN[2], "33": self.BLACKBURN[2] + DAY})
+
+    def test_without_the_zone_the_guide_gives_the_words_of_the_provider(self):
+        for listings in ((), (self.BOLTON,), (self.BOLTON, (*self.BLACKBURN[:2], self.BLACKBURN[2] - HOUR))):
+            with self.subTest(listings=len(listings)):
+                summary, lines, feed = self.guide(
+                    *listings, names=self.EFL, category="LIVE | EFL Events", is_new=True)
+                self.assertEqual((summary["clocksFound"], feed), ({}, {}))
+                self.assertEqual([line[0] for line in lines["23"]], ["(L2) Shrewsbury vs Swindon (27/12 15:00)"])
+
+    def test_a_game_whose_day_may_be_of_another_year_needs_its_own_proof(self):
+        """Nobody knows how long these names have stood there."""
+        _summary, lines, feed = self.guide(self.BOLTON, self.BLACKBURN, names=self.EFL, category="LIVE | EFL Events")
+        self.assertEqual(feed, {"21": self.BOLTON[2], "22": self.BLACKBURN[2]})
+        self.assertEqual([line[0] for line in lines["23"]], ["(L2) Shrewsbury vs Swindon (27/12 15:00)"])
 
 
 if __name__ == "__main__":

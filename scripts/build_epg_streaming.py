@@ -427,7 +427,7 @@ class MappingRow:
     name_absent_epoch: int | None = None
     # The game in this stream's name was played before (event_replays).
     shows_replay: bool = False
-    # When it begins by the guides of other channels: its name gives no day (event_days).
+    # When it begins by the guides of other channels: its name gives no day or no time zone (event_days).
     proven_start_epoch: int | None = None
     # Its name is only a number, in a series whose games the provider names (provider_event_slots).
     is_place_without_a_game: bool = False
@@ -2795,8 +2795,8 @@ def _event_programme_details(
         return clean_text(f"{event.name} ({words})" if words else event.name, 240), description
     announced = f"{event.name} on {event.time_label}"
     read_elsewhere = (
-        "The day is read from the guides of other channels. "
-        if event.timing_evidence == provider_event_guide.DAY_FROM_OTHER_GUIDES else ""
+        "The provider gives only a part of this time, the rest is from the guides of other channels. "
+        if event.timing_evidence == provider_event_guide.COMPLETED_BY_OTHER_GUIDES else ""
     )
     event_end = event.explicit_end_epoch or (
         event.start_epoch + event_window_hours * 3600
@@ -8185,15 +8185,24 @@ def _announced_game(row: MappingRow, *, generated_at: int) -> "live_sports_feed.
     return _game_of(row, event, start=event.start_epoch)
 
 
-def _possible_starts(row: MappingRow, *, now_epoch: int) -> frozenset[int]:
-    """The moments at which the event of a name without a day may begin."""
+def _open_game(row: MappingRow, *, now_epoch: int) -> "event_days.OpenGame | None":
+    """What the name of an event channel says of a start that it doesn't give in full."""
 
     first, last = event_days.search_window(
         now=now_epoch, seen=row.name_seen_epoch, absent=row.name_absent_epoch)
     identity = provider_event_slots.event_slot_identity(row.channel_name, row.category_name)
-    return provider_event_guide.possible_starts(
-        row.channel_name, first=first, last=last,
-        family=identity[0] if identity else "", category=row.category_name,
+    starts = provider_event_guide.possible_starts(
+        row.channel_name, first=first, last=last, family=identity[0] if identity else "",
+        category=row.category_name, clocks=event_days.clocks(now_epoch),
+    )
+    if not starts:
+        return None
+    name = event_name_clock.series_of(row.channel_name)
+    return event_days.OpenGame(
+        teams=frozenset(), starts=starts,
+        series=(row.server_id, row.category_name, name) if name else None,
+        has_a_certain_day=event_name_clock.gives_a_year(row.channel_name)
+        or row.name_absent_epoch is not None and event_name_clock.gives_a_date(row.channel_name),
     )
 
 
@@ -8202,41 +8211,52 @@ def mark_event_games(
 ) -> dict[str, Any]:
     """Ask the guides of other channels about the games in the names of event channels.
 
-    They know the day of a game whose name gives only an hour (``event_days``) and
-    which game was played before (``event_replays``). Runs before the guides of the
-    event channels are made. "Live" stays out of the guide of a replay, and the live
-    sports feed leaves its channel out.
+    They know when a game is played whose name leaves the day or the time zone open
+    (``event_days``) and which game was played before (``event_replays``). Runs before
+    the guides of the event channels are made. "Live" stays out of the guide of a
+    replay, and the live sports feed leaves its channel out.
     """
-    # Each row with its game and, when its name gives no day, the moments at which it may begin.
-    games: list[tuple[MappingRow, live_sports_feed.Candidate, frozenset[int] | None]] = []
+    games: list[tuple[MappingRow, live_sports_feed.Candidate, event_days.OpenGame | None]] = []
     for row in rows:
         if not row.runtime_eligible or not row.uses_local_synthetic:
             continue
         event = decode_synthetic_event_title(row, reference_epoch=now_epoch)
         if event is None or event.timing_status not in {"scheduled", "unscheduled"}:
             continue
-        starts = _possible_starts(row, now_epoch=now_epoch) if event.timing_status == "unscheduled" else None
-        game = _game_of(row, event, start=event.start_epoch if starts is None else min(starts, default=None))
+        open_game, start = None, event.start_epoch
+        if event.timing_status == "unscheduled":
+            open_game = _open_game(row, now_epoch=now_epoch)
+            if open_game is None:
+                continue
+            start = min(moment for moments in open_game.starts.values() for moment in moments)
+        game = _game_of(row, event, start=start)
         if game is not None and game.has_teams:
-            games.append((row, game, starts))
-    moments = [moment for _, game, starts in games for moment in (starts or {game.start})]
+            if open_game is not None:
+                open_game = replace(open_game, teams=frozenset({game.home, game.away}))
+            games.append((row, game, open_game))
+    moments = [game.start for _, game, _ in games] + [
+        moment for *_, open_game in games if open_game for found in open_game.starts.values() for moment in found]
     listings = event_replays.listings_of(
         connection, [game for _, game, _ in games],
         first=min(moments, default=now_epoch) - event_replays.WEEKLY_SECONDS,
         last=max(moments, default=now_epoch) + live_sports_feed.BUILD_UP_SECONDS,
     )
-    for (row, game, starts), found in zip(games, listings):
-        if starts is not None:
-            row.proven_start_epoch = event_days.proven_start(starts, found, now=now_epoch)
+    undecided = [(open_game, listed) for (*_, open_game), listed in zip(games, listings) if open_game]
+    clock_of_series = event_days.proven_clocks(
+        [open_game for open_game, _ in undecided], [listed for _, listed in undecided], now=now_epoch)
+    for (row, game, open_game), listed in zip(games, listings):
+        if open_game is not None:
+            row.proven_start_epoch = event_days.start_of(open_game, listed, clock_of_series, now=now_epoch)
             if row.proven_start_epoch is None:
                 continue
             game = replace(game, start=row.proven_start_epoch)
-        row.shows_replay = event_replays.is_replay(game, found)
+        row.shows_replay = event_replays.is_replay(game, listed)
     return {
-        "announcedGames": sum(starts is None for *_, starts in games),
+        "announcedGames": len(games) - len(undecided),
         "replays": sorted({f"{row.server_id}: {game.title}" for row, game, _ in games if row.shows_replay}),
-        "gamesWithoutADay": sum(starts is not None for *_, starts in games),
-        "daysFound": sum(row.proven_start_epoch is not None for row, *_ in games),
+        "openGames": len(undecided),
+        "startsFound": sum(row.proven_start_epoch is not None for row, *_ in games),
+        "clocksFound": {" / ".join(series): clock for series, clock in sorted(clock_of_series.items())},
     }
 
 

@@ -436,6 +436,36 @@
    "status": "open",
    "words": "Sat-Wed 08:00 UK",
    "title": "2nd Test | South Africa vs England"
+  },
+  {
+   "name": "EFL01: (CH) Bolton 12:30 Burnley 26/12",
+   "age": "new",
+   "status": "open",
+   "words": "26/12 12:30",
+   "title": "(CH) Bolton vs Burnley"
+  },
+  {
+   "name": "EFL06: (CH) Lincoln 15:00 West Brom 26/12",
+   "age": "new",
+   "status": "open",
+   "words": "26/12 15:00",
+   "title": "(CH) Lincoln vs West Brom"
+  },
+  {
+   "name": "NHL 02: Islanders 7PM Bruins 12/26",
+   "age": "new",
+   "easternMarket": true,
+   "status": "scheduled",
+   "start": "2026-12-27T00:00:00Z",
+   "words": "12/26 7 PM",
+   "title": "Islanders vs Bruins"
+  },
+  {
+   "name": "MotoGP: Qualifying 15:00 Sky Sports 26/12",
+   "age": "new",
+   "status": "open",
+   "words": "26/12 15:00",
+   "title": "MotoGP: Qualifying Sky Sports"
   }
  ]
 }
