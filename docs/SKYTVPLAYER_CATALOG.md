@@ -241,6 +241,24 @@ name (one word, or under 9 letters) also needs a work with 50 votes; a name of
 15 letters or more needs no category. The work's own picture settles it alone.
 The copy's own lookup, when it comes, takes precedence.
 
+Lists also write a name in their own way. A title without a copy of its very name
+and year is compared once more by the words of its name, without accents, signs
+and spaces and without what only tells its kind: `Dont Breathe 2`, `VHS94`,
+`مسلسل الذئب الوحيد مدبلج` (a Turkish show, dubbed into Arabic). A work of that
+year counts as above. When the year is one off, or missing, the work must be the
+only one of that name in all lists, and it takes more proof:
+
+| The title | What it needs besides |
+|---|---|
+| has a year that is one off | 15 letters, or 50 votes and a language that is at home in the category |
+| has no year | a language that is at home, 9 letters, and 50 votes or 15 letters |
+| either, in a category that speaks one language | 9 letters in two words |
+
+A category speaks one language when 60% of what is identified in it is in that
+language, and it isn't English. Arabic and Hebrew letters count one and a half
+times, because these scripts write few vowels. A work for adults is never given
+in this freer way.
+
 ### Indian films under another spelling
 
 Indian names have no fixed spelling in Latin letters, so a lookup by name misses
