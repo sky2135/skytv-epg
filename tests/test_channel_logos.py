@@ -247,7 +247,6 @@ class OrderTests(unittest.TestCase):
         registry.named.return_value = ("Samaa.pk", "https://logos.test/country.png")
         registry.brand.return_value = ("Samaa.us", "https://logos.test/brand.png")
         near.find.return_value = ("SamaaTV.pk", "https://logos.test/near.png")
-        near.only_with_label.return_value = False
         def logo(own):
             return generator.own_name_logo(own, {}, {}, registry, 6, near)
         own = channel_logos.ListedName("samaa", ("PK",), ())
@@ -258,12 +257,30 @@ class OrderTests(unittest.TestCase):
             "iptv-org: SamaaTV.pk, a name like its own in its country", "https://logos.test/near.png"))
         near.find.return_value = None
         self.assertEqual(logo(own)[1], "https://logos.test/brand.png")
-        near.only_with_label.return_value = True
-        self.assertIsNone(logo(own))
         # Without a country a name that only one channel of the world has proves nothing.
         registry.named.reset_mock()
         logo(channel_logos.ListedName("smile", (), (), area=("JM", "SR")))
         registry.named.assert_not_called()
+
+    def test_a_label_that_belongs_to_some_names_keeps_no_known_brand_from_its_logo(self):
+        """OSN's own channels have its name, "OSN Movies". TLC, which it sells as well, does not."""
+        gulf = ("AE", "SA")
+        own = {name: _own(name, label="osn", area=gulf) for name in ("movies", "series", "living", "tlc")}
+        registry = ChannelRegistry(
+            [{"id": channel, "name": name, "country": channel[-2:].upper()} for channel, name in (
+                ("OSNMovies.ae", "OSN Movies"), ("OSNSeries.ae", "OSN Series"), ("Living.sa", "Living"), ("TLC.us", "TLC"))],
+            [], [{"code": code, "name": code} for code in ("AE", "SA", "US")])
+        index = logos.RegistryLogoIndex(registry, [
+            {"channel": channel, "feed": None, "in_use": True, "url": f"https://logos.test/{channel}.png"}
+            for channel in ("OSNMovies.ae", "OSNSeries.ae", "Living.sa", "TLC.us")])
+        near = channel_logos.NearNames(index, own.values())
+        self.assertEqual(near.parts_of_names, {(gulf, "osn")})
+        def logo(name, countries=0):
+            found = generator.own_name_logo(own[name], {}, {}, index, countries, near)
+            return found and found[1].rsplit("/", 1)[1]
+        self.assertEqual(logo("movies"), "OSNMovies.ae.png")
+        self.assertIsNone(logo("living"))  # Living of another company
+        self.assertEqual(logo("tlc", countries=31), "TLC.us.png")
 
     def test_it_only_fills_a_gap(self):
         note, own, provider = "OWN_NAME_LOGO: iptv-org: Alpha.us, its own name in its country", "https://logos.test/own.png", "https://logos.test/provider.png"
