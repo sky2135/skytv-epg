@@ -20,6 +20,11 @@ that has an ID.
 **Language** is the record's `languages`. More than one is one choice of its
 own ("Hindi, Tamil"). `und` is shown as "Other".
 
+A record with `moreLanguages: true` says that it has several languages, of which
+`languages` names one at most: "Harry Potter (2026) [MULTI]" beside "[ENG]". That
+is a choice of its own, too, and comes behind the plain copy of the same language.
+Rule 2 above compares only the named language.
+
 **Picture** is one of: 4K (`4K`, `UHD`, `2160p`), Full HD, HD, SD or not
 stated, cinema recording. That is also the order they are offered in. The title
 counts before the category, except that either one can say "cinema recording":

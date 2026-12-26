@@ -50,10 +50,12 @@ def copy_order(item: Mapping[str, Any], language: str | None = None) -> tuple:
     Everybody gets a work in its own language: "PT - Homem-Aranha: Um Novo Dia"
     counts as English too, but carries the Portuguese name. Apps leave cinema
     recordings out of these rows, so one can't stand for a work that has more.
+    A copy that only says "multi audio" stands behind the plain one in its language.
     """
     shown = picture(item["title"], (item.get("category") or {}).get("name"))
     wanted, languages = language or item.get("originalLanguage"), item["languages"]
-    return shown == "cam", languages != [wanted], wanted not in languages, _ORDER[shown], item["contentId"]
+    return (shown == "cam", languages != [wanted] or item.get("moreLanguages", False), wanted not in languages,
+            _ORDER[shown], item["contentId"])
 
 
 def each_work_once(items: Iterable[Mapping[str, Any]],
