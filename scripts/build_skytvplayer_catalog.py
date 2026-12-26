@@ -534,12 +534,31 @@ def _settle_by_file(names, added, results, keys, settled, client, max_requests, 
             for content_id, folder, base, name, year in names], client)
 
 
+# What stands before an Arabic name, as in "the film", "the Moroccan film" and "the play", or tells that it was filmed in a cinema.
+_BEFORE_A_NAME = re.compile(r"(?<!\w)(?:hdcam|hdam|hdts|(?:الفيلم|فيلم|مسرحية)(?:\s+(?:ال)?(?:مغربي|تونسي|جزائري|مصري))?)(?!\w)",
+                            re.I)
+
+
+def _spelled(*names: str | None) -> frozenset[tuple[str, ...]]:
+    """The words of names, the same however a list writes them, with and without what only tells their kind."""
+    bare = (_BEFORE_A_NAME.sub(" ", vod_first_days.KIND.sub(" ", name)) for name in names if name)
+    spelled = set()
+    for name in filter(None, (*names, *bare)):
+        text = vod_first_days._plain(name).replace("&", " and ").replace("'", "").replace("’", "")
+        words = exact_display_key(vod_first_days.ARTICLE.sub("", text)).split()
+        spelled.add(tuple(filter(None, map(vod_file_lengths._letters, words))))
+    return frozenset(spelled - {()})
+
+
 def _settle_copies(names, results, keys, settled) -> dict[str, dict[str, Any]]:
     """Titles which another copy in the lists identifies (see vod_copies)."""
-    return vod_copies.settle(
-        vod_copies.Title(content_id, folder, exact_display_key(name), year, poster_identity(base),
-                         settled.get(content_id) or results[keys[content_id]])
-        for content_id, folder, base, name, year in names)
+    titles = []
+    for content_id, folder, base, name, year in names:
+        details = settled.get(content_id) or results[keys[content_id]]
+        titles.append(vod_copies.Title(
+            content_id, folder, exact_display_key(name), year, poster_identity(base), details,
+            _spelled(name, details.get("originalTitle") if vod_copies.identified(details) else None)))
+    return vod_copies.settle(titles)
 
 
 def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last_publish=None, indian_film_requests=0,
