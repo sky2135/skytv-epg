@@ -11,6 +11,12 @@ The folder settles both, together with TMDB's lists of all films in the language
 of that folder. Which languages and years a folder holds is learned from what is
 identified in it, never from its name. The lists are small enough to compare every
 name by its sound, and a film counts only when no other one fits as well.
+
+A film that is dubbed into Hindi mostly gets another name there. Some servers write its
+own behind that one, "Chennai Central (Vada Chennai) 2020" and "Har Din Diwali Prati Roju
+Pandage (2020)", and the year is that of the dub. On 26 December 2026 the folder of such
+films on one server had 274 without details. A folder holds dubs when many of its titles
+end with the name of a film.
 """
 from __future__ import annotations
 
@@ -21,6 +27,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from datetime import date, timedelta
 from functools import lru_cache
+from itertools import chain
 from typing import Any, NamedTuple
 
 try:
@@ -40,8 +47,21 @@ MIN_IDENTIFIED = 10
 # needs when the film is of the title's year, of the year before or after, or the title
 # has no year. Measured by taking the right film of 34,000 known titles out of the lists
 # and counting what was found instead: shorter names find too many wrong films.
-LETTERS = {"written": (1, 1, 7), "sound": (5, 9, 9), "consonants": (9, 12, None), "part": (5, None, None)}
+LETTERS = {"written": (1, 1, 7), "sound": (5, 9, 9), "consonants": (9, 12, None), "part": (5, None, None),
+           "nearly": (9, 9, None)}
 ALIKE = 0.75  # Names with the same consonants must share this much of their sound.
+# Others must share so much of it: "Sankrathiki Vasthunam" and "Sankranthiki Vasthunam". With the
+# right film out of the lists one title in 500 found another one like that.
+NEARLY = 0.9
+# A folder holds dubs when so many of its titles without details, and this share of them, have the
+# name of a film behind their own. Elsewhere it is one in 75, by chance: "Raja Pokkiri Raja".
+DUBS, DUBS_SHARE = 10, 0.1
+# How many years older than its dub a film can be: when its name stands in brackets or behind
+# several words, when it is the whole title, and when it stands behind a single word.
+BEHIND_YEARS, WHOLE_YEARS, SHORT_YEARS = 20, 10, 3
+# Letters of such a name in brackets, as the whole title, and behind other words. That one ends
+# hardly any other name: "Extreme Khiladi" is not "Khiladi".
+BRACKET_LETTERS, WHOLE_LETTERS, BEHIND_LETTERS, SAME_END = 3, 5, 6, 1
 # The provider's own ID settles which film is meant when the names agree at all.
 ID_LETTERS, ID_YEARS = 3, 3
 # TMDB sometimes has the day of a cinema release for a film that a server had a little earlier.
@@ -80,6 +100,7 @@ _SILENT = dict.fromkeys((0x200C, 0x200D, *range(0x093C, 0x0D80, 0x80)))
 _LANGUAGE = "tamil|telugu|kannada|malayalam|hindi|bengali|bangla|punjabi|marathi|gujarati|urdu|odia|assamese"
 _LABEL = re.compile(rf"(?:\s+(?:in\s+)?(?:(?:{_LANGUAGE})(?:\s+(?:dubbed|movie|film))?|full\s+movie|movie|full\s+hd"
                     r"|hd|hq|uncut|proper))+\s*$", re.I)
+_BRACKET = re.compile(r"\(([^()]+)\)")
 _SUBTITLE = re.compile(r"\s*[:|]\s+|\s+[-\u2013\u2014]+\s*|[-\u2013\u2014]\s+|\s*\(")
 
 
@@ -185,17 +206,22 @@ class Films:
     def __init__(self, films: Iterable[Film]):
         self.by_id: dict[str, Film] = {}
         self._names: dict[tuple[str, str], list[tuple[Film, str]]] = defaultdict(list)
+        self._sounds: dict[str, list[tuple[Film, str]]] = defaultdict(list)  # by year
+        self._ends: Counter[str] = Counter()  # what stands behind the first words of a name
         for film in films:
             self.by_id[film.tmdb_id] = film
-            keys = set()
+            keys, ends = set(), set()
             for name in (film.title, film.original):
                 in_latin = latin(name)
-                key = sound(in_latin)
+                key, words = sound(in_latin), written(in_latin).split()
                 keys.update({("sound", key, key), ("consonants", consonants(key), key)})
+                ends.update("".join(words[first:]) for first in range(1, len(words)))
                 if in_latin == name:
                     keys.add(("written", _letters(name), key))
                 if part := _main_part(in_latin):
                     keys.add(("part", sound(part), key))
+            self._ends.update(ends)
+            self._sounds[film.released[:4]].extend((film, key) for kind, key, _full in keys if kind == "sound")
             for kind, key, full in keys:
                 if key:
                     self._names[kind, key].append((film, full))
@@ -220,6 +246,38 @@ class Films:
                 found.extend((kind, len(wanted), film) for film, full in films if kind != "consonants"
                              or difflib.SequenceMatcher(None, wanted, full, autojunk=False).ratio() >= ALIKE)
         return found
+
+    def nearly(self, name: str, year: int) -> list[tuple[str, int, Film]]:
+        """Films of this year, the one before and the one after whose name sounds nearly the same."""
+        key = sound(latin(_LABEL.sub("", name).strip() or name))
+        numbers, matcher = re.findall("[0-9]+", key), difflib.SequenceMatcher(None, "", key, autojunk=False)
+        found = []
+        for film, other in chain(*(self._sounds[str(near)] for near in range(year - 1, year + 2))):
+            matcher.set_seq1(other)
+            if (matcher.real_quick_ratio() >= NEARLY and matcher.quick_ratio() >= NEARLY and matcher.ratio() >= NEARLY
+                    and re.findall("[0-9]+", other) == numbers):
+                found.append(("nearly", len(key), film))
+        return found
+
+    def called(self, name: str) -> list[Film]:
+        """Films whose name is written the same, or else sounds the same."""
+        key = sound(latin(name))
+        return self.written(name) or [
+            film for film, _sound in self._names.get(("sound", key), ()) if len(key) >= LETTERS["sound"][1]]
+
+    def behind(self, name: str) -> Iterable[tuple[list[Film], int]]:
+        """The films whose name stands behind that of a dub, and how many years older they can be.
+
+        Those in brackets come first, and then those of its last words, the longest name first.
+        """
+        for inner in _BRACKET.findall(name):
+            if len(_letters(inner)) >= BRACKET_LETTERS and not _LABEL.fullmatch(f" {inner.strip()}"):
+                yield self.called(inner), BEHIND_YEARS
+        words = _BRACKET.sub(" ", name).split()
+        for first in range(1, len(words)):
+            last = " ".join(words[first:])
+            if len(_letters(last)) >= BEHIND_LETTERS and self._ends[_letters(last)] <= SAME_END:
+                yield self.called(last), BEHIND_YEARS if first > 1 else SHORT_YEARS
 
 
 class _Folder:
@@ -297,6 +355,36 @@ class IndianFolders:
         enough = title.code and self._codes[title.folder, title.code] >= MIN_IDENTIFIED
         return title.folder, title.code if enough else None
 
+    def _dubbed(self, title: Title, films: Iterable[Film], years: int) -> Film | None:
+        """The only one of these films that can have been dubbed in the year of a title."""
+        if not title.year and years < BEHIND_YEARS:
+            return None
+        possible = {film for film in films if _existed(film, title) and (
+            not title.year or 0 <= int(title.year) - film.year <= years)}
+        film = possible.pop() if len(possible) == 1 else None
+        return film if film and film.language in self._folders[self._place(title)].languages else None
+
+    def _behind(self, title: Title, films: Films) -> Film | None:
+        """The film whose name stands behind that of its dub."""
+        return next(filter(None, (self._dubbed(title, *found) for found in films.behind(title.name))), None)
+
+    def _of_dub(self, title: Title, films: Films) -> Film | None:
+        """The film of a title in a folder of dubs, whose year is that of the dub."""
+        whole = films.called(title.name) if len(_letters(title.name)) >= WHOLE_LETTERS else ()
+        return self._behind(title, films) or self._dubbed(title, whole, WHOLE_YEARS)
+
+    def _dubs(self, films: Films) -> set[tuple[str, str | None]]:
+        """The folders that hold dubs."""
+        places = defaultdict(list)
+        for title in self.titles:
+            place = self._place(title)
+            if place in self._folders:
+                film = self._behind(title, films)
+                # Those that have their details from the last build count as well.
+                if not identified(title.details) or film and film.tmdb_id == title.details["tmdbId"]:
+                    places[place].append(film is not None)
+        return {place for place, found in places.items() if sum(found) >= max(DUBS, DUBS_SHARE * len(found))}
+
     @property
     def languages(self) -> set[str]:
         """The languages of which all films are needed."""
@@ -306,10 +394,11 @@ class IndianFolders:
         """The titles that are one of these films, but have no details or those of another film."""
         films, chosen = Films(films), []
         confusing = {place for place, folder in self._folders.items() if folder.confuses(films)}
+        dubs = self._dubs(films)
         for title in self.titles:
             place = self._place(title)
             if not identified(title.details):
-                film = self._by_name(title, films)
+                film = self._by_name(title, films) or (self._of_dub(title, films) if place in dubs else None)
                 choice = Choice(title, film) if film else None
             elif place in self._folders:
                 choice = self._namesake(title, films, place in confusing)
@@ -329,6 +418,8 @@ class IndianFolders:
         folder = self._folders.get(self._place(title))
         if folder is None:
             return None
+        if title.year:
+            alike += [match for match in films.nearly(title.name, int(title.year)) if _existed(match[2], title)]
         first, last = self._years[title.work]
         for kind, needed in LETTERS.items():
             for step in range(2) if title.year else (2,):
