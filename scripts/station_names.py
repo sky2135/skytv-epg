@@ -257,7 +257,27 @@ _CHANNELS: Mapping[str, Mapping[str, str]] = {
         "canal14demexico": "canal catorce", "canal22demexico": "canal 22", "adnnoticia": "adn 40|adn noticias",
         "canalforotv": "n plus foro", "xhctnl": "imagen tv|imagen television",
     },
-    "pl": {"tvp3gorzowwielkopolski": "tvp 3 gorzow|tvp 3 gorzow wlkp"},
+    "pl": {
+        "tvp3gorzowwielkopolski": "tvp 3 gorzow|tvp 3 gorzow wlkp",
+        # By the names they have now, and two by their former ones.
+        "polsatsport": "polsat sport 1", "polsatsportextra": "polsat sport 2", "polsatsportnews": "polsat sport 3",
+        "wpolscepl": "wpolsce24", "canalpluskuchnia": "kuchnia plus", "canalplusdomo": "domo plus",
+        "tvrepublika": "tele republika|telewizja republika", "polsatviasathistory": "viasat history",
+        "polsatviasatexplore": "viasat explore", "polsatviasatnature": "viasat nature",
+    },
+    "be": {"playfictie": "play 5", "playactie": "play 6", "playreality": "play 7", "play": "play 4"},  # until 2025
+    "at": {
+        "pro7maxx": "pro7 max|pro7 max austria", "kabel1doku": "kabel doku|kabel doku austria", "orfsport": "orf sport plus",
+    },
+    "dk": {"tvmidtvest": "tv2 midtvest", "tvsyd": "tv2 syd", "kosmopol": "tv2 kosmopol|tv2 lorry"},
+    "es": {
+        "laligatvhypermotion": "laliga 123|laliga smartbank", "tvgeuropa": "television de galicia europa",
+        "esport3": "esport 3 catalunya",
+    },
+    "it": {
+        "iris": "iris mediaset", "cine34": "cine 34 mediaset", "tgcom": "tgcom 24|mediaset tgcom 24",
+        "dmax": "sky dmax", "realtime": "sky real time", "acisporttv": "aci sport|sky aci sport tv",
+    },
     "jm": {  # Jamaica's listing has the editions that all English-speaking islands get
         "espncaribbean": "espn|espn1|espn 1", "espn2caribbean": "espn2|espn 2", "betcaribbean": "bet",
         "televisionjamaica": "tvj", "tvjsports": "tvj sports network", "cvmtelevisionlimited": "cvm|cvm tv|cvmtv",
@@ -270,9 +290,10 @@ _CHANNELS: Mapping[str, Mapping[str, str]] = {
     },
 }
 # The source's own name for these is another channel's name: "ICI.Tele.ca2" is
-# Montréal's ICI Télévision, and "CNN.International.ae" carries France 24.
+# Montréal's ICI Télévision, and "CNN.International.ae" carries France 24. An
+# Arab list's Sky News is Sky News Arabia, while "Sky.News.ae" is Britain's.
 _MISLEADING: Mapping[str, frozenset[str]] = {
-    "ca": frozenset({"icitele"}), "ae": frozenset({"cnninternational"}),
+    "ca": frozenset({"icitele"}), "ae": frozenset({"cnninternational", "skynews"}),
     "il": frozenset({"ערוץ24בשידורחי"}),  # Spain's TVE
 }
 

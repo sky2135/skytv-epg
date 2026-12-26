@@ -36,8 +36,6 @@ POLICY_VERSION = 1
 _RAISED = str.maketrans("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ", "ABCDEFGHIJKLMNOPRSTUVWYZ")
 _RAISED_WORD = re.compile(r"(?<=\s)[ᴀ-ᵡʰ-ʸˠ-ˤⱽⁱⁿᶜᶠᶻꜰꜱ]{2,}(?!\S)")   # "EURO CINEMA 1 ⱽᴵᴾ ᴿᴬᵂ", "ˢᵃᵗ"
 _QUOTES = {ord("’"): "'", ord("`"): "'", ord("´"): "'", ord("‘"): "'"}
-# "ƧKЧ ƧPӨЯT": letters of other alphabets drawn as Latin ones.
-_DISGUISED = str.maketrans("ƧƨЧӨөЯЄИАВЕКМНОРСТУХІЈ", "SsYOoREИABEKMHOPCTYXIJ")
 
 
 def written(name: object) -> str:
@@ -55,10 +53,7 @@ def written(name: object) -> str:
         " " if char.isspace() or 0x249C <= ord(char) <= 0x24E9 or char in "®©™" else char
         for char in text.translate(_RAISED | _QUOTES)
         if unicodedata.category(char) not in {"Cc", "Cf", "Cs", "Co", "Cn"} or char.isspace())
-    text = unicodedata.normalize("NFKC", text)
-    text = re.sub(r"\w+", lambda word: word.group().translate(_DISGUISED)
-                  if re.search(r"[A-Za-z]", word.group()) and re.search(r"[ƧƨЧӨөЯЄ]", word.group())
-                  else word.group(), text)
+    text = profile.undisguised(unicodedata.normalize("NFKC", text))
     if (code := re.match(r"([A-Z]{2,3})_(?=\w)", text)) and (  # "BD_Rupashi bangla"
             code.group(1).casefold() in profile._COUNTRY_INDEX or code.group(1).casefold() in profile._NO_FEED_WORDS):
         text = f"{code.group(1)}| {text[code.end():]}"

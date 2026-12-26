@@ -28,11 +28,12 @@ from typing import NamedTuple
 
 try:
     from . import (
-        broadcaster_listing, cyrillic_names, hebrew_names, named_language, shortened_names, station_names,
+        broadcaster_listing, cyrillic_names, greek_names, hebrew_names, named_language, shortened_names, station_names,
         worldwide_channels)
 except ImportError:  # run as a script
     import broadcaster_listing
     import cyrillic_names
+    import greek_names
     import hebrew_names
     import named_language
     import shortened_names
@@ -225,6 +226,9 @@ _SMALL_CAPS = str.maketrans(
     | {"ı": "i", "ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "đ": "d", "Đ": "D", "ß": "ss", "æ": "ae",
        "Æ": "AE", "œ": "oe", "Œ": "OE", "ð": "d", "þ": "th", "’": "'", "`": "'", "–": "-", "—": "-"}
 )
+# "ƧKЧ ƧPӨЯT": letters of other alphabets drawn as Latin ones, in a word that has real Latin ones too.
+_DISGUISED = str.maketrans("ƧƨЧӨөЯЄАВЕКМНОРСТУХІЈ", "SsYOoREABEKMHOPCTYXIJ")
+_DISGUISED_WORD = re.compile(r"\b(?=\w*[A-Za-z])(?=\w*[ƧƨЧӨөЯЄ])\w+")
 _HEADING = re.compile(r"\s*([#*=\-_~•●▬═━■★✦])\s*\1\s*\1")  # "##### SD - SUDAN #####"
 _BALL = re.compile("(?<=[A-Za-z])[\u26bd\U0001f3c0](?=[A-Za-z])")  # "SP\u26bdRTS"
 _BEIN_TECHNICAL = re.compile(r"_(?:digital_mono|\d+_bein\.com)\S*\Z", re.I)
@@ -247,6 +251,8 @@ _ID_CODE = re.compile(r"^\[[^\]]{1,16}\]\.?")
 # show other programmes.
 _STREAMING_FEEDS: Mapping[str, str] = {"plex": "us", "peacock": "us", "distro": "us"}
 _STREAMING_ID = re.compile(r"(?:plex\.tv\.)?(.+)\.(plex|peacock|distro)\Z", re.I)
+# The two Arab services put the language of the titles in front: "EN:.Asharq.sa".
+_ARAB_STREAMING_ID = re.compile(r"(?:en|ar):\.(.+)\.(?:ae|sa)\Z", re.I)
 _LAST_NUMBER = re.compile(r"(?<=[^\W\d_])(?=\d+\Z)")
 # "RU: Kids,Мульт HD": a genre in front of the name. "Miami, FL WSVN" has a state.
 GENRE_FIRST = re.compile(r"^([A-Za-z]+), ?(?=\S)")
@@ -275,9 +281,18 @@ def _unscrambled(text: str) -> str:
     return text if text.isascii() else _SCRAMBLED.sub(letter, text)
 
 
+def undisguised(text: str) -> str:
+    """"ƧKЧ ƧPӨЯT" as "SKY SPORT"; a Russian word stays, also with Latin letters in it ("POCCИЯ")."""
+    def latin(word: re.Match[str]) -> str:
+        drawn = word.group().translate(_DISGUISED)
+        return word.group() if re.search("[\u0400-\u04ff]", drawn) else drawn
+
+    return text if text.isascii() else _DISGUISED_WORD.sub(latin, text)
+
+
 def _plain(value: object) -> str:
     """Undo styled letters and accents; turn flags into ordinary labels."""
-    text = _BALL.sub("o", _unscrambled(str(value or "")).translate(_SMALL_CAPS))
+    text = _BALL.sub("o", undisguised(_unscrambled(str(value or "")).translate(_SMALL_CAPS)))
     text = _FLAG.sub(
         lambda m: "|" + "".join(chr(ord(c) - 0x1F1E6 + 65) for c in m.groups()) + "|", text)
     text = unicodedata.normalize("NFKD", text)
@@ -315,6 +330,7 @@ def _words(text: str) -> list[str]:
     text = text.casefold().replace("&", " and ").replace("+", " plus ")
     text = re.sub(r"['\"]", "", text)
     text = re.sub(r"(?<=\d)(?=(?:[uf]?hd|sd)\b)", " ", text)  # "Nova Sport 4HD"
+    text = re.sub(r"\b([hx])[ .]?(26[45])\b", r"\1\2", text)  # "''hevc h.265''"
     text = re.sub(r"\bbein ?sports?\b", "bein sports", text)  # one brand, written in four ways
     return re.findall(r"[^\W_]+", text)
 
@@ -655,16 +671,19 @@ class GuideCatalog:
                 yield short
             if self._without_its_number(epg_id, written):
                 yield (*words, "1")
+            for name in greek_names.in_latin(words):
+                yield from filter(None, (name, _without_tv(name)))
 
         for epg_id, market, words in parsed_ids:
             names = [*station_names.other_names(market, words)]
             if not station_names.misleading(market, words):
                 names.extend(derived(epg_id, market, words))
-                # "CNN.Türk.tr", "MTV.España.es": what the plain name means at home.
-                names.extend(
-                    form[:-1] for form in (words, *names)
-                    if len(form) > 1 and _COUNTRY_INDEX.get(form[-1]) == (market,)
-                    and worldwide_channels.has_editions("".join(form[:-1])))
+                # "CNN.Türk.tr", "MTV.España.es", "Sky.News.Arabia.Arabic.sa": what the plain name means at home.
+                for form in (words, *names):
+                    while len(form) > 1 and _COUNTRY_INDEX.get(form[-1]) == (market,):
+                        form = form[:-1]
+                        if worldwide_channels.has_editions("".join(form)):
+                            names.append(form)
             for other in names:
                 self.also.setdefault("".join(other), {}).setdefault(market, set()).add(epg_id)
 
@@ -698,10 +717,18 @@ class GuideCatalog:
              -self.sizes[market], len(epg_id), epg_id) for market, epg_id in listings))
 
     def streaming(self, words: Sequence[str], markets: Sequence[str]) -> tuple[str, ...]:
-        """The free streaming channel of this name, for a row of the one country it is listed for."""
-        if len(markets) != 1 or not _usable_key(words):
+        """The streaming channel of this name, for a row of the one country it is listed for.
+
+        An Arab channel's general name can be anybody's: "OSN - MOVIES ACTION"
+        isn't Shahid's "EN:.Movies.Action.sa". And "SKY NEWS" there is Sky News
+        Arabia, while "en:.Sky.News.ae" is Britain's.
+        """
+        if len(markets) != 1 or not _usable_key(words) or markets[0] == "ae" and (
+                _GENERIC.issuperset(words) or worldwide_channels.has_own_edition(_loose(words), "ae")):
             return ()
-        return tuple(sorted(self.streamed.get((markets[0], _loose(words)), ())))
+        # The same programmes with English titles go before those with Arabic ones.
+        return tuple(sorted(self.streamed.get((markets[0], _loose(words)), ()), key=lambda epg_id: (
+            epg_id.startswith("ar:"), epg_id)))
 
     def same_name(self, guide_id: str) -> frozenset[str]:
         """Every EPGShare ID with this ID's country and whole name, however it is written."""
@@ -879,13 +906,16 @@ def parse_guide_id(epg_id: object, *, by_capitals: bool = False) -> tuple[str, t
 
 
 def parse_streaming_id(epg_id: object) -> tuple[str, tuple[str, ...]] | None:
-    """(market, channel words) for a free streaming channel's ID: ``plex.tv.Real.Crime.plex``."""
-    match = _STREAMING_ID.fullmatch(str(epg_id or "").strip())
-    if match is None:
+    """(market, channel words) for a streaming channel's ID: ``plex.tv.Real.Crime.plex``, ``EN:.Asharq.sa``."""
+    text = str(epg_id or "").strip()
+    if match := _STREAMING_ID.fullmatch(text):
+        market = _STREAMING_FEEDS[match.group(2).casefold()]
+    elif match := _ARAB_STREAMING_ID.fullmatch(text):
+        market = "ae"
+    else:
         return None
-    name = _ID_CODE.sub("", _plain(match.group(1))).replace("[FAST]", " ")
-    words = _name_words(name.replace(".", " "))
-    return (_STREAMING_FEEDS[match.group(2).casefold()], words) if _usable_key(words) else None
+    words = _name_words(_ID_CODE.sub("", _plain(match.group(1))).replace("[FAST]", " ").replace(".", " "))
+    return (market, words) if _usable_key(words) else None
 
 
 def _own_edition(epg_id: str) -> bool:
