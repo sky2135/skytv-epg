@@ -271,6 +271,24 @@ class BuilderLaneTests(unittest.TestCase):
         ), [*CATALOG, "ZEE.NEWS.HD.in", "Zee.News.in", "AAJ.TAK.HD.in", "Aaj.Tak.in"])
         self.assertEqual([row.epg_id for row in output], ["Zee.News.in", "AAJ.TAK.HD.in"])
 
+    def test_a_channel_that_every_country_of_the_area_lists_alike(self):
+        """"LAT - FORO TV" doesn't say which country's; where all show the same, it doesn't matter."""
+        evening = [f"Noticias {hour}" for hour in range(8)]
+        self.schedule("Canal.Foro.TV.mx", "Canal.Foro.TV.sv", titles=evening)
+        self.schedule("Canal.Golden.mx", titles=evening)
+        self.schedule("Canal.Golden.sv", titles=[f"Película {hour}" for hour in range(8)])
+        self.schedule("Canal.Space.mx", titles=evening)  # and El Salvador's has no programmes: nothing to compare
+        self.schedule("Canal.Univision.mx", "Canal.Univision.sv", titles=evening)
+        names = [f"Canal.{name}.{country}" for name in ("Foro.TV", "Golden", "Space", "Univision") for country in ("mx", "sv")]
+        rows = self.rows(*((name, "|SA| LATINO", "AUTO_DUMMY", "Variety.Dummy.us") for name in (
+            "LAT - FORO TV UHD", "LAT - GOLDEN", "LAT - SPACE", "LAT - UNIVISION EAST")))  # the last one is America's
+        output, stats = self.connect(rows, [*names, *CATALOG])
+        self.assertEqual([row.epg_id for row in output], ["Canal.Foro.TV.mx", *["Variety.Dummy.us"] * 3])
+        self.assertEqual((stats["connectedRows"], stats["noCurrentScheduleRows"]), (1, 0))
+        self.assertLessEqual({"Canal.Foro.TV.mx", "Canal.Foro.TV.sv"}, automatch.learned_list_connection_ids(
+            [{"server_id": row.server_id, "channel_name": row.channel_name, "category_name": row.category_name,
+              "epg_id": row.epg_id, "action": row.action} for row in rows], [*names, *CATALOG]))
+
     def test_free_streaming_channels_take_the_listing_of_the_service_that_shows_them(self):
         streaming = {
             "US Real Crime": "plex.tv.Real.Crime.plex", "US BBC Food": "BBC.Food.distro",
@@ -445,6 +463,86 @@ class CategoryCountryTests(unittest.TestCase):
         for category in ("AR| WATCH IT", "AR| AL-MAJD GROUP"):
             self.assertEqual(self.learned._country_of_category(category), "")
         self.assertEqual(self.learned._country_of_category("NORWAY GOLD"), "no")
+
+
+class CompanyInFrontTests(unittest.TestCase):
+    """"(AR) Claro AXN HD": the company that sells the channels stands in front of every name of a folder."""
+
+    NAMES = ("AXN", "HBO", "HBO POP", "SPACE", "TYC SPORTS", "MTV", "CINECANAL", "LIFETIME", "TOONCAST", "FILM AND ARTS",
+             "HISTORY 2", "EL GOURMET")
+    CATALOG = profile.GuideCatalog.from_ids((
+        *(f"Canal.{name}.ar" for name in (
+            "AXN.(Argentina)", "HBO.(Argentina)", "HBO.Pop", "Space.(Argentina)", "TyC.Sports", "MTV.(Argentina)",
+            "Cinecanal.(Argentina)", "Lifetime.(Argentina)", "Tooncast", "Film.&.Arts", "History.2.(Argentina)",
+            "Elgourmet", *(f"Provincia.{n}" for n in range(10)))),
+        *(f"beIN.Sports.{n}.(HD).sg" for n in range(1, 13)), *(f"{n}.Sports.sg" for n in range(1, 13)),
+        "Gem.TV.us2", "Movies.HD.us2", "Drama.TV.us2", "Kids.TV.HD.us2", "Action.TV.us2", "Docu.TV.us2", "Crime.TV.us2"))
+
+    def learned(self, front, names, category):
+        rows = [(f"{front} {name}", category) for name in names]
+        return profile.ListProfile(rows, self.CATALOG), rows
+
+    def test_the_channel_is_found_without_the_company(self):
+        learned, rows = self.learned("(AR) Claro", self.NAMES, "Argentina")
+        found = {name: next(iter(learned.candidates(learned.read(*row))), "") for name, row in zip(self.NAMES, rows)}
+        self.assertEqual(found["AXN"], "Canal.AXN.(Argentina).ar")
+        self.assertEqual(found["FILM AND ARTS"], "Canal.Film.&.Arts.ar")
+        self.assertEqual(found["EL GOURMET"], "Canal.Elgourmet.ar")
+        self.assertNotIn("", found.values())
+        self.assertEqual(learned.read(*rows[0]).words, ("claro", "axn"))  # the name itself stays as it is
+
+    def test_one_name_among_others_is_no_company(self):
+        learned = profile.ListProfile([("(AR) Claro AXN", "Argentina"), ("(AR) HBO", "Argentina")], self.CATALOG)
+        self.assertEqual(learned.candidates(learned.read("(AR) Claro AXN", "Argentina")), ())
+
+    def test_a_broadcaster_or_a_free_service_is_part_of_the_name(self):
+        for front, names, category in (
+            ("SG beIN", [f"SPORTS {n}" for n in range(1, 13)], "Singapore"),
+            ("US Pluto", ["GEM", "MOVIES", "DRAMA", "KIDS", "ACTION", "DOCU", "CRIME", *map(str, range(6))], "US | Pluto"),
+        ):
+            learned, rows = self.learned(front, names, category)
+            with self.subTest(front=front):
+                self.assertEqual({learned.read(*row).carried for row in rows}, {()})
+
+
+class NearlyTheSameNameTests(unittest.TestCase):
+    IDS = (
+        "VIASAT.HISTORY.HD.tr", "HABER.GLOBAL.HD.tr", "Arena.PREMIUM.1.rs", "Arena.PREMIUM.2.rs", "Arena.Sport.1.rs",
+        "News.State.UK.UP.in", "News.9.in", "STAR.PRAVAH.in", "DD.Saptagiri.in", "Janta.TV.in", "RS.Bharat.in",
+        "Al.Jazeera.HD.ae", "Al.Jazeera.Documentary.ae", "Al.sharqiya.News.HD.ae", "Al.Masar.ae", "Samira.HD.ae",
+        "Comedy.Central.nl", "Comedy.Central.+1.uk", "BBC.R..Wales.uk", "Smithsonian.Channel.ca2", "World.Fishing.Network.us2",
+        "SonLife.us2", "Sony.Movies.us2", "Mexicanal.mx", *(f"Swiss.{n}.Regional.ch" for n in range(50)))
+
+    @classmethod
+    def setUpClass(cls):
+        cls.learned = profile.ListProfile([("X", "")], profile.GuideCatalog.from_ids(cls.IDS))
+
+    def assertGuides(self, expected):
+        for (name, category), epg_id in expected.items():
+            with self.subTest(channel=name):
+                self.assertEqual(
+                    next(iter(self.learned.candidates(self.learned.read(name, category))), ""), epg_id)
+
+    def test_the_same_words_in_another_order(self):
+        self.assertGuides({
+            ("TR - HISTORY VIASAT UHD", "TURKEY"): "VIASAT.HISTORY.HD.tr", ("TR - GLOBAL HABER", "TURKEY"): "HABER.GLOBAL.HD.tr",
+            ("RS: ARENA 2 PREMIUM", "SERBIA"): "Arena.PREMIUM.2.rs", ("IN | News State UP-UK", "INDIA"): "News.State.UK.UP.in",
+            ("US: FISHING WORLD NETWORK", "USA"): "World.Fishing.Network.us2",
+            ("RS: ARENA 3 PREMIUM", "SERBIA"): "", ("IN | TV9 NEWS", "INDIA"): "",
+        })
+
+    def test_one_typing_mistake_in_a_long_word(self):
+        self.assertGuides({
+            ("IN - STAR PARVAH UHD", "INDIA"): "STAR.PRAVAH.in", ("IN - DD SAPTGIRI", "INDIA"): "DD.Saptagiri.in",
+            ("AR - AL JAZERA FHD", "ARABIC"): "Al.Jazeera.HD.ae", ("AR - AL SHQRQIYA NEWS", "ARABIC"): "Al.sharqiya.News.HD.ae",
+            ("NL: Comedy Cetral", "NETHERLANDS"): "Comedy.Central.nl", ("CA: Smithonian Channel", "CANADA"): "Smithsonian.Channel.ca2",
+        })
+
+    def test_another_channel_with_a_like_name(self):
+        self.assertGuides(dict.fromkeys((
+            ("AR - AL MANAR", "ARABIC"), ("AR - SAMRRA TV", "ARABIC"), ("IN - JANATA TV", "INDIA"), ("IN - R BHARAT", "INDIA"),
+            ("US: SONY LIFE", "USA"), ("MX - MEXICANA", "MEXICO"), ("UK: BBC WALES", "UK"), ("CA: AL JAZERA", "CANADA"),
+        ), ""))
 
 
 class CodeOfAnotherCountryTests(unittest.TestCase):

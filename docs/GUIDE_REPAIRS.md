@@ -189,5 +189,5 @@ programmes fill at least 80% of it.
 ## How long the app's guide is
 
 The app keeps the whole guide in memory. `MAX_APP_PROGRAMMES` holds the number
-the smallest devices can carry; a server with more gets fewer hours ahead, in
-steps of six (`app_window_that_fits`). TiviMate's file is not shortened.
+the smallest devices can carry; a server with more gets as many whole hours ahead
+as fit (`app_window_that_fits`). TiviMate's file is not shortened.

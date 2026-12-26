@@ -27,6 +27,8 @@ CATALOG = (
     "WDR.de", "RTL.de", "RTL.Living.de", "SWR/SR.de", "[SVT1HD].SVT1.HD.se", "NRK1.Norway.(NO,nb-NO).no", "Globo.br",
     "São.Paulo/SP..Globo.br", "Globo.News.br", "Canal.Azteca.Uno.mx", "Canal.Azteca.Uno.-2.Horas.mx",
     "CNN.HD.uk", "[TV4].TV4.HD.se", "beIN.SPORTS.(HD).sg", "beIN.SPORTS.2.(HD).sg",
+    "ORF.1.at", "ORF.2.at", "ORF.2.ch", "БНТ1.bg", "БНТ2.bg", "БНТ.HD.bg", "БНТ.Свят.bg", "България.он.еър.bg",
+    "Евроком.НКТВ.bg",
 )
 LEARNED = profile.ListProfile(
     [("CA: CTV Ottawa", "CANADA | TV"), ("|AU| 7 MATE HD", "ASIA | AUSTRALIA")], profile.GuideCatalog.from_ids(CATALOG))
@@ -53,6 +55,19 @@ class StationNameTests(NamesTestCase):
             "CA: CTV Ottawa": "CJOH-DT.ca2", "CA: (FR) TVA Montreal HD": "CFTM-DT.ca2",
             "CA: (FR) ICI Tele Alberta HD": "CBXFT-DT.ca2", "CA: AMI TV": "Accessible.Media.Inc..ca2",
             "CA: CTV Nowhere": "",
+        })
+
+    def test_austrias_nine_regional_programmes(self):
+        self.assertGuides("|EU| AUSTRIA HD", {
+            "AU - ORF2W HD": "ORF.2.at", "AU - ORF2St HD": "ORF.2.at", "AU - ORF 2 TIROL": "ORF.2.at",
+            "AU - ORF1 HD": "ORF.1.at", "AU - ORF2X HD": "",
+        })
+
+    def test_bulgarias_channels_in_latin_letters(self):
+        self.assertGuides("|EU| BULGARIA", {
+            "BG - BNT 1": "БНТ1.bg", "BG - BNT 2 UHD": "БНТ2.bg", "BG: Bg On Air": "България.он.еър.bg",
+            "BG: Evrokom Tv": "Евроком.НКТВ.bg",
+            "BG: Bnt 3": "БНТ.HD.bg", "BG - BNT 4": "БНТ.Свят.bg",  # called BNT HD and BNT World until 2018
         })
 
     def test_ici_tele_is_radio_canada_and_ici_tv_a_station_in_montreal(self):
