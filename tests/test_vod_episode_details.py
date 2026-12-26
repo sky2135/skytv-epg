@@ -5,7 +5,6 @@ from datetime import date, timedelta
 import io
 from pathlib import Path
 import sys
-import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -153,20 +152,45 @@ class EpisodeDetailsTests(unittest.TestCase):
         wrong = files("The Family Man", 1, range(1, 4), "1990-09-11", overview=ENGLISH)
         right = files("The Family Man", 1, range(1, 4), "2019-09-20", every=0)
         episodes = {"7": wrong, "8": right, "9": wrong}
-        with tempfile.TemporaryDirectory() as folder, redirect_stdout(io.StringIO()) as said:
-            path = Path(folder) / "names.json.gz"
-            episode_names.save(path, {"93352": listed})
+        with redirect_stdout(io.StringIO()) as said:
             app._drop_strange_details([("server_2", {}, None)], [(episodes, {})],
-                                      {"server_2:series:7": "93352", "server_2:series:8": "93352", "server_2:series:9": None}, path)
+                                      {"server_2:series:7": "93352", "server_2:series:8": "93352", "server_2:series:9": None},
+                                      {"93352": listed})
             self.assertEqual([None, None, None], [row["airDate"] for row in episodes["7"]])
             self.assertIs(right, episodes["8"])
             self.assertIs(wrong, episodes["9"])  # nobody knows which show it is
             self.assertEqual("1990-09-11", wrong[0]["airDate"])
             self.assertIn("3 episodes of 1 shows", said.getvalue())
             episodes["7"] = wrong
-            app._drop_strange_details([("server_2", {}, None)], [(episodes, {})], {"server_2:series:7": "93352"}, path.with_name("no"))
+            app._drop_strange_details([("server_2", {}, None)], [(episodes, {})], {"server_2:series:7": "93352"}, {})
             self.assertIs(wrong, episodes["7"])
-            self.assertIn("were not available", said.getvalue())
+
+    def test_the_last_day_of_a_running_show_comes_from_its_list(self):
+        weekly = show(s1=season("2026-11-10", 10), s2=ListedSeason(3))  # to 12 January, and three without a day
+        self.assertEqual("2026-12-22", weekly.last_shown("2026-12-26"))
+        self.assertEqual("2026-12-29", weekly.last_shown("2026-12-29"))  # the same list knows the next one, too
+        self.assertIsNone(weekly.last_shown("2026-11-09"))
+        self.assertIsNone(show(s1=ListedSeason(3)).last_shown("2026-12-26"))
+
+        def item(tmdb_id: str | None, last: str | None, first: str | None, *, added: str | None = None,
+                 changed: str | None = "2026-12-20T08:00:00Z") -> dict:
+            return {"tmdbId": tmdb_id, "lastAirDate": last, "releaseDate": first,
+                    "latestEpisodeAddedAt": added, "providerLastModified": changed}
+
+        series = [item("1", "2026-10-22", "2005-05-30"),  # TMDB was asked two months ago
+                  item("2", "2026-12-24", "1999-01-01"),  # and here after the list was read
+                  item("3", None, "2026-12-25"),          # before it began
+                  item("4", None, "2027-03-01"),          # it has not begun yet
+                  item("5", None, "2026"),                # only the year is known
+                  item("6", "2020-05-01", "2016-01-01"),  # without a list
+                  item(None, None, "2026-12-01"),         # nobody knows which show it is
+                  # The server has nothing new of these, whatever it changed in them.
+                  item("1", "2026-10-22", "2005-05-30", added="2023-03-01T08:00:00Z"),
+                  item("1", "2026-10-22", "2005-05-30", changed=None)]
+        listed = {"1": "2026-12-10", "2": "2026-12-17", "3": None, "4": None}
+        self.assertEqual(2, app._renew_last_days(series, listed, "2026-12-26"))
+        self.assertEqual(["2026-12-10", "2026-12-24", "2026-12-25", None, None, "2020-05-01", None, "2026-10-22", "2026-10-22"],
+                         [one["lastAirDate"] for one in series])
 
     def test_the_title_build_has_the_lists_before_it_begins(self):
         steps = (ROOT / ".github/workflows/vod.yml").read_text().split("\n      - name: ")

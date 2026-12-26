@@ -96,6 +96,12 @@ class ListedShow:
         """The season that can still get episodes."""
         return max(self.seasons, default=None) if self.running else None
 
+    def last_shown(self, today: str) -> str | None:
+        """The day of its newest episode up to ``today``. The list names the days ahead, so it stays right for a while."""
+        end = date.fromisoformat(today).toordinal()
+        day = max((day for season in self.seasons.values() for day in season.days.values() if day <= end), default=None)
+        return date.fromordinal(day).isoformat() if day else None
+
     def due(self, today: str) -> bool:
         age = date.fromisoformat(today) - date.fromisoformat(self.asked)
         return not self.told or age.days >= (RUNNING_DAYS if self.running else FINISHED_DAYS)

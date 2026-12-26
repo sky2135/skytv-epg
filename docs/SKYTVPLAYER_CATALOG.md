@@ -978,6 +978,17 @@ These observation and upload timestamps describe catalog changes. They do not
 establish when a show premiered. A provider library addition may be an older
 work, and `lastAirDate` may refer to an episode the provider does not offer.
 
+`lastAirDate` is the day of the newest episode that TMDB knows of, up to the day
+of the build. The facts of a show are asked for every few weeks only, so the day
+also comes from TMDB's list of its episodes (`scripts/episode_names.py`). A
+running show's list is renewed every week and names the days ahead. A show that
+began after TMDB was asked has its first day here. A show that got no file for
+half a year keeps the day it had, so an app need not fetch it again. The app
+counts a show as new by this day (its New episodes row, and the order Newest).
+On 26 December 2026 it was too old for 282 of the 553 shows with an episode
+since 15 November, and 58 new ones had none, "Harry Potter" of 25 December among
+them.
+
 ### Movie release dates
 
 A matched movie's `releaseDate` is the first day viewers of any country could
