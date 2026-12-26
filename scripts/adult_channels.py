@@ -145,16 +145,8 @@ def _operator_and_station(name: str) -> tuple[str, str]:
     return (words[0], " ".join(words[1:])) if len(words) > 1 else ("", "")
 
 
-def carried_by_operator(rows: Sequence[Any]) -> tuple[list[Any], int]:
-    """Mark "Carib Venus" and "Claro VENUS", whose names alone say nothing, and count them.
-
-    Three things have to agree. A folder for adults has a channel of this very
-    name. The operator in front of the name stands on at least two more channels
-    for adults of the same server, outside its folders for adults ("Claro
-    PLAYBOY", "Claro SEXTREME"). And it is an operator, not a country: Russia's
-    SHOT TV and Peru's Latina share their names with channels for adults.
-    A reviewer's decision stays.
-    """
+def _carried(rows: Sequence[Any]) -> tuple[set[str], dict[tuple[str, str], set[str]]]:
+    """The names in folders for adults, and what each operator has for adults outside of them."""
     stations: set[str] = set()
     carried: dict[tuple[str, str], set[str]] = defaultdict(set)
     for row in rows:
@@ -165,6 +157,20 @@ def carried_by_operator(rows: Sequence[Any]) -> tuple[list[Any], int]:
         else:
             operator, station = _operator_and_station(row.channel_name)
             carried[row.server_id, operator].add(station)
+    return stations, carried
+
+
+def carried_by_operator(rows: Sequence[Any]) -> tuple[list[Any], int]:
+    """Mark "Carib Venus" and "Claro VENUS", whose names alone say nothing, and count them.
+
+    Three things have to agree. A folder for adults has a channel of this very
+    name. The operator in front of the name stands on at least two more channels
+    for adults of the same server, outside its folders for adults ("Claro
+    PLAYBOY", "Claro SEXTREME"). And it is an operator, not a country: Russia's
+    SHOT TV and Peru's Latina share their names with channels for adults.
+    A reviewer's decision stays.
+    """
+    stations, carried = _carried(rows)
     output, marked = [], 0
     for row in rows:
         operator, station = _operator_and_station(row.channel_name)
@@ -179,3 +185,32 @@ def carried_by_operator(rows: Sequence[Any]) -> tuple[list[Any], int]:
                 row.metadata, genre="adult", subgenres=[], sports=[], religions=[], audiences=["adults"], content_rating="adult"))
         output.append(row)
     return output, marked
+
+
+# The app hides, locks and keeps out of its search what the guide is this sure of. Its line is at 0.9.
+CONFIDENCE = 0.97
+
+
+def with_certainty(rows: Sequence[Any]) -> tuple[list[Any], int]:
+    """Say of the channels for adults how sure that is, and count those that said less.
+
+    A row has one confidence, the lowest of all that is known about it. "Carib
+    RedLight" was adult with the 0.78 of its country, so every app showed it to
+    those who hide adult titles. Sure is what the folder or the name says, what a
+    reviewer said, and a channel of an operator with more of them ("Carib
+    Penthouse"). What only the channel register calls adult keeps its own
+    confidence: Brazil's Canal Brasil shows such films at night.
+    """
+    _, carried = _carried(rows)
+    output, raised = [], 0
+    for row in rows:
+        if _is_adult(row) and row.metadata.confidence < CONFIDENCE:
+            operator, _ = _operator_and_station(row.channel_name)
+            if (
+                says_adult(f"{row.category_name}\n{row.channel_name}") or row.metadata.status == "approved"
+                or operator and len(carried[row.server_id, operator]) > 2
+            ):
+                raised += 1
+                row = replace(row, metadata=replace(row.metadata, confidence=CONFIDENCE))
+        output.append(row)
+    return output, raised
