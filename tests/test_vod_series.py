@@ -407,6 +407,23 @@ class SilentProviderTests(unittest.TestCase):
             stats, _ = self.run_with(Path(folder), source("1", "2", "3", "4", "5", "6"), answer, NOW)
         self.assertEqual(stats["withoutEpisodes"], {"conflictingIds": 1, "empty": 1, "httpError": 1, "tooLarge": 1, "unclear": 1})
 
+    def test_the_size_limit_of_a_run_ends_it_and_blames_nobody(self) -> None:
+        # The answers of well-known shows are long, so a run can reach its limit.
+        budget = vod.DownloadBudget(limit=2)
+
+        def answer(*_args, item_id, **_kwargs):
+            if item_id == "2":
+                raise vod.CatalogBuildError("server_1: provider response is too large.")
+            budget.consume(1, "server_1")
+            return detail(f"9{item_id}")
+
+        with tempfile.TemporaryDirectory() as folder:
+            stats, asked = self.run_with(Path(folder), source("1", "2", "3", "4", "5", "6"), answer, NOW)
+        self.assertEqual(asked, ["1", "2", "3", "4"])
+        self.assertEqual((stats["providerRefused"], stats["waiting"]), (False, 3))
+        self.assertEqual(stats["attemptedSeriesIds"], ["1", "2", "3"])
+        self.assertEqual(stats["withoutEpisodes"], {"sizeLimit": 1, "tooLarge": 1})
+
     def test_an_older_mark_without_proof_is_no_reading(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             cache = Path(folder)

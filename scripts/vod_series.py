@@ -600,7 +600,7 @@ def enrich_series(
         unanswered: list[tuple[str, Any, Path, str]] = []
         with ThreadPoolExecutor(max_workers=workers) as executor:
             in_flight: dict[Any, tuple[str, Any, Path, str]] = {}
-            exhausted = False
+            exhausted = size_limit_reached = False
             while True:
                 while not exhausted and len(in_flight) < workers and len(unanswered) < UNANSWERED_LIMIT:
                     entry = next(pending_queue, None) if requests_used < max_requests else None
@@ -619,15 +619,21 @@ def enrich_series(
                     for future in done:
                         series_id, cached, path, fingerprint = in_flight.pop(future)
                         episodes, complete, heard, error = future.result()
-                        if not episodes:
-                            without_episodes[_why_nothing(error, complete)] += 1
-                        if episodes or complete:
+                        nothing = "" if episodes else _why_nothing(error, complete)
+                        if nothing:
+                            without_episodes[nothing] += 1
+                        if nothing == "sizeLimit":
+                            # The limit is this build's own. It says nothing about the
+                            # show or the provider, so the show keeps its turn.
+                            attempted_series_ids.remove(series_id)
+                            exhausted = size_limit_reached = True
+                        elif episodes or complete:
                             record_unanswered()  # The provider answers, so those failures were theirs.
                             store_inventory(series_id, episodes, complete, heard, cached, path, fingerprint)
                         else:
                             unanswered.append((series_id, cached, path, fingerprint))
                     continue
-                if unanswered:
+                if unanswered and not size_limit_reached:
                     streak = len(unanswered)
                     requests_used += len(known_shows)
                     answers = any(episodes or complete for episodes, complete, *_rest in executor.map(fetch, known_shows))
