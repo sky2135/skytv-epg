@@ -21,12 +21,15 @@ applies to every list; a provider's private code never stands in a table.
 | The first of several has no number | `Super Écran 1` is `Super.Écran.ca2`, beside `Super.Écran.2` | learned |
 | A note says for whom a feed is made | `BBC News` is `BBC.News.(North.America).ca2` in Canada | learned |
 | A whole area is listed under one of its countries | `Carib ESPN` is `ESPN.Caribbean.jm` | `_AREA_WORDS` in `scripts/provider_list_profile.py` |
+| Channels of India and Pakistan have an edition for Europe | `IN - COLORS EU` is `COLORS.HD.uk`, `PAK - HUM EU` is `HUM.EUROPE.uk` | [see below](#indian-and-pakistani-channels-for-europe) |
 | The list of a whole area holds channels of the United States | `LAT - STARZ ENCORE` is `Starz.Encore.HD.us2`, `CAR - BET HER` is `BET.Her.us2` | [see below](#american-channels-in-the-lists-of-latin-america-and-the-caribbean) |
 | The country stands in the name | `CNN` in Turkey is `CNN.Türk.tr` | learned, for the brands in `worldwide_channels.py` |
 
-Two listings carry another channel than their name says, and are only used for
+Three listings carry another channel than their name says, and are only used for
 the channel they carry: `ICI.Tele.ca2` is Montréal's ICI Télévision, not
-Radio-Canada's ICI Télé, and `CNN.International.ae` shows France 24.
+Radio-Canada's ICI Télé, `CNN.International.ae` shows France 24, and `HUM.Masala.uk`
+has the programmes of Hum News, which took over the place of Hum Masala in
+Britain on 7 January 2026.
 
 `CA Addik TV (FR)` is a Canadian channel in French. A note behind a name that
 says which language is spoken there doesn't move the channel to another country.
@@ -305,6 +308,22 @@ of its name (Canada's may), and where the name says enough: `COMEDY TV` doesn't.
 coast says it too, for the Spanish networks: `LAT - TELEMUNDO EAST` is America's,
 `LAT - TELEMUNDO` Latin America's. A row that also names one country, as in `LAT -
 MXC| CINEMA DINAMITA`, stays that country's.
+
+## Indian and Pakistani channels for Europe
+
+Broadcasters of India and Pakistan send one edition to Britain and the rest of
+Europe, at other hours than at home. Lists put `EU`, `EUROPE` or `UK` behind such a
+name, and Britain's feed has the listing. On 26 December 2026 six of these channels
+had a guide of their own to compare with. Every programme of it stood in Britain's
+listing at the same minute: Zee TV (48), Colors Rishtey (59), Sony SAB (73), B4U Music
+(64), Star Plus (69) and Star Bharat (54), the last two under the names Utsav Plus and
+Utsav Bharat.
+
+So a row of India, Pakistan, Bangladesh, Sri Lanka or Nepal that ends this way gets
+Britain's listing of the name. Britain may give a short or general name to a channel
+of its own, so `KTV EU` and `TV ONE EU` get nothing: its KTV is Kent's, and its TV
+One isn't Pakistan's. Neither does a name that more than twelve countries have, such
+as Discovery.
 
 ## A channel sold in another country
 

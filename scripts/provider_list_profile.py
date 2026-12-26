@@ -156,6 +156,11 @@ _NO_FEED_WORDS = frozenset(
     "mongolia mongolian mk mkd macedonia macedonian armenia armenian "
     "az azerbaijan georgia georgian kz ee estonia estonian somali somalia "
     "suriname uganda uga ghana gha tanzania tza ethiopia eth zambia zimbabwe rwanda malawi".split())
+# Broadcasters of India and Pakistan send one edition to Britain and the rest of
+# Europe, and Britain's feed lists it: "COLORS EU", "GEO TV EU", "PTC PUNJABI UK".
+_FOR_EUROPE = frozenset({"eu", "europe", "uk"})
+_NEAR_INDIA = frozenset("pk pak pakistan pakistani bd bangladesh lk lanka np nepal nepali".split())
+_COUNTRIES_OF_A_BRAND = 12  # Zee TV is in ten feeds, the Discovery Channel in fifty
 # EPGShare publishes the Arab world as one feed under two suffixes.
 _MARKET_ALIASES = {"sa": "ae"}
 # Ukraine's feed also lists its neighbours' channels and says behind the name
@@ -1138,6 +1143,7 @@ class ChannelReading:
     editions: tuple[str, ...] = ()   # "IN-KN | Colors" in "INR | Kannada": the language its name leaves out
     branded: bool = False            # "Music Choice: Smooth Jazz", "24/7: Dr Phil": the words in front matter
     carried: tuple[str, ...] = ()    # "Claro AXN": the words without the TV company in front of all names there
+    in_europe: tuple[str, ...] = ()  # "IN - COLORS EU": the name of an Indian or Pakistani channel's edition there
 
 
 class TodaysName(NamedTuple):
@@ -1477,7 +1483,9 @@ class ListProfile:
             branded=any(
                 len(label) > 3 and label not in opening and not self._label_markets((label,), category_label)[0]
                 for label in labels),
-            carried=words[1:] if words and words[0] == self._companies.get(category_label) else ())
+            carried=words[1:] if words and words[0] == self._companies.get(category_label) else (),
+            in_europe=words[:-1] if words[-1:] and words[-1] in _FOR_EUROPE and (
+                markets == (_INDIA,) or not markets and about & _NEAR_INDIA) else ())
 
     def _sold_in(
         self, item: ParsedName, markets: Sequence[str], words: Collection[str], category: str,
@@ -1633,12 +1641,31 @@ class ListProfile:
             *self._language_editions(reading), *self._own_candidates(reading)) or self._in_its_language(reading)[0]
         if _of_bangladesh(reading):
             own = tuple(epg_id for epg_id in own if not _indian_namesake(epg_id))
-        own = own or self._american(reading)
+        own = own or self._american(reading) or self._in_europe(reading)
         names = (reading.joined, reading.words, reading.without_plus)
         streaming = next(filter(None, (
             self.catalog.streaming(words, markets) for words in (names[:1] if reading.branded else names))), ())
         abroad = next(filter(None, (self.catalog.worldwide(words, markets) for words in (*names, reading.carried))), ())
         return tuple(dict.fromkeys((*own, *streaming, *abroad[:_GUIDES_FROM_ABROAD])))
+
+    def _in_europe(self, reading: ChannelReading) -> tuple[str, ...]:
+        """India's and Pakistan's channels as Europe gets them: "COLORS.HD.uk" for "IN - COLORS EU".
+
+        India's own Colors has other hours. "PAK - HUM EU" is "HUM.EUROPE.uk".
+        Britain may have another channel of a short or general name: its KTV is
+        Kent's, not the Tamil one, and its TV One isn't Pakistan's. What half the
+        world calls Discovery is Britain's own there as well.
+        """
+        for name in ((*reading.in_europe, "europe"), reading.in_europe) if reading.in_europe else ():
+            own = "".join(
+                word for word in name if word not in GENERIC_WORDS | _FOR_EUROPE and not word.isdigit())
+            if len(own) < 3 or len("".join(name)) < 5 or len(self.catalog.markets_like(name)) > _COUNTRIES_OF_A_BRAND:
+                continue
+            if found := self._own_candidates(replace(
+                    reading, words=name, joined=name, markets=("uk",), named=True, unique_only=False,
+                    preferred=(), home=(), elsewhere=(), without_plus=(), carried=(), in_europe=())):
+                return found
+        return ()
 
     def _american(self, reading: ChannelReading) -> tuple[str, ...]:
         """The United States' channel in a list of all Latin America or the Caribbean: "LAT - STARZ ENCORE", "CAR - BET HER".

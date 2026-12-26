@@ -709,6 +709,51 @@ class MarksTests(unittest.TestCase):
         self.assertEqual(learned.candidates(learned.read("PL: TVP 3 RzeszÃ³w", "Poland")), ("TVP.3.Rzeszów.pl",))
 
 
+class EuropeanEditionTests(unittest.TestCase):
+    """Channels of India and Pakistan as they are sent to Britain and the rest of Europe."""
+
+    CATALOG = profile.GuideCatalog.from_ids((
+        "COLORS.HD.in", "Zee.TV.HD.in", "KTV.in", "Zing.in", "News.State.UK.UP.in", "Discovery.HD.in",
+        "COLORS.HD.uk", "Zee.TV.HD.uk", "SONY.TV.HD.uk", "SONY.MAX.2.uk", "KTV.uk", "TV.One.uk", "HUM.EUROPE.uk",
+        "HUM.Masala.uk", "GEO.TV.uk", "Islam.Ch.Urdu.uk", "British.Muslim.uk", "Zee.TV.nl", "GEO.Television.de",
+        *(f"Discovery.{country}" for country in "uk de fr it es pt nl be dk se no fi pl cz".split())))
+
+    def assertGuides(self, category, expected):
+        learned = profile.ListProfile([(name, category) for name in expected], self.CATALOG)
+        for name, epg_id in expected.items():
+            with self.subTest(channel=name):
+                self.assertEqual(next(iter(learned.candidates(learned.read(name, category))), ""), epg_id)
+
+    def test_britain_lists_the_edition_for_europe(self):
+        self.assertGuides("|AS| INDIA - EU", {
+            "IN - COLORS EU": "COLORS.HD.uk", "IN - SONY TV EU": "SONY.TV.HD.uk", "IN - SONY MAX 2 EU": "SONY.MAX.2.uk",
+            "IN - ZEE TV UK": "Zee.TV.HD.uk", "IN - ZEE TV EU": "Zee.TV.HD.uk",
+            "IN - COLORS": "COLORS.HD.in",               # at home it has other hours
+            "IN - ZING EU": "",                          # Britain doesn't list it
+        })
+        self.assertGuides("|AS| PAKISTAN", {
+            "PAK - HUM EU": "HUM.EUROPE.uk", "PAK - HUM EUROPE": "HUM.EUROPE.uk", "PAK - HUM TV EU UHD": "HUM.EUROPE.uk",
+            "PAK - HUM MASALA EU": "", "PAK - HUM NEWS EU": "HUM.Masala.uk",  # since January 2026
+            "PAK - GEO TV UHD EU": "GEO.TV.uk",
+            "PAK - ISLAM CH URDU EU": "Islam.Ch.Urdu.uk", "PAK - BRITSH MUSLIM EU": "British.Muslim.uk",
+            "PAK - GEO TV": "",
+        })
+        self.assertGuides("PAKISTAN | TV", {"PK : HUM TV EUROPE": "HUM.EUROPE.uk", **dict.fromkeys((
+            "PK : PTV HOME", "PK : ARY ZINDAGI", "PK : EXPRESS TV", "PK : GREEN TV", "PK : AAN TV"), "")})
+
+    def test_a_name_that_britain_gives_to_a_channel_of_its_own(self):
+        self.assertGuides("|AS| INDIA - EU", {
+            "IN - KTV EU": "",                           # Kent's, not the Tamil one
+            "IN - DISCOVERY EU": "",
+        })
+        self.assertGuides("|AS| PAKISTAN", {"PAK - TV ONE EU": ""})
+
+    def test_other_rows_that_end_like_it(self):
+        self.assertGuides("IN | News", {  # India's Uttarakhand
+            "IN | News State UP-UK": "News.State.UK.UP.in"})
+        self.assertGuides("NEDERLAND", {"NL - COLORS EU": ""})
+
+
 class AmericanChannelTests(unittest.TestCase):
     """Channels of the United States in lists of all Latin America or the Caribbean."""
 
