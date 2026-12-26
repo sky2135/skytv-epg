@@ -188,7 +188,7 @@ the version with a narrator, so viewers need both. `scripts/vod_multi_audio.py`:
   or a lone `MULTI` or `DUAL` behind the year. A folder such as `VOD | MultiAudio`
   or `NETFLIX (MULTI LANGUAGE)` decides only for a title that names no language.
   `[MULTI-SUB]` speaks of subtitles, and *Dual (2022)* is a name. On 26 December
-  2026 it stood on 2,388 titles of server 2, 558 of server 1 and 5 of server 3.
+  2026 it stood on 2,387 titles of server 2, 558 of server 1 and 5 of server 3.
 - `data/vod_file_languages.json` holds the languages of single files whose sound
   tracks were read. They count like the provider's own `audio_languages`, for the
   same number under the same title only. A provider names one track of a file at

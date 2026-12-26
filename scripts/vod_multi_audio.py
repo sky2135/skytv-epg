@@ -51,7 +51,8 @@ def names_too_few(title: str | None, folder: str | None, languages: Collection[s
     title = title or ""
     if _TRACKS.search(title) or _BEHIND_YEAR.search(title):
         return True
-    named, several = _title_suffix(title) or _label(title.rpartition("|")[2], misspelt=True) or ([], False)
+    behind_bar = title.rpartition("|")[2] if "|" in title else ""  # "Visfot - 2024 | Hindi"
+    named, several = _title_suffix(title) or _label(behind_bar, misspelt=True) or ([], False)
     return several or not named and bool(_FOLDER.search(folder or ""))
 
 

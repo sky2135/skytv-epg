@@ -30,7 +30,7 @@ class NamesTooFewTests(unittest.TestCase):
                       "Doctor Strange in the Multiverse of Madness (2022)", "Multiplicity - 1996", "Dual Survival",
                       "EN - GUILTY GEAR STRIVE: DUAL RULERS (2025) (JP)", "ES - Shōgun [MULTI-SUB]", "EN - Suga (MULTI-SUBS) (2025) (NL)",
                       "EN - Secrets We Keep (MultiSubs) (2025)", "GR - Young Sheldon 2017–2023 (Multi-Sub)",
-                      "Resurrection: Ertugrul HD - Turkish / Multi Subtitles", "Dupahiya (Hindi)", "", None):
+                      "Resurrection: Ertugrul HD - Turkish / Multi Subtitles", "Multi", "Dupahiya (Hindi)", "", None):
             with self.subTest(title):
                 self.assertFalse(multi.names_too_few(title, "VOD - NETFLIX [MULTISUB]", ["en"]))
 
