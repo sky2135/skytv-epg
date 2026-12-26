@@ -9,7 +9,7 @@ if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
 
 import episode_names
-from episode_names import ListedSeason, ListedShow, name_parts, named_alike, real_name, states_another_number
+from episode_names import ListedSeason, ListedShow, listed_seasons, name_parts, named_alike, real_name, states_another_number
 from season_numbering import read_seasons
 from vod_tmdb import TmdbClient
 
@@ -111,6 +111,24 @@ class EpisodeNameTests(unittest.TestCase):
         self.assertEqual((2, {"2"}), (parts["running"], set(parts["names"])))
         self.assertTrue(named_alike(parts, "a", 2, 2))
         self.assertFalse(named_alike(parts, "a", 2, 5))
+
+    def test_the_seasons_of_the_list_that_an_upload_has(self):
+        known, four = show(_1=listed(), _2=listed()), [1, 2, 3, 4]
+        first = upload(four, season=1)
+        # Bridgerton: a second upload has season 3 and so far one episode of season 4.
+        self.assertEqual({1, 2}, listed_seasons(known, first | upload([1])))
+        self.assertEqual({1}, listed_seasons(known, first | upload([1, 2], season=3)))
+        # One season has to be TMDB's, by its dates, its names or its last number.
+        self.assertEqual(set(), listed_seasons(known, upload([1])))
+        self.assertEqual({2}, listed_seasons(known, upload([1, 2], dict(zip(four, WEEKLY)))))
+
+    def test_another_show_has_no_season_of_the_list(self):
+        known, four = show(_1=listed(), _2=listed()), [1, 2, 3, 4]
+        first = upload(four, dict(zip(four, WEEKLY)), season=1)
+        other = upload(four, dict(zip(four, ["2009-03-01", *WEEKLY])))
+        self.assertEqual(set(), listed_seasons(known, first | other))
+        # The American "Shark Tank" under the ID of the Australian one: its seasons are twice as long.
+        self.assertEqual(set(), listed_seasons(known, first | upload(range(1, 9))))
 
     def test_names_that_nobody_needs_are_left_out(self):
         own = upload([1, 2, 3, 4], names=dict(enumerate(NAMES, 1)))

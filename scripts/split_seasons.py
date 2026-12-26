@@ -7,7 +7,8 @@ other seasons stand.
 Entries share a TMDB ID, but that alone is not enough: "Big Brother" of two
 countries has one ID in the lists, server 2 numbers the languages of some shows
 as seasons, and one entry can have in season 1 what another splits into two.
-So a season is only named when
+So a season is only named when both entries are clearly the show that TMDB lists
+and the season is on its list (see episode_names.listed_seasons), or when
 
 * a season that both entries have is the same one by its dates or names, or two
   seasons have exactly the same episodes, or they have none in common and one
@@ -18,7 +19,8 @@ So a season is only named when
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from types import MappingProxyType
 from typing import Any
 
 from season_numbering import SAME_AIRING_DAYS, Season, read_seasons
@@ -105,24 +107,32 @@ def _is_new(entry: Seasons, season: Season) -> bool:
     return sum(_has(entry.values(), season, episode) for episode in known) <= PRESENT_SHARE * len(known)
 
 
-def seasons_elsewhere(entries: Mapping[str, Sequence[Mapping[str, Any]]]) -> dict[str, dict[int, str]]:
-    """Of the entries of one show on one server in one language: the seasons each lacks, and who has them."""
+def seasons_elsewhere(entries: Mapping[str, Sequence[Mapping[str, Any]]],
+                      listed: Mapping[str, Collection[int]] = MappingProxyType({})) -> dict[str, dict[int, str]]:
+    """Of the entries of one show on one server in one language: the seasons each lacks, and who has them.
+
+    ``listed`` names the seasons of an entry that are those of TMDB's list (see episode_names.listed_seasons).
+    """
     seasons = {content_id: read_seasons(episodes) for content_id, episodes in entries.items() if episodes}
     found: dict[str, dict[int, str]] = {}
     for content_id in seasons:
         joined = dict(seasons[content_id])
         while True:
             # Once more after each addition: seasons 1 to 3 go on in an entry with 4 and 5, and that one in another with 6.
-            others = {other: theirs for other, theirs in seasons.items()
-                      if other != content_id and theirs.keys() - joined.keys() - {0} and _same_show(joined, theirs)}
-            added = {}
-            for number in sorted({number for theirs in others.values() for number in theirs} - joined.keys() - {0}):
-                having = [other for other in others if number in others[other] and _is_new(joined, others[other][number])]
-                if having:
-                    added[number] = min(having, key=lambda other: (
-                        -len(others[other][number].numbers), -len(entries[other]), other))
-            if not added:
+            having: dict[int, list[str]] = {}
+            for other, theirs in seasons.items():
+                missing = theirs.keys() - joined.keys() - {0}
+                if other == content_id or not missing:
+                    continue
+                proven = missing.intersection(listed.get(other, ())) if listed.get(content_id) else set()
+                if proven != missing and _same_show(joined, theirs):
+                    proven |= {number for number in missing if _is_new(joined, theirs[number])}
+                for number in proven:
+                    having.setdefault(number, []).append(other)
+            if not having:
                 break
+            added = {number: min(others, key=lambda other: (
+                -len(seasons[other][number].numbers), -len(entries[other]), other)) for number, others in sorted(having.items())}
             found.setdefault(content_id, {}).update(added)
             joined.update({number: seasons[owner][number] for number, owner in added.items()})
     return found

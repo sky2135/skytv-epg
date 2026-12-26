@@ -952,8 +952,8 @@ class TmdbEnrichmentTests(unittest.TestCase):
         text = path.read_text(encoding="utf-8")
         document = json.loads(text)
         rules = reviewed._validate_document(document)
-        self.assertEqual(len(rules), 59)
-        self.assertEqual(sum(row["rejectIdentity"] for row in rules.values()), 7)
+        self.assertEqual(len(rules), 61)
+        self.assertEqual(sum(row["rejectIdentity"] for row in rules.values()), 9)
         for marker in ("password", "api_key", "direct_source", "rawSource", ".invalid", "playbackUrl"):
             self.assertNotIn(marker, text)
         base = {"version": 1, "corrections": [copy.deepcopy(next(iter(rules.values())))]}

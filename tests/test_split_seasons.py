@@ -84,6 +84,24 @@ class SplitSeasonsTests(unittest.TestCase):
         self.assertEqual({3: "b"}, seasons_elsewhere({"a": bare, "b": ONE + TWO + THREE})["a"])
         self.assertNotIn("a", seasons_elsewhere({"a": bare[:3], "b": ONE + TWO + THREE}))
 
+    def test_the_list_of_tmdb_proves_a_season_without_dates_and_names(self):
+        # Bridgerton on server 1: seasons 1 to 3 in one entry, 3 and the first episode of 4 in another.
+        bare = {number: season(number, [None] * 8) for number in range(1, 4)}
+        entries = {"a": bare[1] + bare[2] + bare[3], "b": bare[3] + season(4, [None])}
+        self.assertEqual({}, seasons_elsewhere(entries))
+        self.assertEqual({"a": {4: "b"}, "b": {1: "a", 2: "a"}}, seasons_elsewhere(entries, {"a": {1, 2, 3}, "b": {3, 4}}))
+        # The Chestnut Man: one season in each.
+        alone = {"a": season(1, [None] * 6), "b": season(2, [None] * 6)}
+        self.assertEqual({}, seasons_elsewhere(alone))
+        self.assertEqual({"a": {2: "b"}, "b": {1: "a"}}, seasons_elsewhere(alone, {"a": {1}, "b": {2}}))
+
+    def test_the_list_of_tmdb_proves_nothing_about_another_entry_or_season(self):
+        entries = {"a": season(1, [None] * 6), "b": season(2, [None] * 6) + season(3, [None] * 6)}
+        for listed in ({}, {"a": {1}}, {"b": {2}}, {"a": {1}, "b": set()}):
+            self.assertEqual({}, seasons_elsewhere(entries, listed))
+        # Disenchantment: TMDB has three seasons, and this entry counts the last half of season 2 as a third.
+        self.assertEqual({2: "b"}, seasons_elsewhere(entries, {"a": {1}, "b": {2}})["a"])
+
     def test_two_countries_under_one_id_are_two_shows(self):
         # Big Brother: season 20 of the British one and season 25 of the American one run in the same autumn.
         british = season(20, ["Launch", "Day 2", "Day 3"], "2023-10-08")
