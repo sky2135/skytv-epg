@@ -943,8 +943,8 @@ jobs:
 
       - name: Fetch what the last published build remembered
         # event_names.json: "Red vs Blue (Sat 15:00 UK)" can only be read with the
-        # age of the name. kept_listings.json.gz: what beIN's channels show until
-        # a renewed listing begins. Without the files this run leaves both open.
+        # age of the name. kept_listings.json.gz: what channels show in hours that a
+        # renewed listing leaves out. Without the files this run leaves both open.
         continue-on-error: true
         timeout-minutes: 5
         shell: bash
@@ -952,7 +952,7 @@ jobs:
           public_base="${EPG_PUBLIC_BASE_URL:-https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}}"
           for name in event_names.json kept_listings.json.gz; do
             curl --fail --silent --show-error --location --proto '=https' \
-              --retry 4 --retry-all-errors --max-time 30 --max-filesize 8388608 \
+              --retry 4 --retry-all-errors --max-time 60 --max-filesize 16777216 \
               --output ".build/$name" "${public_base%/}/EPG/$name" \
               || echo "::notice::$name is not published yet or could not be read."
           done

@@ -4687,6 +4687,13 @@ def watched_source_channels(connection: sqlite3.Connection) -> set[str]:
     ) if source_clock.source_of(channel) in source_clock.WATCHED_SOURCES}
 
 
+def listing_marks(connection: sqlite3.Connection) -> dict[str, tuple[int, int]]:
+    """Of each EPGShare listing what changes when a build moves it or takes programmes out."""
+    return {channel: (programmes, starts) for channel, programmes, starts in connection.execute(
+        "SELECT channel_key, COUNT(*), SUM(start_epoch) FROM programmes "
+        "WHERE source_key='epgshare01' GROUP BY channel_key")}
+
+
 def apply_source_clock_corrections(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
     kept: Mapping[str, Sequence[kept_listings.Programme]] | None = None, now_epoch: int = 0,
@@ -6666,6 +6673,12 @@ def app_programme_title(item: tuple[Any, ...], channel_name: str) -> str:
     return sports_title_with_matchup(output_programme_title(item[2], channel_name), item[4])
 
 
+def summary_tells_a_game(title: str, subtitle: str, description: str) -> bool:
+    """Whether the list of live games reads the summary, or the app's title takes the teams from it."""
+
+    return live_sports_feed.may_be_sports_programme(sports_title_with_matchup(title, description), subtitle)
+
+
 def _app_programmes(schedule: Iterable[tuple[Any, ...]], channel_name: str) -> Iterator[tuple[tuple[Any, ...], str]]:
     """Each programme with the title the app shows.
 
@@ -8440,8 +8453,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--kept-listings",
         type=Path,
         help=(
-            "The last published EPG/kept_listings.json.gz: what beIN's channels "
-            "show until a renewed listing begins. A missing file leaves that open."
+            "The last published EPG/kept_listings.json.gz: what channels show in "
+            "hours that a renewed listing leaves out. A missing file leaves them open."
         ),
     )
     parser.add_argument(
@@ -8954,6 +8967,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             ),
         }
 
+        as_sent = listing_marks(connection)
         if args.all_source_catalog_file:
             listing_errors = correct_listing_clocks(
                 connection, read_guide_catalog_ids(args.all_source_catalog_file))
@@ -8965,16 +8979,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             late_parts = correct_late_parts(connection)
             source_provenance["lateListings"] = late_parts
             print("Checked guide listings for channels that are a day late: " + json_compact(late_parts), flush=True)
-        source_clocks = apply_source_clock_corrections(
-            rows, connection, kept=kept_listings.read(args.kept_listings), now_epoch=generated_at)
-        kept_listings_file = kept_listings.listing_bytes(
-            connection, watched_source_channels(connection), now=generated_at)
+        kept = kept_listings.read(args.kept_listings)
+        kept_epgshare = kept.get(kept_listings.EPGSHARE, {})
+        source_clocks = apply_source_clock_corrections(rows, connection, kept=kept_epgshare, now_epoch=generated_at)
         source_provenance["sourceClocks"] = source_clocks
         print("Checked guide source clocks: " + json_compact(source_clocks), flush=True)
         borrowed = drop_borrowed_listings(
             rows, connection, repeated=repeated_listings, now_epoch=generated_at)
         source_provenance["borrowedListings"] = borrowed
         print("Dropped listings with another channel's programmes: " + json_compact(borrowed), flush=True)
+        # What the last guide says of a listing that this build corrects may be the fault itself.
+        corrected = as_sent.items() - listing_marks(connection).items()
+        kept_hours = {kept_listings.EPGSHARE: kept_listings.bridge(
+            connection, kept_epgshare, kept_epgshare.keys() - dict(corrected).keys(), now=generated_at)}
         rows, reviewed_connections = apply_reviewed_guide_connections(
             rows, connection, now_epoch=generated_at, provider_links=provider_links,
         )
@@ -9056,7 +9073,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             if panel_stats is not None:
                 source_stats[panel_key] = panel_stats
+                kept_hours[panel_key] = kept_listings.bridge(
+                    connection, kept.get(panel_key, {}), wanted_panel, now=generated_at, source_key=panel_key)
             source_provenance[panel_key] = panel_provenance
+        source_provenance["keptListings"] = {
+            source_key: {"channels": len(added), "programmes": sum(added.values())}
+            for source_key, added in kept_hours.items()}
+        print("Kept what the last guide said of hours without a programme: "
+              + json_compact(source_provenance["keptListings"]), flush=True)
+        watched = {(kept_listings.EPGSHARE, channel) for channel in watched_source_channels(connection)}
+        told = kept_listings.remember(connection, now=generated_at, whole=watched, needs_summary=summary_tells_a_game)
 
         if args.all_source_catalog_file:
             finders = guide_finders(rows, read_guide_catalog_ids(args.all_source_catalog_file), todays_names)
@@ -9305,7 +9331,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             (staging_public / "EPG" / event_name_history.FILE_NAME).write_bytes(
                 event_name_history.history_bytes(event_names)
             )
-        (staging_public / "EPG" / kept_listings.FILE_NAME).write_bytes(kept_listings_file)
+        (staging_public / "EPG" / kept_listings.FILE_NAME).write_bytes(kept_listings.file_bytes(told, {
+            *((row.source_key, row.schedule_channel_key) for row in rows if row.runtime_eligible), *watched}))
         write_json(
             staging_public / "epg" / "index.json",
             {

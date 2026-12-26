@@ -50,26 +50,42 @@ the same games in 20 other sources:
 `move_programmes(connection, channels, seconds)` is the general part: it moves
 any channels by a known amount, those of a provider with `source_key`.
 
-## When a renewed listing leaves out the hours before it
+## When a renewed listing leaves hours out
 
 EPGShare renews its files about twice a day. On 25 December 2026 the file of
 12:39 PM Eastern Time listed half of beIN's channels only from the next day in
 Mecca on, three to nine hours later. Until then 270 channels showed no
-programme, though the guide of an hour before had one for each.
+programme, though the guide of an hour before had one for each. The file of
+12:39 AM that night lacked a whole day of 33 South African and 60 Kenyan
+listings. And at 1:17 AM 58 listings of server 3's own guide were empty that
+had their programmes at 9:39 PM.
 
-So each build publishes the corrected beIN listings in
-`EPG/kept_listings.json.gz` (about 25 KB), and the next build reads that file
-back (`scripts/kept_listings.py`):
+So each build publishes what the listings it uses say about the next 36 hours in
+`EPG/kept_listings.json.gz` (about 8 MB), and the next build reads that file back
+(`scripts/kept_listings.py`):
 
-* The older programmes stay up to the first one of the new listing.
+* Where a listing has no programme for half an hour or longer, the older ones stay:
+  before its first programme, between two of them and after the last.
 * Where both listings have programmes, at least a third of the older ones must
   also be in the new one, with the same start and title. Otherwise one of the
   two stands on the wrong day, and nothing is joined.
-* A channel whose day this build can't prove (step 4 above) keeps the older
-  listing, which was proven, until it ends. Only then it gets the placeholder.
+* A listing that this build moves or takes out by one of the rules above, or
+  because it shows another channel's programmes, gets nothing. The older one may
+  have been the fault itself.
+* The file holds the listings as their source had them, without the hours that a
+  build adds to a short one. Summaries stay out of it, except where a game's teams
+  stand only there, so a kept programme has none.
+* How right this is was tried on 6,886 listings that are in the files of two nights
+  running. Six hours were taken out of the newer one: of the older programmes put
+  there 98.4% had the hour and the title of the real ones, 0.8% another title. The
+  last guide is two to four hours old, not a day.
+* beIN's listings are kept to their end. A channel of theirs whose day this build
+  can't prove (step 4 above) keeps the older listing, which was proven, until it
+  ends. Only then it gets the placeholder.
 
 If the file is missing or broken, the build does without it, as before.
-`bridgedChannels` and `bridgedProgrammes` in `sourceClocks` count what was kept.
+`keptListings` in the build's source provenance counts what was kept, for beIN
+`bridgedChannels` and `bridgedProgrammes` in `sourceClocks`.
 
 ## Listings with a fixed error
 
