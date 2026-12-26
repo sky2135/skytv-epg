@@ -279,6 +279,49 @@ class TitleCodeTests(unittest.TestCase):
         self.assertIsNone(profile.resolve("DUNE - Part Two", "Movies"))
 
 
+class NameBehindCodeTests(unittest.TestCase):
+    """"AR - Pan (2015)" is the film Pan, not something in Punjabi, whose code is "pan"."""
+
+    FOLDERS = {"EN": "VOD - NEW ADDED [EN]", "AR": "VOD - أفلام أجنبية", "NL": "VOD - NETHERLAND [NL]",
+               "DE": "VOD - GERMANY 1990-2023 [DE]", "NF": "VOD - NETFLIX [MULTISUB]"}
+
+    def languages(self, title, original, folder, others=None, movie=True):
+        def item(name, category, language):
+            return {"title": name, "category": {"name": category}, "language": "und", "languages": ["und"],
+                    "originalLanguage": language}
+
+        if others is None:
+            others = [row for code, name in self.FOLDERS.items() for row in observations(code, name, ["en"], 30)]
+        wanted = item(title, folder, original)
+        app.apply_provider_languages([*((item(*row), [], True, False) for row in others),
+                                      (wanted, [], original is not None, False)], list(self.FOLDERS.values()), movie)
+        return wanted["languages"]
+
+    def test_a_name_that_is_also_a_code_or_a_language_is_a_name(self):
+        for title, original, expected in (
+                ("AR - Pan (2015)", "en", ["en", "ar"]), ("EN - It (2017)", "en", ["en"]), ("EN - Fin (2021)", "en", ["en"]),
+                ("NL - Ben-Hur (1959)", "en", ["en", "nl"]), ("AR - Hi-Five (2025)", "ko", ["ko", "ar"]),
+                ("DE - Dutch (2021)", "en", ["de"]), ("EN - Ben & Ara (2017)", "en", ["en"]), ("AR - It - (2017)", None, ["ar"]),
+                ("NF - Ben-Hur (1959)", "en", ["en"])):
+            with self.subTest(title=title):
+                self.assertEqual(self.languages(title, original, self.FOLDERS[title[:2]]), expected)
+        self.assertEqual(self.languages("AR - Dan Da Dan (2024)", "ja", self.FOLDERS["AR"], movie=False), ["ja", "ar"])
+
+    def test_a_label_behind_the_name_still_counts(self):
+        for title in ("EN - Pan - Hindi (2015)", "EN - Pan (2015) (Hindi)", "EN - It | Hindi", "NF - Hi [HIN]"):
+            with self.subTest(title=title):
+                self.assertEqual(self.languages(title, "en", self.FOLDERS[title[:2]]), ["hi"])
+
+    def test_without_codes_the_first_word_is_the_name(self):
+        plain = [(f"Film {number}", "Movies", "en") for number in range(60)]
+        for title, original, expected in (("RRR - Hindi", "te", ["hi"]), ("Time | Tamil", "en", ["ta"]),
+                                          ("Time | Multi Audio", "en", ["en"])):
+            with self.subTest(title=title):
+                self.assertEqual(self.languages(title, original, "Movies", plain), expected)
+        # Nor is a word a code that stands in front of a single title of a provider with codes.
+        self.assertEqual(self.languages("RRR - Hindi", "te", self.FOLDERS["EN"]), ["hi"])
+
+
 class CatalogIntegrationTests(unittest.TestCase):
     def test_movies_and_series_take_profile_languages_below_explicit_labels(self):
         def movie(title, category, original):
