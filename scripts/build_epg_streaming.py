@@ -6091,8 +6091,10 @@ def build_xml_entries(
             if entry_type in {"canonical_epg_id", "synthetic_stream_id"}
             else (0 if row.uses_local_synthetic else 1)
         )
+        # TiviMate looks for the name that the playlist has, "UK: BBC  3 HD". Whether it overlooks
+        # the second space nobody knows, so both ways of writing stand in the file.
         candidate_names = {
-            clean_text(value, 300) for value in display_names if clean_text(value, 300)
+            name for value in display_names for name in (clean_identifier(value), clean_text(value, 300)) if name
         }
         current = entries.get(channel_id)
         if current is None:
@@ -6354,6 +6356,11 @@ def xml_escape_text(value: object) -> str:
     return html.escape(clean_text(value, 10_000), quote=False)
 
 
+def xml_escape_name(value: object) -> str:
+    """A channel's name with the spaces that the playlist has."""
+    return html.escape(clean_identifier(value), quote=False)
+
+
 def xml_escape_attr(value: object) -> str:
     return html.escape(clean_text(value, 2_000), quote=True)
 
@@ -6474,7 +6481,7 @@ def write_tivimate_xmltv(
                 entry.display_names, key=lambda value: (value.casefold(), value)
             ):
                 output.write(
-                    f"    <display-name>{xml_escape_text(display_name)}</display-name>\n"
+                    f"    <display-name>{xml_escape_name(display_name)}</display-name>\n"
                 )
             output.write("  </channel>\n")
 
