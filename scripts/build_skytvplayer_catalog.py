@@ -54,7 +54,7 @@ from vod_reviewed_corrections import apply_reviewed_correction, correction_for
 from vod_resolution_queue import ResolutionQueue
 from vod_provider_evidence import MovieEvidenceCollector
 from vod_tmdb import MATCH_STRATEGY
-from vod_services import SERVICES, catalog_services, title_service, validate_title_service
+from vod_services import SERVICES, catalog_services, of_works, service_of, validate_title_service
 
 SCHEMA_VERSION = 1
 SERIES_METADATA_VERSION = 2
@@ -358,13 +358,15 @@ class _PacedTmdbSession(requests.Session):
 
 
 class _PrefetchedMetadata:
-    def __init__(self, results, resolution_queue, identified_shows=(), show_ids=None, settled=None, own_texts=None):
+    def __init__(self, results, resolution_queue, identified_shows=(), show_ids=None, settled=None, own_texts=None,
+                 services=None):
         self.results = results
         self.resolution_queue = resolution_queue
         self.identified_shows = identified_shows
         self.show_ids = show_ids or {}
         self.settled = settled or {}  # What the lists themselves prove, by content ID.
         self.own_texts = own_texts or {}  # Of works without an English description: theirs by language (see vod_own_texts).
+        self.services = services or {}  # Where a work streams, by kind and TMDB ID (see vod_services.of_works).
 
     def enrichment_priority(self, _item, _kind):
         return 0
@@ -731,7 +733,8 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
         if metadata.get("matchStatus", "").startswith("matched_") and metadata.get("originalLanguage")],
         {content_id: metadata.get("tmdbId") for content_id, key in keys.items() if ":series:" in content_id
          and (metadata := settled.get(content_id) or results[key]).get("matchStatus", "").startswith("matched_")},
-        settled, texts)
+        settled, texts, of_works((content_id.split(":", 2)[1], settled.get(content_id) or results[key])
+                                 for content_id, key in keys.items()))
 
 
 def make_items(server_id: str, kind: str, source: Mapping[str, Any],
@@ -888,8 +891,7 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
                               episodesInitialized=old.get("episodesInitialized", False) or item["episodesStatus"] == "available",
                               episodeDetectedAt=detected)
         if verified_external and item["tmdbId"] == evidence_tmdb_id:
-            service = metadata.get("service") or title_service(
-                kind, item.get("originalPlatforms"), metadata.get("serviceEvidence"))
+            service = getattr(client, "services", {}).get((kind, item["tmdbId"])) or service_of(kind, metadata)
             if service:
                 item["service"] = service
         state["items"][content_id] = next_state

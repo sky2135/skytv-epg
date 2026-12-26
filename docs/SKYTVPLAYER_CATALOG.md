@@ -891,6 +891,13 @@ known yet; absence never means "not on any service". `schemaVersion`,
 | `ids` | Up to 6 canonical service IDs, primary first, then subscription availability ordered by how many of US, GB, IN, CA and AU carry it |
 | `unmappedNetwork` | Optional raw TMDB name of a series' original network that has no canonical ID (for example `tvN`); present only when no original network mapped |
 
+All copies of a work (same kind and `tmdbId`), on every server, carry the same
+`service`. Their details are looked up on different days, and on 26 December
+2026 12,720 copies had none although another copy of the same work had one: only
+the Polish copy of "Bad Day" was on Netflix, so the row "Netflix" had it under
+its Polish name. The details with the most votes speak for all, because votes
+only grow.
+
 Canonical IDs, display names and kinds (`streaming` or `channel`) come from
 `scripts/vod_services.py`. Mapping is by TMDB network, watch-provider and
 company ID, never by provider folder names; watch-provider and company IDs are

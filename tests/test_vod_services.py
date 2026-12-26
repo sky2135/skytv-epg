@@ -113,6 +113,42 @@ class TitleServiceTests(unittest.TestCase):
                 self.assertFalse(services.validate_title_service(bad))
 
 
+class CopiesOfAWorkTests(unittest.TestCase):
+    """Every copy of a work has details of its own, looked up on its own day."""
+
+    def details(self, tmdb_id="1515392", votes=71, providers=None, **more):
+        return {"matchStatus": "matched_id", "tmdbId": tmdb_id, "voteCount": votes,
+                "serviceEvidence": None if providers is None else {"providers": {"US": providers}, "companies": []}, **more}
+
+    def test_a_copy_that_knows_no_service_takes_that_of_another_copy(self):
+        # "EN - Bad Day (2026)", "4K - Bad Day (2026)" and "PL - Zły dzień (2026)": only the Polish copy was on Netflix.
+        shared = services.of_works([("movie", self.details()), ("movie", self.details(votes=142)),
+                                    ("movie", self.details(votes=258, providers=[8]))])
+        self.assertEqual(shared, {("movie", "1515392"): {"primary": "netflix", "source": "watch_provider", "ids": ["netflix"]}})
+
+    def test_the_newest_details_speak_and_those_that_say_most_where_none_is_newer(self):
+        for older, newer, ids in (((71, [9]), (258, [8]), ["netflix"]),
+                                  ((258, [8]), (258, [8, 337]), ["netflix", "disney_plus"])):
+            details = [("movie", self.details(votes=votes, providers=providers)) for votes, providers in (older, newer)]
+            for order in (details, details[::-1]):
+                with self.subTest(ids=ids, order=order):
+                    self.assertEqual(services.of_works(order)["movie", "1515392"]["ids"], ids)
+
+    def test_a_network_without_a_service_never_hides_a_service(self):
+        network = {"originalPlatforms": [{"name": "tvN", "type": "network", "tmdbNetworkId": "866"}]}
+        shared = services.of_works([("series", self.details(votes=900, **network)),
+                                    ("series", self.details(votes=5, providers=[8], **network))])
+        self.assertEqual(shared["series", "1515392"]["ids"], ["netflix"])
+
+    def test_a_show_and_a_film_of_one_number_and_titles_without_details_stay_apart(self):
+        published = {"primary": "hulu", "source": "watch_provider", "ids": ["hulu"]}
+        shared = services.of_works([
+            ("movie", self.details(providers=[8])), ("series", self.details(service=published)),
+            ("movie", {**self.details("7", providers=[8]), "matchStatus": "no_match"}), ("movie", {"matchStatus": "unavailable"})])
+        self.assertEqual({work: service["ids"] for work, service in shared.items()},
+                         {("movie", "1515392"): ["netflix"], ("series", "1515392"): ["hulu"]})
+
+
 class ClientTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -173,6 +209,32 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(row["rows"][0]["itemIds"], ["server_1:movie:1"])
         self.assertEqual((row["rows"][0]["service"], row["rows"][0]["title"]), ("netflix", "Netflix"))
         self.assertEqual(home["items"]["server_1:movie:1"]["service"]["primary"], "netflix")
+
+    def test_a_copy_on_another_server_says_where_a_work_streams(self):
+        found = {"EN - Bad Day (2026)": None, "PL - Zły dzień (2026)": {"providers": {"US": [8]}, "companies": [178464]}}
+
+        class Client:
+            max_requests, stats, cache_dir, token, api_key, _now = 0, {}, Path("cache/tmdb"), "", "", 0
+
+            def __init__(self, *_args, **_kwargs):
+                self.stats = {}
+
+            def enrich(self, item, _kind):
+                return {**tmdb._empty("1515392", "matched_id"), "voteCount": 71, "serviceEvidence": found[item["title"]]}
+
+            def close(self):
+                pass
+
+        sources = {server_id: {"get_vod_streams": [{"stream_id": "1", "name": title, "category_id": "1"}],
+                               "get_vod_categories": [{"category_id": "1", "category_name": "FILMS"}], "vod_info": {}}
+                   for server_id, title in zip(("server_1", "server_3"), found)}
+        groups = [{"serverId": server_id, "kind": "movie", "prepared": app._prepare_catalog(server_id, "movie", source, None)}
+                  for server_id, source in sources.items()]
+        ready = app._prefetch_metadata(groups, Client(), 1, None, None, client_factory=Client,
+                                       session_factory=lambda *_args: Client())
+        for server_id, source in sources.items():
+            [item] = app.make_items(server_id, "movie", source, {"initialized": False, "items": {}}, ready, NOW)
+            self.assertEqual(item["service"], {"primary": "netflix", "source": "production_company", "ids": ["netflix"]})
 
     def test_series_service_comes_from_verified_original_platforms(self):
         from test_series_metadata_contract import SeriesMetadataContractTests, STAR_PLUS, verified
