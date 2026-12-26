@@ -165,7 +165,8 @@ def main(argv=None) -> int:
     parser.add_argument("--allow-insecure-http", action="store_true")
     args = parser.parse_args(argv)
     config = vod.load_server_config(SERVER, allow_insecure_http=args.allow_insecure_http)
-    session = DeadlineSession(time.monotonic() + 540, {"requests": 0}, 200)
+    session = DeadlineSession(time.monotonic() + 1500, {"requests": 0}, 400)
+    patience = time.monotonic() + 900
     files = requests.Session()
     files.trust_env = False
     model = WhisperModel("base.en", device="cpu", compute_type="int8", cpu_threads=4)
@@ -177,13 +178,13 @@ def main(argv=None) -> int:
                 for row in (part if isinstance(part, list) else [part])]
 
     def sounds(row, wanted, start, seconds):
-        for wait in (0, 20, 40):
-            time.sleep(wait)
+        while True:
             used, most = account(session, config)
             if used < most:
                 break
-        else:
-            raise Told("somebody is watching, so nothing was opened")
+            if time.monotonic() > patience:
+                raise Told(f"{used} of {most} in use, so nothing was opened")
+            time.sleep(30)
         remote = Remote(files, f"{config.base_url}/series/{config.username}/{config.password}/{row['id']}.{row['container_extension']}")
         try:
             return listen(remote, wanted, start, seconds)
@@ -194,7 +195,7 @@ def main(argv=None) -> int:
     try:
         multi, plain = episodes("54158"), episodes("54159")
         for number, start in ((0, 300), (1, 900)):
-            seconds = 360
+            seconds = 300
             began = time.monotonic()
             many = sounds(multi[number], {"eng", "hin"}, start, seconds)
             one = sounds(plain[number], {"eng"}, start, seconds)["eng"]

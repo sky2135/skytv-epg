@@ -24,7 +24,7 @@ permissions:
 jobs:
   diagnose:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 32
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -80,7 +80,7 @@ jobs:
             insecure=()
             if [[ "${ALLOW_INSECURE_PANEL_HTTP,,}" == "true" ]]; then insecure=(--allow-insecure-http); fi
             python -m pip install -q --only-binary=:all: av faster-whisper
-            timeout --signal=TERM --kill-after=10s 12m python -u scripts/probe_audio_speech.py "${insecure[@]}"
+            timeout --signal=TERM --kill-after=10s 26m python -u scripts/probe_audio_speech.py "${insecure[@]}"
           elif [[ "$DIAGNOSTIC_MODE" == "live" ]]; then
             python -u scripts/diagnose_provider_transport.py
           elif [[ "$DIAGNOSTIC_MODE" == "native_epg" ]]; then
