@@ -497,6 +497,18 @@ class ProviderEventGuideTests(unittest.TestCase):
                 result = self.parse(name, category=category)
                 self.assertEqual((result.name, result.timing_status), (title, "scheduled"))
 
+    def test_a_place_behind_the_game_tells_the_clock_of_its_service(self):
+        """Other channels' guides had the English games of this day 0 to 30 minutes after the time in the name."""
+        now = epoch(2026, 12, 26, 12)
+        for name, category, start in (
+            ("English Football League: Wolves vs Swansea City @ Dec 26 9:30 AM :Paramount+  07", "SPORTS | Paramount+",
+             epoch(2026, 12, 26, 14, 30)),
+            ("Utah Jazz vs Indiana Pacers @ Dec 26 5:00 PM :NBA  03", "SPORTS", epoch(2026, 12, 26, 22)),
+            ("SC: Top Games of the Year C @ Dec 26 04:30 :TSN+  11", "SPORTS | TSN+", None),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(self.parse(name, reference_epoch=now, category=category).start_epoch, start)
+
     def test_a_game_without_a_time_leaves_out_its_slot_too(self):
         for name, title in (
             ("WHL 00: Calgary @ Portland - #202", "Calgary @ Portland - #202"),

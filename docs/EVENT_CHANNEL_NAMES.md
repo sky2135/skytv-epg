@@ -33,7 +33,8 @@ nobody can know, and those keep their own name. On 26 December 2026 the three li
 
 It does not guess:
 
-* A clock without a zone is Eastern time only for US and Canadian channels.
+* A clock without a zone is Eastern time only for US and Canadian channels, and for the
+  rows that write their place behind the game: `:NBA 01`, `:Paramount+ 07`.
 * A stamp such as `(2026-12-26 12:20:00)` has the clock of the service that
   writes it (`_SERVICE_CLOCKS` in `scripts/provider_event_guide.py`), read off
   games whose start is known: `PL+` 13:50 for a 15:00 kick-off in England in
@@ -43,6 +44,9 @@ It does not guess:
 * `IST`, `CST` and other words with several meanings are not read.
 * `11/09` is a date in September or in November unless the market says which.
 * Two times that disagree give no start.
+* `Sat-Wed 08:00 UK` is a match over several days. It has a start on each of them,
+  so the guide shows the provider's own words, until the name has stood there for
+  eight days and the days of the match.
 
 ## A game that is shown again
 

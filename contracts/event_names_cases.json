@@ -422,6 +422,20 @@
    "start": "2026-12-26T18:00:00Z",
    "words": "Sat 18:00 UK",
    "title": "OKTAGON 99: Aras vs. Flores"
+  },
+  {
+   "name": "07. 2nd Test | South Africa vs England (Sat-Wed 08:00 UK)",
+   "age": "new",
+   "status": "open",
+   "words": "Sat-Wed 08:00 UK",
+   "title": "2nd Test | South Africa vs England"
+  },
+  {
+   "name": "07. 2nd Test | South Africa vs England (Sat-Wed 08:00 UK)",
+   "age": "old",
+   "status": "open",
+   "words": "Sat-Wed 08:00 UK",
+   "title": "2nd Test | South Africa vs England"
   }
  ]
 }

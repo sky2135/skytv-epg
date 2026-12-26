@@ -79,6 +79,9 @@ _SERVICE_CLOCKS = (
         r"^(?:\(\s*MX\s*\)\s*)?\(\s*(?:VIX|PDC|TC\+|F1TV|FANATIZ|VICTORY\+|APPLE)(?!\w)", re.I
     ), "America/New_York"),
 )
+# The channel's place behind the game: "Wizards vs Blazers @ Dec 26 1:00 PM :NBA  01". Paramount+ is read off
+# English games: 9:30 AM for a kick-off at 3 PM in England.
+_EASTERN_PLACE_BEHIND = re.compile(r":(?:NFL|W?NBA|NHL|MLB|MLS|Paramount\+)\s*\d{1,3}\s*$", re.I)
 _KNOWN_EASTERN_FAMILIES = frozenset({
     "us_espn_plus", "us_espn_numbered", "us_espn_play", "us_flo", "usa_flo", "flosports", "btn_plus",
     "ppv_event",
@@ -259,7 +262,8 @@ def is_eastern_market(text: str, *, category: str = "", family: str = "", league
     league_eastern = family == "league_event" and bool(
         re.match(r"^(?:NFL|NBA|WNBA|NHL|MLB|MLS|CFL|CHL)\b", league_name or text, re.I)
     )
-    return route_eastern or category_eastern or league_eastern or family in _KNOWN_EASTERN_FAMILIES
+    return (route_eastern or category_eastern or league_eastern or family in _KNOWN_EASTERN_FAMILIES
+            or bool(_EASTERN_PLACE_BEHIND.search(text)))
 
 
 def stamp_zone(text: str, *, category: str = "", family: str = "", league_name: str = "") -> str:

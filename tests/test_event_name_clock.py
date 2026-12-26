@@ -67,6 +67,14 @@ class WeekdayTests(unittest.TestCase):
                 known = read(name, now=photo, seen=named, absent=named - 43200)
                 self.assertEqual((known.status, known.start_epoch), ("scheduled", epoch(start)))
 
+    def test_a_match_over_several_days_ends_after_its_last_day(self):
+        name = "07. 2nd Test | South Africa vs England (Sat-Wed 08:00 UK)"
+        seen = epoch("2026-12-19T09:00:00Z")
+        for days, status in ((1, "open"), (11, "open"), (13, "past")):
+            with self.subTest(days=days):
+                found = read(name, now=seen + days * 86400, seen=seen, absent=seen - 3600)
+                self.assertEqual((found.status, found.start_epoch), (status, None))
+
     def test_an_old_name_never_becomes_next_weeks_game(self):
         seen = epoch("2026-12-22T09:00:00Z")
         for now in ("2026-12-23T09:00:00Z", "2026-12-26T13:00:00Z", "2027-01-01T09:00:00Z", "2027-06-01T09:00:00Z"):
