@@ -199,6 +199,39 @@ class EventNameTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(clock.names_an_event(name))
 
+    def test_an_hour_between_two_teams(self):
+        """Server 2 writes its list of the English Football League so."""
+        for name, title, words in (
+            ("EFL01: (CH) Bolton 12:30 Burnley 26/12", "(CH) Bolton vs Burnley", "26/12 12:30"),
+            ("EFL06: (CH) Lincoln 15:00 West Brom 26/12", "(CH) Lincoln vs West Brom", "26/12 15:00"),
+            ("EFL26: (L2) Bristol R 15:00 Walsall 26/12", "(L2) Bristol R vs Walsall", "26/12 15:00"),
+            ("Shrewsbury 3pm UK Swindon 26 Dec", "Shrewsbury vs Swindon", "26 Dec 3 PM UK"),
+            # Not between two teams.
+            ("MotoGP: Qualifying 15:00 Sky Sports 26/12", "MotoGP: Qualifying Sky Sports", "26/12 15:00"),
+            ("UFC 325: Volkanovski vs Lopes 10PM Prelims 26/12", "UFC 325: Volkanovski vs Lopes Prelims", "26/12 10 PM"),
+            ("DARTS | 19:00 Final 26/12", "DARTS | Final", "26/12 19:00"),
+        ):
+            with self.subTest(name=name):
+                times = clock.read_name_times(name)
+                self.assertEqual(clock.event_title(name, times), title)
+                self.assertEqual([time.words for time in times][0], words)
+
+    def test_numbers_behind_the_hour_that_are_no_date(self):
+        for name in ("20:00 FRIENDS 24/7", "19:00 Stage 5.1", "8PM Matchday 3rd"):
+            with self.subTest(name=name):
+                self.assertFalse(any(time.has_day for time in clock.read_name_times(name)))
+
+    def test_the_list_that_a_name_belongs_to(self):
+        for name, series in (
+            ("EFL01: (CH) Bolton 12:30 Burnley 26/12", "efl"), ("EFL 35: (L2) Shrewsbury 15:00 Swindon 26/12", "efl"),
+            ("Paramount+ 08: 12PM Ararat vs. AZ Alkmaar", "paramount+"),
+            ("Islanders @ Bruins 7pm :TSN+  11", ":tsn+"),
+            # Its own words, not the label of a list.
+            ("Bolton vs Burnley 12:30 26/12", ""), ("12:30 Bolton vs Burnley", ""),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(clock.series_of(name), series)
+
     def test_titles(self):
         for name, title in (
             ("UFC 325: Volkanovski vs Lopes (Sat 10PM)", "UFC 325: Volkanovski vs Lopes"),

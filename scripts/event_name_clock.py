@@ -62,7 +62,7 @@ _ZONES: dict[str, tuple[str, str]] = {
 UNREAD_ZONE = "?"
 _ZONE = r"(?:UK|BST|GMT|UTC|EST|EDT|ET|PST|PDT|PT|CEST|CET|AEST|AEDT)"
 _OTHER_ZONE = (
-    r"(?:LOCAL|IST|PKT|CST|CDT|CT|MST|MDT|MT|AKST|AKDT|HST|AST|ADT|NST|BRT|ART|MSK|TRT|SAST|WAT|CAT|EAT|"
+    r"(?:IST|PKT|CST|CDT|CT|MST|MDT|MT|AKST|AKDT|HST|AST|ADT|NST|BRT|ART|MSK|TRT|SAST|WAT|CAT|EAT|"
     r"GST|AWST|ACST|ACDT|NZST|NZDT|JST|KST|SGT|HKT|WIB|EET|EEST|WET|WEST)"
 )
 _WEEKDAY = (
@@ -97,7 +97,8 @@ _BEFORE_CLOCK = re.compile(
     re.I,
 )
 _AFTER_CLOCK = re.compile(
-    rf"^\s*(?:\(\s*)?(?:(?P<zone>{_ZONE})(?:\s+time)?|(?P<other>{_OTHER_ZONE}))\b\s*\)?", re.I
+    # "12:30 West Brom" names a team, not Western European Summer Time.
+    rf"^\s*(?:\(\s*)?(?:(?P<zone>{_ZONE})(?:\s+time)?|(?P<other>LOCAL|(?-i:{_OTHER_ZONE})))\b\s*\)?", re.I
 )
 _DAY_AFTER_CLOCK = re.compile(
     rf"^{_GLUE}(?:(?P<weekday>{_WEEKDAY})\b\.?[\s,]*)?(?:(?P<date>{_DATE}))?(?![\w:/])", re.I
@@ -109,6 +110,14 @@ _SECOND_CLOCK = re.compile(r"^\s*/\s*\d{1,2}(?::[0-5]\d)?\s*(?:[ap]\.?m\b\.?)?(?
 _LONE_DAY = re.compile(
     rf"(?:(?<=[(\[|])|(?<=//)|^)\s*(?:(?P<weekday>{_WEEKDAY})\b\.?[\s,]*)?(?P<date>{_DATE})?\s*(?=[)\]|]|//|$)", re.I
 )
+# "Bolton 12:30 Burnley 26/12": the hour stands between the two teams and the day behind them.
+_DATE_AT_END = re.compile(rf"(?<=\s)(?!24/7|\d\.\d\b|\d{{1,2}}(?:st|nd|rd|th)\s*$)(?P<date>{_DATE})\s*$", re.I)
+_SIDE_BEFORE = re.compile(r"[^\W\d_]{2}[^:|()\[\]]*$")
+_SIDE_AFTER = re.compile(r"[^:|()\[\]]*[^\W\d_]{2}[^:|()\[\]]*")
+_NOT_TWO_SIDES = re.compile(
+    r"\b(?:vs?|versus|at|x|practice|qualifying|race|sprint|stage|round|day|session|final|heat|show|prelims|card)\b|@", re.I
+)
+_TWO_SIDES = re.compile(r"\s(?:vs?\.?|versus|at|x|@)\s", re.I)
 _UNREAD_WORD_AFTER = re.compile(r"^\s*([A-Z]{2,5})\s*(?=[)\]|]|//|$)")
 _WORDS_NOT_ZONES = frozenset({"HD", "SD", "FHD", "UHD", "HEVC", "LIVE", "PPV", "TV"})
 
@@ -130,6 +139,8 @@ class NameTime:
     zone: str = ""
     words: str = ""
     more_days: int = 0
+    # It stands between the two sides of a game, where others write "vs".
+    between_sides: bool = False
 
     @property
     def has_day(self) -> bool:
@@ -262,12 +273,21 @@ def read_name_times(text: str) -> list[NameTime]:
         if (match.group("weekday") or (match.group("date") and re.search(r"[A-Za-z/.-]", match.group("date"))))
         and not any(match.start() < other.end and other.start < match.end() for other in found)
     ]
-    without_day = [time for time in found if not time.has_day]
-    if len(lone) == 1 and len(found) == 1 and without_day:
+    between_sides = False
+    if not lone and len(found) == 1 and not found[0].has_day:
+        last = _DATE_AT_END.search(text, found[0].end)
+        if last is not None:
+            lone = [NameTime(start=last.start(), end=last.end(), words=_words(last.group()),
+                             **_date_parts(last.group("date")))]
+            between_sides = bool(
+                _SIDE_BEFORE.search(text[:found[0].start]) and _SIDE_AFTER.fullmatch(text[found[0].end:last.start()])
+                and not _NOT_TWO_SIDES.search(text)
+            )
+    if len(lone) == 1 and len(found) == 1 and not found[0].has_day:
         # "| 16/08/24 | St Patrick's VS Killeavy | 7:15 PM"
         day, clock_time = lone[0], found[0]
-        joined = replace(clock_time, weekday=day.weekday, day=day.day, month=day.month,
-                         year=day.year, numbers=day.numbers, words=f"{day.words} {clock_time.words}")
+        joined = replace(clock_time, weekday=day.weekday, day=day.day, month=day.month, year=day.year,
+                         numbers=day.numbers, words=f"{day.words} {clock_time.words}", between_sides=between_sides)
         return sorted([joined, day], key=lambda time: time.start)
     return sorted(found + lone, key=lambda time: time.start)
 
@@ -334,7 +354,7 @@ def event_title(text: str, times: list[NameTime]) -> str:
     bare = text
     for time in sorted(times, key=lambda item: item.start, reverse=True):
         before = re.sub(r"\b(?:start|stop|end)\s*:?\s*$", "", bare[:time.start], flags=re.I)
-        bare = before + " " + bare[time.end:]
+        bare = before + (" vs " if time.between_sides else " ") + bare[time.end:]
     bare = _SLOT_BEHIND.sub("", _NUMBERING.sub("", bare.strip()))
     fields = [_trim_field(field) for field in re.split(r"\||//", bare)]
     fields = [field for field in fields if field and not _NOISE_FIELD.match(field)]
@@ -582,6 +602,18 @@ def gives_a_date(text: str) -> bool:
     return any(time.has_day and not time.relative for time in read_name_times(text))
 
 
+def gives_a_year(text: str) -> bool:
+    return any(time.year for time in read_name_times(text))
+
+
+def series_of(text: str) -> str:
+    """The row of channels that a name belongs to: "efl" of "EFL01: ...", ":tsn+" of "... :TSN+  11"."""
+    behind = _SLOT_BEHIND.search(text)
+    label = behind.group() if behind else re.match(r"\D*", _NUMBERING.sub("", text)).group()
+    label = re.sub(r"[\d\s]+", " ", label).strip().casefold()
+    return label if len(label) <= 24 and re.search(r"[^\W\d_]{2}", label) and not _TWO_SIDES.search(label) else ""
+
+
 def names_an_event(text: str) -> bool:
     """Whether a name gives an event's day and clock, as no ordinary channel does."""
     return any(
@@ -591,6 +623,6 @@ def names_an_event(text: str) -> bool:
 
 
 __all__ = [
-    "EventTime", "NameTime", "event_time", "event_title", "fitting_moments", "gives_a_date", "names_an_event",
-    "read_name_times",
+    "EventTime", "NameTime", "event_time", "event_title", "fitting_moments", "gives_a_date", "gives_a_year",
+    "names_an_event", "read_name_times", "series_of",
 ]

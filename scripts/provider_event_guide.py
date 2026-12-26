@@ -9,6 +9,7 @@ from __future__ import annotations
 import html
 import re
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -23,7 +24,7 @@ MAX_EVENT_LABEL_CHARACTERS = 2_048
 YEARLESS_NEARBY_DAYS = 31
 MAX_EXPLICIT_DATE_DISTANCE_DAYS = 550
 MAX_EXPLICIT_EVENT_SECONDS = 48 * 3600
-DAY_FROM_OTHER_GUIDES = "day_from_other_guides"
+COMPLETED_BY_OTHER_GUIDES = "completed_by_other_guides"
 _EASTERN = ZoneInfo("America/New_York")
 _MONTHS = {name: index for index, name in enumerate(
     ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1
@@ -334,27 +335,33 @@ def parse_provider_event(
 
 
 def with_proven_start(event: ProviderEventGuide, start_epoch: int) -> ProviderEventGuide:
-    """An event whose name gives no day, with the start that other guides show for it."""
+    """An event whose name gives only a part of its time, with the start that other guides show for it."""
     return replace(
         event, start_epoch=start_epoch, time_label=_label(datetime.fromtimestamp(start_epoch, _EASTERN)),
-        timing_status="scheduled", timing_evidence=DAY_FROM_OTHER_GUIDES,
+        timing_status="scheduled", timing_evidence=COMPLETED_BY_OTHER_GUIDES,
     )
 
 
 def possible_starts(
-    value: object, *, first: int, last: int, family: str = "", category: str = "",
-) -> frozenset[int]:
+    value: object, *, first: int, last: int, family: str = "", category: str = "", clocks: Iterable[str] = (),
+) -> dict[str, frozenset[int]]:
     """The moments between two others at which the event of a name may begin.
 
     They have all that the name says of it. "NFL | 11 - 1pm Panthers at Steelers" may
-    begin on any day, at one o'clock.
+    begin on any day, at one o'clock. They stand under "" when the name or its market
+    tells the time zone, and otherwise under each zone of ``clocks`` that has any.
     """
     text = _normalize(value)
-    eastern = not _australian_play(text, family) and is_eastern_market(text, category=category, family=family)
-    return event_name_clock.fitting_moments(
-        event_name_clock.read_name_times(text), first=first, last=last,
-        default_zone="America/New_York" if eastern else "",
-    )
+    times = event_name_clock.read_name_times(text)
+    if not _australian_play(text, family) and is_eastern_market(text, category=category, family=family):
+        zones = {"": "America/New_York"}
+    else:
+        zones = {"": ""} if any(time.zone for time in times) else {zone: zone for zone in clocks}
+    starts = {
+        key: event_name_clock.fitting_moments(times, first=first, last=last, default_zone=zone)
+        for key, zone in zones.items()
+    }
+    return {key: moments for key, moments in starts.items() if moments}
 
 
 def _parse_exact_stamp(

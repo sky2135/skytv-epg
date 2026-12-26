@@ -105,7 +105,8 @@ class GuideOfAReplayTests(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.assertEqual(
             runner.mark_event_games(rows, connection, now_epoch=NOW),
-            {"announcedGames": 2, "replays": ["server_3: Rams vs Seahawks"], "gamesWithoutADay": 0, "daysFound": 0},
+            {"announcedGames": 2, "replays": ["server_3: Rams vs Seahawks"], "openGames": 0, "startsFound": 0,
+             "clocksFound": {}},
         )
         runner.insert_synthetic_guides(connection=connection, rows=rows, window_start=NOW - 24 * HOUR,
                                        window_end=NOW + 48 * HOUR, reference_epoch=NOW)
