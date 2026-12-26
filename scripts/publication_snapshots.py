@@ -35,6 +35,9 @@ MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024
 MAX_MANIFEST_BYTES = 8 * 1024 * 1024
 MAX_INDEX_BYTES = 2 * 1024 * 1024
 MANIFEST_DIRECTORY = "component-manifests"
+# The rich guide stays in the snapshot. The build's checks and summaries are made from it, but no app reads it, and
+# the website has little room for its 71 MB.
+NOT_ON_THE_WEBSITE = re.compile(r"EPG/server_[1-9][0-9]*_epg_v2\.json\.gz")
 REQUIRED_FILES = {
     "live": {"EPG/index.json", "health.json"},
     "vod": {"VOD/index.json", "skytvplayer/index.json"},
@@ -302,12 +305,10 @@ def _refresh_epg_references(root):
             raise SnapshotError("The app index server identity is invalid.")
         seen.add(server_id)
         references = {}
-        for field, suffix in (("programme", "epg"), ("metadata", "metadata"), ("programmeRich", "epg_v2")):
+        for field, suffix in (("programme", "epg"), ("metadata", "metadata")):
             name = f"{server_id}_{suffix}.json.gz"
             guide = root / "EPG" / name
             if not guide.is_file():
-                if field == "programmeRich":
-                    continue
                 raise SnapshotError("The live snapshot lacks an app EPG artifact.")
             digest = hashlib.sha256()
             with guide.open("rb") as stream:
@@ -335,6 +336,8 @@ def compose(live_dir, vod_dir, output_dir):
         for source, manifest in ((live, live_manifest), (vod, vod_manifest)):
             files = []
             for entry in manifest["files"]:
+                if NOT_ON_THE_WEBSITE.fullmatch(entry["path"]):
+                    continue
                 result = _copy_verified(source / "files" / entry["path"], staging / entry["path"], entry)
                 result["path"] = entry["path"]
                 files.append(result)

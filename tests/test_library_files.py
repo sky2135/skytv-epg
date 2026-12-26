@@ -286,7 +286,9 @@ class LibraryFilesTests(unittest.TestCase):
                 for server in ("server_1", "server_2", "server_3"):
                     files.append(f"epg/{server}_tivimate.xml.gz")
                     for kind in ("epg", "epg_v2", "metadata"):
-                        files += [f"EPG/{server}_{kind}.json.gz", f"EPG/{server}_{kind}_manifest.json"]
+                        files.append(f"EPG/{server}_{kind}_manifest.json")
+                        if component != "all" or kind != "epg_v2":  # The website goes without the rich guide.
+                            files.append(f"EPG/{server}_{kind}.json.gz")
                 for name in files:
                     (root / "public" / name).parent.mkdir(parents=True, exist_ok=True)
                     (root / "public" / name).write_bytes(gzip.compress(b"{}") if name.endswith(".gz") else b"{}")

@@ -11,8 +11,10 @@ if [[ "$component" != vod ]]; then
   for server in server_1 server_2 server_3; do
     test -s "public/epg/${server}_tivimate.xml.gz"
     for kind in epg epg_v2 metadata; do
-      test -s "public/EPG/${server}_${kind}.json.gz"
       test -s "public/EPG/${server}_${kind}_manifest.json"
+      # The website goes without the rich guide (publication_snapshots.py); the build that made it checks it here.
+      if [[ "$component" == all && "$kind" == epg_v2 ]]; then continue; fi
+      test -s "public/EPG/${server}_${kind}.json.gz"
       gzip -cd -- "public/EPG/${server}_${kind}.json.gz" | jq --stream empty
     done
     # Optional feed: snapshots published before it existed remain valid.

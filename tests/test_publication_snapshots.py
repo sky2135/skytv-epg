@@ -140,7 +140,7 @@ class PublicationSnapshotTests(unittest.TestCase):
         self.assertFalse((self.output / "previous-release").exists())
         for manifest in (live_manifest, vod_manifest):
             for entry in manifest["files"]:
-                if entry["path"] != "skytvplayer/index.json":
+                if entry["path"] != "skytvplayer/index.json" and not entry["path"].endswith("_epg_v2.json.gz"):
                     self.assertEqual((self.public / entry["path"]).read_bytes(),
                                      (self.output / entry["path"]).read_bytes())
         composed_index = json.loads((self.output / "skytvplayer/index.json").read_bytes())
@@ -148,7 +148,7 @@ class PublicationSnapshotTests(unittest.TestCase):
         self.assertEqual(json.loads((self.output / "health.json").read_bytes())["generatedAt"], LIVE_TIME)
         self.assertEqual(composed_index["servers"][0]["movies"], self.index["servers"][0]["movies"])
         for server in composed_index["servers"]:
-            self.assertEqual(set(server["epg"]), {"programme", "programmeRich", "metadata"})
+            self.assertEqual(set(server["epg"]), {"programme", "metadata"})
             for entry in server["epg"].values():
                 path = self.output / "skytvplayer" / entry["file"]
                 self.assertEqual(entry["compressedBytes"], path.stat().st_size)
@@ -192,14 +192,19 @@ class PublicationSnapshotTests(unittest.TestCase):
             snapshots.compose(self.live, self.vod, self.output)
         self.assert_old_output()
 
-    def test_optional_rich_guide_is_removed_from_reused_index_if_unavailable(self):
+    def test_the_rich_guide_stays_in_the_snapshot_and_off_the_website(self):
+        for server in self.index["servers"]:  # A list that was made when the website still had it.
+            server["epg"]["programmeRich"] = {"file": f"../EPG/{server['serverId']}_epg_v2.json.gz"}
+        self.write("skytvplayer/index.json", self.index)
         self.package()
         snapshots.compose(self.live, self.vod, self.output)
-        (self.public / "EPG/server_1_epg_v2.json.gz").unlink()
-        snapshots.package("live", self.public, self.live)
-        snapshots.compose(self.live, self.vod, self.output)
+        rich = {f"EPG/server_{number}_epg_v2.json.gz" for number in (1, 2, 3)}
+        self.assertTrue(all((self.live / "files" / path).is_file() for path in rich))
+        self.assertEqual([], [path.name for path in (self.output / "EPG").glob("*_epg_v2.json.gz")])
+        online = json.loads((self.output / "component-manifests/live.json").read_bytes())
+        self.assertFalse(rich & {entry["path"] for entry in online["files"]})
         index = json.loads((self.output / "skytvplayer/index.json").read_bytes())
-        self.assertNotIn("programmeRich", index["servers"][0]["epg"])
+        self.assertFalse(any("programmeRich" in server["epg"] for server in index["servers"]))
         self.assertEqual(index["generatedAt"], VOD_TIME)
 
     def test_manifest_rejects_traversal_cross_component_wrong_totals_and_collisions(self):

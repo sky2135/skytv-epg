@@ -135,10 +135,10 @@ current inventory, quarantine, source-catalog corroboration and informative
 future-programme gates still apply. The registry never supplies a schedule.
 
 `EPG/server_N_epg.json.gz` keeps the original three-item tuples. Rich source
-facts are in the opt-in object-row v2 feed documented in
-[LIVE_PROGRAMME_V2.md](LIVE_PROGRAMME_V2.md). The SkyTVPlayer catalog keeps
-`epg.programme` on v1 and advertises v2 separately as `epg.programmeRich`.
-Clients must explicitly implement v2 before consuming that reference.
+facts are in the object-row v2 files documented in
+[LIVE_PROGRAMME_V2.md](LIVE_PROGRAMME_V2.md), which the build makes for its own
+checks and the short summaries. They are not on the website. The SkyTVPlayer
+catalog keeps `epg.programme` on v1.
 
 The pre-deployment auditor checks compressed checksums, sizes, server/time
 and mapping parity, exact projection of v2 back to v1, logo parity and field
