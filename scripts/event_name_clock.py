@@ -537,6 +537,46 @@ def event_time(
     return EventTime("past" if all(result[1] == "past" for result in named) else "open", words)
 
 
+def _fits(time: NameTime, day: date) -> bool:
+    """Whether a day has all that a name says of it."""
+    if time.weekday is not None and day.weekday() != time.weekday:
+        return False
+    if time.year and day.year != time.year:
+        return False
+    if time.numbers is not None:
+        return time.numbers in {(day.day, day.month), (day.month, day.day)}
+    return time.day in {None, day.day} and time.month in {None, day.month}
+
+
+def fitting_moments(times: list[NameTime], *, first: int, last: int, default_zone: str = "") -> frozenset[int]:
+    """The moments between two others that have the clock of a name, and its day as far as it gives one.
+
+    "1pm" fits once a day. Nothing fits a clock without a zone, a match over several
+    days, or two clocks that never show the same moment.
+    """
+
+    clocked = [time for time in times if time.hour is not None]
+    alone = [time for time in times if time.hour is None]
+    if not clocked or not all(time.has_day for time in alone) or any(
+            time.zone == UNREAD_ZONE or time.more_days for time in times):
+        return frozenset()
+    fitting = []
+    for time in clocked:
+        zone, only = _zone_info(time.zone)
+        if zone is None and default_zone:
+            zone = ZoneInfo(default_zone)
+        if zone is None:
+            return frozenset()
+        begin = datetime.fromtimestamp(first, zone).date()
+        days = (begin + timedelta(days=number) for number in range((last - first) // 86400 + 2))
+        moments = (
+            _instant(day, time.hour, time.minute, zone, only)
+            for day in days if all(_fits(part, day) for part in (time, *alone))
+        )
+        fitting.append({moment for moment in moments if moment is not None and first <= moment <= last})
+    return frozenset(set.intersection(*fitting))
+
+
 def gives_a_date(text: str) -> bool:
     """Whether the times in ``text`` name a date, not only a weekday or a clock."""
     return any(time.has_day and not time.relative for time in read_name_times(text))
@@ -551,5 +591,6 @@ def names_an_event(text: str) -> bool:
 
 
 __all__ = [
-    "EventTime", "NameTime", "event_time", "event_title", "gives_a_date", "names_an_event", "read_name_times",
+    "EventTime", "NameTime", "event_time", "event_title", "fitting_moments", "gives_a_date", "names_an_event",
+    "read_name_times",
 ]

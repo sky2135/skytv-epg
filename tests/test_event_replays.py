@@ -39,7 +39,9 @@ def announced(name="Football: Rams vs. Seahawks", start=AGAIN):
 
 
 def replayed(name="Football: Rams vs. Seahawks", start=AGAIN, *listings):
-    return event_replays.find_replays(table(*listings), [announced(name, start)])[0]
+    game = announced(name, start)
+    found, = event_replays.listings_of(table(*listings), [game], first=start - 96 * HOUR, last=start + 96 * HOUR)
+    return event_replays.is_replay(game, found)
 
 
 class ReplayTests(unittest.TestCase):
@@ -102,8 +104,8 @@ class GuideOfAReplayTests(unittest.TestCase):
         rows, connection = self.rows(), table(ReplayTests.TEAM)
         self.assertEqual(len(rows), 2)
         self.assertEqual(
-            runner.mark_event_replays(rows, connection, now_epoch=NOW),
-            {"announcedGames": 2, "replays": ["server_3: Rams vs Seahawks"]},
+            runner.mark_event_games(rows, connection, now_epoch=NOW),
+            {"announcedGames": 2, "replays": ["server_3: Rams vs Seahawks"], "gamesWithoutADay": 0, "daysFound": 0},
         )
         runner.insert_synthetic_guides(connection=connection, rows=rows, window_start=NOW - 24 * HOUR,
                                        window_end=NOW + 48 * HOUR, reference_epoch=NOW)

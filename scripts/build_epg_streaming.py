@@ -76,7 +76,7 @@ if __package__:
     from . import same_programmes
     from . import borrowed_listings
     from . import commons_logos
-    from . import event_replays
+    from . import event_days, event_replays
     from . import west_feeds
 else:
     import adult_channels
@@ -117,6 +117,7 @@ else:
     import same_programmes
     import borrowed_listings
     import commons_logos
+    import event_days
     import event_replays
     import west_feeds
 
@@ -426,6 +427,8 @@ class MappingRow:
     name_absent_epoch: int | None = None
     # The game in this stream's name was played before (event_replays).
     shows_replay: bool = False
+    # When it begins by the guides of other channels: its name gives no day (event_days).
+    proven_start_epoch: int | None = None
     # Its name is only a number, in a series whose games the provider names (provider_event_slots).
     is_place_without_a_game: bool = False
 
@@ -2671,7 +2674,11 @@ def decode_synthetic_event_title(
     reference_epoch: int,
 ) -> SyntheticEventTitle | None:
     event = _decode_event_name(row, reference_epoch=reference_epoch)
-    if row.shows_replay and event is not None and event.timing_status == "scheduled":
+    if event is None:
+        return None
+    if row.proven_start_epoch is not None and event.timing_status == "unscheduled":
+        event = provider_event_guide.with_proven_start(event, row.proven_start_epoch)
+    if row.shows_replay and event.timing_status == "scheduled":
         return replace(event, timing_status="replay")
     return event
 
@@ -2787,6 +2794,10 @@ def _event_programme_details(
             words += ", date not given"
         return clean_text(f"{event.name} ({words})" if words else event.name, 240), description
     announced = f"{event.name} on {event.time_label}"
+    read_elsewhere = (
+        "The day is read from the guides of other channels. "
+        if event.timing_evidence == provider_event_guide.DAY_FROM_OTHER_GUIDES else ""
+    )
     event_end = event.explicit_end_epoch or (
         event.start_epoch + event_window_hours * 3600
     )
@@ -2800,14 +2811,14 @@ def _event_programme_details(
             r"\b(?:vs?\.?|versus|at|x)\s+|\s@\s", event.name, re.I
         ) else "event"
         return clean_text(f"Next {kind}: {announced}", 240), (
-            f"Provider-announced event: {announced}. Times are shown with their time zone."
+            f"Provider-announced event: {announced}. {read_elsewhere}Times are shown with their time zone."
         )
     if start_epoch < event_end:
         if replayed:
             return clean_text(f"Replay: {event.name}", 240), (
                 f"Provider-announced start: {event.time_label}. The game was played before."
             )
-        description = f"Provider-announced start: {event.time_label}. "
+        description = f"Provider-announced start: {event.time_label}. {read_elsewhere}"
         if event.explicit_end_epoch is None:
             description += (
                 f"The provider did not supply an end time; this listing uses a bounded "
@@ -8156,39 +8167,76 @@ def _sports_channel(row: MappingRow) -> "live_sports_feed.FeedChannel":
     )
 
 
+def _game_of(row: MappingRow, event: SyntheticEventTitle, *, start: int | None) -> "live_sports_feed.Candidate | None":
+    return live_sports_feed.classify_provider_event(
+        _sports_channel(row),
+        name=event.name,
+        start=start,
+        explicit_stop=event.explicit_end_epoch,
+    )
+
+
 def _announced_game(row: MappingRow, *, generated_at: int) -> "live_sports_feed.Candidate | None":
     """The game or event that a provider's event channel announces with its start."""
 
     event = decode_synthetic_event_title(row, reference_epoch=int(generated_at))
     if event is None or event.timing_status != "scheduled":
         return None
-    return live_sports_feed.classify_provider_event(
-        _sports_channel(row),
-        name=event.name,
-        start=event.start_epoch,
-        explicit_stop=event.explicit_end_epoch,
+    return _game_of(row, event, start=event.start_epoch)
+
+
+def _possible_starts(row: MappingRow, *, now_epoch: int) -> frozenset[int]:
+    """The moments at which the event of a name without a day may begin."""
+
+    first, last = event_days.search_window(
+        now=now_epoch, seen=row.name_seen_epoch, absent=row.name_absent_epoch)
+    identity = provider_event_slots.event_slot_identity(row.channel_name, row.category_name)
+    return provider_event_guide.possible_starts(
+        row.channel_name, first=first, last=last,
+        family=identity[0] if identity else "", category=row.category_name,
     )
 
 
-def mark_event_replays(
+def mark_event_games(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *, now_epoch: int,
 ) -> dict[str, Any]:
-    """Find the event channels that show a game again, see ``event_replays``.
+    """Ask the guides of other channels about the games in the names of event channels.
 
-    Runs before their guides are made. "Live" stays out of those, and the live
-    sports feed leaves the channels out.
+    They know the day of a game whose name gives only an hour (``event_days``) and
+    which game was played before (``event_replays``). Runs before the guides of the
+    event channels are made. "Live" stays out of the guide of a replay, and the live
+    sports feed leaves its channel out.
     """
-    announced = [
-        (row, game) for row in rows
-        if row.runtime_eligible and row.uses_local_synthetic
-        and (game := _announced_game(row, generated_at=now_epoch)) is not None and game.has_teams
-    ]
-    replays = event_replays.find_replays(connection, [game for _, game in announced])
-    for (row, _), replayed in zip(announced, replays):
-        row.shows_replay = replayed
+    # Each row with its game and, when its name gives no day, the moments at which it may begin.
+    games: list[tuple[MappingRow, live_sports_feed.Candidate, frozenset[int] | None]] = []
+    for row in rows:
+        if not row.runtime_eligible or not row.uses_local_synthetic:
+            continue
+        event = decode_synthetic_event_title(row, reference_epoch=now_epoch)
+        if event is None or event.timing_status not in {"scheduled", "unscheduled"}:
+            continue
+        starts = _possible_starts(row, now_epoch=now_epoch) if event.timing_status == "unscheduled" else None
+        game = _game_of(row, event, start=event.start_epoch if starts is None else min(starts, default=None))
+        if game is not None and game.has_teams:
+            games.append((row, game, starts))
+    moments = [moment for _, game, starts in games for moment in (starts or {game.start})]
+    listings = event_replays.listings_of(
+        connection, [game for _, game, _ in games],
+        first=min(moments, default=now_epoch) - event_replays.WEEKLY_SECONDS,
+        last=max(moments, default=now_epoch) + live_sports_feed.BUILD_UP_SECONDS,
+    )
+    for (row, game, starts), found in zip(games, listings):
+        if starts is not None:
+            row.proven_start_epoch = event_days.proven_start(starts, found, now=now_epoch)
+            if row.proven_start_epoch is None:
+                continue
+            game = replace(game, start=row.proven_start_epoch)
+        row.shows_replay = event_replays.is_replay(game, found)
     return {
-        "announcedGames": len(announced),
-        "replays": sorted({f"{row.server_id}: {game.title}" for row, game in announced if row.shows_replay}),
+        "announcedGames": sum(starts is None for *_, starts in games),
+        "replays": sorted({f"{row.server_id}: {game.title}" for row, game, _ in games if row.shows_replay}),
+        "gamesWithoutADay": sum(starts is not None for *_, starts in games),
+        "daysFound": sum(row.proven_start_epoch is not None for row, *_ in games),
     }
 
 
@@ -9196,9 +9244,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         doubled = drop_doubled_programmes(rows, connection)
         source_provenance["doubledProgrammes"] = doubled
         print("Dropped programmes listed twice: " + json_compact(doubled), flush=True)
-        replays = mark_event_replays(rows, connection, now_epoch=generated_at)
-        source_provenance["eventReplays"] = replays
-        print("Checked event channels for games that were played before: " + json_compact(replays), flush=True)
+        event_games = mark_event_games(rows, connection, now_epoch=generated_at)
+        source_provenance["eventGames"] = event_games
+        print("Asked the guides about the games of event channels: " + json_compact(event_games), flush=True)
 
         synthetic_stats = insert_synthetic_guides(
             connection=connection,

@@ -141,6 +141,46 @@ class DateTests(unittest.TestCase):
         self.assertEqual((found.status, found.start_epoch), ("open", None))
 
 
+class FittingMomentTests(unittest.TestCase):
+    """At which moments the event of a name can begin, before anybody knows its day."""
+
+    # Friday, 25 December 2026, noon in New York.
+    FIRST = epoch("2026-12-25T17:00:00Z")
+
+    def moments(self, name, days=7, zone="America/New_York"):
+        found = clock.fitting_moments(
+            clock.read_name_times(name), first=self.FIRST, last=self.FIRST + days * 86400, default_zone=zone)
+        return [datetime.fromtimestamp(moment, timezone.utc).strftime("%d %H:%M") for moment in sorted(found)]
+
+    def test_an_hour_alone_fits_every_day(self):
+        self.assertEqual(self.moments("NFL  | 11 - 1pm Panthers at Steelers", days=3), ["25 18:00", "26 18:00", "27 18:00"])
+
+    def test_what_the_name_says_of_the_day_must_fit(self):
+        for name, moments in {
+            "NFL  | 16 - MNF 8:15pm Giants at Lions": ["29 01:15"],
+            "NFL  | 05 - 12/26 4:30pm Bengals at Colts": ["26 21:30"],
+            "LOI 10: Sligo Rovers FC vs Bohemian FC // UK Sat 7:45pm // ET Sat 2:45pm": ["26 19:45"],
+            "| 27/12/26 | St Patrick's VS Killeavy | 7:15 PM": ["28 00:15"],
+            "WSL 04 | Charlton vs Arsenal (Sun 12:00 UK)": ["27 12:00"],
+        }.items():
+            with self.subTest(name=name):
+                self.assertEqual(self.moments(name), moments)
+
+    def test_what_no_moment_fits(self):
+        for name in (
+            "04. 3rd Test | Australia vs New Zealand (Fri-Tue 22:30 UK)",  # a start on each day
+            "LIVE EVENT 08 - 6:30/8pm Davis v Albright 2",                 # which of the two?
+            "Sligo Rovers FC vs Bohemian FC // UK 7:45pm // ET 3:45pm",    # an hour apart
+            "| 16/08/24 | St Patrick's VS Killeavy | 7:15 PM",             # two years ago
+            "Mumbai Indians vs Gujarat Titans 8pm IST",                    # India, Israel or Ireland
+            "Anthony Joshua vs. Kristian Prenga (Sat)",
+            "Ajax vs Getafe",
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(self.moments(name), [])
+        self.assertEqual(self.moments("UEFA | 01 - Ajax vs Getafe 8:00 PM", zone=""), [])
+
+
 class EventNameTests(unittest.TestCase):
     def test_ordinary_channels_are_not_events(self):
         for name in (

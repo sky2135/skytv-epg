@@ -23,6 +23,7 @@ MAX_EVENT_LABEL_CHARACTERS = 2_048
 YEARLESS_NEARBY_DAYS = 31
 MAX_EXPLICIT_DATE_DISTANCE_DAYS = 550
 MAX_EXPLICIT_EVENT_SECONDS = 48 * 3600
+DAY_FROM_OTHER_GUIDES = "day_from_other_guides"
 _EASTERN = ZoneInfo("America/New_York")
 _MONTHS = {name: index for index, name in enumerate(
     ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"), 1
@@ -332,6 +333,30 @@ def parse_provider_event(
     return ProviderEventGuide(name, time_label=event.words, timing_evidence=exact.timing_evidence, timezone=exact.timezone)
 
 
+def with_proven_start(event: ProviderEventGuide, start_epoch: int) -> ProviderEventGuide:
+    """An event whose name gives no day, with the start that other guides show for it."""
+    return replace(
+        event, start_epoch=start_epoch, time_label=_label(datetime.fromtimestamp(start_epoch, _EASTERN)),
+        timing_status="scheduled", timing_evidence=DAY_FROM_OTHER_GUIDES,
+    )
+
+
+def possible_starts(
+    value: object, *, first: int, last: int, family: str = "", category: str = "",
+) -> frozenset[int]:
+    """The moments between two others at which the event of a name may begin.
+
+    They have all that the name says of it. "NFL | 11 - 1pm Panthers at Steelers" may
+    begin on any day, at one o'clock.
+    """
+    text = _normalize(value)
+    eastern = not _australian_play(text, family) and is_eastern_market(text, category=category, family=family)
+    return event_name_clock.fitting_moments(
+        event_name_clock.read_name_times(text), first=first, last=last,
+        default_zone="America/New_York" if eastern else "",
+    )
+
+
 def _parse_exact_stamp(
     value: object, *, reference_epoch: int, family: str = "", category: str = "",
     naive_iso_timezone: str = "", stamp_timezone: str = "",
@@ -502,4 +527,7 @@ def _parse_exact_stamp(
     return ProviderEventGuide(name, int(start.timestamp()), _label(display_start), end_epoch, "scheduled", evidence, zone_name)
 
 
-__all__ = ["ProviderEventGuide", "is_eastern_market", "parse_provider_event", "stamp_zone"]
+__all__ = [
+    "ProviderEventGuide", "is_eastern_market", "parse_provider_event", "possible_starts", "stamp_zone",
+    "with_proven_start",
+]
