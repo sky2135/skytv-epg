@@ -511,7 +511,11 @@ class NearlyTheSameNameTests(unittest.TestCase):
         "News.State.UK.UP.in", "News.9.in", "STAR.PRAVAH.in", "DD.Saptagiri.in", "Janta.TV.in", "RS.Bharat.in",
         "Al.Jazeera.HD.ae", "Al.Jazeera.Documentary.ae", "Al.sharqiya.News.HD.ae", "Al.Masar.ae", "Samira.HD.ae",
         "Comedy.Central.nl", "Comedy.Central.+1.uk", "BBC.R..Wales.uk", "Smithsonian.Channel.ca2", "World.Fishing.Network.us2",
-        "SonLife.us2", "Sony.Movies.us2", "Mexicanal.mx", *(f"Swiss.{n}.Regional.ch" for n in range(50)))
+        "SonLife.us2", "Sony.Movies.us2", "Mexicanal.mx", *(f"Swiss.{n}.Regional.ch" for n in range(50)),
+        "Super.Écran.ca2", "Super.Écran.2.ca2", "Super.Écran.3.ca2", "M+.LALIGA.TV.es", "M+.LALIGA.TV.2.es",
+        "CNBC.AWAAZ.in", "BBC.One.Wal.HD.uk", "DD.Sports.in", "Colors.Rishtey.in", "Colors.Marathi.in", "Colors.Tamil.in",
+        *(f"ATN.{name}.ca" for name in ("Colors.Rishtey", "Colors.Marathi", "Colors.Bangla", *(f"Sur.{n}" for n in range(30)))),
+        "Comedy.Gold.ca", "Fashion.ca")
 
     @classmethod
     def setUpClass(cls):
@@ -536,6 +540,24 @@ class NearlyTheSameNameTests(unittest.TestCase):
             ("IN - STAR PARVAH UHD", "INDIA"): "STAR.PRAVAH.in", ("IN - DD SAPTGIRI", "INDIA"): "DD.Saptagiri.in",
             ("AR - AL JAZERA FHD", "ARABIC"): "Al.Jazeera.HD.ae", ("AR - AL SHQRQIYA NEWS", "ARABIC"): "Al.sharqiya.News.HD.ae",
             ("NL: Comedy Cetral", "NETHERLANDS"): "Comedy.Central.nl", ("CA: Smithonian Channel", "CANADA"): "Smithsonian.Channel.ca2",
+        })
+
+    def test_two_letters_swapped_in_a_short_word(self):
+        self.assertGuides({
+            ("CA: Super Ercan 2 (FR)", "CANADA"): "Super.Écran.2.ca2", ("CA: Super Ercan 1 (FR)", "CANADA"): "Super.Écran.ca2",
+            ("IN - CNBC AAWAZ", "INDIA"): "CNBC.AWAAZ.in", ("CA: Super Ecras 2", "CANADA"): "",
+        })
+
+    def test_the_first_channel_of_a_feed_that_only_numbers_the_others(self):
+        self.assertGuides({
+            ("ES - M. LALIGA 1 HD", "SPAIN"): "M+.LALIGA.TV.es", ("ES - M. LALIGA 2 HD", "SPAIN"): "M+.LALIGA.TV.2.es",
+            ("ES - M. LALIGA 3 HD", "SPAIN"): "",
+        })
+
+    def test_a_word_written_as_its_first_letter(self):
+        self.assertGuides({
+            ("CA: COLORS R (E)", "CANADA"): "ATN.Colors.Rishtey.ca", ("CA: COLORS B", "CANADA"): "ATN.Colors.Bangla.ca",
+            ("CA: COLORS X", "CANADA"): "", ("IN: D SPORTS", "INDIA"): "", ("UK: BBC ONE EAST W", "UK"): "",
         })
 
     def test_another_channel_with_a_like_name(self):

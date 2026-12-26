@@ -460,6 +460,13 @@ def _short_form(epg_id: str) -> tuple[tuple[str, ...], ...]:
     return ()
 
 
+def _feed_habits(parsed_ids: Sequence[tuple[str, str, tuple[str, ...]]]) -> set[tuple[str, str]]:
+    """The word that one of a country's two feeds puts before nearly every name: "ATN.Gujarati.ca"."""
+    feeds = Counter(_spelling(epg_id)[1] for epg_id, _, _ in parsed_ids)
+    openings = Counter((_spelling(epg_id)[1], words[0]) for epg_id, _, words in parsed_ids if len(words) > 1)
+    return {opening for opening, count in openings.items() if count >= 20 and 10 * count >= 7 * feeds[opening[0]]}
+
+
 def _spelling(epg_id: str) -> tuple[str, str]:
     """(name as the feed spells it, feed) without picture quality: "Super.Écran.2", ".ca2"."""
     cut = len(_name_and_market(epg_id)[0])
@@ -508,6 +515,10 @@ class GuideCatalog:
             if channel := parse_streaming_id(epg_id):
                 catalog.streamed.setdefault((channel[0], _loose(channel[1])), set()).add(str(epg_id))
                 continue
+            if station := station_names.across_the_border(str(epg_id)):
+                for other in station_names.other_names(station[0], station[1:]):
+                    catalog.also.setdefault("".join(other), {}).setdefault(station[0], set()).add(str(epg_id))
+                continue
             parsed = parse_guide_id(epg_id)
             if parsed is not None and not _other_edition(epg_id, parsed[0]) and not station_names.misleading(*parsed):
                 spelled.append((str(epg_id), parsed[0], parse_guide_id(epg_id, by_capitals=True)[1]))
@@ -549,6 +560,8 @@ class GuideCatalog:
         catalog.broadcaster_elsewhere = frozenset(
             market for _, market, words in parsed_ids
             if words[0].startswith(broadcaster_listing.BRAND) and market != broadcaster_listing.HOME)
+        in_one_feed = _feed_habits(parsed_ids)
+        written = {_spelling(epg_id) for epg_id, _, _ in spelled}
         for epg_id, market, words in spelled:
             if market == hebrew_names.MARKET:
                 catalog.in_israel.setdefault(hebrew_names.listed_name(words), set()).add(epg_id)
@@ -556,13 +569,23 @@ class GuideCatalog:
             forms = [words]
             if (market, words[0]) in habits and words[1:] and not (words[1].isdigit() or words[1] == "de"):
                 forms.append(words[1:])  # "Canal.FX.(México).mx"
+            elif (_spelling(epg_id)[1], words[0]) in in_one_feed and _usable_key(words[1:]):
+                forms.append(words[1:])  # "ATN.Colors.Rishtey.ca"
             forms.extend([form[:-1] for form in forms
                           if len(form) > 1 and (market, form[-1]) in endings and single[market] == 1])
+            if catalog._without_its_number(epg_id, written):
+                forms.append((*words, "1"))
             for form in forms:
                 names.setdefault(shortened_names.tokens(form), set()).add(epg_id)
         catalog._learn_other_names(parsed_ids)
         catalog._learn_sounds(spelled)
         return catalog
+
+    @staticmethod
+    def _without_its_number(epg_id: str, written: Collection[tuple[str, str]]) -> bool:
+        """Whether a feed with "Super.Écran", "Super.Écran.2" and no "Super.Écran.1" means the first by this ID."""
+        name, feed = _spelling(epg_id)
+        return (f"{name}.2", feed) in written and (f"{name}.1", feed) not in written
 
     def _learn_sounds(self, spelled: Sequence[tuple[str, str, tuple[str, ...]]]) -> None:
         """Fill ``sounds``, step by step: whole names, names without "TV", names without their brackets."""
@@ -612,11 +635,7 @@ class GuideCatalog:
         """Fill ``also``: what else a channel is called besides the name in its ID."""
         parsed_ids = [item for item in parsed_ids if not item[0].casefold().endswith(".bein")]
         written = {_spelling(epg_id) for epg_id, _, _ in parsed_ids}
-        # One of a country's two feeds may put a word before nearly every name: "ATN.Gujarati.ca".
-        feeds = Counter(_spelling(epg_id)[1] for epg_id, _, _ in parsed_ids)
-        openings = Counter((_spelling(epg_id)[1], words[0]) for epg_id, _, words in parsed_ids if len(words) > 1)
-        habits = {opening for opening, count in openings.items()
-                  if count >= 20 and 10 * count >= 7 * feeds[opening[0]]}
+        habits = _feed_habits(parsed_ids)
 
         def derived(epg_id: str, market: str, words: tuple[str, ...]) -> Iterable[tuple[str, ...]]:
             name, feed = _spelling(epg_id)
@@ -634,9 +653,7 @@ class GuideCatalog:
                 yield words[:-1]
             if (short := _without_feed_note(market, words)) and _usable_key(short):
                 yield short
-            # A feed with "Super.Écran", "Super.Écran.2" and no "Super.Écran.1"
-            # lists the first one without its number.
-            if (f"{name}.2", feed) in written and (f"{name}.1", feed) not in written:
+            if self._without_its_number(epg_id, written):
                 yield (*words, "1")
 
         for epg_id, market, words in parsed_ids:
@@ -739,14 +756,32 @@ class GuideCatalog:
             self._all_words = frozenset(word for names in self.spelled.values() for name in names for word in name)
         name = _alphabetical(shortened_names.tokens(words))
         wrong = [word for word in name if word.isalpha() and word not in self._all_words]
-        if len(wrong) != 1 or len(wrong[0]) < (6 if len(name) > 1 else 7):
+        if len(wrong) != 1 or len(wrong[0]) < (5 if len(name) > 1 else 7):
             return frozenset()
         rest = [word for word in name if word != wrong[0]]
         found = [
             (other, epg_ids) for other, epg_ids in self._in_any_order(market).items()
             if len(other) == len(name) and len(left := [word for word in other if word not in rest]) == 1
-            and sorted((*rest, *left)) == list(other) and shortened_names.typing_mistake(wrong[0], left[0])]
+            and sorted((*rest, *left)) == list(other) and shortened_names.typing_mistake(wrong[0], left[0])
+            and (len(wrong[0]) > 5 or sorted(wrong[0]) == sorted(left[0]))]  # "Super Ercan 2" has all letters
         return frozenset(found[0][1]) if len(found) == 1 else frozenset()
+
+    def initialled(self, market: str, words: Sequence[str]) -> frozenset[str]:
+        """The country's one channel when the name writes a word as its first letter: "COLORS R" is Colors Rishtey.
+
+        One of the other words must be a name: "D SPORTS" isn't "DD Sports". N, E, S
+        and W may be a direction: "BBC ONE EAST W" isn't "BBC.One.Wal".
+        """
+        name = shortened_names.tokens(words)
+        single = [at for at, word in enumerate(name) if len(word) == 1 and word.isalpha() and word not in "nesw"]
+        if len(single) != 1 or not any(
+                len(word) > 2 and word.isalpha() and word not in GENERIC_WORDS | {"the"} for word in name):
+            return frozenset()
+        at = single[0]
+        found = [epg_ids for other, epg_ids in self.spelled.get(market, {}).items()
+                 if len(other) == len(name) and len(other[at]) > 2 and other[at].startswith(name[at])
+                 and other[:at] == name[:at] and other[at + 1:] == name[at + 1:]]
+        return frozenset(found[0]) if len(found) == 1 else frozenset()
 
     def by_language(self, market: str, words: Sequence[str]) -> tuple[frozenset[str], frozenset[str], frozenset[str]]:
         """A network's listings: in the language that the name says, in others, and without one.
@@ -1578,7 +1613,7 @@ class ListProfile:
             for words in dict.fromkeys((reading.joined, reading.words, reading.carried)) if words)), frozenset())
 
     def _nearly(self, reading: ChannelReading) -> frozenset[str]:
-        """The same words in another order, or with one typing mistake.
+        """The same words in another order, with one typing mistake, or one of them as its first letter.
 
         Only when the row itself names its country, as for ``_shortened``.
         """
@@ -1588,7 +1623,8 @@ class ListProfile:
             (reading.joined, reading.words, reading.carried)) if name]
         return next(filter(None, (
             *(self.catalog.reordered(market, name) for name in names),
-            *(self.catalog.misspelled(market, name) for name in names if not reading.branded))), frozenset())
+            *(self.catalog.misspelled(market, name) for name in names if not reading.branded),
+            *(self.catalog.initialled(market, name) for name in names if not reading.branded))), frozenset())
 
     def alike(self, reading: ChannelReading) -> tuple[tuple[str, ...], ...]:
         """Each country's listings of the name, best first, when several countries of the row's area have it.

@@ -29,6 +29,14 @@ CATALOG = (
     "CNN.HD.uk", "[TV4].TV4.HD.se", "beIN.SPORTS.(HD).sg", "beIN.SPORTS.2.(HD).sg",
     "ORF.1.at", "ORF.2.at", "ORF.2.ch", "БНТ1.bg", "БНТ2.bg", "БНТ.HD.bg", "БНТ.Свят.bg", "България.он.еър.bg",
     "Евроком.НКТВ.bg",
+    # Neighbours in the source's list of American stations, and channels with an everyday name
+    "CHEK-DT.us_locals1", "XHCTNL-TDT.us_locals1", "XHCTTI-TDT.us_locals1", "XHTJB-TDT.us_locals1",
+    "XEWT-TDT.us_locals1", "CFCF.ca2", "CBAT.ca2", "CHNM-DT.ca2", "Citytv.Toronto.HD.ca2", "Citytv.Montreal.ca2",
+    "CBUFT.ca2", "CTV.Two.Alberta.ca2", "CTV.Two.-.Vancouver/Victoria.ca2",
+    "Telelatino.Network.ca2", "WPCH.Cable.HD.ca2", "YTV.ca2", "YTVP.ca2", "Crave1.ca2", "Crave2.ca2", "TSC.ca2", "WPIX.ca2",
+    "Canal.11.de.México.mx", "Canal.22.de.México.mx",
+    "France.3.fr", "France.3.-.Haute-Normandie.fr", "France.3.-.Paris.Ile-de-France.fr", "France.3.-.Languedoc.fr",
+    "France.3.-.Via.Stella.fr",
 )
 LEARNED = profile.ListProfile(
     [("CA: CTV Ottawa", "CANADA | TV"), ("|AU| 7 MATE HD", "ASIA | AUSTRALIA")], profile.GuideCatalog.from_ids(CATALOG))
@@ -56,6 +64,26 @@ class StationNameTests(NamesTestCase):
             "CA: (FR) ICI Tele Alberta HD": "CBXFT-DT.ca2", "CA: AMI TV": "Accessible.Media.Inc..ca2",
             "CA: CTV Nowhere": "",
         })
+
+    def test_canadas_places_with_their_province(self):
+        self.assertGuides("CANADA | TV", {
+            "CA: CTV Ottawa Ontario HD": "CJOH-DT.ca2", "CA: CTV Montreal Quebec HD": "CFCF.ca2",
+            "CA: CBC Fredericton NB": "CBAT.ca2", "CA: CITY TORONTO": "Citytv.Toronto.HD.ca2", "CA: OMNI BC": "CHNM-DT.ca2",
+            "CA: CTV 2 VANCOUVER": "CTV.Two.-.Vancouver/Victoria.ca2", "CA: ICI Vancouver (FR)": "CBUFT.ca2",
+            "CA: CTV Ottawa Quebec": "", "CA: ICI Montreal": "",  # ICI Télé or the station ICI Télévision
+        })
+
+    def test_canadas_channels_by_their_everyday_or_former_name(self):
+        self.assertGuides("CANADA | TV", {
+            "CA: TLN": "Telelatino.Network.ca2", "CA: PEACHTREE TV": "WPCH.Cable.HD.ca2", "CA: YTV West": "YTVP.ca2",
+            "CA: YTV": "YTV.ca2", "CA: CRAVE 1 / TMN 1": "Crave1.ca2", "CA: TMN 2": "Crave2.ca2",
+            "CA: SHOPPING HD": "TSC.ca2", "CA: WPIX 11 New York": "WPIX.ca2", "CA: SHOPPING TVA": "",
+        })
+
+    def test_a_neighbours_station_in_the_list_of_american_ones(self):
+        self.assertGuides("CANADA | TV", {"CA: CHEK TV": "CHEK-DT.us_locals1", "CA: CHEK Victoria": "CHEK-DT.us_locals1"})
+        self.assertGuides("AMERICA | LATIN", {"MX: Imagen TV": "XHCTNL-TDT.us_locals1"})
+        self.assertGuides("USA", {"US: CHEK TV": "", "US: Imagen TV": ""})
 
     def test_austrias_nine_regional_programmes(self):
         self.assertGuides("|EU| AUSTRIA HD", {
@@ -111,6 +139,23 @@ class RegionalStationTests(NamesTestCase):
         self.assertGuides("AMERICA | LATIN", {
             "MX: Azteca Uno Tijuana": "Canal.Azteca.Uno.-2.Horas.mx",
             "MX: Azteca Uno Ciudad Juárez": "", "MX: Azteca Uno Hermosillo": "", "BR: Globo Morena": "",
+            "MX: Imagen TV Acapulco": "XHCTNL-TDT.us_locals1", "MX: Imagen TV Tijuana": "XHCTTI-TDT.us_locals1",
+            "MX: Imagen TV Cancún": "", "MX: Canal 22 Puebla": "Canal.22.de.México.mx", "MX: Canal 22 Tijuana": "",
+        })
+
+    def test_a_border_town_by_its_own_station(self):
+        self.assertGuides("AMERICA | LATIN", {
+            "MX: Once TV Acapulco": "Canal.11.de.México.mx", "MX: Once TV Tijuana": "XHTJB-TDT.us_locals1",
+            "MX: Once TV Ciudad Juárez": "", "MX: Imagen TV Ciudad Juárez": "",
+            "MX: Canal 12 de Tijuana (Ensenada)": "XEWT-TDT.us_locals1",
+        })
+
+    def test_france_3s_regions_in_short(self):
+        self.assertGuides("|EU| FRANCE", {
+            "FR - F3 HNORMANDIE HD": "France.3.-.Haute-Normandie.fr",
+            "FR - F3 PARIS IDF HD": "France.3.-.Paris.Ile-de-France.fr",
+            "FR - F3 LANGUEDOCROU HD": "France.3.-.Languedoc.fr", "FR - F3 CORSEVIASTELLA HD": "France.3.-.Via.Stella.fr",
+            "FR - FRANCE 3 HD": "France.3.fr", "FR - F3 NOWHERE HD": "",
         })
 
     def test_other_channels_of_the_network_stay_without(self):
@@ -217,6 +262,14 @@ class WorldwideChannelTests(NamesTestCase):
 
     def test_listings_that_carry_another_channel_are_left_out(self):
         self.assertNotIn("CNN.International.ae", guides("AE: CNN International", "ARABIC"))
+
+    def test_a_call_sign_tells_a_neighbours_station(self):
+        for epg_id, station in {
+            "CHEK-DT.us_locals1": ("ca", "chek"), "XEWT-TDT.us_locals1": ("mx", "xewt"),
+            "XHAQ-TDT.us_locals1": ("mx", "xhaq"), "KDBC-DT.us_locals1": None, "WCVB-DT2.us_locals1": None, "CHEK-DT.ca2": None,
+        }.items():
+            with self.subTest(guide=epg_id):
+                self.assertEqual(station_names.across_the_border(epg_id), station)
 
     def test_every_name_belongs_to_one_channel(self):
         listed = [name for channel in worldwide_channels._CHANNELS for name in channel.names]
