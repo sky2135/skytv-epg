@@ -44,6 +44,7 @@ import sys
 import time
 from typing import Any, BinaryIO
 import zlib
+from zoneinfo import ZoneInfo
 
 from lxml import etree
 import requests
@@ -64,8 +65,8 @@ FEED = "OPEN_EPG"
 CHANNELS, LISTINGS = "channels.json", "listings.xml.gz"
 SERVERS = ("server_1", "server_2", "server_3")
 HOUR, DAY = 3600, 24 * 3600
-# The site asks for one download of a file a day.
-FETCH_AGAIN_AFTER = 20 * HOUR
+# The site asks for one download of a file a day, and the job has this clock.
+DAYS_IN = ZoneInfo("America/Toronto")
 # A channel whose guide ends sooner than this is looked at too.
 GUIDE_SECONDS = 48 * HOUR
 # A country's file is fetched only for so many listings that we can use.
@@ -626,6 +627,14 @@ def read_choices(directory: Path) -> dict[tuple[str, str], tuple[str, str, str]]
         return {}
 
 
+def same_day(one: int, other: int) -> bool:
+    """Whether two moments are on one day of the job's clock.
+
+    Counted in hours, a download late in the evening would put off the next noon's, and so every one after it.
+    """
+    return datetime.fromtimestamp(one, DAYS_IN).date() == datetime.fromtimestamp(other, DAYS_IN).date()
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=("fetch",))
@@ -638,11 +647,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     site, now = Site(args.site_dir), int(time.time())
     if site.fetched_at() is None:
         try:
-            age = now - json.loads((args.directory / CHANNELS).read_text(encoding="utf-8"))["fetchedAt"]
+            fetched_at = int(json.loads((args.directory / CHANNELS).read_text(encoding="utf-8"))["fetchedAt"])
         except (OSError, ValueError, KeyError, TypeError):
-            age = FETCH_AGAIN_AFTER
-        if age < FETCH_AGAIN_AFTER:
-            print(f"The site's files were fetched {age // HOUR} hours ago; it asks for once a day.")
+            fetched_at = 0
+        if same_day(fetched_at, now):
+            print(f"The site's files were fetched {(now - fetched_at) // HOUR} hours ago; it asks for once a day.")
             return 0
     provider_list_profile.read_more_countries(COUNTRY_WORDS, aliases=MARKET_ALIASES, areas=AREAS)
     shared_ids = [line.strip() for line in args.all_source_catalog_file.read_text(encoding="utf-8").splitlines() if line.strip()]

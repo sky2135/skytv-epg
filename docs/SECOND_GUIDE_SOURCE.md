@@ -10,7 +10,7 @@ and writes one XMLTV file for each of about 100 countries.
 `.github/workflows/second-guide.yml` runs at 12:37 PM Eastern Time, after the
 site renewed its files (8 AM to 12:30 PM). The site asks to fetch a file once a
 day. The start at 6:37 PM is there for a day on which the first one failed. It
-stops by itself when the last fetch was less than 20 hours ago.
+stops by itself when the site was asked on the same day already.
 
 1. It reads the published guides: a channel needs a listing when it has no
    guide, or one that ends within 48 hours. Event channels and channels that
