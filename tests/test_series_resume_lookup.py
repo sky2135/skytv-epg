@@ -171,6 +171,20 @@ class SeriesResumeLookupTests(ResumeLookupFixture):
                 self.assertIsNone(projected["adult"])
                 self.assertEqual(projected["languages"], ["und"])
 
+    def test_a_folder_counts_as_one_for_adults_where_the_lists_say_so_too(self):
+        source = app_source()
+        source["get_series_categories"][-1]["category_name"] = "Adult Swim"
+        self.server = catalog.build(self.source, self.root / "private", [("server_1", source, None)],
+                                    FakeTmdbClient(), NOW)["servers"][0]
+        show = next(row for row in self.parents() if row["category"]["name"] == "Adult Swim")
+        self.assertIsNot(show["adult"], True)
+        self.build()
+        for folder in ("VOD - ADULT +18", "XXX | SERIES"):
+            with self.subTest(folder=folder):
+                self.replace_parents([dict(show, adult=False, category=dict(show["category"], name=folder))])
+                with self.assertRaisesRegex(resume.ResumeLookupError, "adult evidence"):
+                    resume.write_series_resume_lookup(self.source, self.root / "refused", "server_1", self.server["series"])
+
     def test_languages_that_released_apps_refuse_are_left_out(self):
         for languages, language, expected in ((["en", "bg"], "en", ["en"]), (["sq"], "und", ["und"]),
                                               (["en", "tr", "sr"], "mul", ["en", "tr"])):
