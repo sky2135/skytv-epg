@@ -249,6 +249,7 @@ jobs:
               --text-requests 2500
               --episode-lists .build/episode-names/names.json.gz
               --live-lists .build/live-lists
+              --popular-today
               --max-series-requests 6000
               --series-workers 6
               --series-seconds 300

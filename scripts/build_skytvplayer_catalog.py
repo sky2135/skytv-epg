@@ -37,6 +37,7 @@ import vod_last_publish
 import vod_loose_episodes
 import vod_own_ids
 import vod_own_texts
+import vod_popularity
 import vod_series_sound
 import vod_show_episodes
 import vod_title_names
@@ -1348,7 +1349,7 @@ def make_home(server_id: str, movies: list[dict], series: list[dict],
         return each_work_once(sorted([item for item in items if item.get(key) and recent_cutoff <= item[key] <= now],
                                      key=lambda item: (item[key], item["contentId"]), reverse=True))
     def popular(items):
-        return sorted(items, key=lambda item: (-(item.get("popularity") or 0), item["contentId"]))
+        return sorted(items, key=lambda item: (-vod_popularity.of(item), item["contentId"]))
     def trending(items, kind):
         ranks = trends.get(kind, {})
         return sorted([item for item in safe(items) if item.get("tmdbId") in ranks],
@@ -1385,7 +1386,7 @@ def make_home(server_id: str, movies: list[dict], series: list[dict],
     movie_trending = trending(movies, "movie")
     tv_trending = trending(series, "series")
     featured = sorted([item for item in safe(movies) if item["artwork"].get("backdropUrl")],
-                      key=lambda item: (-(item.get("popularity") or 0), -(item.get("rating") or 0), item["contentId"]))
+                      key=lambda item: (-vod_popularity.of(item), -(item.get("rating") or 0), item["contentId"]))
     movie_rows = [row("featured", "Featured", featured, limit=HOME_FEATURED_ITEMS),
                   row("continueWatching", "Continue Watching", source="local"),
                   row("trendingInYourLanguages", "Trending in Your Languages", movie_trending,
@@ -1655,7 +1656,7 @@ def _published_shows(last_publish: Path, server_id: str) -> tuple[set[str], dict
 
     def shows() -> Iterator[dict[str, Any]]:
         for item in published_titles(last_publish, {server_id}, ("series",)):
-            popularity[item["id"]] = item.get("popularity") or 0
+            popularity[item["id"]] = vod_popularity.of(item)
             yield item
 
     return vod_series_sound.worth_asking(shows()), popularity
@@ -1706,7 +1707,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
           indian_film_requests: int = 0, file_film_requests: int = 0, show_episode_requests: int = 0,
           indian_show_requests: int = 0, first_day_requests: int = 0, own_id_requests: int = 0,
           title_name_requests: int = 0, text_requests: int = 0,
-          episode_lists: Path | None = None, live_lists: Path | None = None) -> dict:
+          episode_lists: Path | None = None, live_lists: Path | None = None, popular_today: bool = False) -> dict:
     build_started = time.monotonic()
     if type(tmdb_workers) is not int or not 1 <= tmdb_workers <= 3:
         raise vod.CatalogBuildError("Metadata worker count must be between 1 and 3.")
@@ -1864,6 +1865,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
     dates_left, date_seconds = release_date_limit, 0
     pictures = SharedPictures()
     tv_channels = vod_harmless_folders.read_channels(live_lists)
+    today = vod_popularity.Today(now[:10]) if popular_today else None
     last_days: dict[str, str | None] = {}
     if episode_lists is not None:
         import episode_names  # which reads the published lists with this module
@@ -1922,6 +1924,9 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
             date_seconds += time.monotonic() - dates_started
             print(f"{server_id} movie: {settled['corrected']:,} of {settled['checked']:,} checked films came out "
                   f"well before TMDB's date; {settled['waiting']:,} still to check.")
+        if today is not None:
+            marked = [today.mark(kind, items) for kind, items in (("movie", movies), ("series", series))]
+            print(f"{server_id}: {marked[0]:,} movies and {marked[1]:,} shows have today's popularity.")
         artwork = share_artwork(movies) + share_artwork(series)
         shared = pictures.share(series)
         print(f"{server_id} pictures: {artwork:,} posters and backgrounds now the same for every entry of a title; "
@@ -2313,6 +2318,8 @@ def main(argv=None):
     parser.add_argument("--live-lists", type=Path, metavar="DIR",
                         help="The published server_N_metadata.json.gz of the live lists: a folder with the name of one of "
                              "their TV channels vouches for its titles.")
+    parser.add_argument("--popular-today", action="store_true",
+                        help="Read TMDB's daily files of the popularity of all films and shows, for the order of the lists.")
     parser.add_argument("--backfill-release-dates", action="append", metavar="SERVER",
                         help="Warm current-year English movie metadata caches for selected offline servers; do not publish.")
     parser.add_argument("--backfill-max-seconds", type=float, default=600)
@@ -2446,7 +2453,7 @@ def main(argv=None):
                       show_episode_requests=args.show_episode_requests, indian_show_requests=args.indian_show_requests,
                       first_day_requests=args.first_day_requests, own_id_requests=args.own_id_requests,
                       title_name_requests=args.title_name_requests, text_requests=args.text_requests,
-                      episode_lists=args.episode_lists, live_lists=args.live_lists)
+                      episode_lists=args.episode_lists, live_lists=args.live_lists, popular_today=args.popular_today)
     finally:
         client.close()
     print(f"SkyTVPlayer: published catalogs and Home feeds for {index['serverCount']} servers.")
