@@ -1648,6 +1648,18 @@ def _priority_series_ids(source: Mapping[str, Any]) -> list[str]:
     return sorted(set(result), key=lambda value: (len(value), value))[:1000]
 
 
+def _published_shows(last_publish: Path, server_id: str) -> tuple[set[str], dict[str, float]]:
+    """Which published shows of a server are worth asking for their sound, and how popular each one is."""
+    popularity: dict[str, float] = {}
+
+    def shows() -> Iterator[dict[str, Any]]:
+        for item in published_titles(last_publish, {server_id}, ("series",)):
+            popularity[item["id"]] = item.get("popularity") or 0
+            yield item
+
+    return vod_series_sound.worth_asking(shows()), popularity
+
+
 def _drop_strange_details(sources: Sequence[tuple], episode_results: Sequence[tuple[dict[str, list], Mapping]],
                           show_ids: Mapping[str, str | None], episode_lists: Path) -> None:
     """Take the details of other shows off the episodes (see vod_episode_details)."""
@@ -1670,7 +1682,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
           now: str, epg_dir: Path | None = None, fetch_episodes=False,
           max_episode_requests=600, timings: dict | None = None,
           tmdb_workers: int = 1, series_facts_limit: int = 0,
-          episode_workers: int = 1, episode_time_budget: float = 90,
+          episode_workers: int = 1, episode_time_budget: float = 90, waiting_time_budget: float | None = None,
           release_date_limit: int = 0, last_publish: Path | None = None,
           indian_film_requests: int = 0, file_film_requests: int = 0, show_episode_requests: int = 0,
           indian_show_requests: int = 0, first_day_requests: int = 0, own_id_requests: int = 0,
@@ -1722,10 +1734,12 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
     # Refreshing three independent episode inventories can overlap their I/O;
     # Catalogue publication remains sequential after bounded enrichment.
     episode_elapsed = {}
-    unheard = {server_id: vod_series_sound.worth_asking(published_titles(last_publish, {server_id}, ("series",)))
-               for server_id, _source, _config in sources
-               } if fetch_episodes and last_publish is not None and (last_publish / "index.json").is_file() else {}
-    def refresh_episodes(entry, quota, deadline=episode_time_budget, previous=None):
+    unheard, popularity = {}, {}
+    if fetch_episodes and last_publish is not None and (last_publish / "index.json").is_file():
+        for server_id, _source, _config in sources:
+            unheard[server_id], popularity[server_id] = _published_shows(last_publish, server_id)
+    waiting_time_budget = max(episode_time_budget, waiting_time_budget or 0)
+    def refresh_episodes(entry, quota, spent=0.0, previous=None):
         server_id, source, config = entry
         episode_started = time.monotonic()
         session = requests.Session() if fetch_episodes and config else None
@@ -1733,9 +1747,12 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
             session.trust_env = False
         try:
             return enrich_series(source, server_id, cache / "episodes", config,
-                                 session, max_requests=quota, now=now, deadline_seconds=deadline, previous=previous,
+                                 session, max_requests=quota, now=now, previous=previous,
+                                 deadline_seconds=max(0, episode_time_budget - spent),
+                                 waiting_seconds=max(0, waiting_time_budget - spent),
                                  priority_series_ids=_priority_series_ids(source),
-                                 workers=episode_workers, unheard_series_ids=unheard.get(server_id, ()))
+                                 workers=episode_workers, unheard_series_ids=unheard.get(server_id, ()),
+                                 popularity=popularity.get(server_id))
         finally:
             episode_elapsed[server_id] = episode_elapsed.get(server_id, 0) + time.monotonic() - episode_started
             if session:
@@ -1756,7 +1773,8 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
                     if config and episode_results[position][1].get("budgetDeferred", 0)
                     and not episode_results[position][1].get("deadlineReached")
                     and not episode_results[position][1].get("providerRefused")
-                    and episode_elapsed.get(server_id, episode_time_budget) < episode_time_budget]
+                    and episode_elapsed.get(server_id, waiting_time_budget) < (
+                        waiting_time_budget if episode_results[position][1].get("waiting") else episode_time_budget)]
         for index, position in enumerate(eligible):
             if unused <= 0:
                 break
@@ -1765,11 +1783,13 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
             if quota <= 0:
                 continue
             server_id = sources[position][0]
-            episodes, stats = refresh_episodes(sources[position], quota,
-                max(0, episode_time_budget - episode_elapsed[server_id]), previous=episode_results[position])
+            episodes, stats = refresh_episodes(sources[position], quota, episode_elapsed[server_id],
+                                               previous=episode_results[position])
             unused -= stats["requests"]
             stats["requests"] += previous["requests"]
             stats["cacheHits"] += previous["cacheHits"]
+            stats["withoutEpisodes"] = dict(sorted((Counter(previous.get("withoutEpisodes", {}))
+                                                    + Counter(stats.get("withoutEpisodes", {}))).items()))
             episode_results[position] = (episodes, stats)
         episode_seconds = time.monotonic() - episode_wall_started
     remaining = max_episode_requests
@@ -2228,6 +2248,8 @@ def main(argv=None):
                         help="Provider episode-list requests in flight at once, per server.")
     parser.add_argument("--series-seconds", type=float, default=90,
                         help="Time budget for refreshing episode lists, per server.")
+    parser.add_argument("--waiting-series-seconds", type=float, default=0,
+                        help="Longer time budget for a server with shows that changed or that nobody could read yet.")
     parser.add_argument("--max-tmdb-requests", type=int, default=1500)
     parser.add_argument("--tmdb-workers", type=int, default=1,
                         help="Parallel metadata groups (1-3); each keeps a fixed fair request quota.")
@@ -2319,7 +2341,8 @@ def main(argv=None):
         return 0
     if (not 0 <= args.max_series_requests <= 10000 or not 0 <= args.max_tmdb_requests <= 20000
             or not 1 <= args.series_workers <= 16
-            or not math.isfinite(args.series_seconds) or not 0 <= args.series_seconds <= 600):
+            or not math.isfinite(args.series_seconds) or not 0 <= args.series_seconds <= 600
+            or not math.isfinite(args.waiting_series_seconds) or not 0 <= args.waiting_series_seconds <= 3600):
         raise vod.CatalogBuildError("App enrichment request budgets are invalid.")
     if backfill_servers:
         if args.cache_dir.resolve() == args.output_dir.resolve() or args.output_dir.resolve() in args.cache_dir.resolve().parents:
@@ -2388,6 +2411,7 @@ def main(argv=None):
                       args.fetch_series_details, args.max_series_requests, timings=timings,
                       tmdb_workers=args.tmdb_workers, series_facts_limit=args.series_facts_limit,
                       episode_workers=args.series_workers, episode_time_budget=args.series_seconds,
+                      waiting_time_budget=args.waiting_series_seconds,
                       release_date_limit=args.release_date_limit, last_publish=args.last_publish_dir,
                       indian_film_requests=args.indian_film_requests, file_film_requests=args.file_film_requests,
                       show_episode_requests=args.show_episode_requests, indian_show_requests=args.indian_show_requests,

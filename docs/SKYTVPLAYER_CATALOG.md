@@ -903,9 +903,16 @@ evidence that the provider can play it.
 One build can read only some hundred shows per server. It asks once for those
 whose language only their sound can settle, then for shows the
 provider changed since their last reading, then for those that came as a bare
-list, then for shows without episodes (the newest provider change first), then for
-the longest unread. A bare list names the episodes and says nothing else: no day, no
-text, no length, no picture. On 24 and 26 December 2026 one show in five of server 1
+list, then for shows without episodes, then for the longest unread. Among the shows
+without episodes those that the provider added or changed in the last 30 days come
+first, and then the best known by the last publish's `popularity`. Each server has 5
+minutes, and 15 while shows wait that changed or that nobody could read yet
+(`waiting` in `episodeRefresh` says how many are left, `withoutEpisodes` why shows were
+asked for in vain). It also ends for a server whose answers reach 1 GiB together
+(`sizeLimit`). Before, a slow server with
+25,800 shows got through 550 in a build: on 26 December 2026 the episodes of 9,527
+were unknown, among them 39 in 100 of the 2,000 best known. A bare list names the
+episodes and says nothing else: no day, no text, no length, no picture. On 24 and 26 December 2026 one show in five of server 1
 came like that, and all 90 that were asked for again two hours later told everything.
 So a show is asked again in the next builds until it gave three bare lists in a row,
 and an episode keeps what the server said of it before. A provider can turn
