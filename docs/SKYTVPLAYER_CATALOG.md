@@ -817,6 +817,10 @@ The app orders "Top rated" by it, and films that one person rated 10 stood at
 the top. A provider's own rating is not used, because it doesn't say how many
 people stand behind it. `voteCount` stays, so an app can weigh the ratings.
 
+A title without a poster has a `popularity` only with that many votes, too. Apps
+order their rows by it, and TMDB gives entries that nobody has rated a value now
+and then: "Society (1973)" led the row of Pakistani movies with an empty card.
+
 When a movie has neither provider poster nor backdrop and matching reaches a
 definite `no_match`, further attempts stop for that unchanged provider record.
 The movie remains in the app catalog with its sanitized provider title, facts
