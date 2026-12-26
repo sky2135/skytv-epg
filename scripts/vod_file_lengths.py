@@ -9,6 +9,9 @@ name a movie without details is, and whether the provider's own ID is right.
 
 Movies are asked for a part at a time, because each one is a request to the provider,
 and what a file said is kept as long as its title stays the same.
+
+The details can also hold a description that the provider wrote itself. Many Arabic films
+and Polish documentaries are known to nobody else, so that is the only one they have.
 """
 from __future__ import annotations
 
@@ -27,6 +30,7 @@ from datetime import date, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
+from urllib.parse import urlsplit
 
 import requests
 
@@ -63,6 +67,12 @@ ASK_AGAIN = timedelta(days=7)
 REFUSALS = 12
 LAST_REQUEST_SECONDS = 10
 _TMDB_ID = re.compile(r"[1-9][0-9]{0,11}")
+# A description with fewer words that the title has not says nothing: "Kolejne przygody Roszpunki".
+LEAST_WORDS = 7
+# One that more titles than this have is about none of them: a server has the same for every Formula 1 race.
+SHARED_TEXT = 3
+# One with an address in it advertises something.
+_ADDRESS = re.compile(r"https?:|www\.|@\w", re.IGNORECASE)
 # Latin letters that Unicode does not take apart into a plain one and its accent.
 _PLAIN = str.maketrans({"ı": "i", "ø": "o", "ł": "l", "đ": "d", "ð": "d", "ß": "ss", "æ": "ae", "œ": "oe", "þ": "th",
                         "&": " and "})
@@ -72,6 +82,7 @@ class File(NamedTuple):
     """What the provider's details of a movie say about its file."""
     minutes: float | None  # as measured, or None
     tmdb_id: str | None  # the ID in the details, which the provider's list often leaves out
+    text: str | None = None  # the description, if the provider wrote it for this very movie
 
 
 class Title(NamedTuple):
@@ -116,8 +127,24 @@ def read(detail: Any) -> File:
                ) or _number(info.get("duration_secs")) / 60
     # Without a bit rate or a picture size nobody opened the file: the length is TMDB's own.
     measured = _number(info.get("bitrate")) or isinstance(video, Mapping) and _number(video.get("width"))
+    # Beside an ID stands TMDB's description of that film, and for a third of the movies it is another one.
+    text = "" if tmdb_id not in ("", "0") else vod.clean_text(vod._first_value((info,), ("plot", "description", "overview")), 4000)
     return File(round(minutes, 1) if measured and LEAST_MINUTES <= minutes <= LONGEST_MINUTES else None,
-                tmdb_id if _TMDB_ID.fullmatch(tmdb_id) else None)
+                tmdb_id if _TMDB_ID.fullmatch(tmdb_id) else None,
+                # One that begins with a small letter is a piece of something else.
+                text if text and not text[0].islower() and not _ADDRESS.search(text) else None)
+
+
+def _without_secrets(file: File, config: Any) -> File:
+    """The file without a description that names the provider's address or a login."""
+    if file.text is None or config is None:
+        return file
+    hosts = {(urlsplit(config.base_url).hostname or "").casefold(), *config.redirect_hosts} - {""}
+    try:
+        vod.ensure_no_secret_reflection(file.text, config)
+    except vod.CatalogBuildError:
+        return file._replace(text=None)
+    return file._replace(text=None) if any(host in file.text.casefold() for host in hosts) else file
 
 
 def worth_asking(published: Iterable[Mapping[str, Any]]) -> list[str]:
@@ -160,7 +187,7 @@ def ask(config: Any, wanted: Sequence[str], *, seconds: float, workers: int) -> 
                     continue
                 with lock:
                     refused = 0
-                    files[identifier] = read(answer)
+                    files[identifier] = _without_secrets(read(answer), config)
         finally:
             session.close()
 
@@ -192,26 +219,39 @@ class KnownFiles:
 
     @staticmethod
     def _is_valid(entry: Any) -> bool:
-        if not isinstance(entry, list) or len(entry) != 4:
+        if not isinstance(entry, list) or len(entry) not in (4, 5):  # Before 26 December 2026 no description was read.
             return False
-        _mark, day, minutes, tmdb_id = entry
+        _mark, day, minutes, tmdb_id, *text = entry
         try:
             date.fromisoformat(day)
         except (TypeError, ValueError):
             return False
         return ((minutes is None or type(minutes) in (int, float) and LEAST_MINUTES <= minutes <= LONGEST_MINUTES)
-                and (tmdb_id is None or isinstance(tmdb_id, str) and bool(_TMDB_ID.fullmatch(tmdb_id))))
+                and (tmdb_id is None or isinstance(tmdb_id, str) and bool(_TMDB_ID.fullmatch(tmdb_id)))
+                and all(one is None or isinstance(one, str) for one in text))
 
     def waiting(self, wanted: Iterable[str]) -> list[str]:
-        """Those that were never asked for, and then those that said nothing long ago."""
+        """Those that were never asked for, those whose description was not read, and those that said nothing long ago."""
         again = (date.fromisoformat(self._today) - ASK_AGAIN).isoformat()
-        return sorted((identifier for identifier in wanted if identifier in self._titles and (
-            identifier not in self._kept or self._kept[identifier][2] is None and self._kept[identifier][1] <= again)),
-            key=self._kept.__contains__)
+
+        def turn(identifier: str) -> int:
+            entry = self._kept.get(identifier)
+            if entry is None:
+                return 1
+            if len(entry) == 4 and entry[3] is None:
+                return 2
+            return 3 if entry[2] is None and entry[1] <= again else 0
+
+        turns = {identifier: turn(identifier) for identifier in wanted if identifier in self._titles}
+        return sorted(filter(turns.get, turns), key=turns.get)
 
     def add(self, files: Mapping[str, File]) -> None:
         for identifier, file in files.items():
-            self._kept[identifier] = [self._mark(identifier), self._today, *file]
+            # A provider that leaves something out today said it before.
+            known = File(*self._kept[identifier][2:]) if identifier in self._kept else File(None, None)
+            tmdb_id = file.tmdb_id or known.tmdb_id
+            self._kept[identifier] = [self._mark(identifier), self._today, file.minutes or known.minutes, tmdb_id,
+                                      None if tmdb_id else file.text or known.text]
         self._path.parent.mkdir(parents=True, exist_ok=True)
         temporary = vod._temporary_path(self._path.parent, self._path.name)
         try:
@@ -221,7 +261,20 @@ class KnownFiles:
             temporary.unlink(missing_ok=True)
 
     def files(self) -> dict[str, File]:
-        return {identifier: File(*entry[2:]) for identifier, entry in self._kept.items()}
+        """What the files said, without the descriptions that say nothing about their movie."""
+        files = {identifier: File(*entry[2:]) for identifier, entry in self._kept.items()}
+        titles = defaultdict(set)
+        for identifier, file in files.items():
+            titles[file.text].add(self._titles[identifier])
+        return {identifier: file if not file.text or len(titles[file.text]) <= SHARED_TEXT and _says_more(
+                    file.text, self._titles[identifier]) else file._replace(text=None)
+                for identifier, file in files.items()}
+
+
+def _says_more(text: str, title: str) -> bool:
+    """Whether a description tells more than the title does."""
+    words, known = ({_letters(word) for word in re.findall(r"[^\W\d_]+", part)} for part in (text, title))
+    return len(words - known) >= LEAST_WORDS
 
 
 def _letters(name: str) -> str:

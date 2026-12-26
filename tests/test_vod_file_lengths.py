@@ -50,6 +50,8 @@ FILMS = {
     "654170": ("The Painter and the Thief", "Kunstneren og tyven", "2020-09-05", 102, 73, "no"),
     "191436": ("The Painter and the Thief", "The Painter and the Thief", "2013-11-07", 21, 5, "en"),
 }
+# What one server wrote itself about "PL - KONOPACKA - WALKA O ZLOTO (2023) POLSKI".
+KONOPACKA = "Opowieść o pierwszej polskiej złotej medalistce olimpijskiej Halinie Konopackiej."
 
 
 def details(identifier):
@@ -102,6 +104,16 @@ class ReadTests(unittest.TestCase):
             self.assertEqual(lengths.read({"info": info}), wanted)
         self.assertEqual(lengths.read(None), File(None, None))
 
+    def test_a_description_counts_when_the_provider_wrote_it(self):
+        for info, wanted in (
+                ({"plot": KONOPACKA}, KONOPACKA), ({"tmdb_id": 0, "plot": "", "description": f" {KONOPACKA}\n"}, KONOPACKA),
+                # Beside an ID stands TMDB's, and "TG - Blink" had one of a dying superhero.
+                ({"tmdb_id": 1284412, "plot": KONOPACKA}, None), ({"tmdb": "tt0081505", "plot": KONOPACKA}, None),
+                ({"plot": f"{KONOPACKA} www.example.org"}, None), ({"plot": f"{KONOPACKA} Subscribe: @films"}, None), ({}, None),
+                # "AF - Liberian Woman Season 2" has a piece of an article about money.
+                ({"plot": "ewer and younger investors, are likely to be more concerned"}, None)):
+            self.assertEqual(lengths.read({"info": info}).text, wanted, info)
+
     def test_wrong_details_are_asked_for_before_missing_ones_and_new_movies_before_old_ones(self):
         def item(identifier, match, minutes=None, added="2026-01-01", adult=False):
             return {"id": identifier, "metadataMatch": match, "runtimeMinutes": minutes, "addedAt": added, "adult": adult}
@@ -131,6 +143,15 @@ class AskTests(unittest.TestCase):
         self.assertEqual(files, {})
         self.assertLess(requests, lengths.REFUSALS + 2)
 
+    def test_a_description_never_names_the_provider(self):
+        config = vod.ServerConfig("server_1", "http://panel.example:8080", "customer-1", "s3cret-word", ("edge.example",))
+        for word, wanted in (("Halina", True), ("Panel.Example", False), ("edge.example", False), ("customer-1", False),
+                             ("s3cret-word", False)):
+            with patch.object(vod, "_request_panel_json_once", return_value={"info": {"plot": f"{KONOPACKA} {word}", "bitrate": 1,
+                                                                                    "duration_secs": 5400}}):
+                file = lengths.ask(config, ["1"], seconds=60, workers=1)["1"]
+            self.assertEqual(file, File(90.0, None, f"{KONOPACKA} {word}" if wanted else None))
+
     def test_no_request_starts_when_the_time_is_over(self):
         self.assertEqual(self.ask({"1": 90}, ["1"], seconds=lengths.LAST_REQUEST_SECONDS - 1), ({}, 0))
         self.assertEqual(self.ask({"1": 90}, []), ({}, 0))
@@ -155,12 +176,45 @@ class KnownFileTests(unittest.TestCase):
         self.assertEqual(known.waiting(["2", "1"]), ["1", "2"])
         self.assertEqual(known.files(), {"2": File(None, None)})
 
+    def test_a_movie_whose_description_was_never_read_is_asked_again_and_keeps_what_it_said(self):
+        titles = {"1": "Rail (2024)", "2": "Sting (2024)", "3": "Oculus (2013)"}
+        KnownFiles(self.path, titles, "2026-12-25").add({"1": File(104.0, None), "2": File(95.0, "157547")})
+        saved = json.loads(self.path.read_text(encoding="utf-8"))
+        for entry in saved["movies"].values():
+            entry.pop()  # Nothing was kept of it until then.
+        self.path.write_text(json.dumps(saved), encoding="utf-8")
+        known = KnownFiles(self.path, titles, "2026-12-26")
+        self.assertEqual(known.files(), {"1": File(104.0, None), "2": File(95.0, "157547")})
+        self.assertEqual(known.waiting(["1", "2", "3"]), ["3", "1"])
+        known.add({"1": File(None, None, KONOPACKA), "2": File(96.0, None, KONOPACKA)})
+        known = KnownFiles(self.path, titles, "2026-12-27")
+        self.assertEqual(known.files(), {"1": File(104.0, None, KONOPACKA), "2": File(96.0, "157547")})
+        self.assertEqual(known.waiting(["1", "2"]), [])
+
+    def test_a_description_has_to_say_more_than_the_title(self):
+        told = {"PL - KONOPACKA - WALKA O ZLOTO (2023) POLSKI": KONOPACKA,
+                "AF - Karma Is A Gangster (2020)": "A bitter Alex seeks revenge after spending ten years in jail."}
+        silent = {"PL - PRZYGODY ROSZPUNKI (2019)": "Kolejne przygody Roszpunki",
+                  "PL - ZABÓJSTWO JFK - NOWE FAKTY (2021) DOKUMENT": "Nowe fakty dotyczące zabójstwa JFK.",
+                  "AF - Le Prix De Mon Reve (2021)": "LE PRIX DE MON RÊVE : FILM CAMEROUNAIS DU REALISATEUR GHISLAIN",
+                  "AR - المحݣور": "فيلم مغربي - المحݣور | La Délaissée (2025) وتشويق بجودة"}
+        race = "Drivers, managers and team owners live life in the fast lane during one cutthroat season of racing."
+        silent.update((f"EN - Formula 1 2024 Round {n:02} Race (2024)", race) for n in range(1, 5))
+        known = KnownFiles(self.path, {title: title for title in {**told, **silent}}, "2026-12-26")
+        known.add({title: File(None, None, text) for title, text in {**told, **silent}.items()})
+        self.assertEqual({title: file.text for title, file in known.files().items() if file.text}, told)
+        copies = {f"PL - KONOPACKA (2023) {quality}": KONOPACKA for quality in ("HD", "FHD", "4K")}
+        known = KnownFiles(self.path, {title: title for title in copies}, "2026-12-26")
+        known.add({title: File(None, None, text) for title, text in copies.items()})
+        self.assertEqual({title: file.text for title, file in known.files().items()}, copies)
+
     def test_a_broken_file_is_read_again(self):
         self.path.parent.mkdir()
         mark = KnownFiles(self.path, {"1": "Rail"}, "2026-12-01")._mark("1")
         for saved in ("", "[]", '{"movies":[]}', json.dumps({"movies": {"1": [mark, "soon", 90, None]}}),
                       json.dumps({"movies": {"1": [mark, "2026-12-01", 9, None]}}),
-                      json.dumps({"movies": {"1": [mark, "2026-12-01", 90, "../1"]}})):
+                      json.dumps({"movies": {"1": [mark, "2026-12-01", 90, "../1"]}}),
+                      json.dumps({"movies": {"1": [mark, "2026-12-01", 90, None, 7]}})):
             self.path.write_text(saved, encoding="utf-8")
             self.assertEqual(KnownFiles(self.path, {"1": "Rail"}, "2026-12-01").files(), {}, saved)
 
@@ -322,12 +376,14 @@ class BuilderTests(unittest.TestCase):
 
         def films(last_publish):
             client = Client()
-            files = app._read_files(groups, {"server_1": object()}, Path(directory), last_publish, 2, "2026-12-26T00:00:00Z")
+            files = app._read_files(groups, {"server_1": vod.ServerConfig("server_1", "http://panel.example", "customer", "s3cret")},
+                                    Path(directory), last_publish, 2, "2026-12-26T00:00:00Z")
             ready = app._prefetch_metadata(groups, client, 1, None, None, file_film_requests=9, files=files,
                                            client_factory=Client, session_factory=lambda *_args: Client())
+            self.assertEqual(ready.server_texts, {"server_1:movie:7": KONOPACKA} if files else {})
             return ready.enrich(rows[0], "movie")["tmdbId"]
 
-        answer = {"info": {"duration_secs": 6240, "bitrate": 1500}}
+        answer = {"info": {"duration_secs": 6240, "bitrate": 1500, "plot": KONOPACKA}}
         with tempfile.TemporaryDirectory() as directory, patch.object(app, "published_titles", return_value=iter(published)), \
                 patch.object(vod, "_request_panel_json_once", return_value=answer) as asked:
             self.assertEqual(films(None), "250001")
@@ -335,6 +391,23 @@ class BuilderTests(unittest.TestCase):
             self.assertEqual(films(Path(directory)), "157547")
             # The lookup finds the short film every day, and what its file said is still known.
             self.assertEqual((films(None), asked.call_count), ("157547", 1))
+
+    def test_a_movie_that_nobody_knows_shows_what_its_server_wrote(self):
+        found = {"1": {"matchStatus": "no_match"}, "2": {"matchStatus": "matched_search", "tmdbId": "157547"},
+                 "3": {"matchStatus": "no_match", "rejectedIdentity": True}, "4": {"matchStatus": "no_match"}, "5": {"matchStatus": "no_match"}}
+
+        class Client:
+            def enrich(self, item, _kind):
+                return found[item["id"]]
+
+        client = app._PrefetchedMetadata({}, None, server_texts={f"server_3:movie:{n}": KONOPACKA for n in (1, 2, 3, 4)})
+        client.enrich = Client().enrich
+        rows = [{"stream_id": n, "name": f"PL - KONOPACKA {n} (2023)", "category_id": "1", "plot": "In the list." if n == 4 else ""}
+                for n in (1, 2, 3, 4, 5)]
+        source = {"get_vod_categories": [{"category_id": "1", "category_name": "VOD - POLSKIE FILMY [PL]"}], "get_vod_streams": rows}
+        items = app.make_items("server_3", "movie", source, {"items": {}}, client, "2026-12-26T00:00:00Z")
+        self.assertEqual({item["id"]: item["overview"] for item in items},
+                         {"1": KONOPACKA, "2": None, "3": None, "4": "In the list.", "5": None})
 
 
 if __name__ == "__main__":
