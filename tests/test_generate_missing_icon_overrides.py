@@ -14,6 +14,7 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import brand_logos  # noqa: E402
 import generate_missing_icon_overrides as generator  # noqa: E402
 import build_epg_streaming as production  # noqa: E402
 
@@ -169,6 +170,23 @@ class MissingIconOverrideTests(unittest.TestCase):
         self.assertEqual(len(configured), 1)
         self.assertIn("TSN_Logo", configured[0]["icon_url"])
         self.assertTrue(configured[0]["notes"].startswith("BRAND_LOGO: tsn"))
+
+    def test_numbered_places_for_games_and_stations_with_a_call_sign_show_their_network(self) -> None:
+        def brand(name: str, category: str = "") -> str:
+            return brand_logos.network_id({"channel_name": name, "category_name": category})
+        for name, expected in {
+            "(MX) ESPN PLAY 101 | Real Madrid vs. Getafe": "espn", "(BR) ESPN Play": "espn", "ESPN PLAYERS": "",
+            "AU (STAN 100) | Six Nations: Ireland vs. Wales": "stan", "AU STAN SPORT": "",
+            "US NBC 13 (WHO) Des Moines": "nbc", "US abc 25 (WTLV/WJXX) Jacksonville": "abc", "US ABC Localish": "",
+            "(SP2) US CW (WMYD)": "cw", "US FOX 40 (WTWC-DT) Tallahassee": "fox", "US FOX 43": "", "US PBS 11.2 (KTWU) Topeka": "pbs",
+            "US My 9 (WWOR) New York": "mynetworktv", "US NBC (Des Moines)": "", "UK NBC 13 (WHO)": "",
+        }.items():
+            self.assertEqual(brand(name), expected, name)
+        self.assertEqual(brand("Flo 200: Iowa Wild vs. Moose", "Sports | FloSports"), "flosports")
+        self.assertEqual(brand("Flo 201", "FLO SPORTS"), "flosports")
+        self.assertEqual(brand("Flo 201", "MUSIC"), "")
+        # A station's own logo or its provider's is better: only the build fills this gap.
+        self.assertEqual(generator.exact_brand_id({"channel_name": "US NBC 13 (WHO) Des Moines"}), "")
 
     def test_production_coverage_and_repeat_run_are_exact(self) -> None:
         rows = [
@@ -703,7 +721,7 @@ class MissingIconOverrideTests(unittest.TestCase):
                 csv.DictWriter(handle, fieldnames=generator.CONFIG_COLUMNS).writeheader()
             catalog.write_text("subject_type,subject_name,asset_kind,review_status,license_id,local_file\n")
             source.write_text("<tv/>")
-            registry = mock.Mock()
+            registry = mock.Mock(by_channel={})
             registry.lookup.return_value = ("RealSports.us", "https://logos.test/real-sports.png")
             with mock.patch.object(generator.RegistryLogoIndex, "from_directory", return_value=registry):
                 summary = generator.generate(mapping_csv=mapping, source_xmltv=source,

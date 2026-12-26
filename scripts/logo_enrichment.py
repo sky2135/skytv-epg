@@ -304,7 +304,8 @@ def logo_provenance(
         elif notes.startswith("OWN_NAME_LOGO:"):
             source = "iptv-org" if notes.startswith("OWN_NAME_LOGO: iptv-org:") else "epgshare"
             kind = "source_channel_logo"
-            match = "own_name_in_many_countries" if "same name in" in notes else "own_name_and_country"
+            match = ("own_name_in_many_countries" if "same name in" in notes
+                     else "name_like_its_own" if "a name like its own" in notes else "own_name_and_country")
         elif clean == normalize_logo_url(source_icon):
             kind, source, match = "source_channel_logo", "epgshare", "exact_epg_id"
         elif clean == normalize_logo_url(shared_mapping_icon):

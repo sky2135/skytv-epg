@@ -1030,6 +1030,7 @@ jobs:
               --minimum-server-rows server_2=10500 \
               --minimum-server-rows server_3=9400 \
               --icon-config .build/channel-sync/channel_icons.csv \
+              --brand-catalog config/brand_logos.csv \
               --channel-registry-dir "$SKYTV_CHANNEL_REGISTRY_DIR" \
               --logo-verification-cache .build/logo-cache/verification.json \
               --logo-copies .build/logo-cache/commons \

@@ -65,7 +65,9 @@ logo, `scripts/channel_logos.py` takes the list's labels and marks off
 
 1. The guide source's listing of that name in that country, for its logo only.
 2. The one channel of that name in that country in the public registry.
-3. For a name that the lists have in at least five countries, the registry's
+3. The one channel there whose name the registry writes a little differently
+   (below).
+4. For a name that the lists have in at least five countries, the registry's
    channels of that name anywhere. One company must own them in two countries,
    and nobody else more of them, or no second owner may be known. `Animal
    Planet` is such a brand. `UTV` is another company's channel in every country.
@@ -76,8 +78,54 @@ logo, `scripts/channel_logos.py` takes the list's labels and marks off
 
 Names of general words only, such as `Sport 1`, are never brands. Such a logo
 fills a gap: it never replaces the provider's own icon and says nothing about
-the guide. `logoProvenance.match` is then `own_name_and_country` or
-`own_name_in_many_countries`.
+the guide. `logoProvenance.match` is then `own_name_and_country`,
+`name_like_its_own` or `own_name_in_many_countries`.
+
+### Names that the registry writes a little differently
+
+`NearNames` in `scripts/channel_logos.py` knows four differences:
+
+- "TV", "Television", "Channel", "Network" or "The" stands on one side only:
+  `Samaa` is Samaa TV. Where both sides have such a word it must be the same
+  one, because Islam Channel is not TV Islam. `Channel 24` and `News TV` have
+  no name besides it and are left alone.
+- A place or an edition behind the name: `9Gem Melbourne`, `ARY News NA`. No
+  list of places is needed. A word that stands behind at least four names of a
+  country, all known without it, is one.
+- A label that belongs to the name. `US Music Choice: Blues` is Music Choice
+  Blues and `EX-YU PINK: FILM` is Pink Film, but `PL | Canal+ | TVN` is TVN.
+  The lists show the difference: with "Pink" in front most names are known,
+  with "Canal+" in front most are known only without it. Behind a label of the
+  first kind a name counts only together with it, so `EX-YU PINK: FOLK` does
+  not get the logo of Folk TV in North Macedonia.
+- An area instead of a country: `EX-YU`, `Carib`, `DSTV`. Its own countries'
+  channels come first. Cable services in the Caribbean also carry American
+  channels, so `Carib CNBC` gets the logo of CNBC, provided the lists have the
+  name among the American channels as well. That keeps out small American
+  channels that are called like one of the area.
+
+On 26 December 2026 this found the logo of 1,018 channels that had none. A
+fresh Claude agent read 50 logos of this and the next section without knowing
+the rules: 47 right, none wrong, 3 unsure. The three are stations that their
+list still calls CW, although they have left that network
+(`US CW 39 (WSFL-TV) Miami`).
+
+## The logo of a network
+
+`config/brand_logos.csv` holds the logos of networks whose channels say in a
+known way that they are theirs, and `scripts/brand_logos.py` the rule. It reads
+the whole beginning of a name, never a word somewhere in it: CBS Justice is not
+CBS.
+
+`generate_missing_icon_overrides.py` goes by the names in the Sheet. Until the
+guide is built an event channel has taken the title of its next game, and a
+logo that was chosen for another title is not used, because the channel may be
+another one now. So `find_network_logos` in the build asks the rule again with
+the names of that day, for channels that have no other logo: places for a game
+(`US (ESPN+ 500) | ...`, `Flo 200: ...`, `AU (STAN 100) | ...`) and stations
+with their call sign (`US NBC 13 (WHO) Des Moines`). Before this, 499 of the
+500 ESPN+ channels of server 3 had no logo, although 496 of them had a game
+ahead.
 
 ## A logo by the channel's guide
 

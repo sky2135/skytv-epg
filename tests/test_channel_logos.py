@@ -62,6 +62,21 @@ class OwnNameTests(unittest.TestCase):
         tf1 = found["server_1", "0"]
         self.assertEqual((tf1.name, tf1.countries, tf1.listings), ("tf1", ("FR",), ("TF1.fr",)))
 
+    def test_what_stands_in_front_besides_a_country_and_what_names_only_an_area(self):
+        found = channel_logos.read_names(_rows(
+            ("US Music Choice: Blues", "US | Entertainment"), ("EX-YU PINK: EXTRA", "EUROPE | EX-YU"),
+            ("CAR - CNBC", "|SA| CARRIBEAN"), ("IT - CINE 34", "|IT| CINEMA"),
+            backdrop={**BACKDROP, ("US Music Choice: ", "US | Entertainment"): "Rock|Jazz|Rap|Metal|Reggae",
+                      ("EX-YU PINK: ", "EUROPE | EX-YU"): "Film|Folk|Kids|Action|Horror",
+                      ("EX-YU: ", "EUROPE | EX-YU"): "RTS 1|HRT 1|Fox Life|Prva|Happy",
+                      ("CAR - ", "|SA| CARRIBEAN"): "TNT|TBS|AMC|HGTV|TVJ"}), CATALOG)
+        blues, extra, cnbc, cine = (found["server_1", number] for number in "0123")
+        self.assertEqual((blues.name, blues.label, blues.countries, blues.area), ("blues", "music choice", ("US",), ()))
+        self.assertEqual((extra.name, extra.label, extra.countries, extra.listings), ("extra", "pink", (), ()))
+        self.assertEqual((extra.area[:3], extra.carried_from), (("RS", "HR", "BA"), ""))
+        self.assertEqual((cnbc.name, cnbc.label, cnbc.area[0], cnbc.carried_from), ("cnbc", "car", "JM", "US"))
+        self.assertEqual((cine.label, cine.area, cine.carried_from), ("", (), ""))
+
     def test_only_names_that_can_be_a_brand_count_as_worldwide(self):
         def names(name, *countries):
             return [channel_logos.ListedName(name, (country,), ()) for country in countries]
@@ -138,6 +153,77 @@ class RegistryBrandTests(unittest.TestCase):
         self.assertIsNone(self.brand(index, "nobody knows it", 20))
 
 
+def _own(name, *countries, **more):
+    return channel_logos.ListedName(name, countries, more.pop("listings", ()), **more)
+
+
+class NearNameTests(unittest.TestCase):
+    """Names that the public list writes a little differently."""
+
+    def near(self, *channels, lists=()):
+        registry = ChannelRegistry(
+            [{"id": channel, "name": name, "country": channel.rsplit(".", 1)[1].upper(), "alt_names": others}
+             for channel, name, *others in channels],
+            [], [{"code": code, "name": code} for code in "AF AU GB JM MK PK PL RS SR US".split()])
+        index = logos.RegistryLogoIndex(registry, [
+            {"channel": channel[0], "feed": None, "in_use": True, "url": f"https://logos.test/{channel[0]}.png"}
+            for channel in channels if channel[0] != "Without.pk"])
+        return channel_logos.NearNames(index, lists)
+
+    def find(self, near, name, *countries, **more):
+        found = near.find(_own(name, *countries, **more))
+        return found and found[0]
+
+    def test_a_word_that_only_says_it_is_a_channel_may_be_missing_on_one_side(self):
+        near = self.near(
+            ("SamaaTV.pk", "Samaa TV"), ("Apna.pk", "Apna Channel"), ("TheParliament.pk", "The Parliament Channel"),
+            ("TVIslam.pk", "TV Islam"), ("Channel24.pk", "Channel 24"), ("NewsTV.pk", "News TV"), ("Without.pk", "Ruby TV"),
+            ("SamaaTV.af", "Samaa TV"), ("OneTV.af", "Gold TV"), ("OtherOne.af", "Gold Network"))
+        self.assertEqual(self.find(near, "samaa", "PK"), "SamaaTV.pk")
+        self.assertEqual(self.find(near, "apna tv", "PK"), None)  # Apna TV is not Apna Channel for certain
+        self.assertEqual(self.find(near, "apna", "PK"), "Apna.pk")
+        self.assertEqual(self.find(near, "parliament channel", "PK"), "TheParliament.pk")
+        for name in ("islam channel", "24", "24 tv", "news", "ruby", "sama"):
+            self.assertIsNone(self.find(near, name, "PK"), name)
+        self.assertIsNone(self.find(near, "samaa", "RS"))
+        self.assertIsNone(self.find(near, "gold", "AF"))  # which of the two?
+
+    def test_a_place_behind_the_name_is_learned_from_the_lists(self):
+        channels = [("9Gem.au", "9Gem"), ("9Life.au", "9Life"), ("10Bold.au", "10 Bold"), ("SBS.au", "SBS"), ("Sky.au", "Sky Racing")]
+        lists = [_own(f"{name} perth", "AU") for name in ("9gem", "9life", "10 bold", "sbs")]
+        near = self.near(*channels, lists=[*lists, _own("sky racing extra", "AU"), _own("9gem rush", "AU")])
+        self.assertEqual(near.editions, {("AU", "perth")})
+        self.assertEqual(self.find(near, "sky racing perth", "AU"), "Sky.au")
+        self.assertIsNone(self.find(near, "9gem rush", "AU"))  # one name with that word may be a channel of its own
+        self.assertEqual(self.near(*channels, lists=lists[:3]).editions, frozenset())
+
+    def test_a_label_that_belongs_to_the_names_is_no_company_that_sells_them(self):
+        lists = [
+            *(_own(name, label="pink", area=("RS", "MK")) for name in ("film", "hits", "folk")),
+            *(_own(name, "PL", label="canal plus") for name in ("tvn", "stopklatka", "film"))]
+        near = self.near(
+            ("PinkFilm.rs", "Pink Film"), ("PinkHits.rs", "Pink Hits"), ("FolkTV.mk", "Folk TV"), ("FilmTV.mk", "Film Plus"),
+            ("TVN.pl", "TVN"), ("Stopklatka.pl", "Stopklatka TV"), ("CanalPlusFilm.pl", "Canal+ Film", "Canal Plus Film"), lists=lists)
+        self.assertEqual(near.parts_of_names, {(("RS", "MK"), "pink")})
+        self.assertEqual(self.find(near, "film", label="pink", area=("RS", "MK")), "PinkFilm.rs")
+        self.assertIsNone(self.find(near, "folk", label="pink", area=("RS", "MK")))
+        self.assertEqual(self.find(near, "folk", area=("RS", "MK")), "FolkTV.mk")
+        self.assertEqual(self.find(near, "stopklatka", "PL", label="canal plus"), "Stopklatka.pl")
+        self.assertEqual(self.find(near, "film", "PL", label="canal plus"), "CanalPlusFilm.pl")
+
+    def test_an_area_has_its_own_channels_and_those_that_its_cable_carries(self):
+        near = self.near(
+            ("TVJ.jm", "TVJ"), ("TBNTV.sr", "TBN TV"), ("ZIZTV.jm", "ZIZ TV"), ("TBN.us", "TBN"), ("CNBC.us", "CNBC"),
+            ("CTV.us", "CTV"), lists=[_own("tbn", "US"), _own("cnbc", "US"), _own("ctv", "GB")])
+        area = {"area": ("JM", "SR"), "carried_from": "US"}
+        self.assertEqual(self.find(near, "tvj", **area), "TVJ.jm")
+        self.assertEqual(self.find(near, "ziz", **area), "ZIZTV.jm")
+        self.assertEqual(self.find(near, "cnbc", **area), "CNBC.us")
+        self.assertEqual(self.find(near, "tbn", **area), "TBN.us")  # not TBN TV of Suriname
+        self.assertIsNone(self.find(near, "ctv", **area))  # no list has it among the American channels
+        self.assertIsNone(self.find(near, "cnbc", area=("RS", "MK")))
+
+
 class OrderTests(unittest.TestCase):
     OWN = channel_logos.ListedName("cine 34", ("IT",), ("Cine34.HD.it",))
 
@@ -155,6 +241,29 @@ class OrderTests(unittest.TestCase):
         self.assertEqual((note.split(";")[0], url), ("iptv-org: Cine34.us, the same name in 6 countries", "https://logos.test/brand.png"))
         self.assertIsNone(logo({}, countries=0))
         self.assertIsNone(generator.own_name_logo(self.OWN, {}, {}, None))
+
+    def test_a_name_like_it_comes_after_the_own_one_and_before_the_brand(self):
+        registry, near = mock.Mock(), mock.Mock()
+        registry.named.return_value = ("Samaa.pk", "https://logos.test/country.png")
+        registry.brand.return_value = ("Samaa.us", "https://logos.test/brand.png")
+        near.find.return_value = ("SamaaTV.pk", "https://logos.test/near.png")
+        near.only_with_label.return_value = False
+        def logo(own):
+            return generator.own_name_logo(own, {}, {}, registry, 6, near)
+        own = channel_logos.ListedName("samaa", ("PK",), ())
+        self.assertEqual(logo(own)[1], "https://logos.test/country.png")
+        registry.named.return_value = None
+        note, url = logo(own)
+        self.assertEqual((note.split(";")[0], url), (
+            "iptv-org: SamaaTV.pk, a name like its own in its country", "https://logos.test/near.png"))
+        near.find.return_value = None
+        self.assertEqual(logo(own)[1], "https://logos.test/brand.png")
+        near.only_with_label.return_value = True
+        self.assertIsNone(logo(own))
+        # Without a country a name that only one channel of the world has proves nothing.
+        registry.named.reset_mock()
+        logo(channel_logos.ListedName("smile", (), (), area=("JM", "SR")))
+        registry.named.assert_not_called()
 
     def test_it_only_fills_a_gap(self):
         note, own, provider = "OWN_NAME_LOGO: iptv-org: Alpha.us, its own name in its country", "https://logos.test/own.png", "https://logos.test/provider.png"
@@ -186,8 +295,44 @@ class OrderTests(unittest.TestCase):
                          ("source_channel_logo", "epgshare", "own_name_and_country", False))
         self.assertEqual(told("iptv-org: Cine34.it, its own name in its country; https://logos.test"),
                          ("source_channel_logo", "iptv-org", "own_name_and_country", False))
+        self.assertEqual(told("iptv-org: SamaaTV.pk, a name like its own in its country; https://logos.test"),
+                         ("source_channel_logo", "iptv-org", "name_like_its_own", False))
         self.assertEqual(told("iptv-org: TLC.us, the same name in 31 countries; https://logos.test"),
                          ("source_channel_logo", "iptv-org", "own_name_in_many_countries", False))
+
+
+class BrandLogoTests(unittest.TestCase):
+    """Event channels take the title of their next game after the logos were chosen by the names in the Sheet."""
+
+    def test_a_channel_keeps_the_logo_of_its_network_under_a_new_title(self):
+        old, new, espn = "US (ESPN+ 500) | Duke vs. Lipscomb", "US (ESPN+ 500) | Kansas vs. Baylor", "https://logos.test/espn.png"
+        brands = {"espn": {"brand_id": "espn", "icon_url": espn, "source_page_url": "https://logos.test/"}}
+        rows = builder.parse_mapping_csv(_mapping_bytes([
+            _mapping_row(server_id="server_1", stream_id=str(number), channel_name=name, category_name="SPORTS | ESPN+", epg_id="ESPN.us")
+            for number, name in enumerate((new, new, new, "US | Alpha", old))]), {"server_1"})
+        rows[1].logo_url = "https://logos.test/sheet.png"
+        overrides = builder.empty_icon_overrides()
+        overrides.provider_logos = {("server_1", "2"): "https://logos.test/provider.png"}
+        for stream in ("0", "4"):
+            item = builder.IconOverride("server_1", stream, "", old, "https://logos.test/listed.png", 300, "BRAND_LOGO: espn; from the list")
+            overrides.rows.append(item)
+            overrides.by_stream["server_1", stream] = [item]
+        with tempfile.TemporaryDirectory() as directory:
+            connection = builder.create_database(Path(directory) / "guide.sqlite3")
+            try:
+                def shown():
+                    return [builder.resolve_row_icon(row, connection, overrides) for row in rows]
+                before = ["", rows[1].logo_url, "https://logos.test/provider.png", "", "https://logos.test/listed.png"]
+                self.assertEqual(shown(), before)
+                overrides.network_logos = builder.find_network_logos(rows, connection, overrides, brands)
+                self.assertEqual(overrides.network_logos, {
+                    ("server_1", "0"): ("BRAND_LOGO: espn; exact anchored brand family; source https://logos.test/", espn)})
+                self.assertEqual(shown(), [espn, *before[1:]])
+                overrides.verification = {espn: {"status": "http_error"}}
+                self.assertEqual(shown(), before)
+                self.assertEqual(builder.find_network_logos(rows, connection, overrides, brands), {})
+            finally:
+                connection.close()
 
 
 class ListedLogoTests(unittest.TestCase):
