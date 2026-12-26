@@ -40,6 +40,7 @@ import vod_own_texts
 import vod_series_sound
 import vod_show_episodes
 import vod_title_names
+import vod_wrong_films
 from vod_official_aliases import exact_display_key
 from vod_tmdb import (TmdbClient, _date as tmdb_date, _effective_title_and_year, _enrichment_identity,
                       _loose_title_key, _provider_query_constraints, _provider_query_context, _title_and_year,
@@ -80,8 +81,9 @@ RELEASE_DATE_SECONDS = 60
 # first 4,200 requests took two to three minutes, a later day needs a small part of them.
 INDIAN_FILM_SECONDS = 300
 # Time for reading how long the files of doubtful movies run, for each server: about 14 a
-# second. Then for the films of their names, for all servers together.
-FILE_LENGTH_SECONDS = 150
+# second. Then for the films of their names, for all servers together: once for movies without
+# details and short films, and once for those that can show another film.
+FILE_LENGTH_SECONDS = 240
 FILE_FILM_SECONDS = 240
 # Time for the shows of the names whose episodes on a server don't agree with their details.
 SHOW_EPISODE_SECONDS = 300
@@ -507,29 +509,38 @@ def _added(groups) -> dict[str, str | None]:
             if group["kind"] == "movie" for identifier, row in group["prepared"]["raw_rows"].items()}
 
 
+def _movies(names, added, results, keys, settled) -> list[vod_indian_films.Title]:
+    """The movies of all lists with what is known of them."""
+    return [vod_indian_films.Title(content_id, folder, name, year, settled.get(content_id) or results[keys[content_id]],
+                                   base.get("tmdbId"), added.get(content_id), title_code(base["title"]))
+            for content_id, folder, base, name, year in names]
+
+
 def _settle_indian_films(names, added, results, keys, settled, client, max_requests) -> dict[str, dict[str, Any]]:
     """Indian films that a lookup missed, or took for a foreign one (see vod_indian_films)."""
     with _own_allowance(client, max_requests, INDIAN_FILM_SECONDS):
-        return vod_indian_films.settle([
-            vod_indian_films.Title(content_id, folder, name, year, settled.get(content_id) or results[keys[content_id]],
-                                   base.get("tmdbId"), added.get(content_id), title_code(base["title"]))
-            for content_id, folder, base, name, year in names], client)
+        return vod_indian_films.settle(_movies(names, added, results, keys, settled), client)
 
 
 def _read_files(groups, configs, cache, last_publish, workers, now) -> dict[str, vod_file_lengths.File]:
     """What the files of doubtful movies say, by content ID (see vod_file_lengths)."""
+    movies = [group for group in groups if group["kind"] == "movie"]
+    is_online = last_publish is not None and (last_publish / "index.json").is_file()
+    can_be_wrong = vod_wrong_films.worth_asking(published_titles(
+        last_publish, {group["serverId"] for group in movies}, ("movies",))) if is_online else {}
+
     def of_server(group):
         server_id = group["serverId"]
         known = vod_file_lengths.KnownFiles(cache / "file-lengths" / f"{server_id}.json", {
             base["id"]: base["title"] for base in group["prepared"]["normalized"]}, now[:10])
-        if configs.get(server_id) and last_publish is not None and (last_publish / "index.json").is_file():
-            wanted = known.waiting(vod_file_lengths.worth_asking(published_titles(last_publish, {server_id}, ("movies",))))
+        if configs.get(server_id) and is_online:
+            unclear = vod_file_lengths.worth_asking(published_titles(last_publish, {server_id}, ("movies",)))
+            wanted = list(dict.fromkeys([*known.waiting(unclear), *known.waiting(can_be_wrong.get(server_id, ()))]))
             read = vod_file_lengths.ask(configs[server_id], wanted, seconds=FILE_LENGTH_SECONDS, workers=workers)
             known.add(read)
             print(f"{server_id} movie: read the length of {len(read):,} files; {len(wanted) - len(read):,} still to read.")
         return {f"{server_id}:movie:{identifier}": file for identifier, file in known.files().items()}
 
-    movies = [group for group in groups if group["kind"] == "movie"]
     with ThreadPoolExecutor(max_workers=3) as executor:
         return {content_id: file for files in executor.map(of_server, movies) for content_id, file in files.items()}
 
@@ -541,6 +552,12 @@ def _settle_by_file(names, added, results, keys, settled, client, max_requests, 
             vod_file_lengths.Title(content_id, folder, name, year, settled.get(content_id) or results[keys[content_id]],
                                    base.get("tmdbId"), added.get(content_id), files.get(content_id))
             for content_id, folder, base, name, year in names], client)
+
+
+def _settle_wrong_films(names, added, results, keys, settled, client, max_requests, files) -> dict[str, dict[str, Any]]:
+    """Movies whose file holds another film than the one that they show (see vod_wrong_films)."""
+    with _own_allowance(client, max_requests, FILE_FILM_SECONDS):
+        return vod_wrong_films.settle(_movies(names, added, results, keys, settled), files, client)
 
 
 def _settle_by_own_id(names, words, episodes, results, keys, settled, client, max_requests, files) -> dict[str, dict[str, Any]]:
@@ -715,6 +732,9 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
             names["movie"], added, results, keys, settled, client, file_film_requests, files))
     if own_id_requests:
         settled.update(_settle_by_own_id(names, words, held, results, keys, settled, client, own_id_requests, files))
+    if files:
+        settled.update(_settle_wrong_films(
+            names["movie"], added, results, keys, settled, client, file_film_requests, files))
     _settle_copies(names, results, keys, settled)
     if title_name_requests:
         settled.update(_settle_by_names(names, words, added, files or {}, held, results, keys, settled,

@@ -176,20 +176,21 @@ class KnownFileTests(unittest.TestCase):
         self.assertEqual(known.waiting(["2", "1"]), ["1", "2"])
         self.assertEqual(known.files(), {"2": File(None, None)})
 
-    def test_a_movie_whose_description_was_never_read_is_asked_again_and_keeps_what_it_said(self):
-        titles = {"1": "Rail (2024)", "2": "Sting (2024)", "3": "Oculus (2013)"}
-        KnownFiles(self.path, titles, "2026-12-25").add({"1": File(104.0, None), "2": File(95.0, "157547")})
+    def test_a_movie_that_was_only_read_in_part_is_asked_again_and_keeps_what_it_said(self):
+        titles = {"1": "Rail (2024)", "2": "Sting (2024)", "3": "Oculus (2013)", "4": "NL - Black Water (2017)"}
+        KnownFiles(self.path, titles, "2026-12-25").add({
+            "1": File(104.0, None), "2": File(95.0, "157547"), "4": File(None, "979953")})
         saved = json.loads(self.path.read_text(encoding="utf-8"))
         for entry in saved["movies"].values():
-            entry.pop()  # Nothing was kept of it until then.
+            entry.pop()  # No description was kept until then, and a length only when the seconds were right.
         self.path.write_text(json.dumps(saved), encoding="utf-8")
         known = KnownFiles(self.path, titles, "2026-12-26")
-        self.assertEqual(known.files(), {"1": File(104.0, None), "2": File(95.0, "157547")})
-        self.assertEqual(known.waiting(["1", "2", "3"]), ["3", "1"])
-        known.add({"1": File(None, None, KONOPACKA), "2": File(96.0, None, KONOPACKA)})
+        self.assertEqual(known.files(), {"1": File(104.0, None), "2": File(95.0, "157547"), "4": File(None, "979953")})
+        self.assertEqual(known.waiting(["1", "2", "3", "4"]), ["3", "1", "4"])
+        known.add({"1": File(None, None, KONOPACKA), "2": File(96.0, None, KONOPACKA), "4": File(104.6, "979953")})
         known = KnownFiles(self.path, titles, "2026-12-27")
-        self.assertEqual(known.files(), {"1": File(104.0, None, KONOPACKA), "2": File(96.0, "157547")})
-        self.assertEqual(known.waiting(["1", "2"]), [])
+        self.assertEqual(known.files(), {"1": File(104.0, None, KONOPACKA), "2": File(96.0, "157547"), "4": File(104.6, "979953")})
+        self.assertEqual(known.waiting(["1", "2", "4"]), [])
 
     def test_a_description_has_to_say_more_than_the_title(self):
         told = {"PL - KONOPACKA - WALKA O ZLOTO (2023) POLSKI": KONOPACKA,
@@ -372,7 +373,8 @@ class BuilderTests(unittest.TestCase):
                  "category": {"id": "1", "name": "HORROR MOVIES"}, "artwork": {"posterUrl": None}}]
         groups = [{"serverId": "server_1", "kind": "movie", "prepared": {
             "normalized": rows, "raw_rows": {"7": {"added": "1590000000"}}, "details": {}, "corrections": {}}}]
-        published = [{"id": "7", "metadataMatch": "matched_search", "runtimeMinutes": 14, "addedAt": None}]
+        published = [{"id": "7", "contentId": "server_1:movie:7", "title": "Oculus (2013)", "tmdbId": "250001",
+                      "metadataMatch": "matched_search", "runtimeMinutes": 14, "addedAt": None}]
 
         def films(last_publish):
             client = Client()
@@ -384,7 +386,7 @@ class BuilderTests(unittest.TestCase):
             return ready.enrich(rows[0], "movie")["tmdbId"]
 
         answer = {"info": {"duration_secs": 6240, "bitrate": 1500, "plot": KONOPACKA}}
-        with tempfile.TemporaryDirectory() as directory, patch.object(app, "published_titles", return_value=iter(published)), \
+        with tempfile.TemporaryDirectory() as directory, patch.object(app, "published_titles", side_effect=lambda *_args: iter(published)), \
                 patch.object(vod, "_request_panel_json_once", return_value=answer) as asked:
             self.assertEqual(films(None), "250001")
             (Path(directory) / "index.json").write_text("{}", encoding="utf-8")

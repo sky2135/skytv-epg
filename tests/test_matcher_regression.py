@@ -318,6 +318,7 @@ class MatcherIntegrityTests(unittest.TestCase):
             ("vodOwnIdsSha256", "scripts/vod_own_ids.py"),
             ("vodTitleNamesSha256", "scripts/vod_title_names.py"),
             ("vodFileLengthsSha256", "scripts/vod_file_lengths.py"),
+            ("vodWrongFilmsSha256", "scripts/vod_wrong_films.py"),
             ("vodShowEpisodesSha256", "scripts/vod_show_episodes.py"),
             ("vodFileLanguagesSha256", "scripts/vod_file_languages.py"),
             ("vodFileLanguageListSha256", "data/vod_file_languages.json"),
