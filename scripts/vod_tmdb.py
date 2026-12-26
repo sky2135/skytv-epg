@@ -105,6 +105,8 @@ NEW_DAY_LIST_TTL = 7 * 24 * 60 * 60
 TEXT_BEGINNING = 160
 # The films or shows found under one name.
 NAME_SEARCH_TTL = 45 * 24 * 60 * 60
+# A shorter description says nothing ("TBA", "Documentary.").
+SHORTEST_TEXT = 20
 UNMATCHED_PASSTHROUGH_POLICY = 1
 PASSTHROUGH_REASONS = frozenset({"missing_identity", "no_search_results", "title_mismatch",
                                  "year_mismatch", "ambiguous_title_year", "alias_candidate_limit"})
@@ -958,6 +960,24 @@ def _original_language(value: Any) -> str | None:
     if not isinstance(value, str) or not re.fullmatch(r"[a-z]{2,3}", value):
         return None
     return {"cn": "zh", "nb": "no", "nn": "no"}.get(value, value)
+
+
+def _texts(translations: object) -> dict[str, str]:
+    """What a work is about by language, from TMDB's list of translations.
+
+    A language can stand there for several countries. The country that it is named after goes first (Portuguese of
+    Portugal, then of Brazil), and then the longest text.
+    """
+    found: dict[str, tuple[bool, int, str]] = {}
+    for entry in translations[:200] if isinstance(translations, list) else []:
+        data = entry.get("data") if isinstance(entry, dict) else None
+        code, text = _original_language(entry.get("iso_639_1")) if isinstance(entry, dict) else None, None
+        if code and isinstance(data, dict):
+            text = _text(data.get("overview"), 6000)
+        if text and len(text) >= SHORTEST_TEXT:
+            entry_rank = str(entry.get("iso_3166_1") or "").lower() == code, len(text), text
+            found[code] = max(found.get(code, (False, 0, "")), entry_rank)
+    return {code: text for code, (_home, _length, text) in found.items()}
 
 
 def _empty(identifier: str | None, status: str = "unavailable") -> dict[str, Any]:
@@ -2596,6 +2616,26 @@ class TmdbClient:
                     for season, count in _season_lengths(payload.get("seasons")).items()]}
         self._write_cache(key, work, _spread(DETAIL_TTL, key))
         return _known_work(work)
+
+    def texts(self, kind: str, identifier: str) -> dict[str, str] | None:
+        """What a work is about, in every language that TMDB has a text in. None when TMDB could not be asked."""
+        key = f"{kind}:texts-v1:{identifier}"
+        cached, fresh = self._read_cache(key)
+        known = cached.get("texts") if cached else None
+        known = known if isinstance(known, dict) and all(
+            _original_language(code) == code and isinstance(text, str) and SHORTEST_TEXT <= len(text) <= 6000
+            for code, text in known.items()) else None
+        if known is not None and fresh:
+            self.stats["cacheHits"] += 1
+            return known
+        self.stats["cacheMisses"] += 1
+        state, payload = self._request(f"/{self._kind(kind)}/{identifier}/translations")
+        if state not in ("ok", "not_found"):
+            self.stats["staleFallbacks"] += known is not None
+            return known
+        found = _texts(payload.get("translations")) if state == "ok" else {}
+        self._write_cache(key, {"texts": found}, _spread(DETAIL_TTL, key))
+        return found
 
     def episode_minutes(self, identifier: str, season: int) -> dict[int, int] | None:
         """How long the episodes of a season run, by their number, or None when TMDB could not be asked."""
