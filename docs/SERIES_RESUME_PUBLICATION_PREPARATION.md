@@ -30,10 +30,16 @@ used. After full graph/hash/collision/cap preflight, only an exclusively owned P
 candidate may discard unselected hashed files; original, last-good and hosted data
 are never edited by preparation. Retention still runs with attachment off.
 
+Where both graphs and what later steps put beside them would take up more than
+`MAX_COMPONENT_BYTES` (`library_files.py`), the last-good graph makes way, unless it
+is the compensation closure. `lastGoodRetained` in the report says so, and the build
+prints a warning. The release page keeps it for the apps
+([APP_RELEASE_FILES.md](APP_RELEASE_FILES.md)).
+
 Caps cover the actual selected output and its retention record. Transfer checks
 include all possible directory entries plus snapshot manifest/report wrappers under
 the existing 20,000-member extractor cap (flat two-directory payload limit19,994).
-Final publication also keeps its existing 900MiB safety cap. Older cached descriptors
+Final publication also keeps its 950 MiB safety cap. Older cached descriptors
 outside the explicit retention window must refresh; indefinite old-generation
 availability is not promised. Native error handling must preserve saved progress.
 

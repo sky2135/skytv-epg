@@ -90,6 +90,28 @@ class PreparedComponentTests(unittest.TestCase):
         self.assertEqual(result["snapshotManifestSha256"], digest(self.output / "snapshot/snapshot.json"))
         self.assertEqual(resume.validate_optional_graphs(app, expected_servers=SERVERS)["lookupServerCount"], 0)
 
+    def test_a_website_without_room_gets_the_new_lists_only(self):
+        original, old = bytes_map(self.source), bytes_map(self.last_good)
+        with (mock.patch.object(prepared.closure.library, "MAX_COMPONENT_BYTES", 0),
+              contextlib.redirect_stdout(io.StringIO()) as said, contextlib.redirect_stderr(io.StringIO()) as warned):
+            status = prepared.main(["prepare", "--candidate-public-dir", str(self.source), "--last-good-app-dir",
+                                    str(self.last_good), "--output-dir", str(self.output), "--enabled",
+                                    "--index-sha256", digest(self.source / "skytvplayer/index.json"),
+                                    "--last-good-index-sha256", digest(self.last_good / "index.json"),
+                                    "--server", "server_1"])
+        self.assertEqual((0, False), (status, json.loads(said.getvalue())["retention"]["lastGoodRetained"]))
+        self.assertIn("::warning::The website has no room for the lists of the publish before.", warned.getvalue())
+        files = bytes_map(self.output / "snapshot/files")
+        gone = {"skytvplayer/" + name for name in old if catalog.ARTIFACT_NAME.fullmatch(name)} - set(original)
+        self.assertTrue(gone)
+        self.assertFalse(gone & set(files))
+        self.assertLessEqual({name for name in original if name != "skytvplayer/index.json"}, set(files))
+        self.assertEqual(resume.validate_optional_graphs(self.output / "snapshot/files/skytvplayer",
+                                                         expected_servers=SERVERS)["lookupServerCount"], 1)
+        prepared.materialize(self.output, self.root / "public", expected_servers=SERVERS,
+                             expected_snapshot_sha256=digest(self.output / "snapshot/snapshot.json"))
+        self.assertEqual(bytes_map(self.root / "public"), files)
+
     def test_explicit_attachment_seals_complete_graph_without_changing_source(self):
         original = bytes_map(self.source)
         result = self.prepare(enabled=True)

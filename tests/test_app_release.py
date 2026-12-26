@@ -194,6 +194,63 @@ class AppReleaseTests(unittest.TestCase):
         self.assertEqual({row["name"] for row in self.pointer(github)["kept"]} | {release.POINTER} |
                          {release.name_of(pack) for pack in self.pointer(github)["packs"]}, set(github.held))
 
+    def titles(self, github):
+        """The movie and show files of the website, whose names change with their content."""
+        return {path: data for path, data in github.site.items() if release.pack_of(path).endswith("_titles")}
+
+    def test_the_titles_of_the_publish_before_stay_until_the_next_one(self):
+        # The website may have no room for them, and for half an hour an app asks for files by the names in its old index.
+        github = FakeGitHub()
+        first = self.titles(github)
+        self.publish(github)
+        github.site, github.artifact = website(day=2, titles=2), 2
+        second = self.titles(github)
+        self.assertIn("and 5 of the publish before", self.publish(github))
+        for path, data in {**first, **second}.items():
+            self.assertEqual(self.as_an_app(github, path), data, path)
+        # The live guide is refreshed in between. The movies and shows stay as they are, and so do the older ones.
+        github.site, github.artifact = website(day=3, titles=2), 3
+        self.publish(github)
+        self.assertEqual([line for line in github.log if "titles" in line], [])
+        for path, data in {**first, **second}.items():
+            self.assertEqual(self.as_an_app(github, path), data, path)
+        github.site, github.artifact = website(day=4, titles=3), 4
+        self.publish(github)
+        for path, data in {**second, **self.titles(github)}.items():
+            self.assertEqual(self.as_an_app(github, path), data, path)
+        self.assertEqual({self.as_an_app(github, path) for path in first}, {None})
+
+    def test_only_the_titles_take_older_files_along(self):
+        github = FakeGitHub(website() | dict([named("EPG/server_1_old", packed("live"))]))
+        self.publish(github)
+        gone = set(github.site) - set(website(day=2))
+        github.site, github.artifact = website(day=2), 2
+        self.publish(github)
+        self.assertEqual({self.as_an_app(github, path) for path in gone}, {None})
+
+    def test_older_files_that_cannot_be_read_do_not_stop_the_release(self):
+        for problem in ("the pack is damaged", "the pack cannot be fetched"):
+            with self.subTest(problem):
+                github = FakeGitHub()
+                self.publish(github)
+                old = self.titles(github)
+                online = {release.name_of(pack) for pack in self.pointer(github)["packs"]}
+                read = github.read
+
+                def reading(asset):
+                    if asset["name"] in online and "titles" in asset["name"]:
+                        if problem == "the pack cannot be fetched":
+                            raise ConnectionError("broken off")
+                        return read(asset)[:-1] + b"?"
+                    return read(asset)
+                github.site, github.artifact = website(day=2, titles=2), 2
+                with mock.patch.object(github, "read", reading), contextlib.redirect_stdout(io.StringIO()) as said:
+                    self.publish(github)
+                self.assertIn("::warning::server_1_titles goes without the files of the publish before", said.getvalue())
+                self.assertEqual({self.as_an_app(github, path) for path in old}, {None})
+                for path, data in self.titles(github).items():
+                    self.assertEqual(self.as_an_app(github, path), data, path)
+
     def test_a_pack_that_reads_back_wrong_leaves_the_old_pointer(self):
         github = FakeGitHub()
         self.publish(github)

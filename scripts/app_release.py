@@ -39,7 +39,7 @@ POINTER = "app-files.json.gz"
 NEXT_POINTER = "next-app-files.json.gz"
 SCHEMA_VERSION = 1
 DIRECTORIES = ("EPG", "skytvplayer")
-# 69 MB that no app reads. One that asks for it gets it from the website.
+# 69 MB that no app reads. A website from before 27 December 2026 may still hold them.
 LEFT_OUT = re.compile(r"EPG/server_[0-9]+_epg_v2\.json\.gz")
 OF_A_SERVER = re.compile(r"(EPG/|skytvplayer/(?:library/)?)(server_[0-9]+)_")
 NAMED_BY_CONTENT = re.compile(r"\.([0-9a-f]{16})\.json(?:\.gz)?$")
@@ -102,8 +102,7 @@ def holds(pack: str) -> list[str]:
 
 
 def files_of(site: Path) -> dict[str, list[str]]:
-    """Every file an app may ask for, by pack. The website also holds the files of the publish before: they come along
-    for an app that is still fetching them."""
+    """Every file of the website that an app may ask for, by pack."""
     packs: dict[str, list[str]] = {}
     for directory in DIRECTORIES:
         for file in sorted((site / directory).rglob("*")):
@@ -117,16 +116,16 @@ def files_of(site: Path) -> dict[str, list[str]]:
     return packs
 
 
-def write_pack(site: Path, paths: list[str], target: Path, *, list_inside: bool) -> dict:
-    """Write the files back to back, and return where they lie.
+def write_pack(site: Path, paths: list[str], target: Path, *, list_inside: bool, older: dict[str, bytes]) -> dict:
+    """Write the files back to back, the older ones last, and return where they lie.
 
     A file whose name ends in .gz is stored as it is, any other one gzip-compressed. Its row is its path, its stored
     length and, unless its name holds its checksum, the start of the SHA-256 of the file as it is on the website.
     """
     rows = []
     with target.open("wb") as output:
-        for path in paths:
-            data = (site / path).read_bytes()
+        for path in [*paths, *older]:
+            data = older[path] if path in older else (site / path).read_bytes()
             checksum = hashlib.sha256(data).hexdigest()[:16]
             named = NAMED_BY_CONTENT.search(path)
             if named and named[1] != checksum:
@@ -144,16 +143,21 @@ def write_pack(site: Path, paths: list[str], target: Path, *, list_inside: bool)
         size = output.tell()
     if size > MAX_PACK_BYTES:
         raise ReleaseError("A pack is larger than GitHub accepts.")
-    return {"bytes": size, "sha256": _checksum(target), **where}
+    return {"bytes": size, "sha256": _checksum(target), **where, **({"older": len(older)} if older else {})}
 
 
-def build(site: Path, output: Path, *, address: str, built_at: str, source: dict) -> dict:
+def build(site: Path, output: Path, *, address: str, built_at: str, source: dict, online: Online | None = None) -> dict:
     """Write all packs of the website and return the pointer that names them."""
     output.mkdir(parents=True)
     packs = []
     for pack, paths in sorted(files_of(site).items()):
+        titles = pack.endswith("_titles")
+        same, older = online.titles(pack, paths) if titles and online else (None, {})
+        if same is not None:
+            packs.append(same)
+            continue
         # The lists of the small packs stand in the pointer, so an app has them with its first request.
-        part = write_pack(site, paths, output / pack, list_inside=pack.endswith("_titles"))
+        part = write_pack(site, paths, output / pack, list_inside=titles, older=older)
         name = f"{pack}.{part['sha256'][:16]}.pack"
         (output / pack).rename(output / name)
         packs.append({"holds": holds(pack), "url": f"{address}/{name}", **part})
@@ -182,6 +186,8 @@ def read_pointer(data: bytes) -> dict:
         _moment(pointer["siteBuiltAt"])
         for pack in pointer["packs"]:
             if not PACK_NAME.fullmatch(name_of(pack)) or ("files" in pack) == ("list" in pack):
+                raise ValueError
+            if not isinstance(pack.get("older", 0), int):
                 raise ValueError
         for row in pointer["kept"]:
             _moment(row["until"])
@@ -255,17 +261,59 @@ class Reader:
         return data
 
 
+class Online:
+    """The packs of movies and shows that are online, for the files of the publish before.
+
+    Each publish of these lists gives most of their files new names. An app asks for an index only every half hour, so
+    until then it looks for files by their old names, and the website doesn't always have room for them. A new pack
+    therefore takes along what the pack before had from its own website, and drops what that one had taken along itself.
+    """
+
+    def __init__(self, github, reader: Reader, pointer: dict | None, assets: dict[str, dict]):
+        self.github, self.reader, self.packs = github, reader, {}
+        for pack in pointer["packs"] if pointer else ():
+            asset = assets.get(name_of(pack))
+            if asset is not None and asset["state"] == "uploaded" and asset["size"] == pack["bytes"]:
+                self.packs[name_of(pack).split(".")[0]] = pack, asset
+
+    def titles(self, name: str, paths: list[str]) -> tuple[dict | None, dict[str, bytes]]:
+        """The pack itself if it was made from the same files, and otherwise the files that the website no longer has."""
+        if name not in self.packs:
+            return None, {}
+        pack, asset = self.packs[name]
+        try:
+            places = self.reader.places(pack)
+            own = list(places)[:len(places) - pack.get("older", 0)]
+            # A name that holds the checksum of its file stands for its content.
+            if set(own) == set(paths) and all(map(NAMED_BY_CONTENT.search, paths)):
+                return pack, {}
+            data = self.github.read(asset)
+            if hashlib.sha256(data).hexdigest() != pack["sha256"]:
+                raise ReleaseError(f"{name_of(pack)} came damaged.")
+            older = {}
+            for path in sorted(set(own) - set(paths)):
+                if NAMED_BY_CONTENT.search(path):
+                    offset, length, _ = places[path]
+                    stored = data[offset:offset + length]
+                    older[path] = stored if path.endswith(".gz") else _unpacked(stored, path)
+            return None, older
+        except (ValueError, KeyError, TypeError, OSError) as error:
+            print(f"::warning::{name} goes without the files of the publish before: {error}")
+            return None, {}
+
+
 def check(pointer: dict, reader: Reader, *, samples: int = 6, site: Path | None = None) -> int:
     """Read every list and some files of every pack: the first, the last, the largest and others by chance."""
     count = 0
     for pack in pointer["packs"]:
         places = reader.places(pack)
         paths = list(places)
+        older = set(paths[len(paths) - pack.get("older", 0):])
         chosen = {paths[0], paths[-1], max(paths, key=lambda path: places[path][1])}
         chosen |= set(random.sample(paths, min(samples, len(paths))))
         for path in sorted(chosen):
             data = reader.file(pack, path, places[path])
-            if site is not None and data != (site / path).read_bytes():
+            if site is not None and path not in older and data != (site / path).read_bytes():
                 raise ReleaseError(f"{path} is not the file of the website.")
         count += len(places)
     return count
@@ -420,7 +468,8 @@ def publish(github, work: Path, *, now: datetime, reader: Reader, wait=time.slee
 
     github.fetch_site(artifact, work / "site")
     pointer = build(work / "site", work / "packs", address=github.address, built_at=artifact["created_at"],
-                    source={"artifactId": artifact["id"], "runId": artifact["workflow_run"]["id"]})
+                    source={"artifactId": artifact["id"], "runId": artifact["workflow_run"]["id"]},
+                    online=Online(github, reader, before, assets))
     keep(pointer, before, now)
     sent = 0
     for pack in pointer["packs"]:
@@ -446,8 +495,10 @@ def publish(github, work: Path, *, now: datetime, reader: Reader, wait=time.slee
     gone = [asset for name, asset in github.assets().items() if name not in stay]
     for asset in gone:
         github.delete(asset)
-    return (f"The release holds {count} files of the website of {pointer['siteBuiltAt']} in {len(pointer['packs'])} "
-            f"packs. {sent / 1e6:.0f} MB were new, {len(gone)} old files were removed.")
+    older = sum(pack.get("older", 0) for pack in pointer["packs"])
+    return (f"The release holds {count - older} files of the website of {pointer['siteBuiltAt']} and {older} of the "
+            f"publish before in {len(pointer['packs'])} packs. {sent / 1e6:.0f} MB were new, {len(gone)} old files were "
+            "removed.")
 
 
 def main(argv=None) -> int:
