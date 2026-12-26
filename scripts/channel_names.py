@@ -347,8 +347,11 @@ class Spelling:
                 new = word
             elif word == "DR" and behind.startswith("."):
                 new = "Dr"
+            elif word == "MY" and re.match(r" \d", behind):                      # "MY 65 ORLANDO", a network
+                new = word
             else:
                 first = (number == 0 and (word != "Y" or not before) or not before.endswith(" ")    # "M*A*S*H"
+                         or before.endswith((" - ", ": "))                                         # "PSL - A SPORTS"
                          or re.match(r" (?:TV|FM)\b", behind) is not None)
                 new = self._word(word, first=first, station=station, title=title and len(words) > 1,
                                  loud=loud or title or shouted and not (state and _CALL_SIGN.match(word)))
@@ -590,8 +593,10 @@ class NameReader:
         self, code: re.Match[str], piece: str, said: frozenset[str], labels: Sequence[str],
     ) -> bool:
         """Whether "GB DAZN 04" starts with a country, unlike "BR Fernsehen" and "US AT HOME"."""
-        if code.group(1) in self.learned._space_labels:  # but "MY 62 Kansas City" is a station
-            return not (groups._network(code.group(1)) and piece[code.end()].isdigit())
+        if groups._network(code.group(1)) and piece[code.end()].isdigit():  # "MY 62 Kansas City" is a station
+            return False
+        if code.group(1) in self.learned._space_labels:
+            return True
         key = _key(code.group(1))
         if "-" in code.group() and key in said:                    # "EPL-Everton" in "EPL | LIVE ONLY"
             return True
@@ -990,6 +995,7 @@ def _best(names: Sequence[tuple[str, bool]], spelling: Spelling) -> str:
             station and any(_CALL_SIGN.match(word) for word in name.split()[1:]),
             -letters["".join(_words(name))], shouting, -sum(ord(char) > 127 for char in name), -exact[name],
             -len(re.findall(r"[^\W\d_] (?:\d|TV\b)", name)),                               # "CTV 2", not "CTV2"
+            spelling.usual(name) < 2,                                                       # "MY 9 Secaucusa"
             -sum(words[word] for word in mine) / max(1, len(mine)),       # what most copies say: "FOX 19 Cincinnati"
             -spelling.usual(name), len(name), name)
 

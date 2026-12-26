@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 
@@ -265,6 +267,48 @@ def is_empty_place(value: object) -> bool:
     """Whether a name is only the number of a place for a game, with nothing on it."""
 
     return _EMPTY_PLACE_RE.fullmatch(unicodedata.normalize("NFKC", str(value or "")).strip()) is not None
+
+
+_NOTES = r"(?:\s*(?:(?:4K|8K|UHD|FHD|HD|SD|HEVC|RAW|VIP|\d{2}\s*FPS)(?![^\W_])|[(\[][^()\[\]]{1,40}[)\]]))*"
+_BARE_PLACE_RE = re.compile(rf"(?P<series>.*\D)\d{{1,4}}{_NOTES}\s*", re.IGNORECASE)
+_BEHIND_A_NUMBER_RE = re.compile(rf"{_NOTES}\s*[:|–—-]*\s*(?P<text>.*)", re.IGNORECASE)
+_GAME_RE = re.compile(
+    r"(?<![^\W_])(?:vs?\.?|versus|at|x)\s+\S|\s@\s|\d[:.]\d{2}|(?<![^\W_])\d{1,4}\s*[ap]\.?m(?![^\W_])", re.IGNORECASE)
+_PLACES_OF_AN_EVENT_SERIES = 3
+
+
+def places_without_a_game(channels: Iterable[tuple[str, str, bool]]) -> set[tuple[str, str]]:
+    """The (name, category) of places that are only a number in a series whose games the provider names.
+
+    ``channels`` holds the name and the category of each of a server's channels, and whether it is an event channel.
+    "NCAAF 04" alone may belong to a service that never says what is on. Beside "NCAAF 01 Minnesota vs Syracuse 7PM"
+    in the same category it is a place without a game, and so it is beside "NCAAF 22:" (`is_empty_place`). Three of
+    those also prove that a series is one of events when nothing else says so ("CHL 1", "CHL 53 HD (D):").
+    """
+
+    bare: dict[tuple[str, str], list[tuple[str, str, bool]]] = {}
+    channels = list(channels)
+    for channel in channels:
+        matched = _BARE_PLACE_RE.fullmatch(exact_text_key(channel[0]))
+        if matched and re.search(r"[^\W\d_]{2}", matched["series"]):
+            bare.setdefault((channel[1], matched["series"]), []).append(channel)
+    marked: Counter[tuple[str, str]] = Counter()
+    named = set()
+    for original, category, is_event in channels:
+        name = exact_text_key(original)
+        for number in re.finditer(r"(?<!\d)\d{1,4}(?!\d)", name):
+            series = (category, name[:number.start()])
+            if series not in bare:
+                continue
+            text = _BEHIND_A_NUMBER_RE.fullmatch(name, number.end())["text"]
+            if is_empty_place(original):
+                marked[series] += 1
+            elif is_event and _GAME_RE.search(text) and not text[0].isdigit():
+                named.add(series)
+    return {
+        (name, category) for series, places in bare.items() for name, category, is_event in places
+        if marked[series] >= _PLACES_OF_AN_EVENT_SERIES or is_event and (series in named or marked[series])
+    }
 
 
 def descriptive_event_family(value: object, category: object = "") -> str:

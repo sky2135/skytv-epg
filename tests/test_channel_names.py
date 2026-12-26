@@ -143,6 +143,10 @@ ONE_LIST = (
     ("PPV EVENT 13: WOW FC 23 (10.18 1:00 PM ET)", "PPV", "PPV Event 13: WOW FC 23 (10.18 1:00 PM ET)"),
     ("ES DAZN | NFL - Giants @ Rams (en castellano) | 22.09 02:15", "NFL | LIVE ONLY",
      "NFL: Giants @ Rams (en Castellano)"),
+    # "MY" is a network where a channel number follows, though the folder is called "USA CW & MY"
+    ("USA - MY 65 (WRBW) ORLANDO", "|NA| USA CW & MY", "MY 65 Orlando"),
+    ("USA - MY 43 CLEVELAND OH (WUAB)", "|NA| USA CW & MY", "MY 43 Cleveland, OH"),
+    ("PSL - A SPORTS HD", "WORLD CRICKET", "PSL - A Sports"),
     # headings stay headings
     ("##### UK - UNITED KINGDOM #####", "UK | GENERAL", "— United Kingdom —"),
 )
@@ -182,6 +186,11 @@ class ChannelNameTests(unittest.TestCase):
             "server_2": ["Zee Zindagi", "MAD Dog TV", "BTV"],           # Bangladesh's BTV is another channel
             "server_3": ["Zee Zindagi", "MAD Dog TV", "bTV"],
         })
+
+    def test_copies_take_the_place_that_other_names_have_too(self) -> None:
+        copies = [("CBS 12 Hutchinson", False), ("CBS 12 Wichita, KS", False)]
+        spelling = names.Spelling([*(name for name, _ in copies), "NBC 3 Wichita, KS"])
+        self.assertEqual(names._best(copies, spelling), "CBS 12 Wichita, KS")
 
     def test_examples(self) -> None:
         found = shown([(name, category) for name, category, _ in ONE_LIST])
