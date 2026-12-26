@@ -225,8 +225,9 @@ _BEFORE_SIDE_RE = re.compile(
 # "v Faisalabad. The Women Tape".
 _RUN_ON_RE = re.compile(r"(?:\s+(?:(?:from|watch|in\s+the)\b.*|the|in)|(?<=[^\W\d_]{4})\.\s.*)$", re.I)
 # "NBA Basketball", and below it "The Boston Celtics host the Miami Heat in NBA regular-season play".
+# A full stop behind a longer word ends a sentence, unlike in "St. Louis Blues": "Matchday 17 of Liga. Real Madrid face ...".
 _DESCRIBED_SIDE = (
-    r"(?:No\.\s?\d+\s+)?(?P<{}>[A-ZÀ-Þ\d][\w'’.&-]*(?:\s+(?:[A-ZÀ-Þ\d][\w'’.&-]*|and|of|&)){{0,5}}?)"
+    r"(?:No\.\s?\d+\s+)?(?P<{}>[A-ZÀ-Þ\d][\w'’.&-]*(?:(?<![^\W\d_]{{4}}\.)\s+(?:[A-ZÀ-Þ\d][\w'’.&-]*|and|of|&)){{0,5}}?)"
     r"(?:\s+\(\d[\d-]*\))?"
 )
 _DESCRIBED_GAME_RE = re.compile(
@@ -249,7 +250,7 @@ _DESCRIBED_BETWEEN_RE = re.compile(
 _NAME_JOINS = frozenset({"&", "and", "da", "de", "del", "der", "di", "do", "du", "la", "le", "of", "y"})
 _NUMBER_IN_NAME_RE = re.compile(r"\d+ers|[09]\d|1\.")  # Philadelphia 76ers, Schalke 04, 1. FC Köln
 _AROUND_NAME = "\"“”'’()[]-–—,;:|"
-_NAME_ENDS_RE = re.compile(r"[,;:|)\]!?]$|(?<=[^\W\d_]{3})['’\"”]*\.$")  # not "St. Mirren", "K. Wilson"
+_NAME_ENDS_RE = re.compile(r"[,;:|)\]!?]$|(?:(?<=[^\W\d_]{3})|(?<=\w)['’\"”])['’\"”]*\.$")  # not "St. Mirren", "K. Wilson"
 # Many guides run on without a full stop: "Everton v Sunderland LIVE coverage", "Hurricanes v Brumbies QF1 Coverage",
 # "South Africa v India In the first of three".
 _BEHIND_NAME_RE = re.compile(
@@ -918,7 +919,7 @@ def _name_behind(words: Sequence[str], title: str) -> str:
             name.pop()  # "v West Ham United Enjoy the greatest Premier League game"
             break
         if name and (
-            word[0] in "([-–—|" or _BEHIND_NAME_RE.fullmatch(bare)
+            word[0] in "([-–—|" or _BEHIND_NAME_RE.fullmatch(bare.rstrip("."))
             or len(league) == 2 and fold(" ".join(words[place:place + 3])).split()[:2] == league
             or bare == "A" and following[:1].islower()
         ):

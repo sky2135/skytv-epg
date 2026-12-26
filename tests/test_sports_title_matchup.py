@@ -55,6 +55,8 @@ class SportsTitleMatchupTest(unittest.TestCase):
              "England v India"),
             ("Bundesliga Soccer", "FC Bayern München vs. Werder Bremen Bayern Munich (16-3-1) aim to extend their lead "
              "as they host Werder Bremen (8-6-6). Bayern lost there.", "FC Bayern München v Werder Bremen"),
+            ("Beach Soccer", "'S26/E25'. Poland vs. Belgium battle in the BSWW Euro Beach League Moldova.",
+             "Poland v Belgium"),
         ):
             with self.subTest(description):
                 self.assertEqual(f"{title}: {expected}", sports_title_with_matchup(title, description))
@@ -78,6 +80,8 @@ class SportsTitleMatchupTest(unittest.TestCase):
             ("Europa League Show", "The best of Crystal Palace v TSG Hoffenheim and Sunderland v Dinamo Zagreb."),
             ("Orlando Soccer Insider", "Evan Weston and Miguel Gallardo host Orlando Soccer Insider."),
             ("NHL Hockey: Bruins at Islanders", "Boston v New York from UBS Arena."),
+            # The first sentence is no team, and an old game keeps its plain title.
+            ("Spanish Primera Division Soccer", "Matchday 17 of Liga. Real Madrid face Deportivo in the Riazor Stadium."),
         ):
             with self.subTest(description):
                 self.assertEqual(title, sports_title_with_matchup(title, description))
@@ -108,6 +112,8 @@ class SportsTitleMatchupTest(unittest.TestCase):
         for title, description, expected in (
             ("Premier League", "PL: Arsenal v Man Utd Hls Highlights of Match Week 16 of the Premier League.",
              "Premier League: Arsenal v Man Utd (highlights)"),
+            ("A-League: Women", "ALW: Adelaide Utd v Mariners Ext. Hls Extended highlights from Round 9 of the Women's "
+             "A-League.", "A-League: Women: Adelaide Utd v Mariners (highlights)"),
             ("A-League", "ALM: Macarthur v Mariners Ext Hls Extended highlights from Round 9 of the A-League Men.",
              "A-League: Macarthur v Mariners (highlights)"),
             ("Champions League", "Watch Soccer action highlights as Club Brugge takes on Napoli.",

@@ -125,9 +125,9 @@ cricket in three live parts has one airing.
 ## What only the description says
 
 Many guides write "Premier League" or "Live: NBA Basketball" as the title and
-keep the rest in the description. The app's guide carries titles only, so the
-build adds to the title what the app needs (`sports_title_with_matchup`). This
-list reads the same titles.
+keep the rest in the description. The app's guide carries titles only, and
+TiviMate's rows show nothing else, so the build adds to the title what viewers
+need (`sports_title_with_matchup`). This list reads the same titles.
 
 * **Who plays** (`described_teams`), only for sports titles without two sides:
   `PL: Everton v Sunderland Coverage of Match Week 17` or
