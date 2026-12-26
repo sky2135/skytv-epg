@@ -734,13 +734,10 @@ never a complete list. Codes and tags for languages the lists cannot show (`IS`,
 `MK`) stay `und` and are printed by the build as the queue for an assisted second
 stage.
 
-Bulgarian, Albanian, Serbian, Croatian and Bosnian came last (25 December 2026),
-and no released app lets viewers choose them yet. An app hides a title whose only
-language the viewer did not choose, so until beta 2.1 is out a title in nothing
-but these says `und` (`NOT_OFFERED_YET` in `scripts/build_vod_catalogs.py`), and
-one with another language names both: `["en", "bg"]`. The resume lookup leaves
-them out altogether, because released apps refuse a bucket with a language they
-don't know.
+Bulgarian, Albanian, Serbian, Croatian and Bosnian came last (25 December 2026).
+Beta 2.1 is the first app that lets viewers choose them. The resume lookup leaves
+them out altogether, because older apps refuse a bucket with a language they don't
+know.
 
 Pakistani categories (`Pakistani Dramas`, `PK | FILMS`) say Urdu, except for
 Turkish, Hindi and Punjabi works, which keep their own language. TMDB calls one

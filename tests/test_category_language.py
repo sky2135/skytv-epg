@@ -128,10 +128,10 @@ class CombineTests(unittest.TestCase):
         self.assertEqual(self.resolve("VOD - LEKTOR / DUBBING / NAPISY [PL]").combine("en"), ["en", "pl"])
 
 
-class NotOfferedYetTests(unittest.TestCase):
-    """Released apps hide a title whose only language nobody can choose there."""
+class BalkanTitlesTests(unittest.TestCase):
+    """A title in one of the five languages of beta 2.1 says so, also when it is in nothing else."""
 
-    def test_a_title_in_nothing_else_says_that_its_language_is_unknown(self):
+    def test_titles_say_bulgarian_and_serbian(self):
         for movie in (True, False):
             rows = [({"title": title, "category": {"name": folder}, "originalLanguage": original,
                       "language": "und", "languages": ["und"]}, (), original is not None, False)
@@ -140,11 +140,8 @@ class NotOfferedYetTests(unittest.TestCase):
                         ("Nobody knows it", "FILMOVI [EXYU]", None), ("Love.net", "GREECE [GR]", "bg"))]
             app.apply_provider_languages(rows, [], movie)
             self.assertEqual([item["languages"] for item, *_rest in rows],
-                             [["en", "bg"], ["und"], ["und"], ["und"], ["bg", "el"]])
-            self.assertEqual([item["language"] for item, *_rest in rows], ["mul", "und", "und", "und", "mul"])
-            if not movie:
-                self.assertEqual([(item["languageSource"], item["isMultilingual"], item["languageListComplete"])
-                                  for item, *_rest in rows[1:4]], [("unknown", False, False)] * 3)
+                             [["en", "bg"], ["bg"], ["sr"], ["sr", "hr", "bs"], ["bg", "el"]])
+            self.assertEqual([item["language"] for item, *_rest in rows], ["mul", "bg", "sr", "mul", "mul"])
 
 
 def observations(prefix, category, originals, count=40):

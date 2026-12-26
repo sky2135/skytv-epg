@@ -124,7 +124,7 @@ class CatalogTests(unittest.TestCase):
             (f"Show {index}", folder, original) for index, original in enumerate(["en", "en", "es"] * 10)]
         items = self.settle(rows, [("The Rookie", "en", "2018-10-16")])
         self.assertEqual([item["languages"] for item in items[:4]],
-                         [["en", "sr", "hr", "bs"], ["und"], ["hi"], ["en", "sr", "hr", "bs"]])
+                         [["en", "sr", "hr", "bs"], ["sr", "hr", "bs"], ["hi"], ["en", "sr", "hr", "bs"]])
         self.assertEqual((items[0]["language"], items[0]["languageSource"]), ("mul", "provider_multilingual"))
 
     def test_movies_are_not_guessed(self):
