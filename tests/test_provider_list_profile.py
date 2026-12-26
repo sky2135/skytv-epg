@@ -436,6 +436,53 @@ class CategoryCountryTests(unittest.TestCase):
         self.assertEqual(self.learned._country_of_category("NORWAY GOLD"), "no")
 
 
+class CodeOfAnotherCountryTests(unittest.TestCase):
+    """A code that means another country than usual in the category that writes it out."""
+
+    AUSTRIAN = ("ORF 1", "ORF 2", "ATV", "PULS 4", "OE24", "ServusTV")
+    AUSTRALIAN = ("Seven", "Nine", "Ten Bold", "SBS Food", "ABC Kids")
+    CYPRIOT = ("RIK 1", "RIK 2", "Sigma", "Omega", "Capital")
+    BRITISH = ("BBC One", "ITV", "Dave", "Film4", "Quest")
+    CATALOG = tuple(f"{name.replace(' ', '.')}.{market}" for market, names in (
+        ("at", AUSTRIAN), ("au", AUSTRALIAN), ("cy", CYPRIOT), ("uk", BRITISH), ("gr", ("ERT 1", "Skai", "Star Greece")),
+        ("de", ("ARD", "Heimatkanal", "Sky Sport Austria 1")), ("ie", ("RTE One", "TG4")), ("dk", ("TV2 Charlie", "DR1")),
+    ) for name in names)
+
+    def setUp(self):
+        self.rows = [(f"AU - {name} UHD", "|EU| AUSTRIA HD") for name in (*self.AUSTRIAN, "SKY SPORT AUSTRIA 1")]
+        self.rows += [(f"AU - {name}", "|AU| AUSTRALIA") for name in self.AUSTRALIAN]
+        self.rows += [(f"GR - {name} CYPRUS", "|GR| Κυπριακά") for name in self.CYPRIOT[:-1]]
+        self.rows += [("GR - CAPITAL", "|GR| Κυπριακά"), ("GR - SKAI", "|GR| Κυπριακά"), ("GR - ERT 1", "|GR| Ελλάδα")]
+        self.rows += [("GR - RIK 1", "|GR| Κυπριακά"), ("GR - SIGMA", "|GR| Κυπριακά")]
+        self.rows += [(f"UK - {name}", "UK & IRELAND") for name in self.BRITISH]
+        self.rows += [("DE: ARD", "EUROPE | DENMARK"), ("DK: DR1", "EUROPE | DENMARK")]
+        self.learned = profile.ListProfile(self.rows, profile.GuideCatalog.from_ids(self.CATALOG))
+
+    def guides(self, name, category):
+        reading = self.learned.read(name, category)
+        return reading.markets, (*self.learned.candidates(reading), "")[0]
+
+    def test_a_code_that_begins_the_countrys_name(self):
+        self.assertEqual(self.guides("AU - ORF 1 UHD", "|EU| AUSTRIA HD"), (("at",), "ORF.1.at"))
+        self.assertEqual(self.guides("AU - OE 24 TV HD", "|EU| AUSTRIA HD"), (("at",), "OE24.at"))
+        self.assertEqual(self.guides("AU - SBS FOOD", "|AU| AUSTRALIA"), (("au",), "SBS.Food.au"))
+        self.assertEqual(self.guides("AU - SBS FOOD", "|EU| AUSTRIA HD"), (("at",), ""))  # whatever it is, not Australia's
+
+    def test_a_small_countrys_channels_under_their_neighbours_code(self):
+        self.assertEqual(self.guides("GR - SIGMA CYPRUS", "|GR| Κυπριακά"), (("cy",), "Sigma.cy"))
+        self.assertEqual(self.guides("GR - RIK 1", "|GR| Κυπριακά"), (("cy",), "RIK.1.cy"))
+        self.assertEqual(self.guides("GR - SKAI", "|GR| Κυπριακά"), (("cy",), "Skai.gr"))  # only Greece has one
+        self.assertEqual(self.guides("GR - ERT 1", "|GR| Ελλάδα"), (("gr",), "ERT.1.gr"))
+
+    def test_the_names_decide_where_the_category_holds_both(self):
+        self.assertEqual(self.guides("UK - BBC ONE", "UK & IRELAND"), (("uk",), "BBC.One.uk"))
+        self.assertEqual(self.guides("DE: ARD", "EUROPE | DENMARK"), (("de",), "ARD.de"))
+
+    def test_a_channel_named_after_its_country_may_stand_in_the_neighbours_feed(self):
+        self.assertEqual(self.guides("AU - SKY SPORT AUSTRIA 1 UHD", "|EU| AUSTRIA HD"), (("at",), "Sky.Sport.Austria.1.de"))
+        self.assertEqual(self.guides("AU - HEIMATKANAL", "|EU| AUSTRIA HD"), (("at",), ""))  # may be a namesake
+
+
 class MarksTests(unittest.TestCase):
     """What a list writes behind a name to tell its streams apart."""
 

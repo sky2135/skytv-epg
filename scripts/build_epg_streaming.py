@@ -5232,7 +5232,9 @@ def guide_finders(
 ) -> dict[str, guide_repair.GuideFinder]:
     """For each server, what finds other guides for its channels."""
     return guide_repair.finders_by_server(
-        ((row.server_id, row.channel_name, row.category_name) for row in rows), catalog_ids)
+        ((row.server_id, row.channel_name, row.category_name) for row in rows), catalog_ids,
+        own_ids=((row.server_id, row.channel_name, row.category_name, row.epg_id)
+                 for row in rows if row.effective_source == "panel"))
 
 
 def learn_station_networks(

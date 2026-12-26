@@ -24,15 +24,16 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Collection, Hashable, Iterable, Mapping
+from collections.abc import Collection, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TypeVar
 
 if __package__:
-    from . import channel_groups, provider_guide_owner, provider_list_profile, shortened_names
+    from . import channel_groups, own_guide_ids, provider_guide_owner, provider_list_profile, shortened_names
 else:
     import channel_groups
+    import own_guide_ids
     import provider_guide_owner
     import provider_list_profile
     import shortened_names
@@ -197,6 +198,8 @@ class GuideFinder:
     cities: Mapping[tuple[str, str, str], str] = field(default_factory=dict)
     # Names in front of two or more call signs, such as "metv": a side channel of each.
     side_channels: Collection[str] = ()
+    # What ``learn_own_ids`` found: words the list writes otherwise than its provider's guide IDs do.
+    habits: Collection[own_guide_ids.Habit] = ()
 
     @property
     def catalog(self) -> provider_list_profile.GuideCatalog:
@@ -379,19 +382,42 @@ class GuideFinder:
         market, words = parsed
         if reading.markets and not provider_list_profile.near(reading.markets, market):
             return ()  # "LT - TV6" under "TV6.lv": Lithuania's TV6 with Latvia's guide
-        if native:
-            name = tuple(word for word in shortened_names.tokens(reading.words)
-                         if provider_list_profile.known_markets(word) != (market,))
-            if not shortened_names.same_channel(
-                    name, shortened_names.tokens(words), generic=provider_list_profile.GENERIC_WORDS, spare=_SPARE_WORDS):
-                return ()
+        if native and not self._named_by_own_id(reading, market, words):
+            return ()
         return tuple(sorted(self.catalog.same_name(guide_id), key=lambda epg_id: (len(epg_id), epg_id)))
+
+    def _named_by_own_id(
+        self, reading: provider_list_profile.ChannelReading, market: str, words: Sequence[str],
+    ) -> bool:
+        """Whether the provider's own ID, of this country and with these words, names the channel."""
+        said, guide = shortened_names.tokens(reading.words), shortened_names.tokens(words)
+        return shortened_names.same_channel(
+            own_guide_ids.without_country(said, market), guide,
+            generic=provider_list_profile.GENERIC_WORDS, spare=_SPARE_WORDS,
+        ) or own_guide_ids.same_channel(
+            said, guide, market, label=next(iter(reading.labels), ""), habits=self.habits,
+            listed=bool(self.catalog.family(market, reading.words)))
+
+    def learn_own_ids(self, channels: Iterable[tuple[str, str, str]]) -> None:
+        """Learn from (name, category, the provider's own guide ID) how the list's names differ from its IDs."""
+        pairs = []
+        for name, category, guide_id in channels:
+            reading, parsed = self.profile.read(name, category), provider_list_profile.parse_guide_id(
+                guide_id, by_capitals=True)
+            if parsed and not reading.no_guide and provider_list_profile.near(reading.markets, parsed[0]):
+                pairs.append((parsed[0], *map(shortened_names.tokens, (reading.words, parsed[1]))))
+        self.habits = own_guide_ids.learn_habits(pairs)
 
 
 def finders_by_server(
-    channels: Iterable[tuple[str, str, str]], catalog_ids: Iterable[str],
+    channels: Iterable[tuple[str, str, str]], catalog_ids: Iterable[str], *,
+    own_ids: Iterable[tuple[str, str, str, str]] = (),
 ) -> dict[str, GuideFinder]:
-    """What finds guides for the channels of each server, given as (server, name, category)."""
+    """What finds guides for the channels of each server, given as (server, name, category).
+
+    ``own_ids`` are those of them that the provider itself files under a guide
+    ID: (server, name, category, ID).
+    """
     channels, catalog_ids = tuple(channels), tuple(catalog_ids)
     stations = Stations.from_ids(catalog_ids)
     cities = station_cities((name for _, name, _ in channels), stations.signs)
@@ -405,6 +431,10 @@ def finders_by_server(
         if _IN_BRACKETS.search(name) and (found := finders[server_id].noted_station(name, category)):
             noted[found[1]].add(found[0].sign)
     side_channels = frozenset(title for title, signs in noted.items() if title and len(signs) > 1)
-    for finder in finders.values():
+    filed: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
+    for server_id, *channel in own_ids:
+        filed[server_id].append(tuple(channel))
+    for server_id, finder in finders.items():
         finder.side_channels = side_channels
+        finder.learn_own_ids(filed[server_id])
     return finders

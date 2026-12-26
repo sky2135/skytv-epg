@@ -71,7 +71,7 @@ _COUNTRY_WORDS: Mapping[str, str] = {
     "ro": "ro rom rou romania romanian",
     "bg": "bg bul bgr bulgaria bulgarian българия",
     "gr": "gr gre grc greece greek hellas ελλαδα",
-    "cy": "cy cyp cyprus",
+    "cy": "cy cyp cyprus κυπρος κυπριακα",
     "tr": "tr tur trk turkey turk turkiye turkish",
     "al": "al alb albania albanian shqip shqiperi kosovo",
     "rs": "rs srb serbia srbija serbian",
@@ -139,7 +139,7 @@ _ELSEWHERE = frozenset({
 _LANDS = frozenset(
     "austria osterreich deutschland germany polska poland romania france italia espana spain portugal "
     "sverige sweden norge norway danmark denmark suomi finland nederland belgium belgique turkiye turkey "
-    "hrvatska croatia srbija serbia bosna bulgaria hungary magyar slovensko cesko canada brasil".split())
+    "hrvatska croatia srbija serbia bosna bulgaria hungary magyar slovensko cesko cyprus canada brasil".split())
 # Settled by learning, or else by the category the channel is in.
 _AMBIGUOUS_CODES: Mapping[str, tuple[str, ...]] = {"ar": ("ae", "ar"), "sw": ("se", "ch")}
 # Countries EPGShare has no feed for. A list's Pakistani channels may still
@@ -199,7 +199,7 @@ _QUALITY = _HIGH_QUALITY | {
 }
 # Bracketed or trailing notes that never change which channel it is.
 _IGNORED_NOTES = _QUALITY | {
-    "backup", "local", "multi", "multi sub", "multi audio", "vip", "east", "test", "new", "live", "tv",
+    "backup", "back up", "local", "multi", "multi sub", "multi audio", "vip", "east", "test", "new", "live", "tv",
     "alt", "main", "low", "source", "original", "orig", "dolby", "premium", "ott",
 }
 _GENERIC = frozenset({
@@ -1256,16 +1256,17 @@ class ListProfile:
                 if shared:
                     markets, evidence = shared, "label"
         elsewhere: tuple[str, ...] = ()
-        if (evidence == "label" or len(markets) > 1) and not any(known_markets(label) for label in labels):
+        coded = [label for label in labels if known_markets(label)]
+        own = self._country_of_category(category) if evidence == "label" or len(markets) > 1 else ""
+        if own and all(self._may_mean(label, own, category) for label in coded):
             # "GOLD| TV 2" in "NORWAY GOLD": a private label shared by several
             # countries means the one its category names, unless the channels
-            # themselves say otherwise.
-            own = self._country_of_category(category)
-            label = labels[0] if labels else category_label
+            # themselves say otherwise. So may "AU" in "AUSTRIA HD".
+            label = (coded or labels or [category_label])[0]
             pair = self.pairs.get((label, category_label), LabelEvidence())
-            if own and markets != (own,) and _settle_known(
-                (own,), label, pair, self.catalog.sizes) == (own,):
-                markets, elsewhere = (own,), () if own in markets else markets
+            if markets != (own,) and _settle_known((own,), label, pair, self.catalog.sizes) == (own,):
+                foreign = coded and not any(_close(own, market) for market in markets)
+                markets, elsewhere = (own,), () if own in markets or foreign else markets
         home: tuple[str, ...] = ()
         beside = [label for label in map(label_key, item.opening) if _COUNTRY_INDEX.get(label)]
         front = [label for label in labels if label not in beside and known_markets(label)]
@@ -1335,9 +1336,25 @@ class ListProfile:
         }
         if len(written) == 1:
             country = next(iter(written))[0]
-            if not lead or country in lead:
+            if not lead or country in lead or self._may_mean(parts[0], country, category):
                 return country
         return lead[0] if len(lead) == 1 else ""
+
+    def _may_mean(self, code: str, country: str, category: str) -> bool:
+        """Whether a code stands for the country its category writes out, though it is another one's.
+
+        "AU" begins AUSTRIA as well, and a small country's channels often carry
+        their larger neighbour's code: "GR" in "ΚΥΠΡΙΑΚΑ". The names behind it
+        decide, for "DE: ARD" in "DENMARK" is German all the same.
+        """
+        written = [word for word in label_key(category).split()
+                   if len(word) > 3 and _COUNTRY_INDEX.get(word) == (country,)]
+        names = self.pairs.get((code, label_key(category)), LabelEvidence()).exclusives
+        mine, usual = names.get(country, 0), sum(names.get(market, 0) for market in known_markets(code))
+        if any(word.startswith(code) for word in written):
+            return mine > usual or not usual
+        return bool(written) and mine > usual and any(
+            market in _NEIGHBOUR_OF.get(country, ()) for market in known_markets(code))
 
     def _category_markets(self, category: str) -> tuple[str, ...]:
         """The country a category names: "SPORTS | UK SPORTS", "|EU| BELGIUM VL"."""
@@ -1580,10 +1597,14 @@ class ListProfile:
             if len({tuple(word for word in _words(epg_id.replace(".", " ")) if word not in _QUALITY) for epg_id in family}) == 1:
                 return tuple(sorted(family, key=lambda epg_id: _variant_order(epg_id, reading)))
         # Belgium's feed is the only one with "WDR Köln": same channel, so its
-        # guide is right in a German category too.
-        if len(reading.elsewhere) == 1 and self.catalog.markets_like(reading.words) == {*reading.elsewhere}:
+        # guide is right in a German category too. "Sky Sport Austria 1" stands
+        # in Germany's alone, and its name leaves no doubt whose it is.
+        told = len(markets) == 1 and any(
+            word in _LANDS and _COUNTRY_INDEX.get(word) == tuple(markets) for word in reading.words)
+        only = self.catalog.markets_like(reading.words)
+        if len(only) == 1 and (only == {*reading.elsewhere} or told and only <= {*_NEIGHBOUR_OF.get(markets[0], ())}):
             return tuple(sorted(
-                self.catalog.family(reading.elsewhere[0], reading.words),
+                self.catalog.family(next(iter(only)), reading.words),
                 key=lambda epg_id: _variant_order(epg_id, reading)))
         if found := self._shortened(reading):
             return tuple(sorted(found, key=lambda epg_id: _variant_order(epg_id, reading)))

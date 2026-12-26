@@ -1388,18 +1388,16 @@ def learned_list_connection_ids(
     """
     rows = list(rows)
     catalog_ids = tuple(catalog_ids)
-    finders = guide_repair.finders_by_server((
-        (str(row.get("server_id", "") or ""), str(row.get("channel_name", "") or ""),
-         str(row.get("category_name", "") or "")) for row in rows
-    ), catalog_ids)
+    listed = [tuple(str(row.get(field, "") or "") for field in (
+        "server_id", "channel_name", "category_name", "epg_id")) for row in rows]
+    actions = [streaming.clean_text(row.get("action", ""), 40).upper() for row in rows]
+    finders = guide_repair.finders_by_server(
+        (channel[:3] for channel in listed), catalog_ids,
+        own_ids=(channel for channel, action in zip(listed, actions) if action == "KEEP_PANEL"))
     wanted: set[str] = set()
     channels: dict[int, west_feeds.ListedChannel] = {}
-    for index, row in enumerate(rows):
-        action = streaming.clean_text(row.get("action", ""), 40).upper()
-        finder = finders[str(row.get("server_id", "") or "")]
-        name = str(row.get("channel_name", "") or "")
-        category = str(row.get("category_name", "") or "")
-        epg_id = str(row.get("epg_id", "") or "")
+    for index, ((server_id, name, category, epg_id), action) in enumerate(zip(listed, actions)):
+        finder = finders[server_id]
         channels[index] = west_feeds.ListedChannel(finder.profile, name, category, epg_id)
         if action in {"", "AUTO_DUMMY", "REVIEW", "AUTO_EPGSHARE", "KEEP_PANEL"}:
             wanted.update(finder.reserve(name, category, epg_id, native=action == "KEEP_PANEL"))

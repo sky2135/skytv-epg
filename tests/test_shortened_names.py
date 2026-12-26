@@ -25,7 +25,12 @@ class SameChannelTests(unittest.TestCase):
             ("NG WILD", "National.Geographic.Wild.HD"), ("Crime Inv", "Crime+Inv.HD"),
             ("BBC ONE CHANNEL ISLAND", "BBC.One.CI.HD"), ("bein sports 1 en", "beIN SPORTS1 ENGLISH"),
             ("AL KASS 1", "Alkass.One.HD"), ("Russia Today Arabic", "RT.Arabic"),
-            ("RTP INT", "RTP.Internacional"), ("MBC MASER 2", "MBC.Masr.2.HD"),
+            ("RTP INT", "RTP.Internacional"), ("MBC MASER 2", "MBC.Masr.2.HD"), ("City Saskatchewan", "Citytv.Saskatchewan"),
+            # The two Spanish listings show the same programmes at the same times.
+            ("DAZN FORMULA1", "DAZN.F1"), ("SKY SPORTS FORMULA 1", "SkySp.F1.HD"),
+            ("NGC", "National.Geographic"), ("NGC WILD", "Nat.Geo.Wild"), ("NATIONAL GEO", "National.Geographic"),
+            ("DISCOVERY ID", "Investigation.Discovery"), ("ID INVESTIGATION DISCOVERY", "Discovery.Investigation"),
+            ("RTL TELEVIZIJA", "RTL.TV"), ("TELEWIZJA TVT", "TV.TVT"),
         ):
             with self.subTest(name=name):
                 self.assertTrue(same(name, guide))
@@ -35,8 +40,9 @@ class SameChannelTests(unittest.TestCase):
             ("SKY SPORTS PL", "SkySp+HD"), ("ABC ME MELBOURNE", "ABCMelbourne"), ("BBC Wales", "BBC.WS"),
             ("TGRT Belgesel", "TRT.BELGESEL"), ("CNBC ARABIC", "CN.Arabic"), ("metv", "MeTV.Plus"),
             ("SONY LIFE", "SonLife"), ("CTV MONTREAL", "Citytv.Montreal"), ("MBC DRAMA", "MBC.Drama+"),
-            ("DAZN FORMULA1", "DAZN.F1"), ("News 12+ Bronx", "News.12.Bronx"), ("TVP NA", "TVP.Nauka"),
+            ("News 12+ Bronx", "News.12.Bronx"), ("TVP NA", "TVP.Nauka"), ("RTL TELEKIDS", "RTL.Tele"),
             ("Animal Planet +1", "Animal.Plnt+1"), ("ESPN 2", "ESPN.Deportes"), ("STAR", "STARZ"),
+            ("DISCOVERY", "Investigation.Discovery"), ("ID", "Investigation.Discovery"),
         ):
             with self.subTest(name=name):
                 self.assertFalse(same(name, guide))
