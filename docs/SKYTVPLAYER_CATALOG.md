@@ -716,8 +716,13 @@ evidence that the provider can play it.
 
 One build can read only some hundred shows per server. It asks once for those
 whose language only their sound can settle, then for shows the
-provider changed since their last reading, then for shows without episodes (the
-newest provider change first), then for the longest unread. A provider can turn
+provider changed since their last reading, then for those that came as a bare
+list, then for shows without episodes (the newest provider change first), then for
+the longest unread. A bare list names the episodes and says nothing else: no day, no
+text, no length, no picture. On 24 and 26 December 2026 one show in five of server 1
+came like that, and all 90 that were asked for again two hours later told everything.
+So a show is asked again in the next builds until it gave three bare lists in a row,
+and an episode keeps what the server said of it before. A provider can turn
 a build machine away for the whole run. So after 12 requests in a row without a
 usable answer, and at the end of a run that ends in such requests, the build asks
 for up to three shows it has read before. When one is answered, the other shows

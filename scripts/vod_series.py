@@ -30,7 +30,8 @@ except ImportError:
     import vod_series_sound as sound
 
 
-CACHE_SCHEMA = 4
+CACHE_SCHEMA = 5
+SOUND_SCHEMA = 4  # The first that holds the sound.
 CACHE_TTL = timedelta(days=1)
 # After this many requests in a row without a usable answer, a few shows that
 # were read before tell whether the provider still answers anybody.
@@ -38,19 +39,25 @@ UNANSWERED_LIMIT = 12
 KNOWN_SHOWS_ASKED = 3
 # A failure can be a hiccup, so each run tries this many failed shows again early.
 RETRIED_SHOWS = 20
-PRIORITY, UNHEARD, CHANGED, UNREAD, KNOWN = range(5)  # the order of requests
+# A bare list, which tells nothing about any episode but its name, is mostly a passing fault of the server: all 90
+# such shows that server 1 was asked for once more two hours later told everything. So a show is asked again in the
+# next runs, until it gave so many bare lists in a row. Some servers never say more of a show.
+BARE_LISTS = 3
+PRIORITY, UNHEARD, CHANGED, BARE, UNREAD, KNOWN = range(6)  # the order of requests
 MAX_CACHE_BYTES = 8 * 1024 * 1024
 MAX_EPISODES_PER_SERIES = 50_000
 EPISODE_KEYS = {
     "id", "seasonNumber", "episodeNumber", "title", "containerExtension",
     "addedAt", "airDate", "overview", "durationSeconds", "stillUrl",
 }
+# What a server tells about an episode besides its place and its file.
+EPISODE_FACTS = ("airDate", "overview", "durationSeconds", "stillUrl")
 LEGACY_CACHE_KEYS = {
     "schemaVersion", "serverId", "seriesId", "sourceFingerprint", "checkedAt",
     "fetchedAt", "status", "episodes",
 }
 INVENTORY_KEYS = {"serverEpisodeCount", "episodeInventoryComplete", "episodeInventoryCheckedAt"}
-CACHE_KEYS = LEGACY_CACHE_KEYS | INVENTORY_KEYS | {"sound"}
+CACHE_KEYS = LEGACY_CACHE_KEYS | INVENTORY_KEYS | {"sound", "bareLists"}
 
 
 def _integer(value: Any, *, minimum: int = 0, maximum: int = 100_000) -> int | None:
@@ -209,6 +216,26 @@ def _normalize_inventory(detail: Any, config: vod.ServerConfig | None = None) ->
     return sorted(episodes.values(), key=lambda row: (row["seasonNumber"], row["episodeNumber"], row["id"])), complete
 
 
+def _tells(episode: Mapping[str, Any]) -> bool:
+    return any(episode[fact] for fact in EPISODE_FACTS)
+
+
+def _is_bare(episodes: list[dict[str, Any]]) -> bool:
+    """Whether a list of episodes tells nothing about any of them."""
+    return bool(episodes) and not any(map(_tells, episodes))
+
+
+def _with_known_facts(episodes: list[dict[str, Any]], known: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The episodes of an answer, with what the server said earlier of those about which it says nothing now.
+
+    On 26 December 2026 one show in five of server 1 came as a bare list, "Stranger Things" among them, which
+    had the text and the length of all its episodes three hours before.
+    """
+    before = {row["id"]: row for row in known}
+    return [row if _tells(row) or before.get(row["id"], {}).get("title") != row["title"]
+            else dict(row, **{fact: before[row["id"]][fact] for fact in EPISODE_FACTS}) for row in episodes]
+
+
 def normalize_episodes(detail: Any, config: vod.ServerConfig | None = None) -> list[dict[str, Any]]:
     """Normalize standard Xtream series details, preserving season/episode zero."""
     return _normalize_inventory(detail, config)[0]
@@ -259,8 +286,9 @@ def _load_cache(path: Path, server_id: str, series_id: str, config: vod.ServerCo
         if (
             not isinstance(value, dict)
             or (value.get("schemaVersion"), frozenset(value)) not in {
-                (1, frozenset(LEGACY_CACHE_KEYS)), (2, frozenset(CACHE_KEYS - {"sound"})),
-                (3, frozenset(CACHE_KEYS - {"sound"})), (CACHE_SCHEMA, frozenset(CACHE_KEYS)),
+                (1, frozenset(LEGACY_CACHE_KEYS)), (2, frozenset(LEGACY_CACHE_KEYS | INVENTORY_KEYS)),
+                (3, frozenset(LEGACY_CACHE_KEYS | INVENTORY_KEYS)),
+                (SOUND_SCHEMA, frozenset(CACHE_KEYS - {"bareLists"})), (CACHE_SCHEMA, frozenset(CACHE_KEYS)),
             }
             or value.get("serverId") != server_id or value.get("seriesId") != series_id
             or value.get("status") not in {"available", "stale", "unavailable"}
@@ -275,6 +303,7 @@ def _load_cache(path: Path, server_id: str, series_id: str, config: vod.ServerCo
             or not isinstance(value.get("episodes"), list)
             or any(not isinstance(row, dict) or set(row) != EPISODE_KEYS for row in value["episodes"])
             or not sound.is_valid(value.get("sound"))
+            or type(value.get("bareLists", 0)) is not int or value.get("bareLists", 0) < 0
         ):
             return None
         episodes = normalize_episodes({"episodes": value["episodes"]}, config)
@@ -292,7 +321,7 @@ def _load_cache(path: Path, server_id: str, series_id: str, config: vod.ServerCo
             # Older builds wrote this for every show when the provider answered
             # nobody. It says nothing about the show, which was never read.
             return None
-        return dict(value, sound=value.get("sound"), **facts)
+        return dict(value, sound=value.get("sound"), bareLists=value.get("bareLists", int(_is_bare(episodes))), **facts)
     except (OSError, ValueError, TypeError, vod.CatalogBuildError):
         return None
 
@@ -350,9 +379,9 @@ def enrich_series(
     stored in the caller's thread in completion order.
 
     Explicit priorities come first, then once the ``unheard_series_ids``, whose
-    language only their sound can settle, and changed inventories. Shows without
-    episodes follow, the newest provider change first, and then the oldest
-    inventories. Failed attempts are timestamped: a few are tried again early in
+    language only their sound can settle, changed inventories and those that came
+    as a bare list. Shows without episodes follow, the newest provider change
+    first, and then the oldest inventories. Failed attempts are timestamped: a few are tried again early in
     each run, and the others wait behind the shows nobody asked for yet, so the
     same failing titles cannot consume every later run's request budget. When
     the provider answers nobody, that is no failed attempt: the run stops
@@ -414,6 +443,10 @@ def enrich_series(
 
     def store_inventory(series_id, episodes, complete, heard, cached, path, fingerprint):
         sounds[series_id] = heard or sounds[series_id]
+        bare_lists = cached["bareLists"] if cached is not None else 0
+        if episodes or complete:
+            bare_lists = bare_lists + 1 if _is_bare(episodes) else 0
+        episodes = _with_known_facts(episodes, result[series_id])
         fetched_at = cached.get("fetchedAt") if cached is not None else inventories[series_id]["episodeInventoryCheckedAt"]
         if complete:
             result[series_id] = episodes
@@ -437,7 +470,7 @@ def enrich_series(
             "schemaVersion": CACHE_SCHEMA, "serverId": server_id, "seriesId": series_id,
             "sourceFingerprint": fingerprint, "checkedAt": timestamp, "fetchedAt": fetched_at,
             "status": statuses[series_id], "episodes": result[series_id], "sound": sounds[series_id],
-            **inventories[series_id],
+            "bareLists": bare_lists, **inventories[series_id],
         })
 
     for row in rows:
@@ -491,8 +524,9 @@ def enrich_series(
         age = current - datetime.fromisoformat(checked_at.replace("Z", "+00:00")) if checked_at else None
         changed = cached is not None and cached["sourceFingerprint"] != fingerprint
         # Caches of older builds hold no sound, so such a show was never asked for it.
-        unheard = series_id in unheard_series_ids and (cached is None or cached["schemaVersion"] < CACHE_SCHEMA)
-        fresh = (cached is not None and not changed and series_id not in priorities and not unheard
+        unheard = series_id in unheard_series_ids and (cached is None or cached["schemaVersion"] < SOUND_SCHEMA)
+        bare = cached is not None and 0 < cached["bareLists"] < BARE_LISTS
+        fresh = (cached is not None and not changed and series_id not in priorities and not unheard and not bare
                  and age is not None and timedelta(0) <= age < CACHE_TTL)
         if fresh:
             statuses[series_id] = cached["status"]
@@ -504,10 +538,11 @@ def enrich_series(
         retain_inventory(series_id)
         # Priorities explicitly refresh even a fresh cache. Changed provider
         # fingerprints come next. A show nobody could read yet gains more from
-        # a request than one whose provider entry has not changed since.
+        # a request than one whose provider entry has not changed since. A bare
+        # list was read for nothing, so its show doesn't lose its turn.
         unread = cached is None or not episodes and not cached["episodeInventoryComplete"]
         rank = (PRIORITY if series_id in priorities else UNHEARD if unheard else CHANGED if changed
-                else UNREAD if unread else KNOWN)
+                else BARE if bare else UNREAD if unread else KNOWN)
         modified = _timestamp(_last_modified(row))
         newest_first = -datetime.fromisoformat(modified.replace("Z", "+00:00")).timestamp() if modified else 0.0
         queue.append((rank, checked_at, newest_first, series_id, cached, path, fingerprint))

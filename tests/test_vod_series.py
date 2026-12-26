@@ -139,6 +139,31 @@ class EpisodeEnrichmentTests(unittest.TestCase):
             self.assertNotIn(CONFIG.password, contents)
             self.assertNotIn(CONFIG.base_url, contents)
 
+    def test_a_bare_answer_takes_nothing_away_that_is_known(self) -> None:
+        def answer(*_args, **_kwargs):
+            return told
+
+        def read(day):
+            with mock.patch.object(vod, "request_panel_json", side_effect=answer):
+                return series.enrich_series(source("1"), "server_1", cache, CONFIG, object(), now=day)[0]["1"]
+
+        told = detail()
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder)
+            first = read(NOW)
+            row = told["episodes"]["0"][0]
+            row["info"] = []  # as a server sends it when it says nothing
+            told["episodes"]["0"].append(dict(row, id="901", episode_num=1))
+            known, new = read("2026-10-18T12:00:00Z")
+            self.assertEqual([known], first)
+            self.assertEqual({new[fact] for fact in series.EPISODE_FACTS}, {None})
+            self.assertEqual(read("2026-10-20T12:00:00Z"), [known, new])  # and once more, from what was kept
+            row["info"] = {"plot": "Another story."}
+            changed = read("2026-10-22T12:00:00Z")[0]
+            self.assertEqual((changed["overview"], changed["airDate"], changed["durationSeconds"]), ("Another story.", None, None))
+            row.update(title="Another episode", info=[])
+            self.assertIsNone(read("2026-10-24T12:00:00Z")[0]["overview"])
+
     def test_budget_is_bounded_and_next_run_prioritizes_missing(self) -> None:
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(vod, "request_panel_json", return_value=detail()) as request:
             cache = Path(folder)
@@ -374,11 +399,45 @@ class SilentProviderTests(unittest.TestCase):
                 {"episodes": []} if item_id == "1" else self.answer(item_id=item_id) if item_id == "3" else {}), NOW)
             for path in cache.rglob("*.json"):
                 value = dict(json.loads(path.read_bytes()), schemaVersion=2)
-                del value["sound"]
+                del value["sound"], value["bareLists"]
                 path.write_text(json.dumps(value), encoding="utf-8")
             stats, asked = self.run_with(cache, source("1", "2", "3"), self.answer, "2026-10-16T13:00:00Z")
             self.assertEqual(asked, ["2"])
             self.assertEqual(stats["statusBySeries"], {"1": "unavailable", "2": "available", "3": "available"})
+
+    def test_a_bare_list_is_asked_for_again_but_not_for_ever(self) -> None:
+        def answer(*_args, item_id, **_kwargs):
+            return told.get(item_id, detail(f"9{item_id}"))
+
+        def asked_at(hour, *shows):
+            return self.run_with(cache, source(*shows), answer, f"2026-10-16T{hour}:00:00Z")[1]
+
+        bare = numbered_detail(("91", 1, 1))
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder)
+            told = {"1": bare}
+            self.assertEqual(asked_at("12", "1", "2"), ["1", "2"])
+            # Though it was read an hour ago, it comes before a show that nobody asked for yet.
+            self.assertEqual(asked_at("13", "1", "2", "3"), ["1", "3"])
+            told = {"1": {}}
+            self.assertEqual(asked_at("14", "1", "2", "3")[0], "1")  # A failure is no bare list.
+            told = {"1": bare}
+            self.assertEqual(asked_at("15", "1", "2", "3"), ["1"])
+            self.assertEqual(asked_at("16", "1", "2", "3"), [])  # It gave three.
+            # From now on its turn comes with all others.
+            self.assertEqual(self.run_with(cache, source("1"), answer, self.DAY)[1], ["1"])
+
+    def test_lists_of_older_builds_are_asked_for_again_when_they_are_bare(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder)
+            self.run_with(cache, source("1", "2"), lambda *_a, item_id, **_k: (
+                numbered_detail(("91", 1, 1)) if item_id == "1" else detail("92")), NOW)
+            for path in cache.rglob("*.json"):
+                value = dict(json.loads(path.read_bytes()), schemaVersion=series.SOUND_SCHEMA)
+                del value["bareLists"]
+                path.write_text(json.dumps(value), encoding="utf-8")
+            _, asked = self.run_with(cache, source("1", "2"), self.answer, "2026-10-16T13:00:00Z")
+            self.assertEqual(asked, ["1"])
 
     def test_the_newest_provider_change_is_read_first_and_unchanged_shows_last(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
@@ -411,7 +470,7 @@ class EpisodeSoundTests(unittest.TestCase):
         """The files of a build that did not keep the sound."""
         for path in cache.rglob("*.json"):
             value = dict(json.loads(path.read_bytes()), schemaVersion=3)
-            del value["sound"]
+            del value["sound"], value["bareLists"]
             path.write_text(json.dumps(value), encoding="utf-8")
 
     def test_the_sound_is_kept_and_survives_a_failed_request(self) -> None:
