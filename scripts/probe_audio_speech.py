@@ -28,6 +28,10 @@ RATE = 16000
 STEP = RATE // 10
 
 
+class Told(Exception):
+    """A reason in our own words, which is safe to print."""
+
+
 class Remote(io.RawIOBase):
     """One remote file as a file object, with a single open connection."""
 
@@ -40,7 +44,9 @@ class Remote(io.RawIOBase):
         self.answer = self.session.get(self.url, headers={**vod.PROVIDER_HEADERS, "Range": f"bytes={at}-", "Accept-Encoding": "identity"},
                                        timeout=(10, 30), stream=True, allow_redirects=True)
         if self.answer.status_code not in (200, 206) or self.answer.status_code == 200 and at:
-            raise OSError("refused")
+            status = self.answer.status_code
+            self.drop()
+            raise Told(f"the file answered {status}")
         stated = self.answer.headers.get("Content-Range", "").rpartition("/")[2] or self.answer.headers.get("Content-Length", "")
         self.size = self.size or int(stated)
         self.at = at
@@ -74,7 +80,7 @@ class Remote(io.RawIOBase):
         while gap:
             skipped = len(self.answer.raw.read(min(gap, 1 << 18)))
             if not skipped:
-                raise OSError("ended early")
+                raise Told("the file ended early")
             gap -= skipped
             self.at += skipped
             self.count += skipped
@@ -171,9 +177,13 @@ def main(argv=None) -> int:
                 for row in (part if isinstance(part, list) else [part])]
 
     def sounds(row, wanted, start, seconds):
-        used, most = account(session, config)
-        if used >= most:
-            raise OSError("account in use")
+        for wait in (0, 20, 40):
+            time.sleep(wait)
+            used, most = account(session, config)
+            if used < most:
+                break
+        else:
+            raise Told("somebody is watching, so nothing was opened")
         remote = Remote(files, f"{config.base_url}/series/{config.username}/{config.password}/{row['id']}.{row['container_extension']}")
         try:
             return listen(remote, wanted, start, seconds)
@@ -206,7 +216,8 @@ def main(argv=None) -> int:
             print(json.dumps({"words heard": {name: len(value) for name, value in heard.items()}, "words of multi in the pauses of plain": len(extra),
                               "commonest of them": [word for word, _ in Counter(word for word in extra if word and word not in COMMON).most_common(24)]}))
     except Exception as error:
-        print("failed:", _error_category(error, SERVER), type(error).__name__)
+        print("failed:", error if isinstance(error, Told) else _error_category(error, SERVER), type(error).__name__,
+              "at line", error.__traceback__.tb_next.tb_lineno if error.__traceback__.tb_next else error.__traceback__.tb_lineno)
         return 1
     finally:
         session.close()
