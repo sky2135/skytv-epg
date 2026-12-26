@@ -136,12 +136,21 @@ class LogoEnrichmentTests(unittest.TestCase):
                     result = logos.check_logo_image(url)
                 self.assertEqual(result["status"], "http_error" if code == 404 else "network_error")
 
-    def test_response_html_and_unsafe_svg_are_rejected_as_images(self):
-        self.assertEqual(logos._image_kind(b"<html>Access denied</html>", "image/png"), "")
-        self.assertEqual(logos._image_kind(b'<svg xmlns="http://www.w3.org/2000/svg"/>',
-                                          "image/svg+xml"), "svg")
-        self.assertEqual(logos._image_kind(b'<!DOCTYPE svg SYSTEM "https://evil.test/x"><svg/>',
-                                          "image/svg+xml"), "")
+    def test_a_page_and_a_drawing_are_no_pictures(self):
+        self.assertEqual(logos._image_kind(b"<html>Access denied</html>"), "")
+        self.assertEqual(logos._image_kind(b'<svg xmlns="http://www.w3.org/2000/svg"/>'), "")
+
+    def test_a_drawing_that_once_counted_as_a_picture_is_asked_for_again(self):
+        url = "https://logos.test/axn-spin.svg"
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder) / "checks.json"
+            cache.write_text(json.dumps({"schemaVersion": 1, "images": {
+                url: {"status": "valid_image", "checkedAt": 1_000, "format": "svg"}}}))
+            with mock.patch.object(logos, "check_logo_image", return_value={
+                    "status": "invalid_image", "checkedAt": 1_100}) as asked:
+                found = logos.verify_logo_urls([url], cache_path=cache, now_epoch=1_100)
+        asked.assert_called_once()
+        self.assertEqual(found[url]["status"], "invalid_image")
 
     def test_rejected_selected_identity_cannot_return_through_canonical_logo(self):
         from channel_metadata_enrichment import ChannelRegistry

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -280,11 +281,14 @@ class JobTests(unittest.TestCase):
         self.assertEqual({"0", "1"}, set(choices["channels"]["server_3"]))
 
     def test_the_site_is_asked_once_a_day(self):
+        noon = int(datetime(2026, 12, 26, 12, 37, tzinfo=second.DAYS_IN).timestamp())
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(second.Site, "_ask", side_effect=AssertionError("asked")), \
-                mock.patch("builtins.print"):
-            (Path(folder) / second.CHANNELS).write_text(json.dumps({"fetchedAt": int(time.time()) - 5 * HOUR}))
+                mock.patch("builtins.print"), mock.patch.object(second.time, "time", return_value=noon + 6 * HOUR):
+            (Path(folder) / second.CHANNELS).write_text(json.dumps({"fetchedAt": noon}))
             self.assertEqual(0, second.main(["fetch", "--live-dir", folder, "--all-source-file", folder, "--all-source-catalog-file", folder,
                                              "--site-dir", str(Path(folder) / "site"), "--directory", folder]))
+        self.assertFalse(second.same_day(noon - 14 * HOUR, noon))  # fetched at 10:37 PM, because noon had failed
+        self.assertFalse(second.same_day(0, noon))
 
     def test_what_the_site_sent_is_kept_and_used_again(self):
         with tempfile.TemporaryDirectory() as folder:
