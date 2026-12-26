@@ -45,6 +45,8 @@ import matcher_decision_cache as decision_cache  # noqa: E402
 import verified_guide_connections  # noqa: E402
 import market_name_guide_connections  # noqa: E402
 import guide_repair  # noqa: E402
+import provider_list_profile  # noqa: E402
+import register_names  # noqa: E402
 import west_feeds  # noqa: E402
 from matcher_alias_index import install_alias_index  # noqa: E402
 from epg_selection_spool import EpgSelectionSpoolWriter, SpoolError  # noqa: E402
@@ -1377,6 +1379,7 @@ def market_name_connection_ids(
 
 def learned_list_connection_ids(
     rows: Iterable[Mapping[str, Any]], catalog_ids: Iterable[str],
+    names: provider_list_profile.TodaysNames | None = None,
 ) -> frozenset[str]:
     """Reserve the schedules each provider list's own labels point at.
 
@@ -1392,7 +1395,7 @@ def learned_list_connection_ids(
         "server_id", "channel_name", "category_name", "epg_id")) for row in rows]
     actions = [streaming.clean_text(row.get("action", ""), 40).upper() for row in rows]
     finders = guide_repair.finders_by_server(
-        (channel[:3] for channel in listed), catalog_ids,
+        (channel[:3] for channel in listed), catalog_ids, names=names,
         own_ids=(channel for channel, action in zip(listed, actions) if action == "KEEP_PANEL"))
     wanted: set[str] = set()
     channels: dict[int, west_feeds.ListedChannel] = {}
@@ -3690,6 +3693,7 @@ def auto_match_and_spool(
         mapping_rows, (entry.epg_id for entry in text_catalog.entries),
     ) | learned_list_connection_ids(
         (*mapping_rows, *new_rows), (entry.epg_id for entry in text_catalog.entries),
+        register_names.read(os.environ.get("SKYTV_CHANNEL_REGISTRY_DIR", "").strip()),
     )
     window_start = now_epoch - DEFAULT_EPG_HISTORY_DAYS * 86400
     # A caller may pin the rotation for exact replay. Otherwise advance it

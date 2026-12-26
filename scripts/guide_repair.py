@@ -38,7 +38,7 @@ else:
     import provider_list_profile
     import shortened_names
 
-METHODS = ("own-call-sign", "network-on-a-station", "own-country-same-name", "same-guide-other-id")
+METHODS = ("own-call-sign", "network-on-a-station", "own-country-same-name", "same-guide-other-id", "renamed-channel")
 
 # "WHDH-DT.us_locals1" is the station itself, "KNOE-DT2.us_locals1" its second channel.
 _STATION_ID = re.compile(r"^([KW][A-Z]{2,3})(?:-(DT|TV|LD|CD|LP|CA)(\d*))?\.us_locals1$")
@@ -200,6 +200,7 @@ class GuideFinder:
     side_channels: Collection[str] = ()
     # What ``learn_own_ids`` found: words the list writes otherwise than its provider's guide IDs do.
     habits: Collection[own_guide_ids.Habit] = ()
+    names: provider_list_profile.TodaysNames = field(default_factory=dict)  # see ``register_names``
 
     @property
     def catalog(self) -> provider_list_profile.GuideCatalog:
@@ -341,6 +342,7 @@ class GuideFinder:
             self.network_on_a_station(name, category),
             self.profile.candidates(reading),
             self.twins(guide_id, reading, native=native),
+            self.profile.renamed(reading, self.names),
         )):
             for epg_id in ids:
                 if native or epg_id != guide_id:
@@ -412,17 +414,18 @@ class GuideFinder:
 def finders_by_server(
     channels: Iterable[tuple[str, str, str]], catalog_ids: Iterable[str], *,
     own_ids: Iterable[tuple[str, str, str, str]] = (),
+    names: provider_list_profile.TodaysNames | None = None,
 ) -> dict[str, GuideFinder]:
     """What finds guides for the channels of each server, given as (server, name, category).
 
     ``own_ids`` are those of them that the provider itself files under a guide
-    ID: (server, name, category, ID).
+    ID: (server, name, category, ID). ``names`` come from ``register_names``.
     """
     channels, catalog_ids = tuple(channels), tuple(catalog_ids)
     stations = Stations.from_ids(catalog_ids)
     cities = station_cities((name for _, name, _ in channels), stations.signs)
     finders = {
-        server_id: GuideFinder(profile, stations, cities=cities)
+        server_id: GuideFinder(profile, stations, cities=cities, names=names or {})
         for server_id, profile in provider_list_profile.profiles_by_server(
             channels, provider_list_profile.GuideCatalog.from_ids(catalog_ids)).items()
     }

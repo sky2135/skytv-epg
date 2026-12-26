@@ -27,6 +27,26 @@ Radio-Canada's ICI Télé, and `CNN.International.ae` shows France 24.
 `CA Addik TV (FR)` is a Canadian channel in French. A note behind a name that
 says which language is spoken there doesn't move the channel to another country.
 
+## Names of yesterday
+
+Lists keep a channel's old name for years, and guide sources don't. `EPIX` is
+MGM+ today, Canada's `OLN` is Bravo, Romania's `PRO X` is Pro Arena. Others are
+listed under the long form of the name in use: `BTN` is the Big Ten Network. The
+public register of channels, which the build loads for countries and genres,
+knows both: the further names of a channel, and which channel took the place of
+a closed one. `scripts/register_names.py` reads them. They come last, when a
+channel finds no guide under its own name, and only where the channel is told
+beyond doubt:
+
+* within one country. A row that names no country needs an old name that no
+  other country has (`SONY SIX`, but not `TEN SPORTS`, which Pakistan has too).
+* not when the name belongs to a living channel of that country, or leads to
+  two of them, or to one that closed for good.
+* not when several channels were joined into one, because their streams may show
+  anything now.
+* not when a children's channel made room for another kind. Spain's Canal Panda
+  became Enfamilia, and that a channel for old series.
+
 ## Marks that are no part of the name
 
 * Small raised letters: `NOVA SPORTS 5 ᴿᴬᵂ ᴱᴼᴺ`, `KANAL Dᴴᴰ`.
