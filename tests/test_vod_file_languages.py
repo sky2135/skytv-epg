@@ -1,0 +1,62 @@
+import json
+import sys
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+if str(SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS))
+
+import build_skytvplayer_catalog as app
+import library_files
+import vod_file_languages as files
+
+SIX = ["en", "hi", "kn", "ml", "ta", "te"]
+POTTER = {"id": "54158", "title": "Harry Potter (2026) [MULTI]"}
+
+
+class FileLanguagesTests(unittest.TestCase):
+    def test_the_file_of_exactly_this_title(self):
+        self.assertEqual(files.file_languages("server_2", "series", POTTER), SIX)
+        for server, kind, item in (("server_1", "series", POTTER), ("server_2", "movie", POTTER),
+                                   ("server_2", "series", {**POTTER, "id": "54159"}),
+                                   ("server_2", "series", {**POTTER, "title": "Another Show (2027) [MULTI]"})):
+            with self.subTest(server=server, kind=kind, item=item):
+                self.assertEqual(files.file_languages(server, kind, item), [])
+
+    def test_a_wrong_list_is_refused(self):
+        document = json.loads(files.DATA.read_text(encoding="utf-8"))
+        files._validate(document)
+        row = document["files"][0]
+        for wrong in ({**row, "languages": []}, {**row, "languages": ["en", "en"]}, {**row, "languages": ["en", "mul"]},
+                      {**row, "readOn": "today"}, {**row, "title": " "}, {**row, "kind": "live"}, {**row, "url": "x"}):
+            with self.subTest(wrong), self.assertRaises(ValueError):
+                files._validate({**document, "files": [wrong]})
+        with self.assertRaises(ValueError):
+            files._validate({**document, "files": [row, row]})
+
+    def test_both_copies_of_harry_potter_can_be_chosen(self):
+        """From the service's list to what the apps get: two sets of languages are two choices."""
+        class Client:
+            def enrich(self, item, kind):
+                return {"matchStatus": "matched_search", "tmdbId": "224377", "originalLanguage": "en"}
+
+        def shows(server):
+            rows = [{"series_id": 54158, "name": POTTER["title"], "category_id": "1"},
+                    {"series_id": 54159, "name": "Harry Potter (2026) [ENG]", "category_id": "1"}]
+            source = {"get_series": rows, "get_series_categories": [{"category_id": "1", "category_name": "HBO Max"}],
+                      "series_details": {}}
+            return {item["id"]: item for item in
+                    app.make_items(server, "series", source, {"items": {}}, Client(), "2026-12-26T06:00:00Z")}
+
+        read = shows("server_2")
+        self.assertEqual((read["54158"]["language"], read["54158"]["languages"], read["54158"]["languageSource"],
+                          read["54158"]["languageListComplete"]), ("mul", SIX, "provider_audio", True))
+        self.assertEqual(library_files.saved_facts(read["54158"], "series")["languages"], SIX)
+        self.assertEqual(app.home_preview(read["54158"])["languages"], SIX)
+        self.assertEqual(read["54159"]["languages"], ["en"])
+        self.assertEqual([item["languages"] for item in shows("server_1").values()], [["en"], ["en"]])
+
+
+if __name__ == "__main__":
+    unittest.main()

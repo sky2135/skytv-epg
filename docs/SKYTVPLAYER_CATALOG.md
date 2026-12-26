@@ -177,6 +177,15 @@ Hindi original under this convention. The original display title and category
 remain unchanged. Naming-based classification is not a probe of playable audio
 tracks; the app must not invent additional language options from it.
 
+A provider names one sound track of a file at most, so "Harry Potter (2026) [MULTI]"
+was published as English like "Harry Potter (2026) [ENG]" beside it, and apps, which
+offer one choice per set of languages, showed one and hid the other. The English of
+that copy has a narrator, so viewers need both. `data/vod_file_languages.json` holds
+the languages of single files whose sound tracks were read. They count like the
+provider's own `audio_languages`, for the same number under the same title only
+(`scripts/vod_file_languages.py`). For the other copies of this kind, apps go by the
+label: `docs/VOD_VERSIONS.md`.
+
 A show that steps 4 to 6 settle can speak more than its name says. *Squid Game*
 in `ENGLISH | NETFLIX` is the English dub, and as a Korean show nobody who picked
 English could find it. With each episode a provider sends the language of a sound

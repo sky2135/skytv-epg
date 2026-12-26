@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "about": "Languages of single files, read from the sound tracks of the file itself. For copies whose provider only says that there are several. How they are used: scripts/vod_file_languages.py.",
+  "files": [
+    {
+      "serverId": "server_2",
+      "kind": "series",
+      "recordId": "54158",
+      "title": "Harry Potter (2026) [MULTI]",
+      "languages": ["en", "hi", "kn", "ml", "ta", "te"],
+      "readOn": "2026-12-26"
+    }
+  ]
+}

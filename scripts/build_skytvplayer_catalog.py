@@ -26,6 +26,7 @@ import requests
 import build_vod_catalogs as vod
 import folder_networks
 import vod_copies
+import vod_file_languages
 import vod_file_lengths
 import vod_episode_details
 import vod_first_days
@@ -732,6 +733,9 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
         old = state["items"].get(content_id, {})
         row = raw_rows.get(provider_id, {})
         sources = vod._nested_sources(row, details.get(provider_id, {}))
+        in_file = vod_file_languages.file_languages(server_id, kind, base)
+        if in_file:
+            sources = [*sources, {"audio_languages": in_file}]
         item = dict(base)
         provider_picture = base["artwork"]["posterUrl"]  # The details below take its place.
         item["contentId"] = content_id
