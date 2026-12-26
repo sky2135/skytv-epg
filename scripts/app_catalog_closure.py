@@ -13,6 +13,7 @@ import tempfile
 
 import build_skytvplayer_catalog as catalog
 import build_vod_catalogs as vod
+import library_files as library
 import publication_snapshots as snapshots
 import series_resume_lookup as lookup
 import series_resume_publication as resume
@@ -25,6 +26,9 @@ class ClosureError(ValueError):
 TRANSFER_MEMBER_LIMIT = 20_000
 RETENTION_RECORD = "app-closure-retention.json"
 MAX_RETENTION_RECORD_BYTES = 65_536
+# The small title files and the show extras, which later steps put beside the lists: 141 MiB on 26 December 2026. Where a
+# publish had to go without them, the next one still leaves them this much room.
+LEAST_BESIDE_BYTES = 160 * 1024 * 1024
 
 
 def check_transfer_members(component_paths) -> dict:
@@ -311,9 +315,21 @@ def _measure(candidate: Path, app_files: dict, additional: int, removed: int = 0
         "estimatedSnapshotBytes": total + manifest_bytes, "includesSiblingVod": sibling.exists(), "transferMembers": transfer}
 
 
+def _room_for_both(candidate: Path, old: Path, current: dict, last_good: dict) -> bool:
+    """Whether the website has room for the lists of two publishes, and for what later steps put beside them."""
+    def size(*folders):
+        return sum(path.stat().st_size for folder in folders for path in folder.rglob("*") if path.is_file())
+    lists = sum(row["bytes"] for row in {**last_good["files"], **current["files"]}.values())
+    beside = max(LEAST_BESIDE_BYTES, size(*(path for path in old.iterdir() if path.is_dir())))
+    return lists + size(candidate.parent / "VOD") + beside <= library.MAX_COMPONENT_BYTES
+
+
 def retain_app_closures(candidate_app_dir: Path, last_good_app_dir: Path, *, expected_servers=None,
                         compensation_index=None, lookup_change_source_index=None) -> dict:
     """Keep current + last-good current + at most one bounded compensation anchor.
+
+    Where the website has no room for the last-good lists too, they stay only if they are that anchor. The apps from
+    beta 2.0 on find them on the release page (app_release.py).
 
     Graph validation, collision checks and actual retained-tree cap estimates
     precede every copy. The caller must discard this private candidate if a
@@ -365,20 +381,20 @@ def retain_app_closures(candidate_app_dir: Path, last_good_app_dir: Path, *, exp
         if len(record_bytes) > MAX_RETENTION_RECORD_BYTES:
             raise ClosureError("The bounded compensation anchor exceeds its byte limit.")
 
-        graphs = [(candidate, current_graph), (old, old_graph)]
-        if anchor is not None:
-            anchor_sha = _projection_sha(anchor)
-            if anchor_sha not in {current_sha, previous_sha}:
+        anchor_sha = _projection_sha(anchor) if anchor is not None else None
+        both = anchor_sha == previous_sha or _room_for_both(candidate, old, current_graph, old_graph)
+        graphs = [(candidate, current_graph), (old, old_graph)] if both else [(candidate, current_graph)]
+        if anchor_sha not in {None, current_sha, previous_sha}:
+            try:
+                anchor_graph = collect_app_closure(candidate, expected_servers=expected_servers, index=anchor,
+                                                   published=True)
+                graphs.append((candidate, anchor_graph))
+            except ClosureError:
                 try:
-                    anchor_graph = collect_app_closure(candidate, expected_servers=expected_servers, index=anchor,
-                                                       published=True)
-                    graphs.append((candidate, anchor_graph))
-                except ClosureError:
-                    try:
-                        graphs.append((old, collect_app_closure(old, expected_servers=expected_servers, index=anchor,
-                                                                published=True)))
-                    except ClosureError as error:
-                        raise ClosureError("The required compensation anchor closure is incomplete.") from error
+                    graphs.append((old, collect_app_closure(old, expected_servers=expected_servers, index=anchor,
+                                                            published=True)))
+                except ClosureError as error:
+                    raise ClosureError("The required compensation anchor closure is incomplete.") from error
         selected, sources = {}, {}
         for directory, graph in graphs:
             for name, metadata in graph["files"].items():
@@ -415,7 +431,8 @@ def retain_app_closures(candidate_app_dir: Path, last_good_app_dir: Path, *, exp
             raise ClosureError("The candidate app index changed during retention.")
         return {**measured, "copiedFiles": len(plans), "copiedBytes": sum(meta["bytes"] for _name, meta in plans),
             "retentionGrowthFiles": len(plans), "retentionGrowthBytes": sum(meta["bytes"] for _name, meta in plans),
-            "protectedClosureCount": len(graphs), "compensationAnchorRetained": anchor is not None,
+            "protectedClosureCount": len(graphs), "lastGoodRetained": both,
+            "compensationAnchorRetained": anchor is not None,
             "remainingFollowupGenerations": remaining, "currentProjectionSha256": current_sha,
             "prunedPrivateCandidateFiles": len(pruned), "prunedPrivateCandidateBytes": sum(x["bytes"] for x in pruned.values()),
             "automaticPruning": True, "pruningPolicy": "current_last_good_and_one_compensation_followup_only",

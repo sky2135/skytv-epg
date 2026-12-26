@@ -274,28 +274,44 @@ class LibraryFilesTests(unittest.TestCase):
             (directory / "library" / sorted(self.names(directory))[0]).unlink()
             self.assertEqual(1, checked("--published"))
 
+    def check_publication(self, component, size=600):
+        """check_publication.sh on a website of so many MiB, with the tools it calls replaced by ones that note the call."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for tool in ("python", "jq"):
+                (root / tool).write_text('#!/bin/sh\necho "$@" >> "$NOTES"\ncat > /dev/null\n')
+            (root / "du").write_text(f'#!/bin/sh\necho "{size * 1024} public"\n')
+            for tool in ("python", "jq", "du"):
+                (root / tool).chmod(0o755)
+            files = ["health.json", "epg/index.json", "EPG/index.json", "EPG/taxonomy.json"]
+            for server in ("server_1", "server_2", "server_3"):
+                files.append(f"epg/{server}_tivimate.xml.gz")
+                for kind in ("epg", "epg_v2", "metadata"):
+                    files.append(f"EPG/{server}_{kind}_manifest.json")
+                    if component != "all" or kind != "epg_v2":  # The website goes without the rich guide.
+                        files.append(f"EPG/{server}_{kind}.json.gz")
+            for name in files:
+                (root / "public" / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / "public" / name).write_bytes(gzip.compress(b"{}") if name.endswith(".gz") else b"{}")
+            run = subprocess.run(["bash", str(ROOT / "scripts/check_publication.sh"), component], cwd=root, text=True,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "NOTES": str(root / "notes")})
+            return run.returncode, run.stdout, (root / "notes").read_text().splitlines()
+
+    def test_a_website_that_fills_up_is_reported_long_before_nothing_goes_online_any_more(self):
+        for size, status, said in ((816, 0, None), (901, 0, "::warning::The website takes up 901 of 950 MiB"),
+                                   (951, 1, "::error::The website would be larger than 950 MiB")):
+            with self.subTest(size):
+                returned, output, _calls = self.check_publication("all", size)
+                self.assertEqual(status, returned)
+                self.assertIn(f"The files take up {size} of 950 MiB.", output)
+                self.assertIn(said, output) if said else self.assertNotIn("::", output)
+
     def test_only_the_build_that_makes_the_lists_compares_them_with_todays_rules(self):
-        """check_publication.sh, with every tool it calls replaced by one that notes the call."""
         def calls(component):
-            with tempfile.TemporaryDirectory() as folder:
-                root = Path(folder)
-                for tool in ("python", "jq"):
-                    (root / tool).write_text('#!/bin/sh\necho "$@" >> "$NOTES"\ncat > /dev/null\n')
-                    (root / tool).chmod(0o755)
-                files = ["health.json", "epg/index.json", "EPG/index.json", "EPG/taxonomy.json"]
-                for server in ("server_1", "server_2", "server_3"):
-                    files.append(f"epg/{server}_tivimate.xml.gz")
-                    for kind in ("epg", "epg_v2", "metadata"):
-                        files.append(f"EPG/{server}_{kind}_manifest.json")
-                        if component != "all" or kind != "epg_v2":  # The website goes without the rich guide.
-                            files.append(f"EPG/{server}_{kind}.json.gz")
-                for name in files:
-                    (root / "public" / name).parent.mkdir(parents=True, exist_ok=True)
-                    (root / "public" / name).write_bytes(gzip.compress(b"{}") if name.endswith(".gz") else b"{}")
-                subprocess.run(["bash", str(ROOT / "scripts/check_publication.sh"), component], cwd=root, check=True,
-                               stdin=subprocess.DEVNULL, env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
-                                                              "NOTES": str(root / "notes")})
-                return (root / "notes").read_text().splitlines()
+            status, _output, noted = self.check_publication(component)
+            self.assertEqual(0, status)
+            return noted
         lists = ["scripts/build_vod_catalogs.py --validate-only --expected-server server_1 --expected-server server_2 "
                  "--expected-server server_3 --output-dir public/VOD",
                  "scripts/build_skytvplayer_catalog.py --validate-only --output-dir public/skytvplayer",

@@ -308,6 +308,9 @@ def main(argv=None) -> int:
         parser.exit(2, f"{exc}\n{_stopped_by(exc)}\n")
     for server in report.get("attachment", {}).get("withheldServers", ()):
         print(f"::warning::{server}: its Continue watching lookup does not fit; published without it.", file=sys.stderr)
+    if not report.get("retention", {}).get("lastGoodRetained", True):
+        print("::warning::The website has no room for the lists of the publish before. The release page keeps them.",
+              file=sys.stderr)
     print(json.dumps(report, sort_keys=True))
     return 0
 

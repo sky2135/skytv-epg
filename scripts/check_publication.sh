@@ -69,7 +69,11 @@ fi
 if find public -type f -links +1 -print -quit | grep -q .; then
   echo '::error::Pages output contains a hard-linked file.'; exit 1
 fi
+# GitHub allows a website 1 GB, which is 953 MiB. Above our limit nothing goes online any more, the live guide included.
 public_kib="$(du -sk public | awk '{ print $1 }')"
-if (( public_kib > 900 * 1024 )); then
-  echo '::error::Pages payload exceeds the 900 MiB safety ceiling.'; exit 1
+echo "The files take up $(( public_kib / 1024 )) of 950 MiB."
+if (( public_kib > 950 * 1024 )); then
+  echo '::error::The website would be larger than 950 MiB.'; exit 1
+elif (( public_kib > 900 * 1024 )); then
+  echo "::warning::The website takes up $(( public_kib / 1024 )) of 950 MiB. Above that no guide goes online any more."
 fi

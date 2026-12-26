@@ -40,10 +40,11 @@ DIRECTORY = "library"
 SCHEMA_VERSION = 1
 MAX_TITLES = 200
 MAX_MANIFEST_FILES = 4_000  # The Android app refuses longer manifests.
-# The whole site may hold 900 MiB (check_publication.sh), where each file takes up whole blocks of 4 KiB: 20 MiB more for
-# 10,000 files. The live guide needs 240 since pull request 146 and may grow by 50. A component may hold 20,000 files
-# (publication_snapshots.py).
-MAX_COMPONENT_BYTES = 585 * 1024 * 1024
+# The whole site may hold 950 MiB (check_publication.sh), where each file takes up whole blocks of 4 KiB: 20 MiB more for
+# 10,000 files. The live guide needs 200 on 26 December 2026 and may grow by 90. A component may hold 20,000 files
+# (publication_snapshots.py). Where there is less room, the lists of the publish before make way first
+# (app_catalog_closure.py), then the small title files of it.
+MAX_COMPONENT_BYTES = 640 * 1024 * 1024
 MAX_COMPONENT_FILES = 18_000
 KINDS = {"movies": "providerStreamId", "series": "providerSeriesId"}
 

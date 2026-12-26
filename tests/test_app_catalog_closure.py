@@ -253,6 +253,64 @@ class AppCatalogClosureTests(unittest.TestCase):
             previous = current
 
 
+    def without_room(self):
+        return mock.patch.object(closure.library, "MAX_COMPONENT_BYTES", 0)
+
+    def test_the_last_good_lists_make_way_where_the_website_has_no_room_for_both(self):
+        """26 December 2026: they took up 219 of the 900 MiB, and with 21 more no guide would have gone online any more."""
+        lists = {**self.collect(self.old)["files"], **self.collect(self.candidate)["files"]}
+        small = self.old / "library/server_1_movies_all.json.gz"  # Later steps make new ones of about this size.
+        small.parent.mkdir()
+        small.write_bytes(b"x" * 1000)
+        room = sum(row["bytes"] for row in lists.values()) + 1000
+        own = set(self.collect(self.candidate)["files"])
+        beside = mock.patch.object(closure, "LEAST_BESIDE_BYTES", 0)
+        beside.start()
+        self.addCleanup(beside.stop)
+        with mock.patch.object(closure.library, "MAX_COMPONENT_BYTES", room - 1):
+            result = self.retain()
+        self.assertEqual((0, 1, False), (result["copiedFiles"], result["protectedClosureCount"], result["lastGoodRetained"]))
+        self.assertEqual({p.name for p in self.candidate.iterdir() if p.is_file()}, own | {closure.RETENTION_RECORD})
+        self.assertEqual(set(self.collect(self.candidate)["files"]), own)
+        # The publish before may have had to go without the small files. They get room again before the older lists do.
+        with (mock.patch.object(closure.library, "MAX_COMPONENT_BYTES", room),
+              mock.patch.object(closure, "LEAST_BESIDE_BYTES", 1001)):
+            self.assertFalse(self.retain()["lastGoodRetained"])
+        with mock.patch.object(closure.library, "MAX_COMPONENT_BYTES", room):
+            self.assertTrue(self.retain()["lastGoodRetained"])
+        self.assertLessEqual(set(self.collect(self.old)["files"]), {p.name for p in self.candidate.iterdir()})
+
+    def test_the_next_builds_go_on_from_a_website_with_one_set_of_lists(self):
+        previous = self.old
+        for number in range(3):
+            current = self.root / f"alone-{number}" / "skytvplayer"
+            self.build(current, f"2026-10-{20 + number}T16:30:00Z")
+            own = set(self.collect(current)["files"])
+            with self.without_room():
+                closure.retain_app_closures(current, previous, expected_servers=("server_1",))
+            self.assertEqual({p.name for p in current.iterdir() if p.is_file()}, own | {closure.RETENTION_RECORD})
+            closure.validate_retention_owner(current)
+            previous = current
+
+    def test_a_compensation_anchor_stays_without_room_too(self):
+        def retain(current, previous, **options):
+            with self.without_room():
+                return closure.retain_app_closures(current, previous, expected_servers=("server_1",), **options)
+        result = retain(self.candidate, self.old, compensation_index=self.old_index)
+        self.assertTrue(result["compensationAnchorRetained"])
+        self.assertEqual(self.collect(self.candidate, index=self.old_index)["metrics"]["lookupServerCount"], 1)
+        previous = self.candidate
+        for number, held in enumerate((True, False)):
+            current = self.root / f"after-{number}" / "skytvplayer"
+            index = self.build(current, f"2026-10-{20 + number}T16:30:00Z")
+            self.assertEqual(held, retain(current, previous)["compensationAnchorRetained"])
+            root = self.old_index["servers"][0]["seriesResumeLookup"]["file"]
+            self.assertEqual(held, (current / root).exists())
+            self.assertFalse((current / self.current_index["servers"][0]["movies"]["file"]).exists())
+            self.assertTrue((current / index["servers"][0]["movies"]["file"]).exists())
+            previous = current
+
+
 class LookupOwnershipTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

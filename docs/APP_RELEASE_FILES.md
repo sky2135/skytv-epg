@@ -10,6 +10,26 @@ one release with the tag `app-files`, and from the website when that fails.
 The website stays complete. TiviMate, released apps up to beta 23 and every
 fallback read it.
 
+## The files of the publish before
+
+A publish of the movies and shows gives most of their files new names. An app asks
+for `index.json` only every half hour, so until then it looks for files by their old
+names. The website keeps both sets as long as it has room. They take up 220 MiB
+each (26 December 2026), and at the website's limit no guide goes online any more.
+So where the movies and shows would grow over 640 MiB, the older set makes way
+(`scripts/app_catalog_closure.py`).
+
+The release does not depend on that. A pack of titles takes along what the pack
+before had from its own website and the new website has no longer. These files are
+the last ones in the list, and `"older"` in the pack's entry says how many they are.
+An app needs no such number: it finds an older file like any other. A pack whose
+website files did not change is used again as it is, so the older files outlast the
+refreshes of the live guide, up to the next publish of the movies and shows.
+
+Once the older set has made way, apps up to beta 23 and newer ones that can't reach
+the release page ask the website for such a file in vain. For half an hour at most
+after a publish of the movies and shows they say that a title is not available.
+
 ## What makes the release
 
 `app-release.yml` runs after each "2 - Refresh live EPG" and "Refresh VOD
@@ -26,7 +46,8 @@ way. Such a refresh asks for the release itself, in the last job of `main.yml`.
 It also runs every four hours, makes up for a run that failed, reads the release
 as an app does, and fails when it stays more than three hours behind the website.
 
-Left out is only `EPG/server_N_epg_v2.json.gz`, which no app reads.
+Left out is only `EPG/server_N_epg_v2.json.gz`, which no app reads and which websites
+from before 27 December 2026 may still hold.
 
 ## How an app reads a file
 
@@ -54,6 +75,7 @@ comes after `/skytv-epg/`.
    and, unless the name of the file holds it, a checksum. A file starts where the
    one before it ends. With `list`, the same rows stand in the pack itself, at that
    place, as gzip-compressed JSON: `{"files": [["skytvplayer/…", 1234], …]}`.
+   Names in the pointer that an app does not know, such as `older`, are to be ignored.
 4. **Part.** Get the address of the pack with `Range: bytes=<first>-<last>`.
    GitHub answers with a redirect to an address that works for about half an hour,
    and that one with `206` and `Content-Range: bytes <first>-<last>/<bytes>`.
