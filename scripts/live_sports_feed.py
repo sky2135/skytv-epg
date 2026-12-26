@@ -289,36 +289,53 @@ _SHORT_YEAR_RE = re.compile(r"['’](\d{2})(?:\s*[-/]\s*['’]?(\d{2}))?\b")
 _NEXT_GAME_RE = re.compile(r"^\s*next\s+(?:game|event|match)\s*:", re.I)
 _SCHEDULED_PREFIX_RE = re.compile(r"^\s*live\s*\(scheduled\)\s*:\s*", re.I)
 
+# Most channels with "racing" in their name show horses or greyhounds: "Racing TV", "Sky Racing 1", "Dubai Racing".
+# "Sault Ste. Marie Greyhounds" plays ice hockey and "Spikers' Turf" is a volleyball league.
+_HORSE_RACING = (
+    r"\b(?:horse\s+racing|harness\s+racing|greyhound(?:s(?=\s+(?:racing|races?|live)\b))?|thoroughbreds?|"
+    r"trav|galopp|hipismo|(?<!spikers\s)(?<!spikers['’]\s)turf(?!\s+wars?\b)|"
+    r"(?:sky(?:\s+sports)?|dubai|fanduel)\s+racing|racing(?:\s+(?:tv|uk)|\.com)|tvg|equidia|trackside)\b"
+)
+HORSE_RACING_RE = re.compile(_HORSE_RACING, re.I)
 # Ordered: the first rule whose pattern matches decides the sport.
 _SPORT_RULES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     (sport, re.compile(pattern, re.I))
     for sport, pattern in (
-        ("horse_racing", r"\b(?:horse\s+racing|harness\s+racing|greyhounds?|trav|galopp|"
-                         r"sky\s+racing|racing\s+tv|tvg|trackside|hipismo|turf)\b"),
-        ("darts", r"\b(?:darts|pdc)\b"),
-        ("snooker", r"\b(?:snooker|pool)\b"),
-        ("cricket", r"\b(?:cricket|odi|t20i?|twenty20|ipl|bbl|wbbl|psl|ilt20|sa20|wpl|cpl|"
+        ("horse_racing", _HORSE_RACING),
+        # No sport of its own in the feed, and not tennis.
+        ("other", r"\b(?:table\s+tennis|tennis\s+de\s+table|t[eêé]nis\s+de\s+mesa|tenis\s+stołowy|"
+                  r"(?:stoln[ií]|namizni)\s+tenis|настольный\s+теннис|ping[\s-]*pong)\b"),
+        ("darts", r"\b(?:darts?|pdc|pikado|дартс)\b"),
+        ("snooker", r"\b(?:snooker|pool|snuker|снукер|σνούκερ)\b"),
+        ("cricket", r"\b(?:cricket|क्रिकेट|odi|t20i?|twenty20|ipl|bbl|wbbl|big\s+bash|psl|ilt20|sa20|wpl|cpl|"
                     r"ashes|sheffield\s+shield|super\s+smash|ranji|\d+(?:st|nd|rd|th)\s+test|"
                     r"test\s+(?:match|cricket|day))\b"),
-        ("american_football", r"\b(?:nfl|cfl|american\s+football|football\s+americano|"
+        ("american_football", r"\b(?:nfl|cfl|american\s+football|football\s+am[eé]ricain|"
+                              r"f(?:ootball|[uú]tbol|utebol)\s+americano|futbol\s+amerykański|americký\s+fotbal|"
+                              r"fotbal\s+american|amerikansk\s+fo(?:tboll|tball|dbold)|американский\s+футбол|"
                               r"college\s+football|ncaa\s+football|ncaaf|super\s+bowl)\b"),
         ("australian_football", r"\b(?:afl|aussie\s+rules|australian\s+football)\b"),
         ("rugby", r"\b(?:rugby|nrl|super\s+rugby|six\s+nations|top\s+14|urc|epcr|"
-                  r"premiership\s+rugby|pwr)\b"),
-        ("field_hockey", r"\b(?:field\s+hockey|fih|hockey\s+india|hockey\s+sobre\s+(?:hierba|césped))\b"),
+                  r"premiership\s+rugby|pwr|svns|ragb[yi]|регби|ръгби)\b"),
+        ("field_hockey", r"\b(?:field\s+hockey|fih|hockey\s+india|hockey\s+sobre\s+(?:hierba|césped)|"
+                         r"hokej\s+na\s+tra(?:wie|vi))\b"),
         ("ice_hockey", r"\b(?:hockey|nhl|ahl|khl|shl|ice\s+hockey|ishockey|eishockey|hóquei|"
-                       r"hockey\s+sur\s+glace|ijshockey)\b"),
-                ("basketball", r"\b(?:nba|wnba|euroleague|basketball|basquete|baloncesto|μπάσκετ|"
-                       r"basket|pallacanestro)\b"),
+                       r"hockey\s+sur\s+glace|ijshockey|hokej|jääkiekko|jégkorong|хокк?ей)\b"),
+        ("basketball", r"\b(?:nba|wnba|euroleague|basketball|basquete|baloncesto|μπάσκετ|"
+                       r"basket|pallacanestro|w?nbl|fiba|aba\s+liga|liga\s+endesa|acb|bnxt|"
+                       r"košarka|koszykówka|basketbol|basketbal|basketboll|baschet|kosárlabda|koripallo|"
+                       r"баскетбол|ל?כדורסל|ل?كرة\s+السلة)\b"),
         ("baseball", r"\b(?:mlb|baseball|beisbol|béisbol|kbo|npb)\b"),
-        ("tennis", r"\b(?:tennis|tênis|tenis|atp|wta|davis\s+cup|wimbledon|"
-                   r"roland\s+garros|us\s+open\s+tennis)\b"),
-        ("golf", r"\b(?:golf|pga|lpga|dp\s+world\s+tour|ryder\s+cup|liv\s+golf)\b"),
-        ("motorsport", r"\b(?:formula\s*[12e]|f1|f2|motogp|nascar|indycar|rally|wrc|"
-                       r"supercars|motorsports?|grand\s+prix|moto\s*gp|dtm|wec)\b"),
+        ("tennis", r"\b(?:tennis|tênis|tenis|atp|wta|davis\s+cup|copp?a\s+davis|coupe\s+davis|wimbledon|"
+                   r"roland\s+garros|us\s+open\s+tennis|теннис|тенис|теніс|τένις|טניס|ال?تنس|تنس)\b"),
+        ("golf", r"\b(?:golf|pga|lpga|dp\s+world\s+tour|ryder\s+cup|liv\s+golf|гольф|голф)\b"),
+        ("motorsport", r"\b(?:formula\s*[12e]|form(?:el|ule|uła|a)\s*1|fórmula\s*1|формула[\s-]*1|φόρμουλα\s*1|"
+                       r"f1|f2|motogp|nascar|indycar|rally|rallye|wrc|motociclismo|worldsbk|автоспорт|мотоспорт|"
+                       r"supercars|motorsports?|grand\s+prix|moto\s*gp|dtm|wec|imsa|nhra|"
+                       r"moto\s*[23]|superbikes?|(?<!bmx\s)supercross|motocross|speedway|żużel)\b"),
         ("mma", r"\b(?:ufc|mma|mixed\s+martial\s+arts|bellator|pfl|one\s+championship|"
-                r"one\s+friday\s+fights|martial\s+arts)\b"),
-        ("boxing", r"\b(?:boxing|boxeo|boxe|boxen)\b"),
+                r"one\s+friday\s+fights|martial\s+arts|смешанные\s+единоборства)\b"),
+        ("boxing", r"\b(?:boxing|boxeo|boxe|boxen|boks|boksning|ökölvívás|πυγμαχία|бокс|bkfc)\b"),
         ("wrestling", r"\b(?:wwe|aew|wrestling|lucha\s+libre|smackdown|monday\s+night\s+raw)\b"),
         ("cycling", r"\b(?:cycling|cyclocross|tour\s+de\s+france|vuelta|giro|uci|"
                     r"ciclismo|wielrennen)\b"),
@@ -326,14 +343,20 @@ _SPORT_RULES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
                           r"skeleton|luge|curling|ski\s+jumping|nordic\s+combined|"
                           r"skoki|alpine|sci\s+alpino|salto\s+con\s+gli\s+sci|fis)\b"),
         ("athletics", r"\b(?:athletics|marathon|diamond\s+league|track\s+and\s+field)\b"),
-        ("volleyball", r"\b(?:volleyball|voleibol|vôlei|volley|βόλεϊ|pallavolo)\b"),
-        ("handball", r"\b(?:handball|balonmano|handebol|andebol|pallamano|χάντμπολ)\b"),
+        ("volleyball", r"\b(?:volleyball|voleibol|vôlei|volley|βόλεϊ|pallavolo|spikers['’]?\s+turf|"
+                       r"odbojka|siatkówka|voleybol|volejbal|volei|röplabda|lentopallo|волейбол|ל?כדורעף|"
+                       r"ل?الكرة\s+الطائرة)\b"),
+        ("handball", r"\b(?:handball|balonmano|handebol|andebol|pallamano|χάντμπολ|ehf|"
+                     r"rukomet|rokomet|piłka\s+ręczna|hentbol|håndbold|håndball|handboll|handbal|házená|hádzaná|"
+                     r"kézilabda|käsipallo|гандбол|хандбал|ל?כדוריד|ل?كرة\s+اليد)\b"),
         ("soccer", r"\b(?:soccer|football|ποδόσφαιρο|futebol|fútbol|futbol|calcio|voetbal|fu(?:ß|ss)ball|"
                    r"piłka\s+nożna|nogomet|fotboll|fodbold|jalkapallo|premier\s+league|"
-                   r"la\s+liga|serie\s+a|bundesliga|ligue\s+1|eredivisie|champions\s+league|"
+                   r"la\s*liga|serie\s+a|bundesliga|ligue\s*[12]|eredivisie|champions\s+league|liga\s+portugal|dfb|valioliiga|"
                    r"europa\s+league|conference\s+league|uefa|fifa|fa\s+cup|efl|carabao|"
-                   r"copa|mls|a-league|super\s+lig|primeira\s+liga|spfl|"
-                   r"saudi\s+pro\s+league|futsal|futebol\s+de\s+salão)\b"),
+                   r"copa|mls|a-league|s[uü]per\s+lig|primeira\s+liga|spfl|"
+                   r"saudi\s+pro\s+league|futsal|futebol\s+de\s+salão|nwsl|usl|conmebol|libertadores|"
+                   r"fudbal|fotbal|futbal|fotball|futboll|labdarúgás|футбол|футзал|премьер[\s-]*лига|"
+                   r"ל?כדורגל|ل?كرة\s+القدم)\b"),
     )
 )
 # Channel metadata vocabulary (build_epg_streaming.SPORTS) to feed sports.

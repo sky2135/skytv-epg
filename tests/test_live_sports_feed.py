@@ -199,6 +199,55 @@ class SportDetectionTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(feed.detect_sport(text), sport)
 
+    def test_sports_named_in_the_language_of_the_listing(self) -> None:
+        cases = {
+            "Košarka - Turska liga: Bahcesehir - Trabzonspor": "basketball",
+            "Férfi kosárlabda Magyar Kupa": "basketball",
+            "كرة السلة العالمية": "basketball",
+            "Siatkówka kobiet: Mistrzostwa Europy 2026 - mecz półfinałowy: Polska - Włochy": "volleyball",
+            "Волейбол. Чемпионат Италии. Серия А1. Новара - Веро Воллей": "volleyball",
+            "Bundesliga håndball: Gummersbach - Füchse Berlin": "handball",
+            "Гандбол. Чемпионат Германии. МТ Мельзунген - Рейн-Неккар Лёвен": "handball",
+            "Хоккей. КХЛ. Салават Юлаев (Уфа) - Автомобилист": "ice_hockey",
+            "Hokej na trawie mężczyzn: Hokej Superliga - mecz: Grunwald - Pomorzanin": "field_hockey",
+            "Fudbal - Engleska liga: Hull - Liverpool": "soccer",
+            "LaLiga HL 26/27: Barcelona v R Madrid": "soccer",
+            "תקצירי כדורגל ישראלי": "soccer",
+            "NCAA, americký fotbal": "american_football",
+            "Resumen Final Copa Davis": "tennis",
+            "Τένις: Γαλλικό Οπεν": "tennis",
+            "Formel 1: Großer Preis von Mexiko": "motorsport",
+            "Żużel: PGE Ekstraliga - mecz: FOGO Unia Leszno - KRONO-PLAST Włókniarz": "motorsport",
+            "Boks: David Morrell - Yamaguchi Falcão": "boxing",
+            "HSBC SVNS Series 2027: Australia vs France - Dubai Day 1, Women": "rugby",
+            "Pikado - Svetsko prvenstvo: Runda 3": "darts",
+        }
+        for text, sport in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(feed.detect_sport(text), sport)
+
+    def test_table_tennis_is_no_tennis(self) -> None:
+        for text in ("Major League Table Tennis", "Stolni Tenis: Ettu Cup: Varaždin",
+                     "Настольный теннис. Мужчины. Чемпионат Германии. Бундеслига"):
+            with self.subTest(text=text):
+                self.assertEqual(feed.detect_sport(text), "other")
+
+    def test_leagues_that_name_no_sport(self) -> None:
+        self.assertEqual(feed.detect_sport("LIVE: NBL - Breakers vs. Hawks"), "basketball")
+        self.assertEqual(feed.detect_sport("Live: Big Bash", "Perth Scorchers v Melbourne Stars"), "cricket")
+
+    def test_races_of_horses_and_greyhounds(self) -> None:
+        for text in ("Racing TV HD", "UK: SKY SPORTS RACING", "Dubai Racing 2", "Racing.Com Melbourne", "Equidia",
+                     "Premier Greyhound Racing", "Greyhounds Live", "Sky Thoroughbred Central Race Day"):
+            with self.subTest(text=text):
+                self.assertEqual(feed.detect_sport(text), "horse_racing")
+        # Races of cars, a football club, an ice hockey club and a volleyball league.
+        for text, sport in (("NASCAR Racing Classics", "motorsport"), ("Racing de Santander", ""), ("The Office - Turf War", ""),
+                            ("Hockey: Soo Jr. Greyhounds U18 AAA vs North Bay Trappers", "ice_hockey"),
+                            ("Savouge vs. Criss Cross Preliminary Round 2026 Spikers Turf Invitational", "volleyball")):
+            with self.subTest(text=text):
+                self.assertEqual(feed.detect_sport(text), sport)
+
 
 class GuideClassificationTests(unittest.TestCase):
     def test_live_marked_matchup_from_subtitle(self) -> None:
