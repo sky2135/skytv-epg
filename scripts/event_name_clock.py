@@ -91,7 +91,7 @@ _CLOCK = re.compile(
 _GLUE = r"[\s,)(\]\[@|–—-]{0,4}(?:at\s+)?"
 _BEFORE_CLOCK = re.compile(
     rf"(?:(?<!\w)(?P<zone>{_ZONE}):?\s+)?"
-    rf"(?:(?:(?<![\w-])|(?<=\d-))(?P<weekday>{_WEEKDAY})\b\.?[\s,]*)?"
+    rf"(?:(?:(?<![\w-])|(?<=\d-))(?P<weekday>{_WEEKDAY})\b(?:[–—/-](?P<last_day>{_WEEKDAY})\b)?\.?[\s,]*)?"
     rf"(?:(?<!\w)(?P<date>{_DATE}){_GLUE})?"
     rf"(?:(?<![\w-])(?P<weekday_after>{_WEEKDAY})\b\.?{_GLUE})?$",
     re.I,
@@ -129,6 +129,7 @@ class NameTime:
     until: tuple[int, int] | None = None
     zone: str = ""
     words: str = ""
+    more_days: int = 0
 
     @property
     def has_day(self) -> bool:
@@ -214,9 +215,10 @@ def read_name_times(text: str) -> list[NameTime]:
         before = _BEFORE_CLOCK.search(text, taken, start)
         # A clock with a dot or an "h" is only a clock beside a day.
         parts = _clock_parts(clock)
-        weekday = date_word = zone = None
+        weekday = last_day = date_word = zone = None
         if before is not None:
             weekday = before.group("weekday") or before.group("weekday_after")
+            last_day = before.group("last_day")
             date_word, zone = before.group("date"), before.group("zone")
             if weekday or date_word or zone:
                 start = before.start()
@@ -249,6 +251,7 @@ def read_name_times(text: str) -> list[NameTime]:
             start=start, end=end, words=_words(text[start:end]),
             weekday=_weekday(weekday), zone=(zone or "").upper(),
             hour=parts[0] if parts else None, minute=parts[1] if parts else 0, until=until,
+            more_days=(_weekday(last_day) - _weekday(weekday)) % 7 if last_day else 0,
             **_date_parts(date_word),
         ))
         taken = end
@@ -421,8 +424,9 @@ def _resolve(
     if zone is None and not time.zone and default_zone:
         zone, only = ZoneInfo(default_zone), ""
     if time.relative:
-        unsettled = "past" if seen is not None and now - seen > WRITTEN_AHEAD_SECONDS else "open"
-        if time.weekday is None:
+        written_ahead = WRITTEN_AHEAD_SECONDS + time.more_days * 86400
+        unsettled = "past" if seen is not None and now - seen > written_ahead else "open"
+        if time.weekday is None or time.more_days:  # "Sat-Wed 08:00" has a start on each of its days.
             return unsettled, None, zone, only
         if time.day:
             around = datetime.fromtimestamp(reference, timezone.utc).date()
