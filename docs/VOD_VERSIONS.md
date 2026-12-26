@@ -20,6 +20,28 @@ that has an ID.
 **Language** is the record's `languages`. More than one is one choice of its
 own ("Hindi, Tamil"). `und` is shown as "Other".
 
+**Several sound tracks:** `Harry Potter (2026) [MULTI]` stands beside `Harry
+Potter (2026) [ENG]`, and the catalogue often knows only English of both. The
+English of such a copy can have a narrator, so it never counts as the plain one.
+While a record has one language or none, and the provider says that the copy has
+several, it is a choice of its own: "English and other languages", or "Several
+languages" when none is known. The provider says so when
+
+- the title has "multi" or "dual" before "audio", "lang" or "lingual" (`Multi
+  Audio`, `DUAL.AUDIO`, `MultiLanguage`),
+- a bracket or the part after the last bar, made only of language and picture
+  words, holds `MULTI`, `DUAL` or two languages (`(Tamil+Telugu)`). A part about
+  subtitles (`[MULTI-SUB]`) says nothing,
+- the category has such a phrase (`VOD | MultiAudio`) and no bracket or part
+  after a bar names a language. `KOREAN (MULTI LANGUAGE)` holds `Doctor Prisoner
+  (Tamil)` and `Doctor Prisoner (Hindi)`.
+
+Apps read this from the title and the category themselves. The catalogue has no
+field for it, because a device reads a title file once and would never see the
+field in the files it has. A copy whose sound tracks were read has all its
+languages in the catalogue ([SKYTVPLAYER_CATALOG.md](SKYTVPLAYER_CATALOG.md))
+and needs none of this.
+
 **Picture** is one of: 4K (`4K`, `UHD`, `2160p`), Full HD, HD, SD or not
 stated, cinema recording. That is also the order they are offered in. The title
 counts before the category, except that either one can say "cinema recording":
@@ -43,10 +65,15 @@ guide settles which ([SHOW_EXTRAS.md](SHOW_EXTRAS.md)).
 **Seasons:** the page of a show opens on its fullest copy in that language. If
 another copy in the same language has a season that this one lacks, the page
 shows that season too. The guide says which copy has it
-([SHOW_EXTRAS.md](SHOW_EXTRAS.md)).
+([SHOW_EXTRAS.md](SHOW_EXTRAS.md)). Here "English and other languages" counts as
+English. Of the plain copy and the one with other languages, the one that would
+open gives way when it is known to have less than half of the other's episodes.
 
 **Order of languages:** the viewer's languages as they chose them, then the
-film's original language, then by name.
+film's original language, then by name. A copy with several sound tracks stands
+right behind the plain one. For somebody who wants Hindi before the language that
+is known of it, it stands where Hindi does, behind a copy that surely is in
+Hindi: of the labels that name English and other languages, 98 in 100 name Hindi.
 
 **What opens first:** the copy the viewer already started; otherwise the best
 picture in the first language, and a cinema recording only when there is
@@ -54,7 +81,9 @@ nothing else in any of the viewer's languages.
 
 **When a copy fails:** other copies in the same language, best picture first,
 newest upload first. Never switch language, and never fall back to a cinema
-recording, without asking. Keep the playing position.
+recording, without asking. Keep the playing position. After the plain copies
+comes the one with several sound tracks, if it stands behind them: a film with a
+narrator is better than none. It never gives way to a plain copy.
 
 Adult, PIN, language and hidden-category rules apply to each copy before the
 copies are joined. Watch progress stays saved per copy.

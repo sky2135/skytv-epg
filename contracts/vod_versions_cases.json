@@ -1,5 +1,5 @@
 {
- "about": "Titles of one server. 'works' lists the copies that share one card. 'choices' is what the title page offers a viewer whose languages are in 'viewerLanguages': languages in order, each with its pictures in order, and the copies behind each picture in the order to try. 'pictures' says what a title and its category state: 'cam' is a cinema recording. 'names' says what a card calls a title: its own name and year, without what the server says about one copy. Rules: docs/VOD_VERSIONS.md in this repository",
+ "about": "Titles of one server. 'works' lists the copies that share one card. 'choices' is what the title page offers a viewer whose languages are in 'viewerLanguages': languages in order, each with its pictures in order, and the copies behind each picture in the order to try. 'pictures' says what a title and its category state: 'cam' is a cinema recording. 'names' says what a card calls a title: its own name and year, without what the server says about one copy. 'severalTracks' says whether a title and its category state that a copy has several sound tracks. 'moreLanguages' has copies of one film each and what a viewer is offered. Rules: docs/VOD_VERSIONS.md in this repository",
  "viewerLanguages": [
   "hi",
   "en"
@@ -440,6 +440,369 @@
   {
    "title": "19(1)(a) (2022).",
    "name": "19(1)(a) (2022)"
+  }
+ ],
+ "severalTracks": [
+  {
+   "title": "Harry Potter (2026) [MULTI]",
+   "category": "HBO Max",
+   "several": true
+  },
+  {
+   "title": "Michael - 2026 | Dual Audio",
+   "category": "VOD | English 2026",
+   "several": true
+  },
+  {
+   "title": "House of the Dragon (2022) | 4K Multi Audio",
+   "category": "HBO Max",
+   "several": true
+  },
+  {
+   "title": "Kireedam Multi Audio (2026)",
+   "category": "HotStar Series - Hindi",
+   "several": true
+  },
+  {
+   "title": "The Union - 2024 | MultiAudio",
+   "category": "VOD | English 2024",
+   "several": true
+  },
+  {
+   "title": "Bridgerton(Multi Languages)",
+   "category": "ENGLISH | NETFLIX",
+   "several": true
+  },
+  {
+   "title": "BG - Source Code (2011) DUAL.AUDIO",
+   "category": "VOD - BULGARIA FILM [BG]",
+   "several": true
+  },
+  {
+   "title": "Furiosa: A Mad Max Saga (2024) (Hindi Multi Audio)",
+   "category": "INDIAN | 2024",
+   "several": true
+  },
+  {
+   "title": "MAD (2022)(Tamil+Telgue)",
+   "category": "",
+   "several": true
+  },
+  {
+   "title": "Titanic (1997)[Tam, Tel, Hin, Eng]",
+   "category": "",
+   "several": true
+  },
+  {
+   "title": "Top Boy",
+   "category": "NETFLIX (MULTI LANGUAGE)",
+   "several": true
+  },
+  {
+   "title": "It Chapter Two (2019)",
+   "category": "VOD | MultiAudio",
+   "several": true
+  },
+  {
+   "title": "Doctor Prisoner (Tamil)",
+   "category": "KOREAN (MULTI LANGUAGE)",
+   "several": false
+  },
+  {
+   "title": "Visfot - 2024 | Hindi",
+   "category": "VOD | MultiAudio",
+   "several": false
+  },
+  {
+   "title": "Dacoit (2026) [HIN]",
+   "category": "VOD | MultiAudio",
+   "several": false
+  },
+  {
+   "title": "Dual (2022)",
+   "category": "VOD | English 2022",
+   "several": false
+  },
+  {
+   "title": "DE - Armitage III: Dual Matrix (2002)",
+   "category": "VOD - GERMANY [DE]",
+   "several": false
+  },
+  {
+   "title": "Doctor Strange in the Multiverse of Madness (2022)",
+   "category": "VOD | English 2022",
+   "several": false
+  },
+  {
+   "title": "Bad Blood (Kotu Kan) (Turkish)",
+   "category": "TURKISH",
+   "several": false
+  },
+  {
+   "title": "ES - Shōgun [MULTI-SUB]",
+   "category": "NETFLIX [MULTI-SUB]",
+   "several": false
+  },
+  {
+   "title": "EN - Scoop (2023) ( HINDI ENG-SUB )",
+   "category": "VOD - ENGLISH SUB [EN]",
+   "several": false
+  },
+  {
+   "title": "Harry Potter (2026) [ENG]",
+   "category": "HBO Max",
+   "several": false
+  }
+ ],
+ "moreLanguages": [
+  {
+   "says": "The plain copy opens. The one with more languages is a choice of its own, and what is tried last",
+   "viewerLanguages": [
+    "en",
+    "hi"
+   ],
+   "copies": [
+    {
+     "id": "2",
+     "title": "The Union - 2024 | MultiAudio",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD | MultiAudio",
+     "addedAt": "2026-03-01"
+    },
+    {
+     "id": "1",
+     "title": "The Union - 2024",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD | English 2024",
+     "addedAt": "2026-01-01"
+    }
+   ],
+   "names": [
+    "English",
+    "English and other languages"
+   ],
+   "opensOn": "1",
+   "backupsForOpening": [
+    "2"
+   ]
+  },
+  {
+   "says": "Hindi before English: nearly every such copy has Hindi. The English one doesn't take over by itself",
+   "viewerLanguages": [
+    "hi",
+    "en"
+   ],
+   "copies": [
+    {
+     "id": "1",
+     "title": "The Union - 2024",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD | English 2024",
+     "addedAt": "2026-01-01"
+    },
+    {
+     "id": "2",
+     "title": "The Union - 2024 | MultiAudio",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD | MultiAudio",
+     "addedAt": "2026-03-01"
+    }
+   ],
+   "names": [
+    "English and other languages",
+    "English"
+   ],
+   "opensOn": "2",
+   "backupsForOpening": []
+  },
+  {
+   "says": "A copy that surely is in Hindi comes first",
+   "viewerLanguages": [
+    "hi",
+    "en"
+   ],
+   "copies": [
+    {
+     "id": "1",
+     "title": "The Union - 2024",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD | English 2024",
+     "addedAt": "2026-01-01"
+    },
+    {
+     "id": "2",
+     "title": "The Union - 2024 | MultiAudio",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD | MultiAudio",
+     "addedAt": "2026-03-01"
+    },
+    {
+     "id": "3",
+     "title": "The Union - 2024 | Hindi",
+     "languages": [
+      "hi"
+     ],
+     "category": "VOD | Hindi 2024",
+     "addedAt": "2026-01-01"
+    }
+   ],
+   "names": [
+    "Hindi",
+    "English and other languages",
+    "English"
+   ],
+   "opensOn": "3",
+   "backupsForOpening": []
+  },
+  {
+   "says": "Another language before English says nothing about such a copy",
+   "viewerLanguages": [
+    "pa",
+    "en"
+   ],
+   "copies": [
+    {
+     "id": "2",
+     "title": "The Union - 2024 | MultiAudio",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD | MultiAudio",
+     "addedAt": "2026-03-01"
+    },
+    {
+     "id": "1",
+     "title": "The Union - 2024",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD | English 2024",
+     "addedAt": "2026-01-01"
+    }
+   ],
+   "names": [
+    "English",
+    "English and other languages"
+   ],
+   "opensOn": "1",
+   "backupsForOpening": [
+    "2"
+   ]
+  },
+  {
+   "says": "It opens where the plain copy is a cinema recording",
+   "viewerLanguages": [
+    "en"
+   ],
+   "copies": [
+    {
+     "id": "4",
+     "title": "The Union - 2024 | CAM",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD | English 2024",
+     "addedAt": "2026-01-01"
+    },
+    {
+     "id": "2",
+     "title": "The Union - 2024 | MultiAudio",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD | MultiAudio",
+     "addedAt": "2026-03-01"
+    }
+   ],
+   "names": [
+    "English",
+    "English and other languages"
+   ],
+   "opensOn": "2",
+   "backupsForOpening": []
+  },
+  {
+   "says": "A copy whose languages are all known names them",
+   "viewerLanguages": [
+    "en",
+    "hi"
+   ],
+   "copies": [
+    {
+     "id": "5",
+     "title": "The Union - 2024 [MULTI]",
+     "languages": [
+      "en",
+      "hi",
+      "kn",
+      "ml",
+      "ta",
+      "te"
+     ],
+     "category": "VOD | MultiAudio",
+     "addedAt": "2026-03-01"
+    },
+    {
+     "id": "1",
+     "title": "The Union - 2024",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD | English 2024",
+     "addedAt": "2026-01-01"
+    }
+   ],
+   "names": [
+    "English",
+    "English, Hindi, Kannada, Malayalam, Tamil, Telugu"
+   ],
+   "opensOn": "1",
+   "backupsForOpening": []
+  },
+  {
+   "says": "No language is known of it",
+   "viewerLanguages": [
+    "hi",
+    "en"
+   ],
+   "copies": [
+    {
+     "id": "6",
+     "title": "The Union - 2024 [MULTI]",
+     "languages": [
+      "und"
+     ],
+     "category": "VOD | MultiAudio",
+     "addedAt": "2026-03-01"
+    },
+    {
+     "id": "1",
+     "title": "The Union - 2024",
+     "languages": [
+      "en"
+     ],
+     "category": "VOD | English 2024",
+     "addedAt": "2026-01-01"
+    }
+   ],
+   "names": [
+    "English",
+    "Several languages"
+   ],
+   "opensOn": "1",
+   "backupsForOpening": []
   }
  ]
 }
