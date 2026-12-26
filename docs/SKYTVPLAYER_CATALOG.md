@@ -429,6 +429,31 @@ The lists are kept for two months, and those of this year and the last for a wee
 take all of their five minutes, beginning with the days that most titles share; later ones
 ask little. Without it nothing is searched.
 
+### Episodes with the details of another show
+
+A server looks up the episodes of a show by its name too. The Indian *The Family Man* of
+2019 came with names, texts and pictures of an American one of 1990, the anime *Death
+Note* with those of a drama of 2015. `--episode-lists` gives the build TMDB's list of the
+episodes of each show (`scripts/episode_names.py` collects it), and
+`scripts/vod_episode_details.py` compares the files with it. A file with another show's
+details keeps its number, its length and what it needs to play. It loses the name behind the
+number, the day, the text and the picture. An app then shows the name that `show-extras/`
+has for it, and a picture that another entry of the show has takes the empty place.
+
+- Only a show with as many episodes as TMDB lists is looked at, and of it only the seasons
+  with as many. Otherwise the show itself may be the wrong one.
+- A day is strange when it is more than 400 days away from its season and from the first
+  day of the show, unless the file has the name that TMDB lists, or a season with another
+  number has that day.
+- A strange day alone proves nothing. Services also give the day on which another country
+  saw the show. So one of these has to be true as well: a day long before the show began;
+  one day in several seasons, or New Year's Day on several files, because a service writes
+  the first day or year of a show on all of its files; or no file that fits the show at all,
+  while the strange ones are only the first of a longer season or have an English text.
+
+On 26 December 2026 that was the case for 924 files of 82 shows. Without the option, or
+without the lists, nothing is compared.
+
 ### Titles that wait for a new lookup
 
 A title's details are stored under its name, year, ID and picture. When a
