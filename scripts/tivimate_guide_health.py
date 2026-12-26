@@ -201,6 +201,9 @@ def build_guide_link_health(
             provider_status = {
                 "bound": "bound", "absent": "not_exported", "other_schedule": "wrong_schedule",
             }[provider_binding]
+            if provider_status == "not_exported" and name_binding == "bound":
+                # The guide stands in the file once, and TiviMate finds it by the channel's name.
+                provider_status = "found_by_name"
 
         issues: list[str] = []
         if not eligible:
@@ -285,6 +288,7 @@ def build_guide_link_health(
             "placeholderRows": "Generated programme labels, not verified real programme schedules.",
             "currentOrUpcoming": "Programme stop is after generatedAt; future_rows alone does not prove coverage at the current instant.",
             "providerIdBound": "The exact verified provider ID survived XMLTV conflict resolution and selects this stream's schedule.",
+            "providerIdFoundByName": "The file doesn't hold the provider ID, and the channel's name selects this stream's schedule.",
             "notObserved": "Provider ID evidence was unavailable; not proof that the playlist has no ID.",
         },
     }
