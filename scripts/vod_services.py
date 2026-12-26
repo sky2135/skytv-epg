@@ -368,6 +368,34 @@ def title_service(kind: str, original_platforms: object = (), evidence: object =
     return result
 
 
+def service_of(kind: str, metadata: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The ``service`` object that the details of one title give it. Those of the last publish hold it ready-made."""
+    return metadata.get("service") or title_service(
+        kind, metadata.get("originalPlatforms"), metadata.get("serviceEvidence"))
+
+
+def of_works(titles: Iterable[tuple[str, Mapping[str, Any]]]) -> dict[tuple[str, str], dict[str, Any]]:
+    """One ``service`` for all copies of a work, by kind and TMDB ID, from (kind, details) of every title.
+
+    Servers list a work once per language and upload, and the details of each copy were asked for on a day of its own.
+    On 26 December 2026 12,720 copies had no service although another copy of the same work had one. So a row
+    "Netflix" had only the Polish copy of a film, under its Polish name. The newest details speak for all copies:
+    those with the most votes, because votes only grow.
+    """
+    known: dict[tuple[str, str], tuple[tuple, dict[str, Any]]] = {}
+    for kind, metadata in titles:
+        if not str(metadata.get("matchStatus") or "").startswith("matched_"):
+            continue
+        service = service_of(kind, metadata)
+        if service is None:
+            continue
+        place = bool(service["ids"]), metadata.get("voteCount") or 0, len(service["ids"]), service["ids"]
+        work = kind, metadata["tmdbId"]
+        if work not in known or place > known[work][0]:
+            known[work] = place, service
+    return {work: service for work, (_place, service) in known.items()}
+
+
 def validate_title_service(value: object) -> bool:
     if not isinstance(value, Mapping) or not {"primary", "source", "ids"} <= set(value) <= {"primary", "source", "ids", "unmappedNetwork"}:
         return False
