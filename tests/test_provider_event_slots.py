@@ -59,6 +59,31 @@ class ProviderEventSlotTests(unittest.TestCase):
                      "FR - FRANCE INFO:", "---------- GREEK CINEMA ----------", "EX-YU: SMILE | TEST |", "", None):
             self.assertFalse(slots.is_empty_place(name), name)
 
+    def test_a_bare_number_is_a_place_without_a_game_where_the_series_names_its_games(self):
+        def without_a_game(category, *names, is_event=True):
+            found = slots.places_without_a_game((name, category, is_event) for name in names)
+            self.assertEqual({place[1] for place in found} - {category}, set())
+            return [name for name, _ in sorted(found)]
+
+        self.assertEqual(without_a_game("US | Sports", "NCAAF 01 Minnesota vs Syracuse 7PM", "NCAAF 04", "NCAAB 12", "WNBA 6"),
+                         ["NCAAF 04"])
+        self.assertEqual(without_a_game(
+            "|NA| USA B1G+ PPV", "BTN+ 1 HD (D): B1G+ | Field Hockey | Ball State at Michigan State | Tue 14 Oct 1:00 PM",
+            "BTN+ 25 HD (D)", "BTN+ 7 HD (D)"), ["BTN+ 25 HD (D)", "BTN+ 7 HD (D)"])
+        self.assertEqual(without_a_game("|EU| DISNEY+ PPV", "FR| DISNEY+ 15 -", "FR| DISNEY+ 80"), ["FR| DISNEY+ 80"])
+        self.assertEqual(without_a_game("WTA", "WTA 1", "WTA 2: Swiatek v Gauff"), ["WTA 1"])
+        # Nobody can know: no other place of the series says what is on.
+        self.assertEqual(without_a_game("SPORTS | DAZN CA/GB", "GB DAZN 26 (LIVE EVENT ONLY)", "CA DAZN 26 (LIVE EVENT ONLY)"), [])
+        self.assertEqual(without_a_game("|UK| PPV EVENTS", "UK - FITE TV 1 UHD", "UK - FITE TV 24/7 UHD", "UK - ITV 4: Darts"), [])
+        self.assertEqual(without_a_game("|FR| SPORT", "FR - EUROSPORT 2", "FR - EUROSPORT 360 5: Sinner vs Zverev"), [])
+        self.assertEqual(without_a_game("ESPN", "ESPN 4", "ESPN 5", "", "2026", None), [])
+
+    def test_ordinary_channels_are_no_places_unless_three_marks_say_so(self):
+        channels = [("EX-YU: CINE+ SELECT 1", "EX-YU", False), ("EX-YU: CINE+ SELECT 1-GODZILA VS KONG", "EX-YU", True),
+                    ("CHL 1 HD (D)", "HOCKEY", False), *((f"CHL {number} HD (D):", "HOCKEY", False) for number in (53, 54))]
+        self.assertEqual(slots.places_without_a_game(channels), set())
+        self.assertEqual(slots.places_without_a_game([*channels, ("CHL 55 HD (D):", "HOCKEY", False)]), {("CHL 1 HD (D)", "HOCKEY")})
+
     def test_unnumbered_nba_matchup_is_descriptive_without_a_stable_identity(self):
         for separator in ("vs", "vs.", "versus", "at"):
             name = f"NBA Summer League Mavericks {separator} Thunder jul 16"

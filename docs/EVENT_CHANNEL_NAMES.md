@@ -25,7 +25,11 @@ The place of the channel in its row is left out: `EPL 01 |`, `TH | MonoMax PL 01
 A place is empty when nothing stands behind the colon, bar or dash that follows its
 number, or before the colon in front of it (`is_empty_place`). SKytv takes such a channel
 out of its lists until it has a game. `NCAAF 04` and `GB DAZN 26 (LIVE EVENT ONLY)` have
-no such mark, and some services never name their games, so those keep their own name.
+no such mark, and some services never name their games. The provider's own list tells
+(`places_without_a_game`): beside `NCAAF 01 Minnesota vs Syracuse 7PM` in the same
+category `NCAAF 04` is a place without a game. No `GB DAZN` channel names a game, so
+nobody can know, and those keep their own name. On 26 December 2026 the three lists had
+327 channels of the first kind and about 1,900 of the second.
 
 It does not guess:
 

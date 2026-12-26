@@ -231,6 +231,15 @@ class DatedSlotGuideTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn(shown, self.title(name, "2026-12-26T12:00:00", category=category))
 
+    def test_a_bare_place_says_no_event_where_the_list_names_the_games(self) -> None:
+        rows = [dummy_row(name, category=category, epg_id="PPV.EVENTS.Dummy.us", server=server) for name, category, server in (
+            ("NCAAF 04", "US | Sports", "server_2"), ("NCAAF 02 Florida State vs Oklahoma 530PM", "US | Sports", "server_2"),
+            ("NCAAF 05", "US | Sports", "server_1"), ("GB DAZN 26 (LIVE EVENT ONLY)", "SPORTS | DAZN CA/GB", "server_2"))]
+        self.assertEqual(runner.mark_places_without_a_game(rows), {"server_2": 1, "server_1": 0})
+        titles = [runner.synthetic_programme_title(row, reference_epoch=epoch("2026-12-26T12:00:00")) for row in rows]
+        self.assertEqual(titles[:2], ["No Event Scheduled", "Florida State vs Oklahoma (5:30 PM, date not given)"])
+        self.assertNotIn("No Event Scheduled", titles[2:])
+
     def test_underscore_separators_become_punctuation(self) -> None:
         title = self.title(
             "(TC+ 01) |  ATP Tokyo & ATP Beijing: De Minaur_ Alex _ Rublev_ Andrey (2026-10-04 02:55:00)",

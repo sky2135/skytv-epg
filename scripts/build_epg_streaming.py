@@ -424,6 +424,8 @@ class MappingRow:
     name_absent_epoch: int | None = None
     # The game in this stream's name was played before (event_replays).
     shows_replay: bool = False
+    # Its name is only a number, in a series whose games the provider names (provider_event_slots).
+    is_place_without_a_game: bool = False
 
     @property
     def schedule_channel_key(self) -> str:
@@ -2641,6 +2643,26 @@ def synthetic_programme_classification(row: MappingRow) -> str:
     return "channelName"
 
 
+def mark_places_without_a_game(rows: Sequence[MappingRow]) -> dict[str, int]:
+    """Find the numbered event channels that have no game now, although their names don't say so.
+
+    Which services name their games is learned from each server's list, see
+    ``provider_event_slots.places_without_a_game``.
+    """
+    by_server: dict[str, list[MappingRow]] = {}
+    for row in rows:
+        if row.runtime_eligible:
+            by_server.setdefault(row.server_id, []).append(row)
+    found = {}
+    for server_id, listed in by_server.items():
+        empty = provider_event_slots.places_without_a_game(
+            (row.channel_name, row.category_name, _synthetic_event_like(row)) for row in listed)
+        for row in listed:
+            row.is_place_without_a_game = (row.channel_name, row.category_name) in empty
+        found[server_id] = sum(row.is_place_without_a_game for row in listed)
+    return found
+
+
 def decode_synthetic_event_title(
     row: MappingRow,
     *,
@@ -2657,7 +2679,7 @@ def _decode_event_name(
     *,
     reference_epoch: int,
 ) -> SyntheticEventTitle | None:
-    is_empty = provider_event_slots.is_empty_place(row.channel_name)
+    is_empty = row.is_place_without_a_game or provider_event_slots.is_empty_place(row.channel_name)
     if not is_empty and not _synthetic_event_like(row):
         return None
     identity = provider_event_slots.event_slot_identity(
@@ -8722,6 +8744,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             now=generated_at,
             read_servers=provider_event_title_overlays["inventoryServers"],
         )
+        places_without_a_game = mark_places_without_a_game(rows)
+        print("Found numbered event channels without a game: " + json_compact(places_without_a_game), flush=True)
         try:
             rows, provider_links, playlist_link_summary = provider_guide_links.apply_provider_playlist_aliases(
                 rows, inventory_content, selected_servers,
