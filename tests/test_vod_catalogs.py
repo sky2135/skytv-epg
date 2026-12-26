@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from contextlib import redirect_stdout
 import gzip
 import copy
 import hashlib
+import io
 import json
 import os
 import sys
@@ -515,6 +517,22 @@ class VodPublishingTests(unittest.TestCase):
             # provider ID whose displayed work has changed.
             validate(doctor, "server_2")
             validate({**doctor, "title": "Doctor Strange (2016)", "releaseDate": "2016-10-25"})
+
+    def test_a_correction_that_is_newer_than_the_published_lists_waits_for_the_next_build(self) -> None:
+        """Added on 25 December 2026, two corrections stopped the live guide, which goes online beside such lists."""
+        with tempfile.TemporaryDirectory() as raw_temp, redirect_stdout(io.StringIO()):
+            output_dir = Path(raw_temp)
+            vod.publish_catalogs(output_dir, [("server_1", sample_source(), None)], generated_at=NOW)
+            call = ["--validate-only", "--output-dir", raw_temp]
+            self.assertEqual(0, vod.main(call))
+            correction = {"rejectIdentity": True, "metadata": {"tmdbId": None}, "evidenceURLs": []}
+            with mock.patch.object(vod, "correction_for", return_value=correction), \
+                    mock.patch("vod_reviewed_corrections.correction_for", return_value=correction):
+                with self.assertRaisesRegex(vod.CatalogBuildError, "lost a reviewed metadata correction"):
+                    vod.main(call)
+                self.assertEqual(0, vod.main([*call, "--published"]))
+        with self.assertRaisesRegex(vod.CatalogBuildError, "require --validate-only"):
+            vod.main(["--published"])
 
     def test_validator_rejects_path_traversal_in_release_index(self) -> None:
         with tempfile.TemporaryDirectory() as raw_temp:

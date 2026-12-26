@@ -868,6 +868,8 @@ The live guide is published more often than the movies and shows, beside the lis
 that are online. `check_publication.sh all` therefore only asks whether those are
 whole (`--published`). Were they compared with today's code, a new rule in it
 would keep the live guide from being published until the next movie and show build.
+The same goes for reviewed corrections: one that is newer than the lists comes with
+that build, which reads the last good lists by the same rule.
 
 ## Android loading and cache rules
 

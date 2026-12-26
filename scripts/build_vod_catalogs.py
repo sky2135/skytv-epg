@@ -1537,6 +1537,7 @@ def _validate_catalog_file(
     kind: str,
     generated_at: str,
     label: str,
+    published: bool = False,
 ) -> dict[str, int]:
     expected_keys = {
         "schemaVersion",
@@ -1573,9 +1574,10 @@ def _validate_catalog_file(
     }
     for position, raw_item in enumerate(items):
         item = _validate_catalog_item(raw_item, label=f"{label} item {position + 1}")
-        _validate_reviewed_catalog_item(
-            item, server_id=server_id, kind=kind, label=f"{label} item {position + 1}"
-        )
+        if not published:
+            _validate_reviewed_catalog_item(
+                item, server_id=server_id, kind=kind, label=f"{label} item {position + 1}"
+            )
         item_id = str(item["id"])
         if item_id in ids:
             raise CatalogBuildError(f"{label} contains a duplicate item ID.")
@@ -1600,6 +1602,7 @@ def _validate_manifest_catalog_entry(
     server_id: str,
     plural_kind: str,
     generated_at: str,
+    published: bool = False,
 ) -> tuple[Mapping[str, Any], str]:
     label = f"{server_id} {plural_kind} catalog"
     entry = _expect_exact_keys(
@@ -1672,6 +1675,7 @@ def _validate_manifest_catalog_entry(
         kind=kind,
         generated_at=generated_at,
         label=label,
+        published=published,
     )
     return entry, expected_sha
 
@@ -1680,8 +1684,12 @@ def validate_publication(
     output_dir: Path,
     *,
     expected_servers: Sequence[str] | None = None,
+    published: bool = False,
 ) -> dict[str, int]:
-    """Verify the complete index -> manifest -> gzip catalog trust chain."""
+    """Verify the complete index -> manifest -> gzip catalog trust chain.
+
+    Lists that an earlier build ``published`` hold the reviewed facts of their day, so they are not compared with today's.
+    """
     try:
         root = output_dir.resolve(strict=True)
     except OSError as exc:
@@ -1785,6 +1793,7 @@ def validate_publication(
             server_id=server_id,
             plural_kind="movies",
             generated_at=generated_at,
+            published=published,
         )
         series_entry, series_sha = _validate_manifest_catalog_entry(
             root,
@@ -1792,6 +1801,7 @@ def validate_publication(
             server_id=server_id,
             plural_kind="series",
             generated_at=generated_at,
+            published=published,
         )
         release_id = hashlib.sha256(
             f"{movie_sha}:{series_sha}".encode("ascii")
@@ -2086,6 +2096,11 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--published",
+        action="store_true",
+        help="With --validate-only: an earlier build may have made the lists.",
+    )
+    parser.add_argument(
         "--fetch-details",
         action="store_true",
         help="Fetch per-title Xtream details in live mode (can make many requests).",
@@ -2161,6 +2176,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         summary = validate_publication(
             args.output_dir,
             expected_servers=args.expected_server or None,
+            published=args.published,
         )
         print(
             f"Verified {summary['movieCount']:,} movies and "
@@ -2168,8 +2184,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"{summary['serverCount']} server(s)."
         )
         return 0
-    if args.expected_server:
-        raise CatalogBuildError("--expected-server requires --validate-only.")
+    if args.expected_server or args.published:
+        raise CatalogBuildError("--expected-server and --published require --validate-only.")
     selected = args.server or list(DEFAULT_SERVERS)
     normalized_servers = [normalize_server_id(value) for value in selected]
     if len(set(normalized_servers)) != len(normalized_servers):
