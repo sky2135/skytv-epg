@@ -94,6 +94,31 @@ class OperatorTests(unittest.TestCase):
         self.assertEqual(self._adults(replace(venus, metadata=replace(venus.metadata, status="approved"))), [])
         self.assertEqual(self._adults(replace(venus, metadata=replace(venus.metadata, locked=True))), [])
 
+    def test_the_app_hides_what_is_this_sure(self):
+        """Its line is at 0.9. A row says only how sure the least certain thing about it is, such as its country."""
+        rows = [_row(*entry) for entry in self.LIST] + [
+            _row("Carib Penthouse", "CARIBBEAN", genre="adult"), _row("BR: Canal Brasil", "BRASIL", genre="adult"),
+            _row("Carib MAX", "AFRICA | CARIBBEAN"), _row("Some Channel", "OTHER", genre="adult", metadata_status="approved"),
+        ]
+        rows = [replace(row, metadata=replace(row.metadata, confidence=0.78)) for row in rows]
+        rows, raised = adult_channels.with_certainty(adult_channels.carried_by_operator(rows)[0])
+        self.assertEqual(
+            [row.channel_name for row in rows if row.metadata.confidence < 0.9], ["BR: Canal Brasil", "Carib MAX"])
+        self.assertEqual(raised, len(rows) - 2)
+        self.assertEqual(adult_channels.with_certainty(rows), (rows, 0))
+
+    def test_a_guess_that_an_event_left_behind(self):
+        """Discovery wrote "adult" into the sheet when this channel showed an "Adult Kickball Tournament"."""
+        stored = {"genre": "adult", "content_rating": "adult", "audience_codes": "adults", "metadata_status": "review"}
+        metadata = _row("(US) ESPN PLAY 13", "SPORTS | ESPN+", "server_2", **stored).metadata
+        self.assertEqual((metadata.genre, metadata.content_rating, metadata.audiences), ("sports", "general", ["general"]))
+        for name, folder, decided in (
+            ("Carib Penthouse", "SPORTS | CARIBBEAN", {}), ("Carib Playboy Sports", "CARIBBEAN", {}),
+            ("(US) ESPN PLAY 13", "SPORTS | ESPN+", {"metadata_status": "approved"}), ("(US) ESPN PLAY 13", "FOR ADULTS", {}),
+        ):
+            with self.subTest(name=name, folder=folder):
+                self.assertEqual(_row(name, folder, **{**stored, **decided}).metadata.content_rating, "adult")
+
 
 if __name__ == "__main__":
     unittest.main()
