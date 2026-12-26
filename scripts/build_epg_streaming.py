@@ -2563,6 +2563,9 @@ _SYNTHETIC_PROGRAMME_CLASSES = (
 
 
 SyntheticEventTitle = provider_event_guide.ProviderEventGuide
+EMPTY_EVENT_SLOT = SyntheticEventTitle(
+    "No Event Scheduled", timing_status="no_event", timing_evidence="provider_empty_slot"
+)
 
 
 def _synthetic_event_like(row: MappingRow, *, live_event_category: bool = True) -> bool:
@@ -2714,7 +2717,8 @@ def _decode_event_name(
     *,
     reference_epoch: int,
 ) -> SyntheticEventTitle | None:
-    if not _synthetic_event_like(row):
+    is_empty = provider_event_slots.is_empty_place(row.channel_name)
+    if not is_empty and not _synthetic_event_like(row):
         return None
     identity = provider_event_slots.event_slot_identity(
         row.channel_name, row.category_name
@@ -2733,10 +2737,9 @@ def _decode_event_name(
         seen_epoch=row.name_seen_epoch,
         absent_epoch=row.name_absent_epoch,
     )
-    return (
-        decoded if decoded.timing_status in {"no_event", "off_air", "tba"}
-        else replace(decoded, name=_smart_synthetic_title(decoded.name))
-    )
+    if decoded.timing_status in {"no_event", "off_air", "tba"}:
+        return decoded
+    return EMPTY_EVENT_SLOT if is_empty else replace(decoded, name=_smart_synthetic_title(decoded.name))
 
 
 def _dated_slot_payload_text(payload: str) -> str:
@@ -2763,11 +2766,7 @@ def _decode_dated_event_slot(
     """
 
     if dated.empty:
-        return SyntheticEventTitle(
-            "No Event Scheduled",
-            timing_status="no_event",
-            timing_evidence="provider_empty_slot",
-        )
+        return EMPTY_EVENT_SLOT
     payload = _dated_slot_payload_text(dated.payload)
     stamp_timezone = provider_event_guide.stamp_zone(dated.wrapper, category=row.category_name)
     if not stamp_timezone:
