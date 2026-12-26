@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 for source in (ROOT / "scripts", ROOT / "tests"):
@@ -137,6 +138,41 @@ class ShowExtrasTests(unittest.TestCase):
         save(cache, {"7": known["7"]})
         self.assertEqual(0, extras.main(["publish", "--app-dir", str(self.app), "--episode-names", str(cache)]))
         self.assertEqual(1, json.loads((self.app / extras.DIRECTORY / "index.json").read_text())["nameCount"])
+
+    def test_what_happens_in_the_episodes_stands_in_files_of_its_own(self):
+        told = {1: "Loki slips through time.", 2: "Mobius looks for Brad.", 3: "A fair in Chicago."}
+        known = {LOKI: ListedShow("2026-12-25", False, {2: ListedSeason(3, stories=told)}),
+                 "7": ListedShow("2026-12-25", False, {1: ListedSeason(2, stories={1: "A light goes out.", 2: "A ferry runs aground."})}),
+                 "8": ListedShow("2026-12-25", False, {1: ListedSeason(1, stories={1: "Nothing for children."})})}
+        silent, own, general, adult = (show(f"server_{server}:series:{number}", names, season, tmdb_id) for server, number, names, season, tmdb_id in (
+            (3, 1, [None] * 3, 2, LOKI), (1, 2, [None] * 3, 2, LOKI), (2, 3, [None] * 2, 1, "7"), (2, 4, [None], 1, "8")))
+        for number, episode in enumerate(own["episodes"], 1):
+            episode["overview"] = f"What the service says of {number}."
+        general["overview"] = "A family in a harbour town."
+        for episode in general["episodes"]:
+            episode["overview"] = general["overview"]
+        adult["adult"] = True
+
+        def stories(number):
+            return json.loads(gzip.decompress((self.app / extras.STORY_DIRECTORY / f"stories_{number:03}.json.gz").read_bytes()))["shows"]
+
+        # A server that tells everything needs none, and what the show is about is no story of an episode.
+        self.assertEqual(0, self.site(own, names=known)["stories"])
+        self.assertFalse((self.app / extras.STORY_DIRECTORY).exists())
+        counts = self.site(silent, own, general, adult, names=known)
+        self.assertEqual((2, 5, 0), (counts["showsWithStories"], counts["stories"], counts["shows"]))
+        self.assertEqual({LOKI: {"stories": {"2": {str(number): text for number, text in told.items()}}, "last": {"2": 3}}}, stories(84958 % 512))
+        self.assertEqual({"1": "A light goes out.", "2": "A ferry runs aground."}, stories(7)["7"]["stories"]["1"])
+        self.assertEqual({}, stories(8))
+        # Where the site has no room for all, the best known shows have theirs.
+        silent["popularity"], general["popularity"] = 5.0, 80.0
+        with mock.patch.object(extras, "MAX_STORY_TEXT", 60):
+            self.assertEqual((1, 2), tuple(self.site(silent, general, names=known)[key] for key in ("showsWithStories", "stories")))
+        self.site(silent, own, general, adult, names=known)
+        path = self.app / extras.STORY_DIRECTORY / "stories_007.json.gz"
+        path.write_bytes(gzip.compress(json.dumps({"schemaVersion": 1, "file": 7, "shows": {}}).encode()))
+        with self.assertRaises(extras.ExtrasError):
+            extras.validate(self.app)
 
     def test_a_publish_without_the_feed_is_valid_and_a_damaged_one_is_not(self):
         self.site(show("server_1:series:1", ["one.jpg"]))

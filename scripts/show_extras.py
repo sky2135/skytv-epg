@@ -11,15 +11,17 @@ a show of its own. These files add what the lists know about all of them:
 
 ``skytvplayer/show-extras/`` holds 256 files. A show is in ``shows_NNN.json.gz``,
 where NNN is its TMDB ID modulo 256 in three digits, so an app finds it without
-an index. The format is in docs/SHOW_EXTRAS.md.
+an index. What happens in the episodes (scripts/episode_names.py, too) is ten
+times as long as all the rest. So it stands beside them, in the 512 files of
+``skytvplayer/show-stories/``. The format of both is in docs/SHOW_EXTRAS.md.
 
-The feed is optional. ``index.json`` is for checking a publish, not for apps.
+The feeds are optional. ``index.json`` is for checking a publish, not for apps.
 """
 from __future__ import annotations
 
 import argparse
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 import gzip
 import hashlib
 import json
@@ -39,8 +41,12 @@ from shared_pictures import EPISODE_PICTURE, SHOW_PICTURE_USES, Episode
 from split_seasons import seasons_elsewhere
 
 DIRECTORY = "show-extras"
+STORY_DIRECTORY = "show-stories"
 SCHEMA_VERSION = 1
 FILE_COUNT = 256
+STORY_FILE_COUNT = 512
+# About 45 MB on the site, which has room for 950. All shows need about 30, so nothing is left out before the lists grow a lot.
+MAX_STORY_TEXT = 128 * 1024 * 1024
 
 Pictures = dict[Episode, str | None]
 
@@ -51,6 +57,10 @@ class ExtrasError(ValueError):
 
 def file_name(number: int) -> str:
     return f"shows_{number:03}.json.gz"
+
+
+def story_file_name(number: int) -> str:
+    return f"stories_{number:03}.json.gz"
 
 
 def entry_pictures(episodes: Sequence[Mapping[str, Any]]) -> Pictures:
@@ -94,6 +104,13 @@ def picture_name(show: Mapping[str, Any], content_id: str, season: int, number: 
     return name or None
 
 
+def untold_seasons(episodes: Sequence[Mapping[str, Any]], about: str | None) -> set[int]:
+    """The seasons in which the service has nothing to say of an episode, or only what the show is about."""
+    general = episode_names.about_the_show((episode.get("overview") for episode in episodes), about)
+    return {episode["seasonNumber"] for episode in episodes
+            if not episode.get("overview") or episode["overview"] in general}
+
+
 def _folder_language(resolver: CategoryLanguageResolver, name: str) -> tuple[str, ...]:
     """The language a folder names, other than English: "TURKISH", "Hotstar Series - Telugu", "SERIES [FR]"."""
     word = _language_word(_fold(name))
@@ -107,6 +124,9 @@ def collect(app_dir: Path, names: Mapping[str, episode_names.ListedShow]) -> dic
     pictures: dict[str, dict[str, Pictures]] = {}
     numbered: dict[str, dict[str, dict[int, Season]]] = {}
     unlisted: set[str] = set()
+    untold: dict[str, dict[str, set[int]]] = {}
+    for_adults: set[str] = set()
+    popularity: dict[str, float] = {}
     seasons: dict[str, dict[str, dict[int, str]]] = {}
     folders = CategoryLanguageResolver()
     for server in _index(app_dir)["servers"]:
@@ -117,6 +137,9 @@ def collect(app_dir: Path, names: Mapping[str, episode_names.ListedShow]) -> dic
                     continue
                 show = str(item["tmdbId"])
                 pictures.setdefault(show, {})
+                popularity[show] = max(popularity.get(show, 0), item.get("popularity") or 0)
+                if item.get("adult"):
+                    for_adults.add(show)
                 episodes = item["episodes"] or [episode for reference in item.get("episodeFiles") or []
                                                 for episode in catalog.read_artifact(app_dir, reference)["items"]]
                 if not episodes:
@@ -125,6 +148,7 @@ def collect(app_dir: Path, names: Mapping[str, episode_names.ListedShow]) -> dic
                 pictures[show][item["contentId"]] = entry_pictures(episodes)
                 if show in names:
                     numbered.setdefault(show, {})[item["contentId"]] = read_seasons(episodes)
+                    untold.setdefault(show, {})[item["contentId"]] = untold_seasons(episodes, item.get("overview"))
                 # A folder can know more about the sound than the language that the title is listed under.
                 language = (*sorted(item["languages"]), "in", *_folder_language(folders, item["category"]["name"] or ""))
                 uploads.setdefault((show, language), {})[item["contentId"]] = episodes
@@ -133,15 +157,21 @@ def collect(app_dir: Path, names: Mapping[str, episode_names.ListedShow]) -> dic
                 listed = {content_id: episode_names.listed_seasons(names[show], numbered[show][content_id])
                           for content_id in entries} if show in names else {}
                 seasons.setdefault(show, {}).update(seasons_elsewhere(entries, listed))
-    result = {}
-    for show, entries in pictures.items():
+    result, room = {}, MAX_STORY_TEXT
+    for show, entries in sorted(pictures.items(), key=lambda known: (-popularity[known[0]], known[0])):
         extras = settle_pictures(entries)
         if seasons.get(show):
             extras["seasons"] = {content_id: {str(number): owner for number, owner in found.items()}
                                  for content_id, found in seasons[show].items()}
+        stories = {}
         if show in names:
             extras.update(episode_names.name_parts(names[show], numbered.get(show, {}), show in unlisted))
-        result[show] = {"extras": extras, "entries": entries}
+            if show not in for_adults:
+                stories = episode_names.story_parts(names[show], numbered.get(show, {}), show in unlisted, untold.get(show, {}))
+                room -= sum(len(text) for season in stories.get("stories", {}).values() for text in season.values())
+                if room < 0:  # The best known shows have theirs.
+                    stories = {}
+        result[show] = {"extras": extras, "stories": stories, "entries": entries}
     return result
 
 
@@ -150,13 +180,17 @@ def _index(app_dir: Path) -> dict:
 
 
 def publish(app_dir: Path, names: Mapping[str, episode_names.ListedShow] | None = None) -> dict[str, int]:
-    directory = app_dir / DIRECTORY
-    shutil.rmtree(directory, ignore_errors=True)
+    _remove(app_dir)
     files: list[dict[str, dict]] = [{} for _ in range(FILE_COUNT)]
+    stories: list[dict[str, dict]] = [{} for _ in range(STORY_FILE_COUNT)]
     counts = dict.fromkeys(("shows", "pictures", "entries", "entriesThatDiffer", "entriesWithMoreSeasons",
-                            "names", "bytes"), 0)
+                            "names", "bytes", "showsWithStories", "stories", "storyBytes"), 0)
     for tmdb_id, show in collect(app_dir, names or {}).items():
         extras, entries = show["extras"], show["entries"]
+        if show["stories"]:
+            stories[int(tmdb_id) % STORY_FILE_COUNT][tmdb_id] = show["stories"]
+            counts["showsWithStories"] += 1
+            counts["stories"] += sum(map(len, show["stories"]["stories"].values()))
         if not extras:
             continue
         for content_id, entry in entries.items():
@@ -170,51 +204,76 @@ def publish(app_dir: Path, names: Mapping[str, episode_names.ListedShow] | None 
         counts["entriesWithMoreSeasons"] += len(extras.get("seasons", {}))
         counts["names"] += sum(map(len, extras.get("names", {}).values()))
     try:
-        directory.mkdir()
-        references = []
-        for number, shows in enumerate(files):
-            # No time inside: a file changes only when a fact in it does.
-            data = gzip.compress(catalog.json_bytes(
-                {"schemaVersion": SCHEMA_VERSION, "file": number, "shows": shows}), mtime=0)
-            (directory / file_name(number)).write_bytes(data)
-            references.append({"file": file_name(number), "sha256": hashlib.sha256(data).hexdigest(),
-                               "compressedBytes": len(data), "recordCount": len(shows)})
-            counts["bytes"] += len(data)
-        catalog.atomic_json(directory / "index.json", {
-            "schemaVersion": SCHEMA_VERSION, "generatedAt": _index(app_dir)["generatedAt"], "fileCount": FILE_COUNT,
-            "showCount": counts["shows"], "pictureCount": counts["pictures"], "nameCount": counts["names"],
-            "files": references})
+        counts["bytes"] = _write(app_dir, DIRECTORY, file_name, files, {
+            "showCount": counts["shows"], "pictureCount": counts["pictures"], "nameCount": counts["names"]})
+        if counts["stories"]:  # There are none before TMDB was asked for them.
+            counts["storyBytes"] = _write(app_dir, STORY_DIRECTORY, story_file_name, stories, {
+                "showCount": counts["showsWithStories"], "storyCount": counts["stories"]})
         validate(app_dir)
     except BaseException:
-        shutil.rmtree(directory, ignore_errors=True)
+        _remove(app_dir)
         raise
     return counts
 
 
-def validate(app_dir: Path) -> None:
-    directory = app_dir / DIRECTORY
-    if not directory.exists():
-        return  # Optional feed; snapshots made before it stay valid.
-    index = json.loads((directory / "index.json").read_text(encoding="utf-8"))
-    names = [file_name(number) for number in range(FILE_COUNT)]
-    if (index["schemaVersion"] != SCHEMA_VERSION or index["fileCount"] != FILE_COUNT
+def _remove(app_dir: Path) -> None:
+    for name in (DIRECTORY, STORY_DIRECTORY):
+        shutil.rmtree(app_dir / name, ignore_errors=True)
+
+
+def _write(app_dir: Path, directory: str, name_of: Callable[[int], str], files: Sequence[Mapping[str, dict]],
+           totals: Mapping[str, int]) -> int:
+    """Write the files of a feed with their index, and return their size."""
+    (app_dir / directory).mkdir()
+    references = []
+    for number, shows in enumerate(files):
+        # No time inside: a file changes only when a fact in it does.
+        data = gzip.compress(catalog.json_bytes(
+            {"schemaVersion": SCHEMA_VERSION, "file": number, "shows": shows}), mtime=0)
+        (app_dir / directory / name_of(number)).write_bytes(data)
+        references.append({"file": name_of(number), "sha256": hashlib.sha256(data).hexdigest(),
+                           "compressedBytes": len(data), "recordCount": len(shows)})
+    catalog.atomic_json(app_dir / directory / "index.json", {
+        "schemaVersion": SCHEMA_VERSION, "generatedAt": _index(app_dir)["generatedAt"], "fileCount": len(files),
+        **totals, "files": references})
+    return sum(reference["compressedBytes"] for reference in references)
+
+
+def _read(app_dir: Path, directory: str, name_of: Callable[[int], str], file_count: int,
+          parts: Collection[str]) -> tuple[dict, list[dict]] | None:
+    """The index of a feed and its shows, when they fit together. None without the feed: it is optional."""
+    folder = app_dir / directory
+    if not folder.exists():
+        return None  # Snapshots made before it stay valid.
+    index = json.loads((folder / "index.json").read_text(encoding="utf-8"))
+    names = [name_of(number) for number in range(file_count)]
+    if (index["schemaVersion"] != SCHEMA_VERSION or index["fileCount"] != file_count
             or [reference["file"] for reference in index["files"]] != names
-            or {path.name for path in directory.iterdir()} != {"index.json", *names}):
+            or {path.name for path in folder.iterdir()} != {"index.json", *names}):
         raise ExtrasError("The list of files is not complete.")
-    shows = pictures = names = 0
+    shows = []
     for number, reference in enumerate(index["files"]):
-        data = (directory / reference["file"]).read_bytes()
+        data = (folder / reference["file"]).read_bytes()
         if len(data) != reference["compressedBytes"] or hashlib.sha256(data).hexdigest() != reference["sha256"]:
             raise ExtrasError("A file does not match its index.")
         content = json.loads(gzip.decompress(data))
         if (content["schemaVersion"] != SCHEMA_VERSION or content["file"] != number
                 or len(content["shows"]) != reference["recordCount"]
-                or any(int(tmdb_id) % FILE_COUNT != number for tmdb_id in content["shows"])):
+                or any(int(tmdb_id) % file_count != number for tmdb_id in content["shows"])):
             raise ExtrasError("A file holds other shows than its name says.")
-        shows += len(content["shows"])
-        for show in content["shows"].values():
-            if not show or not show.keys() <= {"pictures", "otherwise", "seasons", "names", "last", "running", "numbered"}:
-                raise ExtrasError("A show holds something the format does not know.")
+        shows += content["shows"].values()
+    if any(not show or not show.keys() <= set(parts) for show in shows):
+        raise ExtrasError("A show holds something the format does not know.")
+    return index, shows
+
+
+def validate(app_dir: Path) -> None:
+    feed = _read(app_dir, DIRECTORY, file_name, FILE_COUNT,
+                 ("pictures", "otherwise", "seasons", "names", "last", "running", "numbered"))
+    if feed:
+        index, shows = feed
+        pictures = names = 0
+        for show in shows:
             found = [name for season in show.get("pictures", {}).values() for name in season.values()]
             replaced = [name for entry in show.get("otherwise", {}).values()
                         for season in entry.values() for name in season.values()]
@@ -225,9 +284,15 @@ def validate(app_dir: Path) -> None:
                 raise ExtrasError("A season is named from another server, or from the entry itself.")
             pictures += len(found)
             names += episode_names.check_parts(show)
-    # A list of files made before the names counts none.
-    if (shows, pictures, names) != (index["showCount"], index["pictureCount"], index.get("nameCount", 0)):
-        raise ExtrasError("The files hold other numbers than their index says.")
+        # A list of files made before the names counts none.
+        if (len(shows), pictures, names) != (index["showCount"], index["pictureCount"], index.get("nameCount", 0)):
+            raise ExtrasError("The files hold other numbers than their index says.")
+    feed = _read(app_dir, STORY_DIRECTORY, story_file_name, STORY_FILE_COUNT, ("stories", "last", "running", "numbered"))
+    if feed:
+        index, shows = feed
+        if (len(shows), sum(episode_names.check_parts(show, "stories") for show in shows)) != (
+                index["showCount"], index["storyCount"]):
+            raise ExtrasError("The files hold other numbers than their index says.")
 
 
 def main(argv=None) -> int:
