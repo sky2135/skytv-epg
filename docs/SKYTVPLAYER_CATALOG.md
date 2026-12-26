@@ -619,6 +619,14 @@ lookup then decides. Only a title that its picture alone had identified keeps
 its details after a failed lookup, while it comes without a picture. The build
 log says how many titles of each server keep them.
 
+### A list without pictures
+
+A provider can send its whole list without IDs or pictures for a day. On 26
+December 2026 server 1 did so with the pictures of 19,419 movies. A record with
+the same number and name as before then gets back what the build noted of it: an
+ID that was accepted, and a picture that helps to find the details or is the
+only one of the title, because TMDB has none.
+
 ### Provider language conventions
 
 `scripts/category_language.py` reads each provider's own conventions in one

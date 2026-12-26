@@ -163,6 +163,23 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
         item = found(reused, LATER)
         self.assertEqual((item["tmdbId"], item["artwork"]["posterUrl"]), (None, None))
 
+    def test_a_picture_that_only_the_provider_has_outlives_a_list_without_pictures(self):
+        """Server 1 sent 19,419 movies without their picture on 26 December. 48 of them had no other one."""
+        own = "https://pictures.example/hindiFilm.jpg"
+
+        class Client(FakeTmdbClient):
+            def enrich(self, item, kind):
+                return {**super().enrich(item, kind), "posterUrl": None}
+
+        def shown(source, now):
+            movies, _ = self.catalog(self.build(source, now=now, client=Client())["servers"][0], "movies")
+            item = next(item for item in movies if item["id"] == "104")
+            self.assertEqual((item["tmdbId"], item["metadataMatch"]), ("104", "matched_id"))
+            return item["artwork"]["posterUrl"]
+        complete = app_source()
+        next(row for row in complete["get_vod_streams"] if row["stream_id"] == 104)["stream_icon"] = own
+        self.assertEqual([shown(complete, NOW), shown(app_source(), LATER), shown(app_source(), LATER)], [own] * 3)
+
     def test_what_a_provider_dropped_returns_only_to_the_same_film(self):
         tmdb, other = "https://image.tmdb.org/t/p/w500/film.jpg", "https://pictures.example/a:b/film.jpg"
 
