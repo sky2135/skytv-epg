@@ -1032,6 +1032,7 @@ jobs:
               --icon-config .build/channel-sync/channel_icons.csv \
               --channel-registry-dir "$SKYTV_CHANNEL_REGISTRY_DIR" \
               --logo-verification-cache .build/logo-cache/verification.json \
+              --logo-copies .build/logo-cache/commons \
               --public-base-url "$EPG_PUBLIC_BASE_URL" \
               --tvmaze-schedule-dir "$RUNNER_TEMP/skytv-tvmaze" \
               --minimum-coverage "$EPG_MINIMUM_COVERAGE"
