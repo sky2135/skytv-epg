@@ -12,6 +12,7 @@ from xml.etree import ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import build_epg_streaming as builder
+from tests.test_build_epg_streaming import _mapping_bytes, _mapping_row
 
 NOW = 1_798_200_000
 
@@ -70,6 +71,22 @@ class TivimateFileTests(unittest.TestCase):
             "Live: NHL Hockey: Calgary Flames v Vancouver Canucks", "Live: Premier League: Everton v Sunderland", "Sport Tonight"])
         self.assertEqual([text for _, _, text in found["A"]], says)
         self.assertEqual(found["A"], found["B"])
+
+    def test_a_name_keeps_the_spaces_that_the_playlist_has(self):
+        """Without an ID TiviMate looks for the playlist's name, "UK: BBC  3 HD"."""
+        self.guide("BBCThree.uk", ["News", "Weather"])
+        row = _mapping_row(server_id="server_1", stream_id="7", channel_name="UK: BBC  3 HD",
+                           category_name="UK | ENTERTAINMENT", epg_id="BBCThree.uk")
+        entries, _, _ = builder.build_xml_entries(
+            rows=builder.parse_mapping_csv(_mapping_bytes([row]), {"server_1"}), connection=self.db,
+            schedule_stats=builder.load_schedule_stats(self.db, NOW), icon_overrides=builder.empty_icon_overrides())
+        path = self.root / "guide.xml.gz"
+        builder.write_tivimate_xmltv(destination=path, entries=entries, connection=self.db, window_start=NOW - 1)
+        names = {channel.get("id"): {name.text for name in channel.findall("display-name")}
+                 for channel in ET.fromstring(gzip.decompress(path.read_bytes())).findall("channel")}
+        self.assertEqual(set(names), {"UK: BBC  3 HD", "BBCThree.uk"})
+        for found in names.values():
+            self.assertLessEqual({"UK: BBC  3 HD", "UK: BBC 3 HD"}, found)
 
     def test_the_retired_title_still_takes_each_channels_own_name(self):
         self.guide("Old", ["Schedule unavailable", "Late News"])
