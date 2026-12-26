@@ -439,7 +439,7 @@ def publish(github, work: Path, *, now: datetime, reader: Reader, wait=time.slee
     if POINTER in assets:
         github.delete(assets[POINTER])
     github.rename(following, POINTER)
-    if not any(_appeared(reader, f"{github.address}/{POINTER}", data) or wait(10) for _ in range(6)):
+    if not any(_appeared(reader, f"{github.address}/{POINTER}", data) or wait(10) for _ in range(30)):
         raise ReleaseError("The new pointer did not appear at its public address.")
 
     stay = {POINTER, *(name_of(pack) for pack in pointer["packs"]), *(row["name"] for row in pointer["kept"])}

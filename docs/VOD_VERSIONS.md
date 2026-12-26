@@ -63,7 +63,13 @@ copy, so what the server says about one of them is left out:
   (`(Tam, Tel)`, `| HINDI`),
 - what follows the year without brackets when it begins with such a word or with
   what lists write there: `(2023) LQ`, `(2012) BG-AUDIO`, `(2025) Polski`,
-  `(2024) DOKUMENT`.
+  `(2024) DOKUMENT`,
+- in front of the year `4K`, `HEVC`, `HDRIP` and "Multi Audio" (`Romulus 4K
+  (2024)`), and a sign without a purpose (`Monstrous - (2022)`).
+
+A name all in capitals is written as others are (`THE FURTHER MIS-ADVENTURES OF
+CLIFF BOOTH`). Abbreviations stay, and so does a single word of up to four
+letters, because "KAOS" and "RRR" are written so.
 
 The rest is part of the name. In front of the year `(US)` tells "The Traitors"
 from the British show, and `UFC on ESPN 63 (2024) Prelims` is another part. An

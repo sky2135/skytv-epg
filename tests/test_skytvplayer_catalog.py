@@ -668,6 +668,23 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
         self.assertEqual({row["id"]: (row["rating"], row["voteCount"]) for row in rows},
                          {"1": (9.5, 10), "2": (None, 9), "3": (None, None)})
 
+    def test_a_card_without_a_picture_does_not_lead_a_row(self):
+        votes = {"104": 0, "98765": 10, "45678": 0}  # Only the last one has a picture.
+
+        class Client(FakeTmdbClient):
+            def enrich(self, item, kind):
+                picture = {} if item.get("tmdbId") == "45678" else {"posterUrl": None, "backdropUrl": None}
+                return {**super().enrich(item, kind), "voteCount": votes[item["tmdbId"]], **picture}
+
+        source = {
+            "get_vod_categories": [], "get_series_categories": [], "get_series": [],
+            "get_vod_streams": [{"stream_id": 1, "name": "Society-(1973)", "tmdb_id": 104},
+                                {"stream_id": 2, "name": "Rated by Ten", "tmdb_id": 98765},
+                                {"stream_id": 3, "name": "New Today", "tmdb_id": 45678}],
+        }
+        rows, _ = self.catalog(self.build(sources=[("server_1", source, None)], client=Client())["servers"][0], "movies")
+        self.assertEqual({row["id"]: row["popularity"] for row in rows}, {"1": None, "2": 25, "3": 25})
+
     def test_reviewed_wrong_identity_never_restores_provider_details_when_api_unavailable(self):
         source = {
             "get_vod_categories": [], "get_series_categories": [], "get_series": [],

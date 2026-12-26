@@ -873,6 +873,8 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
             item["adult"] = None  # In no category and never identified: a provider's "not adult" on everything proves nothing.
         for name in ("posterUrl", "backdropUrl"):
             item["artwork"][name] = metadata.get(name) or item["artwork"][name] or of_show.get(name)
+        if not item["artwork"]["posterUrl"] and (item["voteCount"] or 0) < LEAST_VOTES:
+            item["popularity"] = None  # A row would begin with a card that has no picture
         next_state = {"firstSeenAt": item["firstSeenAt"], "addedAt": item["addedAt"]}
         if not correction and not rejected_identity:
             # An ID that was not looked up this time was not refused either: an earlier yes still counts.
