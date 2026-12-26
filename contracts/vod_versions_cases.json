@@ -556,7 +556,7 @@
  ],
  "moreLanguages": [
   {
-   "says": "The plain copy opens. The one with more languages is a choice of its own and never takes over by itself",
+   "says": "The plain copy opens. The one with more languages is a choice of its own, and what is tried last",
    "viewerLanguages": [
     "en",
     "hi"
@@ -586,10 +586,12 @@
     "English and other languages"
    ],
    "opensOn": "1",
-   "backupsForOpening": []
+   "backupsForOpening": [
+    "2"
+   ]
   },
   {
-   "says": "Hindi before English: nearly every such copy has Hindi",
+   "says": "Hindi before English: nearly every such copy has Hindi. The English one doesn't take over by itself",
    "viewerLanguages": [
     "hi",
     "en"
@@ -695,7 +697,9 @@
     "English and other languages"
    ],
    "opensOn": "1",
-   "backupsForOpening": []
+   "backupsForOpening": [
+    "2"
+   ]
   },
   {
    "says": "It opens where the plain copy is a cinema recording",

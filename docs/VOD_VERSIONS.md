@@ -79,10 +79,11 @@ Hindi: of the labels that name English and other languages, 98 in 100 name Hindi
 picture in the first language, and a cinema recording only when there is
 nothing else in any of the viewer's languages.
 
-**When a copy fails:** other copies of the same choice, best picture first,
-newest upload first. Never switch language, never take a copy with several sound
-tracks for a plain one, and never fall back to a cinema recording, without
-asking. Keep the playing position.
+**When a copy fails:** other copies in the same language, best picture first,
+newest upload first. Never switch language, and never fall back to a cinema
+recording, without asking. Keep the playing position. After the plain copies
+comes the one with several sound tracks, if it stands behind them: a film with a
+narrator is better than none. It never gives way to a plain copy.
 
 Adult, PIN, language and hidden-category rules apply to each copy before the
 copies are joined. Watch progress stays saved per copy.
