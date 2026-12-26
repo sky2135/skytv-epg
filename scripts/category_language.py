@@ -470,16 +470,21 @@ class CategoryLanguageResolver:
 
 _TITLE_PREFIX = re.compile(r"^\s*([A-Za-z]{2,4})(?:-\[[^\]]{1,12}\])?\s*[-|:]\s")
 # "|EN| Film", "\u2503EN\u2503 Film", "[EN] Film", "4K-EN - Film", "AR-SUBS - Film".
-_WRAPPED_PREFIX = re.compile(r"^\s*(?:[|\u2502\u2503\u2551]\s*([A-Z]{2,4})\s*[|\u2502\u2503\u2551]|\[([A-Z]{2,4})\])\s*\S")
+_WRAPPED_PREFIX = re.compile(r"^\s*(?:[|\u2502\u2503\u2551]\s*([A-Z]{2,4})\s*[|\u2502\u2503\u2551]|\[([A-Z]{2,4})\])\s*(?=\S)")
 _COMPOUND_PREFIX = re.compile(r"^\s*(?:(?:4K|8K|UHD|FHD|HD)-)?([A-Z]{2,4}(?:-[A-Z]{1,5}){0,2})(?:-(?:4K|HDR))*\s+[-|:]\s")
+
+
+def _code_and_name(title: str) -> tuple[str | None, str]:
+    """A title without the short code in front of it: ("eng", "Beast (2022)") for "ENG - Beast (2022)"."""
+    for pattern in (_TITLE_PREFIX, _WRAPPED_PREFIX, _COMPOUND_PREFIX):
+        if match := pattern.match(title):
+            return next(value for value in match.groups() if value).casefold(), title[match.end():]
+    return None, title
 
 
 def title_code(title: str | None) -> str | None:
     """The short code in front of a title, in small letters: "eng" for "ENG - Beast (2022)"."""
-    for pattern in (_TITLE_PREFIX, _WRAPPED_PREFIX, _COMPOUND_PREFIX):
-        if match := pattern.match(title or ""):
-            return next(value for value in match.groups() if value).casefold()
-    return None
+    return _code_and_name(title or "")[0]
 
 
 def _abbreviation_languages(token: str) -> set[str]:
@@ -689,13 +694,18 @@ class ProviderLanguageProfile:
         """A title in the spelling everybody reads, and the language of the country it was made in.
 
         "Rose [HIN+FRN]" becomes "Rose [HIN+fr]". "FR - Elite (2018) (ES)" loses
-        the country, which is Spanish.
+        the country, which is Spanish. Both lose the provider's code in front:
+        "AR - Pan (2015)" is the film Pan, not something in Punjabi ("pan").
         """
+        title = title or ""
         if self.title_marks:
             title = _LETTER_MARKS.sub(lambda mark: re.sub(
-                "[A-Z]{3}", lambda token: self.title_marks.get(token[0], token[0]), mark[0]), title or "")
+                "[A-Z]{3}", lambda token: self.title_marks.get(token[0], token[0]), mark[0]), title)
         country = self._country_mark(title) if self.marks_countries else None
-        return (_COUNTRY_MARK.sub("", title), _COUNTRY_LANGUAGE.get(country)) if country else (title, None)
+        if country:
+            title = _COUNTRY_MARK.sub("", title)
+        code, name = _code_and_name(title)
+        return name if code in self.title_codes else title, _COUNTRY_LANGUAGE.get(country)
 
     def show_folder(self, category_name: str | None) -> CategoryLanguage | None:
         """What a folder of shows says when neither a tag nor the title does."""

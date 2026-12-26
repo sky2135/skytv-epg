@@ -726,6 +726,10 @@ at least 80% of its identified titles with such a mark (30 or more) were made in
 the country's language. The mark then stands for the original language of titles
 nobody could identify, and `(AR)` is Argentina.
 
+Behind a dash, `RRR - Hindi` names the language as well. A code in front goes away
+first, because what follows it is the title's name: `AR - Pan (2015)` is not in
+Punjabi, although its code is `pan`, and `EN - It (2017)` is not in Italian.
+
 The eight added full-series fields are:
 
 | Field | Meaning |
