@@ -98,6 +98,16 @@ class BuilderLaneTests(unittest.TestCase):
         self.assertEqual((row.source_key, row.epg_id), ("epgshare01", "France.4.fr"))
         self.assertIn("guideConnection", row.metadata_evidence)
 
+    def test_a_guide_that_was_withheld_does_not_come_back(self):
+        """Britain's "HUM Masala" listing shows Hum News, so it was taken from the channel of that name."""
+        self.schedule("HUM.Masala.uk")
+        row, other = self.rows(dummy("UK: Hum Masala", "1", category="UK| ASIAN"), dummy("UK: Hum Masala", "2", category="UK| ASIAN"))
+        row = replace(row, metadata_evidence={"guideWithheld": {"method": "learned", "otherChannelGuide": "HUM.Masala.uk"}})
+        output, _ = self.connect([row, other])
+        self.assertEqual((row, "HUM.Masala.uk"), (output[0], output[1].epg_id))
+        output, _ = builder.apply_same_name_guide_reuse(output, self.db, now_epoch=NOW)
+        self.assertEqual(row, output[0])
+
     def test_usable_variant_is_chosen_and_stale_schedule_is_not_used(self):
         self.schedule("France.4..fr", titles=("No information", "No information"))
         self.schedule("France.4.fr")

@@ -89,8 +89,9 @@ titles such as "Game On Hai (21-11-2025)".
 `take_second_source` in `scripts/build_epg_streaming.py` runs after every other
 repair ([order](GUIDE_REPAIRS.md)):
 
-* A channel without a guide gets the listing, if something is on now and more
-  follows. Name and category must still be the ones the job read.
+* A channel without a guide gets the listing, if something is on now, more
+  follows and it goes on for another hour. Name and category must still be the
+  ones the job read.
 * A guide that ends soon goes on with the listing's later programmes, if both
   show the same ones before.
 * A channel with a guide keeps it.
