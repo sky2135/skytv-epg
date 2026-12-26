@@ -110,6 +110,14 @@ class ShowTests(unittest.TestCase):
         self.assertEqual(self.found("Ganglands Season 2", "2021-09-24", {1: 6, 2: 6}), "130523")
         self.assertEqual(self.found("Ganglands (2023)", "2021-09-24"), "part of 130523")
 
+    def test_the_picture_quality_is_no_season(self):
+        self.assertEqual(self.found("DE-[4K] - Ganglands (2021)", "2021-09-24"), "130523")
+
+    def test_the_vowel_signs_of_indian_names_tell_them_apart(self):
+        self.assertNotEqual(first._words("राधा"), first._words("राधे"))
+        self.assertEqual(first._words("Kasautii  Zindagii-Kay"), first._words("kasautii zindagii kay"))
+        self.assertEqual(first._words("Grey’s Anatomy"), first._words("Greys Anatomy"))
+
     def test_the_server_can_have_looked_up_a_namesake(self):
         # Each of them had the day and the description of the show that is refused here.
         self.assertIsNone(self.found("The Office (U.S.)", "2019-06-28", told="90762"))

@@ -30,6 +30,7 @@ try:
     from .vod_copies import identified
     from .vod_file_lengths import _letters, _NoAnswer, _year
     from .vod_indian_shows import MADE_FOR_EACH_LANGUAGE, NUMBER, OF_SHOW, SEASON, YEAR
+    from .vod_official_aliases import exact_display_key
     from .vod_series_language import language_word
     from .vod_show_episodes import ALIKE, COUNTRY, FEW_EPISODES, Title, _alike, _is_counted_otherwise, _Show
     from .vod_tmdb import TEXT_BEGINNING
@@ -40,6 +41,7 @@ except ImportError:
     from vod_copies import identified
     from vod_file_lengths import _letters, _NoAnswer, _year
     from vod_indian_shows import MADE_FOR_EACH_LANGUAGE, NUMBER, OF_SHOW, SEASON, YEAR
+    from vod_official_aliases import exact_display_key
     from vod_series_language import language_word
     from vod_show_episodes import ALIKE, COUNTRY, FEW_EPISODES, Title, _alike, _is_counted_otherwise, _Show
     from vod_tmdb import TEXT_BEGINNING
@@ -78,9 +80,9 @@ def _plain(text: str) -> str:
 
 @lru_cache(maxsize=None)
 def _words(name: str) -> tuple[str, ...]:
-    """The words of a name, however it is spelled."""
-    return tuple(letters for word in re.findall(r"[\w'’]+", ARTICLE.sub("", _plain(name).replace("&", " and ")))
-                 if (letters := _letters(word)))
+    """The words of a name, however it is spelled. Indian names keep their vowel signs: "राधा" is not "राधे"."""
+    text = _plain(name).replace("&", " and ").replace("'", "").replace("’", "")
+    return tuple(letters for word in exact_display_key(ARTICLE.sub("", text)).split() if (letters := _letters(word)))
 
 
 def _numbers(name: str) -> set[int]:
@@ -110,14 +112,17 @@ class Listed(NamedTuple):
     language: str
     countries: tuple[str, ...]
     text: str  # the beginning of its description
+    others: tuple[str, ...] = ()  # its names in other languages, as far as they were asked for
 
     @property
     def names(self) -> set[tuple[str, ...]]:
-        return {words for name in (self.title, self.original) for words in (_words(name), *_in_one_script(name)) if words}
+        return {words for name in (self.title, self.original, *self.others)
+                for words in (_words(name), *_in_one_script(name)) if words}
 
     @property
     def parts(self) -> set[tuple[str, ...]]:
-        return {words for name in (self.title, self.original) for part in BREAK.split(name) if (words := _words(part))}
+        return {words for name in (self.title, self.original, *self.others)
+                for part in BREAK.split(name) if (words := _words(part))}
 
 
 class _Entry(NamedTuple):
@@ -265,16 +270,7 @@ class _Finder:
         show = self.show(entry.show.tmdb_id)
         if show is None or self._is_refuted(title, entry.show, show, entry.name, entry.has_text):
             return None
-        return show, not entry.name or self._is_part(title, entry.show, show, entry.is_cut)
-
-    def _is_part(self, title: Wanted, listed: Listed, show: _Show, is_cut: bool) -> bool:
-        """Whether a title is one season of its show, or a later year of it."""
-        held, first = title.show.episodes.seasons, _year(title.day)
-        if len(show.seasons) > 1 and held.keys() >= show.seasons.keys():
-            return False
-        return bool(is_cut or held and 1 not in held and 1 in show.seasons
-                    or title.show.year and abs(int(title.show.year) - first) > 1
-                    or _numbers(YEAR_LABEL.sub(" ", title.show.title)) - _numbers(f"{listed.title} {listed.original}") - {first})
+        return show, not entry.name or _is_part(title, entry.show, show, entry.is_cut)
 
     def _is_refuted(self, title: Wanted, listed: Listed, show: _Show, name: int, has_text: bool) -> bool:
         """Whether anything speaks against a show."""
@@ -315,6 +311,17 @@ class _Finder:
                    and first_day and (not year or abs(_year(first_day) - int(year)) <= 1)
                    and (name != SAME or votes >= KNOWN_VOTES and votes > show.votes)
                    for tmdb_id, *names, first_day, votes in called)
+
+
+def _is_part(title: Wanted, listed: Listed, show: _Show, is_cut: bool) -> bool:
+    """Whether a title is one season of its show, or a later year of it."""
+    held, first = title.show.episodes.seasons, _year(listed.released)
+    if len(show.seasons) > 1 and held.keys() >= show.seasons.keys():
+        return False
+    return bool(is_cut or held and 1 not in held and 1 in show.seasons
+                or title.show.year and first and abs(int(title.show.year) - first) > 1
+                or _numbers(YEAR_LABEL.sub(" ", KIND.sub(" ", title.show.title)))
+                - _numbers(" ".join((listed.title, listed.original, *listed.others))) - {first})
 
 
 def settle(titles: Iterable[Wanted], client: Any) -> dict[str, dict[str, Any]]:

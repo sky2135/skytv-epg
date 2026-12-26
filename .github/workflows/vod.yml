@@ -225,6 +225,7 @@ jobs:
               --show-episode-requests 8000
               --indian-show-requests 2500
               --first-day-requests 5000
+              --own-id-requests 5000
               --episode-lists .build/episode-names/names.json.gz
               --max-series-requests 6000
               --series-workers 6
