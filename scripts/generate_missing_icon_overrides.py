@@ -31,6 +31,7 @@ from urllib.parse import urljoin, urlparse
 
 from lxml import etree
 
+from build_epg_streaming import infer_role
 from channel_logos import ListedName, in_many_countries, read_names
 from logo_enrichment import normalize_logo_url, RegistryLogoIndex
 
@@ -630,8 +631,21 @@ def own_name_logo(
     return None
 
 
+def role_for(row: Mapping[str, str]) -> str:
+    """The channel's role, unless it is a radio only by a guess that the row's own words deny.
+
+    Discovery once took "|AM| CANADA" and "9:00 AM" for AM radio. The guide corrects that
+    (``build_epg_streaming.build_metadata``), so AMC must not show the picture of a radio either.
+    """
+    role = normalized(row.get("channel_role", ""))
+    if role == "radio" and normalized(row.get("metadata_locked", "")) not in TRUE_VALUES:
+        return infer_role("\n".join(
+            str(row.get(name) or "") for name in ("category_name", "channel_name", "canonical_name")))
+    return role
+
+
 def category_for(row: Mapping[str, str]) -> str:
-    if normalized(row.get("channel_role", "")) == "radio":
+    if role_for(row) == "radio":
         return "radio"
     genre = normalized(row.get("genre", ""))
     return genre if genre in CATEGORY_NAMES else "general"
@@ -647,7 +661,7 @@ def generated_category_fallback_allowed(row: Mapping[str, str]) -> bool:
     symbol.
     """
 
-    return normalized(row.get("channel_role", "")) in GENERATED_FALLBACK_ROLES
+    return role_for(row) in GENERATED_FALLBACK_ROLES
 
 
 def generated_asset_for(
