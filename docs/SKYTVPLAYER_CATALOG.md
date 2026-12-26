@@ -295,7 +295,10 @@ many: "Nai Naveli" is *Nayyi Navelli* in TMDB. Short English names find a foreig
 film instead: *Luca* in a Malayalam category is not Pixar's. For the movies of all
 servers `scripts/vod_indian_films.py` asks TMDB for the lists of all Hindi, Tamil,
 Telugu and other Indian films since 1931, year by year, and compares the names
-itself: as written, by sound, by consonants, or up to the subtitle.
+itself: as written, by sound, by consonants, or up to the subtitle. When none of these
+agrees, a film of the title's year, or of the year before or after, counts whose sound
+is nine tenths the same: "Sankrathiki Vasthunam" is *Sankranthiki Vasthunam*. The name
+needs nine letters for that, and its numbers must be the same.
 
 A category is Indian when at least half of what is identified in it is, and only
 films in the languages at home there (as above) are compared. Titles with one code
@@ -312,6 +315,13 @@ in front are a category of their own: `VOD - INDIA` also holds a thousand `ENG -
   foreign film has under 50 votes, or when a quarter of the known foreign films in
   the category have an Indian namesake, and never when the film was made in India,
   Pakistan, Bangladesh, Sri Lanka or Nepal.
+- A film that is dubbed into Hindi mostly gets another name there. A category holds such
+  dubs when ten of its titles without details, and one in ten, end with the name of a
+  film: "Chennai Central (Vada Chennai) 2020", "Har Din Diwali Prati Roju Pandage (2020)".
+  The year is that of the dub, so the film can be up to 20 years older there, up to 10
+  when its name is the whole title ("Kanithan (2020)" is of 2016), and up to 3 when a
+  single word stands before it. A name without brackets that ends other names as well
+  ("Army Khiladi") tells nothing, and neither does one that two films of these years have.
 - A film that came out more than 30 days after the server got the title is another one,
   and so is one of under 40 minutes without 10 votes: servers seldom have short films.
 

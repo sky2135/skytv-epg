@@ -32,6 +32,20 @@ FILMS = [Film(*film) for film in (
     ("564147", "K.G.F: Chapter 1", "ಕೆಜಿಎಫ್ ಅಧ್ಯಾಯ ೧", "2018-12-20", 326, "kn"),
 )]
 
+# Films that a folder of dubs holds under another name, and two of which others have a part of the name.
+DUBBED = [Film(str(number), title, title, released, 20, language) for number, (title, released, language) in enumerate((
+    ("Vada Chennai", "2018-10-17", "ta"), ("Shamantakamani", "2017-07-14", "te"), ("Raatchasi", "2019-07-05", "ta"),
+    ("Prati Roju Pandaage", "2019-12-20", "te"), ("Race Gurram", "2014-04-11", "te"), ("Kanithan", "2016-02-26", "ta"),
+    ("Aandavan Kattalai", "2016-09-23", "ta"), ("Okka Kshanam", "2017-12-28", "te"), ("Magamuni", "2019-09-06", "ta"),
+    ("Adanga Maru", "2018-12-21", "ta"), ("Khiladi", "2020-02-11", "te"), ("Sabse Bada Khiladi", "1995-06-09", "hi"),
+    ("Khiladi 420 Ka Khiladi", "2000-12-29", "hi"), ("Villain", "2017-09-22", "ml"), ("Villain", "2002-11-04", "ta"),
+    ("Jackson", "2014-01-15", "kn")), 1000)]
+DUBS = (("Chennai Central (Vada Chennai)", "2020"), ("Aakhari Baazi (Shamantakamani)", "2019"),
+        ("Madam Geeta Rani Raatchasi", "2020"), ("Har Din Diwali Prati Roju Pandage", "2020"),
+        ("Main Hoon Lucky The Racer Race Gurram", None), ("Shoorveer 2 (Okka Kshanam)", "2019"),
+        ("Pappu Passport Aandavan Kattalai", "2020"), ("Mahamuni Magamuni", "2021"),
+        ("Vardi Ka Dum (Adanga Maru)", "2019"), ("Chennai Central Vada Chennai", "2020"))
+
 
 def details(identifier, language, votes=100, released="2020-01-01", status="matched_id"):
     return {"tmdbId": str(identifier), "matchStatus": status, "originalLanguage": language,
@@ -93,6 +107,46 @@ class FolderTests(unittest.TestCase):
     def test_the_part_of_a_series_is_not_its_first_film(self):
         self.assertIsNone(self.found("HIT: The 2nd Case", "2022", "hindi"))
         self.assertIsNone(self.found("KGF", "2018"))
+
+    def test_a_long_name_can_differ_by_a_letter(self):
+        films = [Film("1244953", "Sankranthiki Vasthunam", "సంక్రాంతికి వస్తున్నాం", "2025-01-14", 22, "te"),
+                 Film("1", "Kaathirundhavan 2", "Kaathirundhavan 2", "2025-03-01", 5, "ta"),
+                 Film("2", "Machante Maalakha", "Machante Maalakha", "2025-02-27", 0, "ml"),
+                 Film("3", "Machanthe Malakhar", "Machanthe Malakhar", "2025-05-27", 0, "ml")]
+        for name, year, wanted in (
+                ("Sankrathiki Vasthunam", "2025", ["1244953"]), ("Sankrathiki Vasthunam", "2024", ["1244953"]),
+                ("Sankrathiki Vasthunam", "2023", []), ("Sankrathiki Vasthunam", None, []),
+                ("Kathirundhavam 2", "2025", ["1"]), ("Kathirundhavam 3", "2025", []),
+                ("Machanthe Malakhat", "2025", [])):
+            titles = [*self.lists, Title("title", "south", name, year, UNKNOWN)]
+            found = [choice.film.tmdb_id for choice in IndianFolders(titles).choose(films)]
+            self.assertEqual(found, wanted, (name, year))
+
+    def dubbed(self, *names, dubs=DUBS):
+        """The names of the films that titles of a folder of dubs get, those of the folder itself first."""
+        titles = [Title(f"title{number}", "south", *title, UNKNOWN) for number, title in enumerate((*dubs, *names))]
+        choices = IndianFolders([*self.lists, *titles]).choose(DUBBED)
+        found = {choice.title.content_id: choice.film.title for choice in choices}
+        return [found.get(title.content_id) for title in titles]
+
+    def test_a_film_is_found_behind_the_name_of_its_dub(self):
+        self.assertEqual(self.dubbed(
+            ("Kanithan", "2020"), ("Army Khiladi", "2020"), ("Kaun Hai Villain (Villain)", "2018"),
+            ("Amy Jackson", "2022"), ("Vada Chennai (Hindi)", "2017")), [
+            "Vada Chennai", "Shamantakamani", "Raatchasi", "Prati Roju Pandaage", "Race Gurram", "Okka Kshanam",
+            "Aandavan Kattalai", "Magamuni", "Adanga Maru", "Vada Chennai",
+            # The year is that of the dub. What ends other names as well, what two films are called, an old film behind
+            # a single word and one that came out later are not found.
+            "Kanithan", None, None, None, None])
+
+    def test_a_folder_of_dubs_is_known_by_many_such_titles(self):
+        self.assertEqual(self.dubbed(("Kanithan", "2020"), dubs=DUBS[:9]), [None] * 10)
+        others = [(f"Another Film {number}", "2020") for number in range(95)]
+        self.assertEqual(set(self.dubbed(*others)), {None})
+        # Those that have their details from the last build count, and the others keep finding theirs.
+        known = Title("known", "south", *DUBS[9], details("1000", "ta", released="2018-10-17"))
+        self.lists.append(known)
+        self.assertEqual(self.dubbed(("Kanithan", "2020"), dubs=DUBS[:9])[-1], "Kanithan")
 
     def test_two_films_that_fit_give_nothing_unless_one_is_the_known_one(self):
         self.assertEqual(self.found("Kaithi", "2019"), "587030")
