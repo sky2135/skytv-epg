@@ -346,6 +346,15 @@ class GuideTests(unittest.TestCase):
         self.assertEqual({"server_3": {"connectedChannels": 2}}, counts)
         self.assertEqual("second-source", found[0].metadata_evidence["guideConnection"]["method"])
 
+    def test_the_last_hours_of_a_file_count_until_the_next_one(self):
+        """On 26 December 2026 20 channels had no guide from 9 AM on, though the site's file went on until 2:30 PM."""
+        rows = self.rows(("1", "RUS - ROSSIYA 24", ""), ("2", "RUS - ENDS NOW", ""))
+        self.keep({row.stream_id: (row.channel_name, row.category_name, epg_id) for row, epg_id in zip(rows, ("R.ru.openepg", "E.ru.openepg"))},
+                  {"R.ru.openepg": [(NOW - HOUR, NOW + HOUR, "News"), (NOW + HOUR, NOW + 2 * HOUR, "Weather")],
+                   "E.ru.openepg": [(NOW - HOUR, NOW + HOUR // 4, "News"), (NOW + HOUR // 4, NOW + HOUR // 2, "Weather")]})
+        found, _ = self.take(rows)
+        self.assertEqual(["OPEN_EPG::R.ru.openepg", rows[1].schedule_key], [row.schedule_key for row in found])
+
     def test_a_guide_that_ends_soon_goes_on_with_the_same_programmes_only(self):
         for name, titles in (("Same.ru", SHOWS), ("Different.ru", [f"{show} Live" for show in PLAYS])):
             builder._add_programmes(self.connection, "epgshare01", name, [

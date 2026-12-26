@@ -4601,12 +4601,13 @@ def _programme_shown(title: str, subtitle: str) -> str:
 
 
 def usable_epgshare_schedule_ids(
-    connection: sqlite3.Connection, wanted: Iterable[str], *, now_epoch: int,
+    connection: sqlite3.Connection, wanted: Iterable[str], *, now_epoch: int, lasting: int = 6 * 3600,
 ) -> set[str]:
     """Return selected EPGShare IDs with a real current-or-upcoming schedule.
 
     A schedule qualifies only with at least two informative programme slots,
-    two distinct programmes, and coverage that starts by and lasts past now + 6 h.
+    two distinct programmes, and coverage that starts by now + 6 h and lasts
+    past now + ``lasting`` seconds.
     The second programme may be weeks away: a team's guide says "Next game: Buffalo
     Bills at Miami Dolphins" until that game.
     Reuses the normal placeholder classifier on already selected rows; this
@@ -4645,7 +4646,7 @@ def usable_epgshare_schedule_ids(
 
     return {channel for channel, item in evidence.items()
             if len(item["slots"]) >= 2
-            and item["first"] <= now_epoch + 6 * 3600 and item["last"] >= now_epoch + 6 * 3600
+            and item["first"] <= now_epoch + 6 * 3600 and item["last"] >= now_epoch + lasting
             and (len(item["programmes"]) >= 2 or shows_another(channel, item["programmes"]))}
 
 
@@ -4783,6 +4784,8 @@ def apply_same_name_guide_reuse(
         if key not in unique:
             stats["ambiguousRows"] += 1
             continue
+        if not _withheld_guides(row).isdisjoint(unique[key]):
+            continue
         candidates.append((index, unique[key]))
     usable = usable_epgshare_schedule_ids(
         connection, {runtime or epg_id for _, (_, epg_id, runtime) in candidates},
@@ -4807,6 +4810,11 @@ def apply_same_name_guide_reuse(
         )
         stats["connectedRows"] += 1
     return output, stats
+
+
+def _withheld_guides(row: MappingRow) -> set[str]:
+    """Another channel's listings that an earlier step took from the row. Its name would lead back to them."""
+    return {guide for what, guide in row.metadata_evidence.get("guideWithheld", {}).items() if what != "method"}
 
 
 def _placeholder_guide_recipient(row: MappingRow, *, live_event_category: bool = True) -> bool:
@@ -4843,7 +4851,9 @@ def apply_market_name_guide_connections(
     for position, row in enumerate(rows):
         if not _placeholder_guide_recipient(row):
             continue
-        found = market_name_guide_connections.candidate_ids(row.channel_name, index)
+        withheld = _withheld_guides(row)
+        found = tuple(epg_id for epg_id in market_name_guide_connections.candidate_ids(row.channel_name, index)
+                      if epg_id not in withheld)
         if not found:
             continue
         stats["consideredRows"] += 1
@@ -5632,7 +5642,8 @@ def take_second_source(
         print(f"WARNING: The second guide source could not be read: {exc}", flush=True)
         return output, {}
     result: dict[str, Counter[str]] = defaultdict(Counter)
-    usable = usable_epgshare_schedule_ids(connection, empty.values(), now_epoch=now_epoch)
+    # The site has a new file once a day. Until then the last hours of the old one are better than nothing.
+    usable = usable_epgshare_schedule_ids(connection, empty.values(), now_epoch=now_epoch, lasting=3600)
     for position, epg_id in empty.items():
         if epg_id in usable:
             output[position] = _on_listing(rows[position], epg_id, FEED, "second-source")

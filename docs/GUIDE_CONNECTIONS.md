@@ -349,7 +349,9 @@ the rows under `learnedGuideConnections`: `correctedCountryRows`,
 `otherCountryPlaceholderRows`, `ownListingRows` and
 `otherChannelPlaceholderRows`. The metadata of each row says which guide was
 taken off (`guideWithheld`, `replacedOtherCountryGuide` or
-`replacedNeighbourGuide`).
+`replacedNeighbourGuide`). No later step gives a row the guide back that was
+withheld from it, though the names are alike: "UK: Hum Masala" isn't what the
+listing "HUM.Masala.uk" shows.
 
 ## Trying a change
 
