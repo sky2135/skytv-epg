@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import redirect_stdout
 import copy
+from datetime import date
 import gzip
 import hashlib
 import io
@@ -22,6 +23,7 @@ for directory in (ROOT / "scripts", ROOT / "tests"):
 
 import build_skytvplayer_catalog as app  # noqa: E402
 import build_vod_catalogs as vod  # noqa: E402
+import episode_names  # noqa: E402
 from test_vod_catalogs import sample_source  # noqa: E402
 
 
@@ -130,6 +132,21 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
 
     def home(self, index, server=0):
         return app.read_artifact(self.output, index["servers"][server]["home"])
+
+    def test_a_show_is_as_new_as_the_newest_episode_of_tmdbs_list(self):
+        """TMDB is asked for a show's facts every few weeks, and new shows had no last day at all."""
+        lists, start = self.root / "names.json.gz", date(2026, 10, 2).toordinal()
+        weekly = episode_names.ListedSeason(4, {}, {number: start + 7 * (number - 1) for number in range(1, 5)})
+        episode_names.save(lists, {"202": episode_names.ListedShow("2026-10-12", True, {1: weekly})})
+        for given, expected in ((lists, "2026-10-16"), (self.root / "none.json.gz", None), (None, None)):
+            with redirect_stdout(io.StringIO()) as said:
+                index = app.build(self.output, self.cache, [("server_1", app_source(), None)], FakeTmdbClient(), NOW,
+                                  episode_lists=given)
+            shows, _ = self.catalog(index["servers"][0], "series")
+            self.assertEqual({"202": expected, "204": None},
+                             {item["id"]: item["lastAirDate"] for item in shows if item["id"] in {"202", "204"}})
+            self.assertEqual({expected}, {item["lastAirDate"] for item in self.home(index)["items"].values() if item["id"] == "202"})
+            self.assertEqual(given not in (None, lists), "were not available" in said.getvalue())
 
     def test_a_provider_that_drops_its_ids_keeps_its_matches(self):
         """Server 2 stopped sending movie IDs and pictures on 23 December."""

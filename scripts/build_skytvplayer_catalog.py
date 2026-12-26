@@ -1661,12 +1661,8 @@ def _published_shows(last_publish: Path, server_id: str) -> tuple[set[str], dict
 
 
 def _drop_strange_details(sources: Sequence[tuple], episode_results: Sequence[tuple[dict[str, list], Mapping]],
-                          show_ids: Mapping[str, str | None], episode_lists: Path) -> None:
+                          show_ids: Mapping[str, str | None], listed: Mapping[str, Any]) -> None:
     """Take the details of other shows off the episodes (see vod_episode_details)."""
-    import episode_names  # which reads the published lists with this module
-    listed = episode_names.load(episode_lists)
-    if not listed:
-        print("series: TMDB's lists of episodes were not available, so nothing was compared with them.")
     files = shows = 0
     for (server_id, _source, _config), (episodes, _stats) in zip(sources, episode_results):
         for provider_id, rows in episodes.items():
@@ -1676,6 +1672,26 @@ def _drop_strange_details(sources: Sequence[tuple], episode_results: Sequence[tu
                 shows += 1
                 files += sum(before is not after for before, after in zip(rows, own))
     print(f"series: {files:,} episodes of {shows:,} shows had the details of another show and stay without any.")
+
+
+def _renew_last_days(series: Sequence[dict[str, Any]], listed: Mapping[str, str | None], today: str) -> int:
+    """Give each show the day of its newest episode, as far as TMDB knows it. Returns how many got another one.
+
+    TMDB is asked for the facts of a show every few weeks only, and before its first day a show has no last one. The app
+    then takes a show with an episode of this week for one that rests. TMDB's lists of episodes are asked for every week.
+    """
+    renewed = 0
+    for item in series:
+        if not item["tmdbId"]:
+            continue
+        known, first = item["lastAirDate"] or "", item["releaseDate"] or ""
+        newest = max(known, listed.get(item["tmdbId"]) or "")
+        if not newest and len(first) == len(today) and first <= today:
+            newest = first  # it began after TMDB was asked
+        if newest != known:
+            item["lastAirDate"] = newest
+            renewed += 1
+    return renewed
 
 
 def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClient,
@@ -1845,9 +1861,17 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
     dates_left, date_seconds = release_date_limit, 0
     pictures = SharedPictures()
     tv_channels = vod_harmless_folders.read_channels(live_lists)
+    last_days: dict[str, str | None] = {}
+    if episode_lists is not None:
+        import episode_names  # which reads the published lists with this module
+        listed = episode_names.load(episode_lists)
+        if not listed:
+            print("series: TMDB's lists of episodes were not available, so nothing was compared with them.")
+        last_days = {tmdb_id: show.last_shown(now[:10]) for tmdb_id, show in listed.items()}
+        if prefetched is not None and episode_results is not None:
+            _drop_strange_details(sources, episode_results, prefetched.show_ids, listed)
+        del listed
     if prefetched is not None and episode_results is not None:
-        if episode_lists is not None:
-            _drop_strange_details(sources, episode_results, prefetched.show_ids, episode_lists)
         # A show can take pictures from a server that is built later, so every server's come first.
         for (server_id, _source, _config), (episodes, _stats) in zip(sources, episode_results):
             for provider_id, rows in episodes.items():
@@ -1882,6 +1906,8 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
             groups_remaining -= 1
         client.max_requests = tmdb_limit
         movies, series = catalogs
+        renewed = _renew_last_days(series, last_days, now[:10])
+        print(f"{server_id} series: {renewed:,} of {len(series):,} shows had a newer episode than their facts said.")
         if release_date_limit:
             dates_started, used = time.monotonic(), client.stats["requests"]
             servers_left = len(sources) - position
