@@ -138,9 +138,6 @@ LANGUAGE_NAMES = {
     "vietnamese": "vi",
 }
 LANGUAGE_CODES = frozenset(LANGUAGE_NAMES.values()) | {"mul", "und"}
-# No released app lets viewers choose these; beta 2.1 is the first. Until it is out, a title in nothing else
-# says that its language is unknown: the apps hide a title in a language that the viewer did not choose.
-NOT_OFFERED_YET = frozenset({"bg", "bs", "hr", "sq", "sr"})
 # "ENGLISH | HINDI DUBBED": films made in English that speak Hindi.
 _DUBBED_INTO_RE = re.compile(rf"(?<![a-z])({'|'.join(LANGUAGE_NAMES)})[\s_-]+dub(?:bed)?(?![a-z])")
 

@@ -1025,10 +1025,6 @@ def apply_provider_languages(pending, category_names, movie: bool, identified_sh
     if not movie:
         _settle_english_originals(pending, identified_shows, subtitled)
         _add_spoken_languages(pending, profile, sounds)
-    for item, *_rest in pending:
-        if vod.NOT_OFFERED_YET.issuperset(item["languages"]):
-            unknown = classify_series_language(None, None)
-            item.update((key, unknown[key]) for key in (("language", "languages") if movie else unknown))
     return profile
 
 
