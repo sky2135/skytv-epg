@@ -38,6 +38,11 @@ class VodVersionsTests(unittest.TestCase):
         self.assertEqual(self.shown([recording, copy(2, "Dune: Part Three (2026) (Hindi)", ["hi"], "HINDI")]), ["2"])
         self.assertEqual(self.shown([recording]), ["1"])
 
+    def test_of_two_uploads_the_one_marked_lq_gives_way(self):
+        poor, good = copy(1, "M3GAN 2.0 (2025) LQ", ["en"]), copy(2, "M3GAN 2.0 (2025) HQ", ["en"])
+        self.assertEqual(self.shown([poor, good]), ["2"])
+        self.assertEqual(self.shown([poor, copy(3, "M3GAN 2.0 (2025) (CAM)", ["en"])]), ["1"])
+
     def test_every_work_keeps_the_place_of_its_first_copy(self):
         copies = [copy(1, "Dune (2021) (CAM)", ["en"]), copy(2, "Elio (2025)", ["en"], tmdb="2"),
                   copy(3, "Dune (2021)", ["en"]), copy(4, "Clip", ["und"], tmdb=None, original=None),

@@ -683,6 +683,9 @@ dubbing markets (German, French, Spanish, Italian, Polish, Indian languages
 ...) and `DUB`/`مدبلج` labels publish the local language; subtitling markets
 (English, Dutch, Nordic, Greek, Bulgarian, Arabic ...) and `SUB`/`مترجم` labels
 publish both, so `EN - Squid Game` is found by viewers of English and of Korean.
+A title in a dubbing market can say itself that it was not dubbed, with the word
+for subtitles in that language (`VOSTFR`, `VOSE`, `NAPISY`, `OmU`): `FR - Sardar
+Udham (VOSTFR)` is Hindi and French.
 A show nobody could identify in `TURKISH ALBANIAN SUB` is Turkish and Albanian.
 Series take `provider_audio` (one language) or `provider_multilingual` (two),
 never a complete list. Codes and tags for languages the lists cannot show (`IS`,

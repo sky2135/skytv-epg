@@ -1445,7 +1445,7 @@ def _category_languages(result: Mapping[str, Any], original: str | None, categor
 def _series_language(item: Mapping[str, Any], sources: Any, category_language, verified: bool,
                      title: tuple[str | None, str | None]) -> dict[str, Any]:
     result, original = _copy_language(item, sources, verified, title)
-    codes = _category_languages(result, original, category_language)
+    codes = _category_languages(result, original, category_language and category_language.of_copy(item.get("title")))
     return result if codes is None else _edition(codes)
 
 
@@ -1471,7 +1471,7 @@ def _movie_language(item: Mapping[str, Any], sources: Any, verified: bool, categ
     dub, so it stays unknown there.
     """
     result, original = _copy_language(item, sources, verified, title)
-    codes = _category_languages(result, original, category_language)
+    codes = _category_languages(result, original, category_language and category_language.of_copy(item.get("title")))
     if codes is not None:
         return {"language": "mul" if len(codes) > 1 else codes[0], "languages": codes}
     if result["languageSource"] == "unknown":

@@ -220,6 +220,23 @@ class TitleCodeTests(unittest.TestCase):
         self.assertEqual(profile.resolve("TM - Jailer", "VOD - INDIA").combine("en"), ["ta"])
         self.assertEqual(profile.resolve("NF - Squid Game", "VOD - NETFLIX [MULTISUB]"), None)
 
+    def test_a_title_says_that_it_kept_its_sound(self):
+        folders = ["VOD - PRIME+ [FR]", "VOD - SPAIN [ES]", "VOD - BAJKI [PL]"]
+        profile = ProviderLanguageProfile(folders, sum((observations(folder[-3:-1], folder, ["en"], 40) for folder in folders), []))
+        for title, folder, original, expected in (
+                ("FR - Sardar Udham (VOSTFR) (2021)", folders[0], "hi", ["hi", "fr"]),
+                ("FR - Shelter (2007) vostfr", folders[0], "en", ["en", "fr"]),
+                ("FR - Annette (VOSTFR) (2021)", folders[0], "fr", ["fr"]),
+                ("FR - Ghodwa (2022)(VOSTFR)", folders[0], None, ["fr"]),
+                ("FR - Sardar Udham (2021)", folders[0], "hi", ["fr"]),
+                ("FR - Narco Sub (2021)", folders[0], "en", ["fr"]),  # a name
+                ("PL - WONKA (2023) NAPISY", folders[2], "en", ["en", "pl"]),
+                ("ES - Dune (VOSE) (2021)", folders[1], "en", ["en", "es"]),
+                ("ES - Dune (VOSTFR) (2021)", folders[1], "en", ["es"]),  # another language's word
+                ("ES - Dune (ENG-SUB) (2021)", folders[1], "en", ["es"])):
+            with self.subTest(title=title):
+                self.assertEqual(profile.resolve(title, folder).of_copy(title).combine(original), expected)
+
     def test_a_folder_with_subtitles_says_what_its_unidentified_shows_speak(self):
         folder = "SRS - TURKISH ALBANIAN SUB [ALB]"
         profile = ProviderLanguageProfile([folder], observations("AL", "SRS - ALBANIAN SERIES [ALB]", ["en"], 60)
@@ -321,6 +338,10 @@ class MovieFolderWordTests(unittest.TestCase):
                 ("Avatar (2009)", "ENGLISH | 4K", "en", ["en"])):
             with self.subTest(title=title):
                 self.assertEqual(self.languages(title, folder, original), expected)
+
+    def test_a_title_with_subtitles_is_found_in_the_language_of_its_sound(self):
+        self.assertEqual(self.languages("Shelter (2007) VOSTFR", "FRENCH | FILMS", "en"), ["en", "fr"])
+        self.assertEqual(self.languages("Shelter (2007)", "FRENCH | FILMS", "en"), ["fr"])
 
     def test_a_foreign_film_in_an_english_folder_is_found_in_both_languages(self):
         self.assertEqual(self.languages("Extreme Job (2019)", "ENGLISH 1999-2020", "ko"), ["ko", "en"])
