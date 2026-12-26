@@ -89,6 +89,20 @@ since a kickball cup. A fresh Claude agent read the 12 among 100 others without
 knowing the rule and judged all of them the same way. On the 28,248 names of
 the guide source the words find 193, all of them stations for adults.
 
+`classification.confidence` decides whether the app acts on it. The app hides
+and locks a channel for adults, and keeps it out of Search, from 0.9 on. A row
+carries the lowest confidence of all that is known about it, and `Carib
+Penthouse` had the 0.78 of its country, so parental control did not reach it.
+`with_certainty` gives 0.97 to every channel whose folder, name, reviewer or
+operator says that it is for adults. What only the channel register says keeps
+its own confidence, because that also names ordinary stations (`Canal Brasil`,
+`OSN Movies Premiere`). A stored `adult` gives way when the channel's own name
+says another kind: `(US) ESPN PLAY 13` had kept it since that kickball cup.
+
+On 26 December 2026 this raised 23 channels, 16 of them in ordinary folders. A
+fresh Claude agent read them among 40 others by name and folder only: it called
+all 23 channels for adults, and the ESPN channel an ordinary one.
+
 ## A logo by the channel's own name
 
 A channel without a guide has no listing to take a logo from, and its whole
@@ -131,7 +145,9 @@ the guide. `logoProvenance.match` is then `own_name_and_country`,
   The lists show the difference: with "Pink" in front most names are known,
   with "Canal+" in front most are known only without it. Behind a label of the
   first kind a name counts only together with it, so `EX-YU PINK: FOLK` does
-  not get the logo of Folk TV in North Macedonia.
+  not get the logo of Folk TV in North Macedonia. A brand that many countries
+  have keeps its logo: `OSN - TLC` is TLC, though OSN's own channels have its
+  name.
 - An area instead of a country: `EX-YU`, `Carib`, `DSTV`. Its own countries'
   channels come first. Cable services in the Caribbean also carry American
   channels, so `Carib CNBC` gets the logo of CNBC, provided the lists have the

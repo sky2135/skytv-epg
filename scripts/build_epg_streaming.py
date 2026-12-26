@@ -1010,6 +1010,15 @@ def build_metadata(raw: Mapping[str, str], row_number: int) -> ChannelMetadata:
         # "unknown".  On an unlocked row that is not a reviewer decision, so it
         # must not stop current rules from classifying the channel.
         sheet_genre = ""
+    # Another stored guess. An ESPN channel was for adults since it once showed an
+    # "Adult Kickball Tournament"; its own name says that it is a sports channel.
+    outdated_adult_guess = (
+        sheet_genre == "adult" and not locked
+        and clean_text(raw.get("metadata_status", ""), 30).casefold() != "approved"
+        and infer_genre(identity_evidence)[0] not in {"adult", "unknown"}
+    )
+    if outdated_adult_guess:
+        sheet_genre = ""
     genre = sheet_genre or ("unknown" if locked else inferred_genre)
     if inferred_genre == "adult":
         # Strong adult evidence is a parental-safety boundary and cannot be
@@ -1041,12 +1050,12 @@ def build_metadata(raw: Mapping[str, str], row_number: int) -> ChannelMetadata:
         religions = infer_religions(identity_evidence, genre)
         if religions == ["general_spirituality"]:
             religions = infer_religions(classification_evidence, genre)
-    audiences = split_values(raw.get("audience_codes", ""))
+    audiences = [] if outdated_adult_guess else split_values(raw.get("audience_codes", ""))
     if genre == "adult":
         audiences = ["adults"]
     elif not audiences:
         audiences = ["kids"] if genre == "kids" else ["general"]
-    content_rating = clean_text(raw.get("content_rating", ""), 40).casefold()
+    content_rating = "" if outdated_adult_guess else clean_text(raw.get("content_rating", ""), 40).casefold()
     if genre == "adult":
         # Parental exclusion is a safety boundary, not an editable suggestion.
         content_rating = "adult"
@@ -9232,6 +9241,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         rows, adults = adult_channels.carried_by_operator(rows)
         print(f"Marked {adults} channel(s) of an operator's list as adult by the name of a channel for adults.", flush=True)
+        rows, sure_adults = adult_channels.with_certainty(rows)
+        print(f"Raised the certainty of {sure_adults} channel(s) for adults to what the app hides.", flush=True)
         rows, genre_evidence = apply_live_genre_evidence(rows, connection, now_epoch=generated_at)
         source_provenance["genreEvidence"] = genre_evidence
         print("Filled unknown channel genres from agreeing evidence: " + json_compact(genre_evidence), flush=True)
