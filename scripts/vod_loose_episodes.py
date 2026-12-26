@@ -3,8 +3,9 @@
 "The Kapil Sharma Show (2020) Season 2 - Episode 161" and "Indian Idol 12.S12E01"
 stand among the movies, where no lookup can find them: 254 titles of one server on
 25 December 2026. The show itself is identified in some list, and its description
-says what such a title is. Nothing else of the show goes to the episode: its ID is
-another work's among the movies, and its date is not the episode's.
+says what such a title is, and its adult mark whom it is for. Nothing else of the
+show goes to the episode: its ID is another work's among the movies, and its date
+is not the episode's.
 """
 from __future__ import annotations
 
@@ -44,20 +45,21 @@ def show_names(title: str) -> tuple[str, ...]:
 
 
 def settle(movies: Iterable[Title], shows: Iterable[Title]) -> dict[str, dict[str, Any]]:
-    """The details of loose episodes with the description of their show, by content ID.
+    """The details of loose episodes with the description and the adult mark of their show, by content ID.
 
     Both are the titles of all lists.
     """
-    works: dict[str, dict[str, str]] = defaultdict(dict)
+    works: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
     for show in shows:
         if identified(show.details) and show.details.get("overview"):
-            works[exact_display_key(show.name)][show.details["tmdbId"]] = show.details["overview"]
+            works[exact_display_key(show.name)][show.details["tmdbId"]] = {
+                key: show.details.get(key) for key in ("overview", "adult")}
     settled = {}
     for movie in movies:
         if identified(movie.details):
             continue
         for name in show_names(movie.name):
             if len(works.get(name, ())) == 1:  # Two shows of one name say nothing.
-                settled[movie.content_id] = dict(movie.details, ofShow={"overview": next(iter(works[name].values()))})
+                settled[movie.content_id] = dict(movie.details, ofShow=next(iter(works[name].values())))
                 break
     return settled

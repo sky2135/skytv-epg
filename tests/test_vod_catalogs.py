@@ -156,6 +156,16 @@ class VodNormalizationTests(unittest.TestCase):
         )
         self.assertIs(genre_items[0]["adult"], True)
 
+    def test_adult_swim_is_a_channel_of_cartoons(self) -> None:
+        def facts(folder: str) -> tuple:
+            items, _ = vod.normalize_catalog([{"stream_id": "1", "name": "Rick and Morty", "category_id": "9"}],
+                                             [{"category_id": "9", "category_name": folder}], {}, kind="movie", label="cartoons")
+            return items[0]["adult"], items[0]["genres"]
+
+        self.assertEqual([facts(name) for name in ("Adult Swim", "US | ADULT SWIM")], [(None, []), (None, [])])
+        self.assertEqual([facts(name) for name in ("Adult Swimwear", "ADULT", "Adult Swim | Adult")],
+                         [(True, ["adult"])] * 3)
+
     def test_multiple_explicit_languages_are_multilingual(self) -> None:
         rows = [{"stream_id": "1", "name": "Film", "language": "English / French"}]
         items, _ = vod.normalize_catalog(

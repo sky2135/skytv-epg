@@ -9,15 +9,16 @@ import vod_loose_episodes as loose
 from vod_loose_episodes import Title
 
 UNKNOWN = {"matchStatus": "unavailable", "tmdbId": None, "overview": None}
+POP_IDOL = {"overview": "The Indian version of the Pop Idol format.", "adult": False}
 
 
 def show(content_id, name, tmdb_id, overview="About the show."):
-    return Title(content_id, name, {"matchStatus": "matched_search", "tmdbId": tmdb_id, "overview": overview})
+    return Title(content_id, name, {"matchStatus": "matched_search", "tmdbId": tmdb_id, "overview": overview, "adult": False})
 
 
 SHOWS = [show("a", "The Kapil Sharma Show", "66465", "Kapil Sharma is back with his gang."),
          show("b", "THE KAPIL SHARMA SHOW", "66465", "Kapil Sharma is back with his gang."),
-         show("c", "Indian Idol", "13700", "The Indian version of the Pop Idol format."),
+         show("c", "Indian Idol", "13700", POP_IDOL["overview"]),
          show("d", "WWE 24", "63191", "A journey through a day in the company."), show("e", "Star Wars", "1"),
          show("f", "House of Cards", "1425", "An American congressman."), show("g", "House of Cards", "79", "A British whip."),
          show("h", "Silent", "2", ""), Title("i", "Unknown", UNKNOWN)]
@@ -35,7 +36,7 @@ class LooseEpisodeTests(unittest.TestCase):
 
     def test_nothing_else_of_the_show_goes_to_the_episode(self):
         settled = loose.settle([Title("1", "Indian Idol 12.S12E01", UNKNOWN)], SHOWS)
-        self.assertEqual(settled, {"1": {**UNKNOWN, "ofShow": {"overview": "The Indian version of the Pop Idol format."}}})
+        self.assertEqual(settled, {"1": {**UNKNOWN, "ofShow": POP_IDOL}})
 
     def test_a_film_and_a_show_of_two_works_get_nothing(self):
         self.assertEqual(self.described(
@@ -54,6 +55,21 @@ class LooseEpisodeTests(unittest.TestCase):
         items = app.make_items("server_1", "movie", source, {"items": {}}, Client(), "2026-12-25T00:00:00Z")
         self.assertEqual({item["id"]: (item["overview"], item["tmdbId"], item["metadataMatch"]) for item in items},
                          {"1": ("About the show.", None, "unavailable"), "2": ("The second evening.", None, "unavailable")})
+
+    def test_an_episode_is_for_those_who_may_see_its_show(self):
+        def marks(of_show, *own):
+            class Client:
+                def enrich(self, item, _kind):
+                    return {**UNKNOWN, **({"ofShow": {"overview": "About the show.", "adult": of_show}} if item["id"] < "4" else {})}
+
+            rows = [{"stream_id": number, "name": f"Indian Idol 12.S12E0{number}", **facts} for number, facts in enumerate(own, 1)]
+            items = app.make_items("server_1", "movie", {"get_vod_categories": [], "get_vod_streams": rows}, {"items": {}},
+                                   Client(), "2026-12-25T00:00:00Z")
+            return [item["adult"] for item in items]
+
+        self.assertEqual(marks(False, {}, {"is_adult": "0"}, {"is_adult": "1"}, {}, {"is_adult": "0"}), [False, False, True, None, None])
+        self.assertEqual(marks(True, {}, {"is_adult": "0"}), [True, True])
+        self.assertEqual(marks(None, {}, {"is_adult": "0"}), [None, None])
 
     def test_the_builder_compares_the_movies_with_the_shows_of_every_server(self):
         class Client:
@@ -78,7 +94,7 @@ class LooseEpisodeTests(unittest.TestCase):
         (episode, movies), (_show, shows) = group("server_1", "movie", "Indian Idol 12.S12E01"), group("server_2", "series", "Indian Idol")
         ready = app._prefetch_metadata([movies, shows], Client(), 1, None, None, client_factory=Client,
                                        session_factory=lambda *_args: Client())
-        self.assertEqual(ready.enrich(episode, "movie"), {**UNKNOWN, "ofShow": {"overview": "The Indian version of the Pop Idol format."}})
+        self.assertEqual(ready.enrich(episode, "movie"), {**UNKNOWN, "ofShow": POP_IDOL})
 
 
 if __name__ == "__main__":

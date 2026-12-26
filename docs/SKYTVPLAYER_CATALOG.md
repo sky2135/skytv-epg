@@ -110,14 +110,34 @@ Original language and provider edition classification remain separate facts.
 A market tag or market name in a category, or a title code a provider uses on
 most titles, is language evidence (see "Provider language conventions" below).
 
-An unknown adult status becomes `false` where the category vouches for it
-(`settle_by_clean_folder`): the category has a name, at least 20 of its titles
-were looked up, and at most one in 200 of those is for adults. A title whose
-name raises a doubt stays `null`, and so does everything outside such a
-category. On 25 December 2026 this settled 11,286 of 13,463 unknown titles on
-three servers. Of the 186,680 looked-up titles in their categories 15 are for
-adults. Before, half of a category of Pakistani dramas was missing for viewers
-who hide adult titles.
+An unknown adult status hides a title from everybody who hides adult titles. It
+becomes `false` where the title's category vouches for it
+(`scripts/vod_harmless_folders.py`), which it does when
+
+- at least 20 of its titles were looked up, and at most one in 200 of those is
+  for adults,
+- at least 5 were looked up, none of them is for adults, and no title in the
+  category has a name that raises a doubt,
+- it has the name of a TV channel that is not for adults, such as `GEO TV`,
+  `ENGLISH | (Sky Crime)` or `SUN TAMIL`: services record shows from the channels
+  that they carry, or
+- its name says sport, religion, children, lessons, music or awards, such as
+  `FIFA WORLD CUP | QATAR REPLAY` or `رمضان أطفال 2026`.
+
+The last two don't count when more than one title in 20 is for adults or has a
+doubtful name. The channels come from the live lists of the published guide
+(`--live-lists`), where they need a guide, a place in the public register of
+channels or a second server that carries them. Without the files that rule is
+left out. A title whose own name raises a doubt stays `null` everywhere, and so
+does everything in no category, or in one that nothing vouches for.
+
+On 25 December 2026 the first rule settled 11,286 of 13,463 unknown titles on
+three servers. On 26 December the others settled 1,058 of the 2,519 that were
+left, 905 of them on one server, where 54 shows of Sun Tamil, the 56 matches of
+the World Cup and the 30 parts of the Quran had been hidden. Episodes among the
+movies take the mark of their show, which gave 254 more. A fresh agent read the
+titles, mixed with others that stay hidden, and found none for adults among
+those that appear. Most of the rest are 932 dance clips in no category.
 
 A provider's own marks around the year are taken off before the lookup:
 `Leo (2023)'`, `Turbo (2024) ( TELUGU)`, `Ayngaran 2022),`,
@@ -305,8 +325,8 @@ the details of a film and how many still wait for them.
 Some providers sell the episodes of a show one by one, as movies: "Indian Idol
 12.S12E01". No lookup can find them. When the show with exactly the name in front of
 "S12E01", "Season 2 - Episode 161" or "- Ep167" is identified in the list of any
-server, they take its description, unless the provider has its own
-(`scripts/vod_loose_episodes.py`). They stay movies without a TMDB ID, because the
+server, they take its description, unless the provider has its own, and its adult
+mark (`scripts/vod_loose_episodes.py`). They stay movies without a TMDB ID, because the
 number of a show is another work's among the movies, and they don't take its date.
 
 ### Films told by the length of their file

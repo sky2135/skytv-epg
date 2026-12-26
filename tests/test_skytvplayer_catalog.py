@@ -498,46 +498,6 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
         rows, _ = self.catalog(self.build(sources=[("server_1", source, None)])["servers"][0], "movies")
         self.assertEqual({row["id"]: row["adult"] for row in rows}, {"1": None, "2": False, "3": False})
 
-    @staticmethod
-    def folder(looked_up, adults=0, *unknown, name="Pakistani Dramas"):
-        """A folder with so many looked-up titles, some of them for adults, and the names of unknown ones."""
-        def item(title, adult, match):
-            return {"title": title, "originalTitle": None, "overview": None, "adult": adult, "metadataMatch": match,
-                    "category": {"id": "7", "name": name}}
-        return [item(f"Drama {number}", number < adults, "matched_id") for number in range(looked_up)] + [
-            item(title, None, "unavailable") for title in unknown]
-
-    def test_a_clean_folder_vouches_for_titles_nobody_could_look_up(self):
-        settled = lambda rows: app.settle_by_clean_folder(rows)
-        rows = self.folder(20, 0, "Khuda Aur Muhabbat")
-        self.assertEqual(settled(rows), 1)
-        self.assertIs(rows[-1]["adult"], False)
-        self.assertEqual(settled(self.folder(200, 1, "Khuda Aur Muhabbat")), 1)
-        # Too few looked up, one adult title too many, or no folder at all: nothing is known.
-        self.assertEqual(settled(self.folder(19, 0, "Khuda Aur Muhabbat")), 0)
-        self.assertEqual(settled(self.folder(199, 1, "Khuda Aur Muhabbat")), 0)
-        self.assertEqual(settled(self.folder(400, 0, "STAGE DANCE CLIP", name=None)), 0)
-
-    def test_a_provider_that_calls_everything_harmless_does_not_make_a_folder_clean(self):
-        rows = self.folder(0, 0, "Unknown Film") + [
-            {**row, "adult": False, "metadataMatch": "unavailable"} for row in self.folder(50)]
-        self.assertEqual(app.settle_by_clean_folder(rows), 0)
-        # What it calls adult counts against the folder, looked up or not.
-        rows = self.folder(30, 0, "Unknown Film") + [{**self.folder(1)[0], "adult": True, "metadataMatch": "unavailable"}]
-        self.assertEqual(app.settle_by_clean_folder(rows), 0)
-
-    def test_a_doubtful_name_stays_unknown_in_a_clean_folder(self):
-        names = ["Nympho The Lust Story", "Sex!fy", "Student Seduction (2023)", "Night Tales +18", "Xxxxx", "Hot Roommate",
-                 "Crime Of Desire", "Bed Stories", "PL - SEKS - HISTORIA", "Contes érotiques", "Эротика", "Manchalo Ki Masti"]
-        harmless = ["Essex County", "Hotel Paradise", "Photograph", "Desiree", "Class of 1880", "Bedeni", "Mastic", "Avenue 5"]
-        rows = self.folder(20, 0, *names, *harmless)
-        self.assertEqual(app.settle_by_clean_folder(rows), len(harmless))
-        self.assertEqual([row["title"] for row in rows if row["adult"] is None], names)
-        rows = self.folder(20, 0, "Night Tales", "Cooking Show")
-        rows[-2]["overview"], rows[-1]["overview"] = "An erotic anthology.", "Hot dishes for cold days."
-        self.assertEqual(app.settle_by_clean_folder(rows), 1)
-        self.assertIsNone(rows[-2]["adult"])
-
     def test_titles_of_a_clean_folder_are_published_as_not_adult(self):
         source = {
             "get_vod_categories": [{"category_id": "10", "category_name": "Movies"}], "get_series_categories": [], "get_series": [],
@@ -545,7 +505,7 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
                                 {"stream_id": 1, "name": "Unknown Film", "category_id": "10"},
                                 {"stream_id": 2, "name": "Unknown Clip"}],
         }
-        with mock.patch.object(app, "CLEAN_FOLDER_LOOKED_UP", 1):
+        with mock.patch.object(app.vod_harmless_folders, "LOOKED_UP", 1):
             rows, _ = self.catalog(self.build(sources=[("server_1", source, None)])["servers"][0], "movies")
         self.assertEqual({row["id"]: row["adult"] for row in rows}, {"104": False, "1": False, "2": None})
         rows, _ = self.catalog(self.build(sources=[("server_1", source, None)])["servers"][0], "movies")

@@ -73,6 +73,11 @@ _SPOKEN = frozenset(
 _CODE_AND_MARK = re.compile(r"\W*([A-Z]{2,3}) *[(\[]([^)\]]+)[)\]] *\w")  # "RU (TO) Gulli Girl"
 
 
+def is_country(name: str) -> bool:
+    """Whether these small letters without accents are a country's name or code: "south africa", "usa"."""
+    return name in _BY_NAME or name in _CODES
+
+
 def _iso(market: str) -> str:
     return "GB" if market == "uk" else market.upper()
 
