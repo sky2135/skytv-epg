@@ -108,6 +108,13 @@ class BuilderTests(unittest.TestCase):
         guides, counts, _ = self.repair(self.row("IT: Rai 1", "Rai1.it", category="ITALY"), *self.italian())
         self.assertEqual((guides[0], counts), ("Rai1.it", {}))
 
+    def test_a_team_that_plays_next_week_has_a_guide(self):
+        until_then = ["Next game: Buffalo Bills at Miami Dolphins at 01/03/2027 01:00 PM EST"] * 28
+        self.schedule("NFL-BuffaloBills.us", [*until_then, "Buffalo Bills at Miami Dolphins"])
+        self.schedule("NFL-ChicagoBears.us", until_then)  # says nothing else, ever
+        self.assertEqual(builder.usable_epgshare_schedule_ids(
+            self.db, ("NFL-BuffaloBills.us", "NFL-ChicagoBears.us"), now_epoch=NOW), {"NFL-BuffaloBills.us"})
+
     def test_another_countrys_guide_under_the_same_name_is_no_help(self):
         self.schedule("TV6.lv")
         self.assertEqual(self.repair(self.row("LT - TV6", "TV6.lv", "epgshare01", "LITHUANIA"))[0], ["TV6.lv"])

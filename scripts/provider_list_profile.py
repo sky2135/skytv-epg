@@ -302,10 +302,10 @@ def _plain(value: object) -> str:
 
 
 def _raised(char: str) -> bool:
-    """A small raised letter or digit, or a small capital: "ᴿᴬᵂ", "ˢᵃᵗ", "ʜᴅ"."""
-    return char in _SMALL_LETTERS or (
-        unicodedata.decomposition(char).startswith("<super>")
-        and unicodedata.category(char)[0] in "LN" and char not in "ªº")
+    """A small raised letter or digit, one in a circle or a small capital: "ᴿᴬᵂ", "ˢᵃᵗ", "ⓧ", "ʜᴅ"."""
+    drawn = unicodedata.decomposition(char)
+    return char in _SMALL_LETTERS or drawn.startswith("<circle>") or (
+        drawn.startswith("<super>") and unicodedata.category(char)[0] in "LN" and char not in "ªº")
 
 
 def _without_raised_marks(text: str) -> str:
