@@ -359,7 +359,7 @@ class _PacedTmdbSession(requests.Session):
 
 class _PrefetchedMetadata:
     def __init__(self, results, resolution_queue, identified_shows=(), show_ids=None, settled=None, own_texts=None,
-                 services=None):
+                 services=None, server_texts=None):
         self.results = results
         self.resolution_queue = resolution_queue
         self.identified_shows = identified_shows
@@ -367,6 +367,7 @@ class _PrefetchedMetadata:
         self.settled = settled or {}  # What the lists themselves prove, by content ID.
         self.own_texts = own_texts or {}  # Of works without an English description: theirs by language (see vod_own_texts).
         self.services = services or {}  # Where a work streams, by kind and TMDB ID (see vod_services.of_works).
+        self.server_texts = server_texts or {}  # What a server wrote about its movies, by content ID (see vod_file_lengths).
 
     def enrichment_priority(self, _item, _kind):
         return 0
@@ -734,7 +735,8 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
         {content_id: metadata.get("tmdbId") for content_id, key in keys.items() if ":series:" in content_id
          and (metadata := settled.get(content_id) or results[key]).get("matchStatus", "").startswith("matched_")},
         settled, texts, of_works((content_id.split(":", 2)[1], settled.get(content_id) or results[key])
-                                 for content_id, key in keys.items()))
+                                 for content_id, key in keys.items()),
+        {content_id: file.text for content_id, file in (files or {}).items() if file.text})
 
 
 def make_items(server_id: str, kind: str, source: Mapping[str, Any],
@@ -831,6 +833,8 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
             item["rating"] = None  # "Top rated" would begin with the film that one person gave a 10
         if not rejected_identity:
             own = vod.clean_text(vod._first_value(sources, ("plot", "description", "overview")), 4000)
+            if not own and not verified_external:
+                own = getattr(client, "server_texts", {}).get(content_id)
             # Of a show that the server knows itself, its text is right and in the language of the title.
             item["overview"] = own or item["overview"] if metadata.get("keepsText") else item["overview"] or own
         item["overview"] = item["overview"] or of_show.get("overview")
