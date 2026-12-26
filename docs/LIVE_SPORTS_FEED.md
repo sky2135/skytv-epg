@@ -62,7 +62,8 @@ fields; readers must then fall back to their own guide scan.
   `field_hockey`, `rugby`, `tennis`, `golf`, `motorsport`, `mma`, `boxing`,
   `wrestling`, `volleyball`, `handball`, `darts`, `snooker`, `cycling`,
   `winter_sports`, `athletics`, `horse_racing` or `other`.
-* `league`, `home` and `away` are present only when known. The two teams have the
+* `league`, `home` and `away` are present only when known. "Basketball: NBA" is the
+  league `NBA`, and "Ποδόσφαιρο" is none. The two teams have the
   names that the game's sources use, on every server the same. Of the names that
   two sources use, the longest says most: `South Africa vs England`, not `SA vs
   ENG` as one channel has it.
