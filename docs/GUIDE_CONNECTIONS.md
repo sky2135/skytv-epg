@@ -9,7 +9,10 @@ applies to every list; a provider's private code never stands in a table.
 
 | Case | Example | Where |
 | --- | --- | --- |
-| Canada's stations stand under their call sign | `CA CTV Ottawa` is `CJOH-DT.ca2` | `scripts/station_names.py` |
+| Canada's stations stand under their call sign | `CA CTV Ottawa` and `CA CTV Ottawa Ontario` are `CJOH-DT.ca2` | `scripts/station_names.py` |
+| A station of Canada or Mexico stands only in the list of American stations | `CA CHEK TV` is `CHEK-DT.us_locals1`, `Imagen TV` is `XHCTNL-TDT.us_locals1` | `scripts/station_names.py` |
+| The name states the station's call sign | `CA TVA Hull (CHOT)`, `44 XHIJ TV Juarez` | `scripts/guide_repair.py` |
+| A channel has an everyday name | `CA TLN` is `Telelatino.Network.ca2`, `F3 HNORMANDIE` is `France.3.-.Haute-Normandie.fr` | `scripts/station_names.py` |
 | Australia's free channels exist only per city | `AU 7 MATE` is `7mateSydney.au`; `9 Life` and `9 Rush` differ by city and need one | `scripts/station_names.py` |
 | A channel was renamed, or its listing has another name | `10 Shake` is `NickelodeonSydney.au`, `TBD` is `ROAR.TV.us2` | `scripts/station_names.py` |
 | A network is listed once, its stations differ only in the local news | `ITV Granada` is `ITV1.HD.uk`, `WDR Köln` is `WDR.de` | `scripts/station_names.py` |
@@ -79,7 +82,12 @@ names its country.
   stands inside a word of at least six letters that no guide in the whole source
   has, and every other word and number is the same. A name of one word needs seven
   letters: `SAMRRA TV` isn't Samira TV, and Karnataka's `JANATA TV` not Haryana's
-  Janta TV.
+  Janta TV. Beside another word, five letters are enough when they are all there
+  and only change places: `Super Ercan 2` is Super Écran 2.
+* One word is written as its first letter: `COLORS R` is `ATN.Colors.Rishtey.ca`.
+  Only one of the country's listings may fit, and a real name must stand beside the
+  letter: `D SPORTS` isn't `DD.Sports`. N, E, S and W can be a direction, as in
+  `BBC ONE EAST W`.
 
 ## A channel of a whole area
 
@@ -95,7 +103,10 @@ is left out, because Univision East is America's.
 hours of programmes of its own is left out (Record's in Brazil, SWR in
 Stuttgart, for which the source only has Saarland's edition), and so is a place
 whose clock differs from the network's, unless the source has the feed it gets:
-Tijuana gets Azteca Uno's feed "-2 Horas", Ciudad Juárez none.
+Tijuana gets Azteca Uno's feed "-2 Horas", and Canal Once from its own station
+(`XHTJB`), an hour after Mexico City. Ciudad Juárez, Nogales, Cancún, Hermosillo
+and Chihuahua get none. The source lists some of their stations at Mexico City's
+hours, but it does the same for Azteca 7 in Tijuana, which comes two hours later.
 
 ## Letters of another table
 

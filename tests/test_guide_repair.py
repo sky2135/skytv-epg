@@ -191,6 +191,22 @@ class BuilderTests(unittest.TestCase):
             "loc.CBS (WKRC) Cincinnati, OH"])
         self.assertEqual(counts, {"server_2": {"other-station": 2, "own-call-sign": 2}})
 
+    def test_a_neighbours_station_by_its_call_sign(self):
+        self.catalog = (*CATALOG, "CHOT-DT.ca2", "CHOT-DT.us_locals1", "CITY-DT.ca2", "XHIJ-TDT.us_locals1",
+                        "XHILA-TDT.us_locals1", "Discovery.Channel.ca2")
+        for guide in self.catalog[len(CATALOG):]:
+            self.schedule(guide)
+        guides, counts, _ = self.repair(*(
+            self.row(name, category=category) for name, category in (
+                ("CA: TVA Hull (CHOT)", "CANADA | TV"),
+                ("MX: 44 XHIJ TV Juarez (Camargo)", "MEXICO"),
+                ("MX: Canal 66 XHILA TV Delay -2 hr (Mexicali)", "MEXICO"),   # the same programmes, but later
+                ("CA: Discovery CITY (FHD)", "CANADA | TV"),                       # no call sign without brackets
+                ("UK: CHOT (CHOT)", "UK | General"),
+            )))
+        self.assertEqual(guides, ["CHOT-DT.ca2", "XHIJ-TDT.us_locals1", "", "", ""])
+        self.assertEqual(counts, {"server_2": {"own-call-sign": 2}})
+
     def test_a_small_network_on_a_station_shows_its_own_programmes(self):
         westerns = ("Bonanza", "Gunsmoke", "Wagon Train", "Maverick")
         self.locals(KSWB=(), WYFF=(), KYAZ=(*reversed(westerns), "Local News"), KSHB=(), KSMO=())

@@ -43,6 +43,10 @@ METHODS = ("own-call-sign", "network-on-a-station", "own-country-same-name", "sa
 # "WHDH-DT.us_locals1" is the station itself, "KNOE-DT2.us_locals1" its second channel.
 _STATION_ID = re.compile(r"^([KW][A-Z]{2,3})(?:-(DT|TV|LD|CD|LP|CA)(\d*))?\.us_locals1$")
 _TRANSMITTERS = ("DT", "TV", "LD", "CD", "LP", "CA")
+# Canada's and Mexico's stations: "CHOT-DT.ca2", "XHIJ-TDT.us_locals1", and how a name states them.
+_NEIGHBOUR_ID = re.compile(r"^(C[B-KYZ][A-Z]{2}|X[EH][A-Z]{1,4})(?:-T?DT)?\.(?:ca2?|us_locals1)$")
+_LATER = frozenset({"delay", "delayed"})
+_NEIGHBOUR = re.compile(r"\((C[B-KYZ][A-Z]{2})\)|(?<!\w)(X[EH][A-Z]{1,4})(?!\w)")
 _PLAIN_STATION_ID = re.compile(r"^([KW][A-Z]{2,3})\.us\d?$")  # "KCRA.us"
 # A station's page may carry the word news; anything else is a separate service.
 _SAME_SERVICE = frozenset({"news"})
@@ -152,16 +156,24 @@ class Stations:
     """American stations by call sign and channel number ("" is the main one)."""
 
     ids: Mapping[tuple[str, str], tuple[str, ...]]
+    # Canadian and Mexican stations by call sign, the own country's listing before the American one.
+    neighbours: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     @classmethod
     def from_ids(cls, epg_ids: Iterable[str]) -> "Stations":
         found: dict[tuple[str, str], list[tuple[int, str]]] = defaultdict(list)
+        neighbours: dict[str, set[str]] = defaultdict(set)
         for epg_id in epg_ids:
             if match := _STATION_ID.match(str(epg_id)):
                 sign, transmitter, number = match.groups()
                 rank = _TRANSMITTERS.index(transmitter) if transmitter else 0
                 found[sign, (number or "").strip("1")].append((rank, str(epg_id)))
-        return cls({key: tuple(epg_id for _, epg_id in sorted(ids)) for key, ids in found.items()})
+            elif match := _NEIGHBOUR_ID.match(str(epg_id)):
+                neighbours[match.group(1)].add(str(epg_id))
+        return cls(
+            {key: tuple(epg_id for _, epg_id in sorted(ids)) for key, ids in found.items()},
+            {sign: tuple(sorted(ids, key=lambda epg_id: (epg_id.endswith("us_locals1"), epg_id)))
+             for sign, ids in neighbours.items()})
 
     @cached_property
     def by_sign(self) -> dict[str, tuple[str, ...]]:
@@ -258,6 +270,24 @@ class GuideFinder:
         return (channel_groups.NamedStation(noted[0].group(1), noted[0].group(2) or "", "", frozenset()),
                 "".join(filter(str.isalpha, before)))
 
+    def by_call_sign(self, name: str, category: str) -> tuple[str, ...]:
+        """The guides of the station that the name states, in the United States, Canada or Mexico."""
+        return self.own_station(name, category) or self._neighbour_station(name, category)
+
+    def _neighbour_station(self, name: str, category: str) -> tuple[str, ...]:
+        """Canada's or Mexico's station by its call sign: "CA TVA Hull (CHOT)", "44 XHIJ TV Juarez".
+
+        Canada's only in brackets: "CHAN" or "CITY" can be a word as well.
+        "Canal 66 XHILA TV Delay -2 hr" shows the station's programmes later.
+        """
+        signs = {canadian or mexican for canadian, mexican in _NEIGHBOUR.findall(provider_list_profile._plain(name))}
+        reading = self.profile.read(name, category)
+        if len(signs) != 1 or reading.no_guide or not _LATER.isdisjoint(reading.words):
+            return ()
+        sign, = signs
+        market = "ca" if sign.startswith("C") else "mx"
+        return self.stations.neighbours.get(sign, ()) if market in reading.markets else ()
+
     def network_on_a_station(self, name: str, category: str) -> tuple[str, ...]:
         """Court TV's own listing for "US Court TV (KSWB)".
 
@@ -338,7 +368,7 @@ class GuideFinder:
         reading = self.profile.read(name, category)
         found: dict[str, str] = {}
         for method, ids in zip(METHODS, (
-            self.own_station(name, category),
+            self.by_call_sign(name, category),
             self.network_on_a_station(name, category),
             self.profile.candidates(reading),
             self.twins(guide_id, reading, native=native),

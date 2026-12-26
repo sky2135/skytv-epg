@@ -5352,7 +5352,7 @@ def apply_guide_repairs(
             found = finder.candidates(
                 name, category, row.schedule_channel_key, native=row.effective_source == "panel")
         elif _channel_placeholder(row):
-            found = {**dict.fromkeys(finder.own_station(name, category), "own-call-sign"),
+            found = {**dict.fromkeys(finder.by_call_sign(name, category), "own-call-sign"),
                      **dict.fromkeys(finder.network_on_a_station(name, category), "network-on-a-station")}
         else:
             continue

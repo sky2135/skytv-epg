@@ -9,6 +9,11 @@ newscasts in the source: CJOH carries "CTV News Ottawa", CBXFT "Le téléjournal
 Alberta". CTV's stations in the Atlantic provinces, TVA's and Noovo's carry no
 newscast with a place in its name; those lines rest on the licence alone.
 
+Some stations stand only in the source's list of American stations, because
+American viewers near the border receive them too: "CHEK-DT.us_locals1" in
+Victoria, "XHCTNL-TDT.us_locals1" (Imagen Televisión) in Monterrey. A call sign
+with C is Canadian, one with XE or XH Mexican.
+
 Australia: the source lists the free channels once per city ("7mateSydney.au")
 and has no guide without one. Providers often leave the city out ("7 MATE HD").
 Sydney and Melbourne share one time zone and, on 25 December 2026, the same
@@ -24,17 +29,23 @@ for Baja California that is the national one two hours later, to the minute.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from itertools import product
+
+_NEIGHBOUR = re.compile(r"(C[B-KYZ][A-Z]{2,3}|X[EH][A-Z]{1,4})(?:-T?DT)?\.us_locals1$")
 
 # Network -> the source's name, joined and without "DT" -> places, as written.
 _CANADA: Mapping[str, Mapping[str, str]] = {
     "ctv": {
-        "cjoh": "ottawa", "cfcf": "montreal", "ckco": "kitchener|kitchener waterloo",
+        "cjoh": "ottawa", "cfcf": "montreal", "ckco": "kitchener|kitchener waterloo|kitchener london",
         "ctvhalifax": "atlantic", "ckcw": "moncton", "cklt": "saint john", "cjcb": "sydney|cape breton",
         "cfplachannellondon": "london", "ckprthunderbay": "thunder bay",
         "mctvctvsudburych5": "sudbury|northern ontario", "mctvctvnorthbay": "north bay",
-        "mctvctvsaultstemarie": "sault ste marie", "mctvctvtimmins": "timmins",
+        "mctvctvsaultstemarie": "sault ste marie", "mctvctvtimmins": "timmins", "cfcnl": "lethbridge",
+    },
+    "ctv 2|ctv two": {
+        "ctvtwovancouvervictoria": "vancouver|victoria|vancouver island", "ctvtwolondonwindsor": "london|windsor",
     },
     "global": {
         "chex": "peterborough", "ckws": "kingston", "globalbc": "vancouver|british columbia",
@@ -42,7 +53,7 @@ _CANADA: Mapping[str, Mapping[str, str]] = {
         "globalmaritimes": "halifax|atlantic|new brunswick", "globalmaritimescihf": "halifax|atlantic|new brunswick",
     },
     "cbc": {
-        "cbat": "new brunswick|fredericton", "cbct": "charlottetown|pei|prince edward island",
+        "cbat": "new brunswick|fredericton|moncton", "cbct": "charlottetown|pei|prince edward island",
         "cbkt": "regina|saskatchewan", "cbmt": "montreal", "cbmtcbcmontreal": "montreal",
         "cfyk": "yellowknife|north", "cbxt": "edmonton", "cbht": "halifax|nova scotia",
         "cbcstjohns": "newfoundland", "cbctelevisionwindsor9": "windsor",
@@ -63,21 +74,56 @@ _CANADA: Mapping[str, Mapping[str, str]] = {
         "cbvt": "quebec", "cbkft": "saskatchewan|regina", "cblft": "ontario|toronto",
         "cbwft": "manitoba|winnipeg", "cktv": "saguenay|saguenay lac st jean|saguenay lac saint jean",
     },
-    "noovo|v tele": {
+    "ici": {"cbuft": "vancouver"},  # "ICI Montréal" can also be the station ICI Télévision
+    "noovo|v tele|v": {
         "cfjp": "montreal", "cfap": "quebec", "cfgs": "gatineau", "cfks": "sherbrooke",
         "cfkm": "trois rivieres", "cfrs": "saguenay", "cftf": "riviere du loup",
         "cftfchannel29": "riviere du loup", "cfvs": "val dor|rouyn noranda",
     },
+    "city|citytv|city tv": {
+        "citytvtoronto": "toronto", "citytvmontreal": "montreal", "citytvvancouver": "vancouver",
+        "citytvcalgary": "calgary", "citytvedmonton": "edmonton", "citytvwinnipeg": "winnipeg",
+        "citysaskatchewan": "saskatchewan",
+    },
+    "omni": {"omnivancouver": "bc|british columbia|vancouver", "chnm": "bc|british columbia|vancouver"},
+    "chek|chek tv": {"chek": "|victoria|vancouver island"},
+    "tele quebec": {"civm": "|montreal"},
+}
+# "CTV Ottawa Ontario", "CBC Regina SK": each province with its places above.
+_PROVINCES: Mapping[str, str] = {
+    "ontario|on": "barrie|kingston|kitchener|london|north bay|ottawa|peterborough|sault ste marie|sudbury|"
+                  "thunder bay|timmins|toronto|windsor",
+    "quebec|qc": "chicoutimi|gatineau|hull|montreal|rimouski|riviere du loup|rouyn noranda|saguenay|sherbrooke|"
+                 "trois rivieres|val dor",
+    "new brunswick|nb": "fredericton|moncton|saint john", "nova scotia|ns": "halifax|sydney",
+    "prince edward island|pei|pe": "charlottetown", "manitoba|mb": "winnipeg", "saskatchewan|sk": "regina|saskatoon",
+    "alberta|ab": "calgary|edmonton|lethbridge", "british columbia|bc": "kelowna|vancouver|victoria",
+    "northwest territories|nt": "yellowknife",
 }
 # Channels with one feed that the source lists under a name nobody else writes.
 _CANADA_CHANNELS: Mapping[str, str] = {
     "accessiblemediainc": "ami|ami tv", "amitele": "ami tele fr",
+    "assembleenationalecfcabletv": "assemblee nationale|assemblee nationale quebec|assemblee nationale du quebec",
+    "canalseriesplus": "series plus", "cbcnewsnetwork": "cbc news|cbc newsworld",
+    "cablepublicaffairschannel": "cpac en", "cablepublicaffairschannelfrench": "cpac fr",
     "cpaccablepublicaffairschannel": "cpac en", "cpacfcablepublicaffairschannelfrench": "cpac fr",
     "chnu": "joytv|joytv 10|joytv 10 british columbia", "ciit": "faith tv",
+    # The Movie Network became Crave in 2018.
+    **{f"crave{at}": f"tmn {at}|the movie network {at}|crave {at} tmn {at}" for at in range(1, 5)},
+    "ctvnature": "ctv nature discovery science", "ctvnewschannel": "ctv news network|ctv newsnet",
+    "eentertainmenttelevisioncanada": "e|e entertainment",
     "fairchildtoronto": "fairchild tv|fairchild television",
     "fairchildvancouvervchild": "fairchild tv pacific|fairchild television pacific",
-    "investigationdiscovery": "id", "meteomediamm": "meteo|meteo media",
-    "msnbccanadacaribbeanandinternational": "msnbc", "ytv": "youth television",
+    "gameshownetwork": "gsn", "hbocanada1": "hbo|hbo canada", "investigationdiscovery": "id",
+    "ktla": "ktla los angeles|ktla 5 los angeles", "lecanalnouvellestva": "lcn|lcn fr",
+    "magnolianetwork": "diy|diy network|diy network magnolia", "meteomediamm": "meteo|meteo media",
+    "msnbccanadacaribbeanandinternational": "msnbc", "ontariolegislature": "ont parl|ontario parliament",
+    "prise2": "prise", "savoirmedia": "canal savoir", "telelatinonetwork": "tln|telelatino",
+    "temoin": "moi et cie|temoin moi et cie", "tpluse": "travel and escape|travel plus escape|t plus e travel escape",
+    "tsc": "shopping|shopping channel|the shopping channel", "tvo": "tv ontario|tv ontario cica",
+    "wpchcable": "peachtree|peachtree tv|peach tree|peach tree tv",  # as Canada's cable calls Atlanta's WPCH
+    "wpix": "cw 11|cw pix 11|cw pix 11 nyc|pix 11|wpix 11|wpix 11 new york",
+    "ytv": "youth television", "ytvp": "ytv pacific",
     # The Montreal station of that name, not Radio-Canada's ICI Télé.
     "icitele": "ici tv|ici tv montreal|ici television|ici television montreal",
 }
@@ -117,6 +163,7 @@ _MEXICO = (
     "san luis potosi|tampico|tapachula|tehuacan|tlaxcala|toluca|torreon|tulancingo|tuxtla gutierrez|uruapan|"
     "veracruz|victoria|villahermosa|xalapa|zacatecas|zapopan"
 )
+_BAJA_CALIFORNIA = "ensenada|mexicali|tecate|tijuana"
 _REGIONS: Sequence[tuple[str, Mapping[str, str], str]] = (
     ("uk", {"itv1": "itv|itv 1"},
      "anglia|border|border scotland|carlton|central|central west|channel|channel islands|cymru wales|granada|"
@@ -165,10 +212,37 @@ _REGIONS: Sequence[tuple[str, Mapping[str, str], str]] = (
             "canal2demexicocanallasestrellasxew": "las estrellas|canal de las estrellas"}, _MEXICO),
     ("mx", {"canalaztecauno2horas": "azteca uno|azteca 1|tv azteca uno",
             "canaldelasestrellas2horasmexicoxew": "las estrellas|canal de las estrellas"},
-     "ensenada|mexicali|tecate|tijuana|2 horas|2hr"),
+     _BAJA_CALIFORNIA + "|2 horas|2hr"),
     ("mx", {"canaltvunam": "tv unam"}, _MEXICO + "|nogales"),  # one live programme for the whole country
+    # Every transmitter repeats these from Mexico City. Places with another clock
+    # stay out: the source has Canal Once in Tijuana an hour later.
+    ("mx", {"canal11demexico": "canal once|once tv", "canal14demexico": "canal catorce|canal 14",
+            "canal22demexico": "canal 22", "adnnoticia": "adn 40|adn noticias", "canalforotv": "n plus foro|foro tv"},
+     _MEXICO),
+    ("mx", {"xhtjb": "canal once|once tv", "xewt": "canal 12 de tijuana"}, "tijuana"),
+    ("mx", {"xewt": "canal 12 de tijuana"}, "|ensenada"),
+    # Imagen Televisión stands only among the stations that American viewers receive.
+    # Monterrey and Reynosa have the same programmes at the same moment, Tijuana and
+    # Mexicali two hours later.
+    ("mx", {"xhctnl": "imagen tv|imagen television"}, _MEXICO),
+    ("mx", {"xhctti": "imagen tv|imagen television"}, _BAJA_CALIFORNIA),
 )
+# France 3's regions as the source lists them, and what lists make of them: "F3 HNORMANDIE".
+_FRANCE_3: Mapping[str, str] = {
+    "alpes": "alpes", "alsace": "alsace", "aquitaine": "aquitaine", "auvergne": "auvergne",
+    "bassenormandie": "basse normandie|b normandie", "bourgogne": "bourgogne", "bretagne": "bretagne",
+    "centre": "centre", "champagneardenne": "champagne ardenne|champ ardenne", "corseviastella": "corse via stella",
+    "viastella": "corse via stella|via stella", "cotedazur": "cote d azur", "franchecomte": "franche comte",
+    "hautenormandie": "haute normandie|h normandie", "languedoc": "languedoc|languedoc rou|languedoc roussillon",
+    "limousin": "limousin", "lorraine": "lorraine",
+    "midipyrenees": "midi pyrenees", "nordpasdecalais": "nord pas de calais|nord pdc",
+    "parisiledefrance": "paris ile de france|paris idf", "paysdeloire": "pays de loire|pays de la loire",
+    "picardie": "picardie", "poitoucharentes": "poitou charentes|poitou char",
+    "provencealpes": "provence alpes|prov alpes", "rhonealpes": "rhone alpes",
+}
 _CHANNELS: Mapping[str, Mapping[str, str]] = {
+    "fr": {f"france3{listed}": "|".join(f"{network} {name}" for network in ("f3", "fr3") for name in names.split("|"))
+           for listed, names in _FRANCE_3.items()},
     "uk": {
         "itv1": "itv", "stvcentral": "stv central west|stv west|stv glasgow|stv edinburgh",
         "stvnorth": "stv aberdeen|stv dundee|stv grampian",
@@ -178,7 +252,11 @@ _CHANNELS: Mapping[str, Mapping[str, str]] = {
     },
     "de": {"swrsr": "sr|sr fernsehen|swr saarland"},  # Saarland's edition, not that of Stuttgart or Mainz
     "us": {"metvnetwork": "metv", "roartv": "roar|tbd", "worldchannel": "world"},  # TBD became Roar in 2025
-    "mx": {"azteca7xhlatnuevolaredomx": "azteca 7|azteca siete|tv azteca 7"},
+    "mx": {
+        "azteca7xhlatnuevolaredomx": "azteca 7|azteca siete|tv azteca 7", "canal11demexico": "canal once|once tv",
+        "canal14demexico": "canal catorce", "canal22demexico": "canal 22", "adnnoticia": "adn 40|adn noticias",
+        "canalforotv": "n plus foro", "xhctnl": "imagen tv|imagen television",
+    },
     "pl": {"tvp3gorzowwielkopolski": "tvp 3 gorzow|tvp 3 gorzow wlkp"},
     "jm": {  # Jamaica's listing has the editions that all English-speaking islands get
         "espncaribbean": "espn|espn1|espn 1", "espn2caribbean": "espn2|espn 2", "betcaribbean": "bet",
@@ -204,10 +282,12 @@ def _names_by_id() -> dict[str, dict[str, tuple[tuple[str, ...], ...]]]:
         "ca": {listed: names.split("|") for listed, names in _CANADA_CHANNELS.items()},
         "au": {listed: names.split("|") for listed, names in _AUSTRALIA_CHANNELS.items()},
     }
+    province_of = {place: provinces for provinces, places in _PROVINCES.items() for place in places.split("|")}
     for networks, stations in _CANADA.items():
         for listed, places in stations.items():
             found["ca"].setdefault(listed, []).extend(
-                f"{network} {place}" for network in networks.split("|") for place in places.split("|"))
+                f"{network} {place} {province}" for network in networks.split("|") for place in places.split("|")
+                for province in ("", *province_of.get(place, "").split("|")))
     for listed, names in _AUSTRALIA.items():
         for city, places in _CITIES.items():
             without = [""] if city == "sydney" and listed not in _CITY_DECIDES else []
@@ -240,6 +320,12 @@ _NAMES = _names_by_id()
 
 def _listed(words: Sequence[str]) -> str:
     return "".join(word for word in words if word != "dt")
+
+
+def across_the_border(epg_id: str) -> tuple[str, str] | None:
+    """("ca", "chek") for "CHEK-DT.us_locals1", a neighbour's station in the list of American ones."""
+    found = _NEIGHBOUR.match(epg_id)
+    return (("ca" if found[1].startswith("C") else "mx"), found[1].casefold()) if found else None
 
 
 def other_names(market: str, words: Sequence[str]) -> tuple[tuple[str, ...], ...]:
