@@ -96,6 +96,11 @@ FILM_LIST_TTL = 30 * 24 * 60 * 60
 NEW_FILM_LIST_TTL = 4 * 24 * 60 * 60
 # The list of all shows in one language, or from one country, of any year.
 SHOW_LIST_TTL = 7 * 24 * 60 * 60
+# The list of all shows that began on one day. Its names and texts change for some years.
+DAY_LIST_TTL = 60 * 24 * 60 * 60
+NEW_DAY_LIST_TTL = 7 * 24 * 60 * 60
+# So many letters of a description tell whether another one is the same.
+TEXT_BEGINNING = 160
 # The films or shows found under one name.
 NAME_SEARCH_TTL = 45 * 24 * 60 * 60
 UNMATCHED_PASSTHROUGH_POLICY = 1
@@ -792,6 +797,16 @@ def _listed_show(value: object) -> list[Any] | None:
         return None
     show, language = _listed(value[:5], undated=True), _original_language(value[5])
     return [*show, language, _strings(value[6])] if show and language else None
+
+
+def _begun_show(value: object) -> list[Any] | None:
+    """The same with the beginning of its description, which may be empty."""
+    if isinstance(value, dict):
+        value = [*(_listed_show(value) or ()), value.get("overview") or ""]
+    if not isinstance(value, list) or len(value) != 8 or not isinstance(value[7], str):
+        return None
+    show = _listed_show(value[:7])
+    return [*show, value[7][:TEXT_BEGINNING]] if show else None
 
 
 def _season_lengths(seasons: object) -> dict[int, int]:
@@ -2364,6 +2379,12 @@ class TmdbClient:
         """Every show from a country, in whatever language TMDB has it."""
         return self._all("tv", f"series:shows-from-v1:{country}", "shows", _listed_show, {
             "with_origin_country": country, "sort_by": "first_air_date.desc"}, SHOW_LIST_TTL)
+
+    def shows_begun(self, day: str, language: str) -> list[list[Any]] | None:
+        """Every show that began on a day (see _begun_show), named and described in a language as far as TMDB can."""
+        return self._all("tv", f"series:begun-v1:{language}:{day}", "shows", _begun_show, {
+            "first_air_date.gte": day, "first_air_date.lte": day, "language": language},
+            NEW_DAY_LIST_TTL if int(day[:4]) >= self.this_year() - 1 else DAY_LIST_TTL)
 
     def _all(self, api_kind: str, key: str, field: str, listed: Callable[[object], list[Any] | None],
              query: Mapping[str, Any], lifetime: int) -> list[list[Any]] | None:
