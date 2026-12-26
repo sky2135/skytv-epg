@@ -37,6 +37,9 @@ SHOWS = {
     "94690": ("Fittrat", "Fittrat", "2019-10-18", 1, "hi", "IN", "ALTBalaji", "Drama", {1: 15}),
     "272745": ("Mohishashur Mordini", "Mohishashur Mordini", "2024-10-02", 0, "bn", "IN", None, "Drama", {1: 1}),
     "14800": ("Pakistan Idol", "Pakistan Idol", "", 0, "en", "PK", None, "Reality", {}),
+    "277299": ("Dilon Ki Ram Leela", "Dilon Ki Ram Leela", "2026-08-03", 0, "hi", "IN", None, "Soap", {1: 1}),
+    "47046": ("Shubh Vivah", "शुभ विवाह", "2012-02-27", 0, "hi", "IN", "Sony TV", "Soap", {1: 1}),
+    "214415": ("Crime Files 24", "Crime Files 24", "2020-01-05", 0, "hi", "IN", None, "Crime", {1: 1}),
 }
 UNKNOWN = tmdb._empty(None, "no_match")
 
@@ -92,6 +95,15 @@ class ShowTests(unittest.TestCase):
         for name, place, wanted in (("Rab Se Hai Dua", "HINDI", "215315"), ("Pandian Stores", "STAR VIJAY", "97257"),
                                     ("Baukaal", "HINDI", "100732"), ("Hum dono", "PAKISTAN", "286319")):
             self.assertEqual(self.found(name, place), wanted)
+
+    def test_a_long_name_can_differ_by_a_letter(self):
+        self.assertEqual(self.found("Dilo Ki Ram Leela"), "277299")
+        self.assertEqual(self.found("Dilon Ki Ram Lela (Hindi)"), "277299")
+        self.assertEqual(self.found("Dilon Ki Rum Leela"), "277299")
+        self.assertIsNone(self.found("Dilo Ki Rum Leela"))  # two letters
+        self.assertIsNone(self.found("Dilo Ki Ram Leela", "STAR VIJAY"))
+        self.assertIsNone(self.found("Ashubh Vivaah"))  # A short name needs more than the language.
+        self.assertIsNone(self.found("Crime Files 25"))
 
     def test_what_a_server_writes_behind_the_name_is_no_part_of_it(self):
         self.assertEqual(self.found("Qurbaan Hua ZEE5"), "99811")
