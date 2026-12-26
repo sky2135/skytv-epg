@@ -58,15 +58,15 @@ def is_replay(
 
 
 def listings_of(
-    connection: sqlite3.Connection, announced: Sequence[live_sports_feed.Candidate],
+    connection: sqlite3.Connection, games: Sequence[live_sports_feed.Candidate], *, first: int, last: int,
 ) -> list[list[live_sports_feed.Candidate]]:
-    """For each announced game, what the guides have of its two teams from two days before it."""
+    """For each game, what the guides have of its two teams between two moments."""
 
     by_word: dict[str, list[int]] = defaultdict(list)
-    for index, game in enumerate(announced):
+    for index, game in enumerate(games):
         for word in live_sports_feed.team_words(game.home, game.away):
             by_word[word].append(index)
-    found: list[list[live_sports_feed.Candidate]] = [[] for _ in announced]
+    found: list[list[live_sports_feed.Candidate]] = [[] for _ in games]
     if not by_word:
         return found
     wanted = " OR ".join(
@@ -76,15 +76,14 @@ def listings_of(
     for source, channel, start, stop, title, subtitle, categories, details in connection.execute(
         "SELECT source_key, channel_key, start_epoch, stop_epoch, title, subtitle, categories_json, details_json "
         f"FROM programmes WHERE start_epoch BETWEEN ? AND ? AND source_key NOT LIKE 'synthetic:%' AND ({wanted})",
-        (min(game.start for game in announced) - WEEKLY_SECONDS,
-         max(game.start for game in announced) + live_sports_feed.BUILD_UP_SECONDS),
+        (first, last),
     ):
         teams = live_sports_feed.listed_teams(title, subtitle, categories)
-        games = [] if teams is None else [
+        same = [] if teams is None else [
             index for index in {index for word in live_sports_feed.team_words(*teams) for index in by_word.get(word, ())}
-            if live_sports_feed.same_teams(teams, (announced[index].home, announced[index].away))
+            if live_sports_feed.same_teams(teams, (games[index].home, games[index].away))
         ]
-        if not games:
+        if not same:
             continue
         listing = live_sports_feed.classify_guide_programme(
             {**json.loads(details), "start": int(start), "stop": int(stop), "title": title, "subtitle": subtitle,
@@ -93,14 +92,6 @@ def listings_of(
             reference_epoch=int(start),
         )
         if listing is not None:
-            for index in games:
+            for index in same:
                 found[index].append(listing)
     return found
-
-
-def find_replays(
-    connection: sqlite3.Connection, announced: Sequence[live_sports_feed.Candidate],
-) -> list[bool]:
-    """For each announced game of two teams, whether it is shown again, not played."""
-
-    return [is_replay(game, listings) for game, listings in zip(announced, listings_of(connection, announced))]

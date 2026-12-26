@@ -368,6 +368,7 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('westFeedsSha256', 'scripts/west_feeds.py'),
             ('borrowedListingsSha256', 'scripts/borrowed_listings.py'),
             ('eventReplaysSha256', 'scripts/event_replays.py'),
+            ('eventDaysSha256', 'scripts/event_days.py'),
             ('cyrillicNamesSha256', 'scripts/cyrillic_names.py'),
             ('hebrewNamesSha256', 'scripts/hebrew_names.py'),
             ('greekNamesSha256', 'scripts/greek_names.py'),

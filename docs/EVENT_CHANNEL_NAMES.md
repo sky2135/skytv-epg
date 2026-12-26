@@ -48,6 +48,28 @@ It does not guess:
   so the guide shows the provider's own words, until the name has stood there for
   eight days and the days of the match.
 
+## A game without a day
+
+`NFL | 11 - 1pm Panthers at Steelers` stands on a provider's list for days, and so
+did `NHL | 02 - 7pm Islanders @ Bruins` on the day of the game. The guides of the
+other channels know the day. `scripts/event_days.py` takes the one on which they
+prove that the two teams play at the hour of the name, give or take 30 minutes:
+
+* The clock needs a known zone, and what the name says of the day has to fit:
+  `MNF 8:15pm` is a Monday, `12/26 4:30pm` the 26th.
+* A better proof of a game at another hour leaves the day open. Two countries may
+  show the game of Thursday evening again on Sunday at one.
+* Of several such days the next one counts. Baseball teams meet at the same hour
+  day after day.
+* It looks from two days back to a week ahead, but not at games that were over
+  before the name appeared, nor at any that are more than eight days after that.
+
+The guide then says `Next game: Panthers at Steelers on Dec 27, 2026 1:00 PM EST`,
+and the live sports feed has the channel. On 26 December 2026 this gave 37 channels
+of two servers their day, every one as the leagues' own schedules have it. Of 404
+channels whose day is known it found 120 with that day hidden, all of them right.
+Nobody else listed the other games, and in such a case the day stays open.
+
 ## A game that is shown again
 
 ESPN+ shows the NFL games of a day again during the night, and names those
@@ -64,8 +86,9 @@ shows it again when
 
 Its guide then says `Next event: Replay of …` and `Replay: …` in place of
 `Next game: …` and `Live (scheduled): …`, and the live sports feed leaves it
-out. `eventReplays` in the build's source provenance names the games. What a
-proof is stands in [the live sports feed](LIVE_SPORTS_FEED.md#played-or-only-shown-again).
+out. `eventGames` in the build's source provenance names these games and counts
+the days that were found. What a proof is stands in
+[the live sports feed](LIVE_SPORTS_FEED.md#played-or-only-shown-again).
 
 ## How old a name is
 
