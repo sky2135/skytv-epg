@@ -35,6 +35,7 @@ import vod_indian_shows
 import vod_last_publish
 import vod_loose_episodes
 import vod_own_ids
+import vod_own_texts
 import vod_series_sound
 import vod_show_episodes
 import vod_title_names
@@ -91,6 +92,7 @@ FIRST_DAY_SECONDS = 300
 OWN_ID_SECONDS = 300
 # Time for the names in the titles that have no details, for all servers together.
 TITLE_NAME_SECONDS = 300
+TEXT_SECONDS = 120
 # A title has a rating when this many people gave one.
 LEAST_VOTES = 10
 # A folder is clean when this many of its titles were looked up, and at most one in so many of those is for adults.
@@ -366,12 +368,13 @@ class _PacedTmdbSession(requests.Session):
 
 
 class _PrefetchedMetadata:
-    def __init__(self, results, resolution_queue, identified_shows=(), show_ids=None, settled=None):
+    def __init__(self, results, resolution_queue, identified_shows=(), show_ids=None, settled=None, own_texts=None):
         self.results = results
         self.resolution_queue = resolution_queue
         self.identified_shows = identified_shows
         self.show_ids = show_ids or {}
         self.settled = settled or {}  # What the lists themselves prove, by content ID.
+        self.own_texts = own_texts or {}  # Of works without an English description: theirs by language (see vod_own_texts).
 
     def enrichment_priority(self, _item, _kind):
         return 0
@@ -577,6 +580,17 @@ def _settle_by_names(names, *known, client, max_requests) -> dict[str, dict[str,
     return settled
 
 
+def _find_texts(names, words, results, keys, settled, client, max_requests) -> dict[tuple[str, str], dict[str, str]]:
+    """The descriptions in other languages of works that have none in English (see vod_own_texts)."""
+    works = [(kind, details["tmdbId"]) for kind, titles in names.items() for content_id, *_title in titles
+             if vod_copies.identified(details := settled.get(content_id) or results[keys[content_id]])
+             and not details.get("overview") and not words.get(content_id)]
+    with _own_allowance(client, max_requests, TEXT_SECONDS):
+        texts = vod_own_texts.find(works, client)
+    print(f"{len(texts):,} of {len(set(works)):,} works without an English description have one in another language.")
+    return texts
+
+
 def _settle_copies(names, results, keys, settled) -> None:
     """Give titles the details of a copy in the lists that is identified (see vod_copies)."""
     for kind, titles in names.items():
@@ -592,7 +606,7 @@ def _settle_copies(names, results, keys, settled) -> None:
 
 def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last_publish=None, indian_film_requests=0,
                        file_film_requests=0, files=None, show_episode_requests=0, episodes=None, indian_show_requests=0,
-                       first_day_requests=0, own_id_requests=0, title_name_requests=0, *,
+                       first_day_requests=0, own_id_requests=0, title_name_requests=0, text_requests=0, *,
                        client_factory=None, session_factory=None):
     """Resolve each physical cache key on one owner, with fixed fair quotas."""
     if type(workers) is not int or not 1 <= workers <= 3:
@@ -718,6 +732,7 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
         for content_id, _folder, _base, name, _year in names[kind]] for kind in ("movie", "series")))
     settled.update(loose)
     print(f"movie: {len(loose):,} loose episodes took the description of their show.")
+    texts = _find_texts(names, words, results, keys, settled, client, text_requests) if text_requests else {}
     shows = [(item["title"], settled.get(item["contentId"]) or results[key])
              for work in ranked for key, item, kind, _priority in work if kind == "series"]
     return _PrefetchedMetadata(results, resolution_queue, [
@@ -726,7 +741,7 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
         if metadata.get("matchStatus", "").startswith("matched_") and metadata.get("originalLanguage")],
         {content_id: metadata.get("tmdbId") for content_id, key in keys.items() if ":series:" in content_id
          and (metadata := settled.get(content_id) or results[key]).get("matchStatus", "").startswith("matched_")},
-        settled)
+        settled, texts)
 
 
 def make_items(server_id: str, kind: str, source: Mapping[str, Any],
@@ -890,6 +905,10 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
         result.append(item)
     profile = apply_provider_languages(pending_languages, category_names, movie,
                                        getattr(client, "identified_shows", ()), sounds or {})
+    for item in result:  # Their languages are known now.
+        texts = None if item["overview"] else getattr(client, "own_texts", {}).get((kind, item["tmdbId"]))
+        if texts:
+            item["overview"] = vod_own_texts.choose(texts, item["languages"], item["originalLanguage"])
     unresolved = profile.unresolved()
     if unresolved["titleCodes"] or unresolved["categories"]:
         # The queue for the assisted second stage; nothing is guessed here.
@@ -1655,7 +1674,7 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
           release_date_limit: int = 0, last_publish: Path | None = None,
           indian_film_requests: int = 0, file_film_requests: int = 0, show_episode_requests: int = 0,
           indian_show_requests: int = 0, first_day_requests: int = 0, own_id_requests: int = 0,
-          title_name_requests: int = 0,
+          title_name_requests: int = 0, text_requests: int = 0,
           episode_lists: Path | None = None) -> dict:
     build_started = time.monotonic()
     if type(tmdb_workers) is not int or not 1 <= tmdb_workers <= 3:
@@ -1678,6 +1697,8 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
         raise vod.CatalogBuildError("Own ID request limit is invalid.")
     if type(title_name_requests) is not int or not 0 <= title_name_requests <= 10_000:
         raise vod.CatalogBuildError("Title name request limit is invalid.")
+    if type(text_requests) is not int or not 0 <= text_requests <= 10_000:
+        raise vod.CatalogBuildError("Description request limit is invalid.")
     output.mkdir(parents=True, exist_ok=True)
     if len({server_id for server_id, _source, _config in sources}) != len(sources):
         raise vod.CatalogBuildError("Each app server must be selected once.")
@@ -1793,7 +1814,8 @@ def build(output: Path, cache: Path, sources: Sequence[tuple], client: TmdbClien
                         or title_name_requests) else None
             prefetched = _prefetch_metadata(groups, client, tmdb_workers, evidence, resolution_queue, last_publish,
                                             indian_film_requests, file_film_requests, files, show_episode_requests, held,
-                                            indian_show_requests, first_day_requests, own_id_requests, title_name_requests)
+                                            indian_show_requests, first_day_requests, own_id_requests, title_name_requests,
+                                            text_requests)
         else:
             _warm_serial_priorities(groups, client, evidence)
         del groups
@@ -2230,6 +2252,9 @@ def main(argv=None):
                              "language, with at most this many requests.")
     parser.add_argument("--title-name-requests", type=int, default=0,
                         help="Ask TMDB for each name that a title without details holds, with at most this many requests.")
+    parser.add_argument("--text-requests", type=int, default=0,
+                        help="Look for descriptions in the language of the title where TMDB has none in English, for at most "
+                             "this many works.")
     parser.add_argument("--episode-lists", type=Path, metavar="FILE",
                         help="TMDB's lists of the episodes of each show, as episode_names.py keeps them. They tell which "
                              "episodes have the details of another show.")
@@ -2272,6 +2297,8 @@ def main(argv=None):
         raise vod.CatalogBuildError("Own ID request limit is invalid.")
     if not 0 <= args.title_name_requests <= 10_000:
         raise vod.CatalogBuildError("Title name request limit is invalid.")
+    if not 0 <= args.text_requests <= 10_000:
+        raise vod.CatalogBuildError("Description request limit is invalid.")
     if not math.isfinite(args.backfill_max_seconds) or not 1 <= args.backfill_max_seconds <= 900:
         raise vod.CatalogBuildError("Release-date backfill time budget is invalid.")
     if (not 1 <= args.resolution_limit <= 1000 or not 0 <= args.max_provider_detail_requests <= 200
@@ -2361,7 +2388,8 @@ def main(argv=None):
                       indian_film_requests=args.indian_film_requests, file_film_requests=args.file_film_requests,
                       show_episode_requests=args.show_episode_requests, indian_show_requests=args.indian_show_requests,
                       first_day_requests=args.first_day_requests, own_id_requests=args.own_id_requests,
-                      title_name_requests=args.title_name_requests, episode_lists=args.episode_lists)
+                      title_name_requests=args.title_name_requests, text_requests=args.text_requests,
+                      episode_lists=args.episode_lists)
     finally:
         client.close()
     print(f"SkyTVPlayer: published catalogs and Home feeds for {index['serverCount']} servers.")

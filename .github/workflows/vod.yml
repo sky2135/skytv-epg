@@ -228,6 +228,7 @@ jobs:
               --first-day-requests 5000
               --own-id-requests 5000
               --title-name-requests 8000
+              --text-requests 2500
               --episode-lists .build/episode-names/names.json.gz
               --max-series-requests 6000
               --series-workers 6

@@ -531,6 +531,22 @@ first three builds take all of their five minutes, later ones ask little; answer
 six weeks. Copies of the titles found here take their details right after. Without it nothing is
 searched.
 
+### Descriptions in the language of the title
+
+Details come from TMDB in English. Of works that were hardly seen abroad it often has no English
+description: on 26 December 2026 these were 1,762 works with 2,202 titles, most of all French and
+Danish ones. For most of them it has one in the language of the country. `scripts/vod_own_texts.py` asks for
+it after all other lookups, once for each work.
+
+- A title takes the text that its viewers can read: in the language it was brought into with a dub
+  or subtitles, else in the one it was made in. A Chinese text about a film in a Dutch category says
+  nothing to anybody there, so that page stays without one.
+- What the server itself says about a show goes first, as before. So does an English text that TMDB
+  has got since the details were asked for.
+
+`--text-requests` is the most that one build may ask, one request for each work. Without it nothing is
+asked.
+
 ### Episodes with the details of another show
 
 A server looks up the episodes of a show by its name too. The Indian *The Family Man* of
