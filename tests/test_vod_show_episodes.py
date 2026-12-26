@@ -97,21 +97,45 @@ SHOWS = {
     "11301": ("Lakshmi Niwas", "Lakshmi Niwas", "2026-01-12", 0, "hi", "Zee TV", {1: 112}),
     "131958": ("Danger Decoded", "Danger Decoded", "2026-02-27", 0, "en", "National Geographic", {1: 12, 2: 10}),
     "276715": ("Maharishi Vaani", "Maharishi Vaani", "2024-09-13", 0, "bn", None, {1: 1}),
+    "40227": ("The Howard Stern Show", "The Howard Stern Show", "1994-06-18", 3, "en", "E!", {1: 12, 2: 10, 11: 103}),
+    "333400": ("The Howard Stern Show", "The Howard Stern Show", "2026-09-17", 0, "en", "HBO Max", {1: 13}),
+    "96907": ("The Masked Singer", "The Masked Singer", "2020-01-04", 16, "en", "ITV1", dict.fromkeys(range(1, 8), 8)),
+    "84910": ("The Masked Singer", "The Masked Singer", "2019-01-02", 127, "en", "FOX",
+              {1: 10, 2: 13, 3: 22, 4: 13, 5: 12, 6: 15, 7: 11, 8: 12, 9: 14, 10: 13, 11: 13, 12: 12, 13: 13, 14: 12, 15: 6}),
+    "3626": ("American Idol", "American Idol", "2002-06-11", 187, "en", "FOX", {13: 39, 14: 30, 15: 24}),
+    "80079": ("American Idol", "American Idol", "2018-03-11", 31, "en", "ABC", {7: 18, 8: 19, 9: 16, 10: 1}),
+    "62425": ("Dark Matter", "Dark Matter", "2015-06-12", 917, "en", "Syfy", {1: 13, 2: 13, 3: 13}),
+    "196322": ("Dark Matter", "Dark Matter", "2024-05-07", 926, "en", "Apple TV", {1: 9, 2: 10}),
+    "97083": ("The Circle", "The Circle", "2020-01-01", 103, "en", "Netflix", {1: 12, **dict.fromkeys(range(2, 8), 13)}),
+    "339503": ("The Circle", "The Circle", "2026-11-17", 1, "en", "Hulu", {1: 16}),
+    "338724": ("Crime Patrol", "கிரைம் பேட்ரோல்", "2026-10-20", 0, "ta", "SonyLIV", {1: 1}),
+    "333458": ("Crime Patrol 2026: Crime Ka Current Season", "Crime Patrol 2026: Crime Ka Current Season", "2026-08-31", 0, "hi",
+               None, {1: 28}),
+    "335868": ("Sa Re Ga Ma Pa 2026", "Sa Re Ga Ma Pa 2026", "2026-09-19", 0, "hi", None, {1: 28}),
+    "80435": ("Bigg Boss Marathi", "बिग बॉस मराठी", "2018-04-15", 1, "mr", "Colors Marathi", {1: 98, 6: 4}),
 }
 # When the last episode ran, where that is not in the year of the first.
 ENDED = {"69158": "2022-11-10", "121813": "2020-03-30", "1981": "2006-05-21", "79611": "2022-06-10", "114655": "2024-01-14",
          "156861": "2023-05-11", "217045": "2026-02-22", "102348": "2026-10-07", "11731": "2005-05-25", "4151": "2026-11-18",
-         "74045": "2026-09-03", "45952": "2001-03-31", "41227": "2026-07-15", "7934": "2018-10-05"}
+         "74045": "2026-09-03", "45952": "2001-03-31", "41227": "2026-07-15", "7934": "2018-10-05", "40227": "2005-07-08",
+         "333400": "2026-10-22", "96907": "2026-02-14", "84910": "2026-04-01", "3626": "2016-04-07", "80079": "2026-05-11",
+         "62425": "2017-08-25", "196322": "2026-10-29", "97083": "2024-10-02", "339503": "2026-12-18", "333458": "2026-10-01",
+         "335868": "2026-11-01", "80435": "2026-04-19"}
 
 
-def weekly(day, count):
+def weekly(day, count, days=7):
     """The days of so many episodes, one a week."""
-    return {number: str(date.fromisoformat(day) + timedelta(7 * (number - 1))) for number in range(1, count + 1)}
+    return {number: str(date.fromisoformat(day) + timedelta(days * (number - 1))) for number in range(1, count + 1)}
 
 
 DAYS = {("69158", 5): weekly("2021-06-24", 10), ("79611", 2): weekly("2019-10-11", 19), ("1981", 2): weekly("1999-09-30", 22),
         ("156861", 1): weekly("2022-02-06", 6), ("114655", 1): weekly("2023-11-12", 10), ("217045", 3): weekly("2025-01-11", 9),
-        ("102348", 5): weekly("2024-04-15", 13), ("45952", 1): weekly("1999-10-16", 62)}
+        ("102348", 5): weekly("2024-04-15", 13), ("45952", 1): weekly("1999-10-16", 62), ("333400", 1): weekly("2026-09-17", 13),
+        ("96907", 7): weekly("2026-01-03", 8), ("84910", 11): weekly("2024-03-06", 13), ("3626", 15): weekly("2016-01-06", 24),
+        ("80079", 9): weekly("2026-01-26", 16), ("80079", 10): {1: "2027-02-08"}, ("62425", 2): weekly("2016-07-01", 13),
+        ("196322", 2): weekly("2026-08-27", 10), ("97083", 7): weekly("2024-09-11", 13), ("339503", 1): weekly("2026-11-17", 16, 2),
+        ("333458", 1): weekly("2026-08-31", 28, 1), ("335868", 1): weekly("2026-09-19", 28, 3),
+        ("80435", 6): {1: "2026-01-11", 2: "2026-01-12", 3: "2026-01-13", 99: "2026-04-19"}}
 # How long the episodes of the first season run, where a test asks for it.
 MINUTES = {
     "287230": (57, 56, 58, 55, 58),
@@ -166,13 +190,14 @@ class Tmdb:
 
 
 def show(name, seasons, shown=None, day=None, year=None, folder="MIXED", minutes=(), title=None, given=None, files=None,
-         at="server_1:series:1", came=None, days=None):
+         at="server_1:series:1", came=None, days=None, running=None):
     """A show with so many episodes of each season; ``minutes`` are the lengths of the files of the first one.
 
     ``files`` is what all files call it, ``came`` the day of the first of them and ``days`` when the episodes were shown.
+    ``running`` is a season with the days on which its files came one by one.
     """
     return Title(at, folder, title or name, name, year, details(shown), given, Episodes(
-        seasons, day, {(1, number): length for number, length in enumerate(minutes, 1)}, files, came, days or {}))
+        seasons, day, {(1, number): length for number, length in enumerate(minutes, 1)}, files, came, days or {}, running))
 
 
 def folder(name, network, language="en"):
@@ -191,6 +216,19 @@ class ReadTests(unittest.TestCase):
             Episodes({1: 3, 2: 1}, "2020-02-01", {(1, 2): 45, (1, 1): 50, (0, 1): 10},
                      days={1: {1: "2020-02-01", 2: "2020-02-08"}}))
         self.assertEqual(shows.read([]), Episodes({}, None))
+
+    def test_the_files_of_a_running_show_come_one_by_one(self):
+        def came(*days, season=2):
+            return [{"seasonNumber": season, "episodeNumber": number, "addedAt": f"{day}T08:00:00Z"} for number, day in enumerate(days, 1)]
+        three = came("2026-06-04", "2026-06-11", "2026-06-18")
+        running = (2, {1: "2026-06-04", 2: "2026-06-11", 3: "2026-06-18"})
+        # Another season came in one go, and a better copy later.
+        held = shows.read([*came("2026-06-01", "2026-06-01", "2026-06-01", "2026-06-01", season=1), *three, *came("2026-09-01")])
+        self.assertEqual((held.running, held.came), (running, "2026-06-01"))
+        for others in (came("2026-06-04", "2026-06-05", "2026-06-06"),  # All within a week
+                       came("2026-06-04", "2026-06-04", "2026-06-18"), came("2026-06-18", "2026-06-11", "2026-06-04"),
+                       came("2026-06-04", "2026-06-11", "2026-06-18", season=2026), came("2026-06-04", "2026-06-11", "2026-06-18", season=0)):
+            self.assertIsNone(shows.read(others).running, others)
 
     def test_the_files_say_what_their_show_is_called(self):
         def called(*titles):
@@ -374,6 +412,45 @@ class DayTests(unittest.TestCase):
     def test_what_tmdb_did_not_answer_changes_nothing(self):
         title = show("The Good Fight", {5: 10}, "121813", folder="NETFLIX", days={5: weekly("2021-06-24", 10)})
         self.assertEqual(self.settled(title, client=Tmdb("69158/5")), [None])
+
+
+class RunningShowTests(unittest.TestCase):
+    """Shows whose files came one by one, a day or two after each episode was shown."""
+    lists = (folder("HULU", "Hulu") + folder("SYFY", "Syfy") + folder("ZEE", "Zee TV", "hi")
+             + folder("ZEE TAMIL", "Zee Tamil", "ta"))
+    settled = SettleTests.settled
+
+    def test_the_days_on_which_the_files_came_tell_a_show_from_its_namesake(self):
+        stern = show("The Howard Stern Show", {1: 9}, "40227", folder="HULU", running=(1, weekly("2026-09-19", 9)))
+        singer = show("The Masked Singer", {10: 11, 11: 13, 12: 10}, "96907", folder="HULU", running=(11, weekly("2024-03-08", 13)))
+        self.assertEqual(self.settled(stern, stern._replace(details=details(None)), singer), [("333400", True), ("333400", False), ("84910", True)])
+        # Half a year later they say nothing.
+        self.assertEqual(self.settled(show("The Howard Stern Show", {1: 9}, "40227", folder="HULU", running=(1, weekly("2027-03-19", 9)))), [None])
+
+    def test_a_season_can_have_another_number(self):
+        idol = show("American Idol", {21: 17, 22: 18, 23: 19, 24: 16}, "3626", folder="HULU", running=(24, weekly("2026-01-28", 16)))
+        later = idol.episodes._replace(running=(24, weekly("2026-02-20", 16)))  # Three weeks and more after each
+        self.assertEqual(self.settled(idol, idol._replace(episodes=later)), [("80079", True), None])
+
+    def test_a_title_with_seasons_of_two_shows_keeps_the_present_one(self):
+        def matter(first, folder="HULU"):
+            return show("Dark Matter", {1: first, 2: 10}, "62425", folder=folder, running=(2, weekly("2026-08-28", 10)))
+        self.assertEqual(self.settled(matter(13), matter(4), matter(4, "SYFY")), [None, ("196322", True), None])
+        # TMDB can have the next season of a show as another one.
+        self.assertEqual(self.settled(show("The Circle", {6: 13, 7: 12, 8: 16}, "97083", folder="HULU", running=(8, weekly("2026-11-18", 16, 2)))), [None])
+
+    def test_the_name_may_go_on_after_a_colon(self):
+        crime = show("Crime Patrol", {1: 20}, "338724", year="2026", title="Crime Patrol {2026}", folder="ZEE", running=(1, weekly("2026-08-31", 28, 1)))
+        self.assertEqual(self.settled(crime, crime._replace(title="Crime Patrol")), [("333458", True), None])
+
+    def test_the_language_must_be_at_home_in_the_folder_or_stand_in_the_title(self):
+        singing = show("Sa Re Ga Ma Pa 2026", {1: 25}, folder="ZEE TAMIL", running=(1, weekly("2026-10-01", 25, 3)))
+        boss = show("Bigg Boss Marathi", {5: 68, 6: 97}, folder="ZEE", running=(6, weekly("2026-01-11", 97, 1)))
+        self.assertEqual(self.settled(singing, singing._replace(folder="ZEE"), boss), [None, ("335868", False), ("80435", False)])
+
+    def test_what_tmdb_did_not_answer_changes_nothing(self):
+        stern = show("The Howard Stern Show", {1: 9}, "40227", folder="HULU", running=(1, weekly("2026-09-19", 9)))
+        self.assertEqual(self.settled(stern, client=Tmdb("333400/1")), [None])
 
 
 class FarAheadTests(unittest.TestCase):
