@@ -69,6 +69,7 @@ if __package__:
     from . import kept_listings
     from . import listing_clocks
     from . import provider_guide_owner
+    from . import register_names
     from . import same_programmes
     from . import borrowed_listings
     from . import event_replays
@@ -106,6 +107,7 @@ else:
     import kept_listings
     import listing_clocks
     import provider_guide_owner
+    import register_names
     import same_programmes
     import borrowed_listings
     import event_replays
@@ -4930,14 +4932,15 @@ def _guide_country_correctable(row: MappingRow) -> bool:
 
 def apply_learned_guide_connections(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
-    catalog_ids: Iterable[str], now_epoch: int,
+    catalog_ids: Iterable[str], now_epoch: int, names: provider_list_profile.TodaysNames | None = None,
 ) -> tuple[list[MappingRow], dict[str, Any]]:
     """Use each provider list's own labels to find its channels' guides.
 
     The list's codes and categories are learned from the list itself (see
     provider_list_profile). A schedule must pass the same current-and-upcoming
     gate as every connection. Three kinds of row change:
-      * a machine placeholder gets its own country's same-name schedule;
+      * a machine placeholder gets its own country's same-name schedule, or
+        the one under the name the channel has today (``register_names``);
       * an automatic guide from another country ("TR: Disney Channel" on
         India's schedule) is replaced by its own country's same-name one, or
         by a placeholder, unless it is the same channel there
@@ -4969,7 +4972,7 @@ def apply_learned_guide_connections(
             reading = profile.read(row.channel_name, row.category_name)
             if row.metadata.channel_role == "virtual" and "24x7" not in reading.words:
                 continue  # a looped "24/7: Friends", unlike the channel "NDTV 24x7"
-            found = profile.candidates(reading)
+            found = tuple(dict.fromkeys((*profile.candidates(reading), *profile.renamed(reading, names or {}))))
             if not found or not _channel_placeholder(row):
                 continue
         if found or not stays or siblings:
@@ -5228,10 +5231,11 @@ def _replaceable_guide(row: MappingRow) -> bool:
 
 def guide_finders(
     rows: Sequence[MappingRow], catalog_ids: Iterable[str],
+    names: provider_list_profile.TodaysNames | None = None,
 ) -> dict[str, guide_repair.GuideFinder]:
     """For each server, what finds other guides for its channels."""
     return guide_repair.finders_by_server(
-        ((row.server_id, row.channel_name, row.category_name) for row in rows), catalog_ids,
+        ((row.server_id, row.channel_name, row.category_name) for row in rows), catalog_ids, names=names,
         own_ids=((row.server_id, row.channel_name, row.category_name, row.epg_id)
                  for row in rows if row.effective_source == "panel"))
 
@@ -8964,9 +8968,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         rows, shared_link_rows = provider_guide_links.apply_shared_playlist_aliases(rows, provider_links)
         if args.all_source_catalog_file:
+            todays_names = register_names.read(args.channel_registry_dir)
             rows, learned = apply_learned_guide_connections(
                 rows, connection, catalog_ids=read_guide_catalog_ids(args.all_source_catalog_file),
-                now_epoch=generated_at,
+                now_epoch=generated_at, names=todays_names,
             )
             source_provenance["learnedGuideConnections"] = learned
             print(
@@ -9042,7 +9047,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             source_provenance[panel_key] = panel_provenance
 
         if args.all_source_catalog_file:
-            finders = guide_finders(rows, read_guide_catalog_ids(args.all_source_catalog_file))
+            finders = guide_finders(rows, read_guide_catalog_ids(args.all_source_catalog_file), todays_names)
             rows, repaired = apply_guide_repairs(rows, connection, finders=finders, now_epoch=generated_at)
             source_provenance["guideRepairs"] = repaired
             print("Replaced empty or misplaced guides: " + json_compact(repaired), flush=True)

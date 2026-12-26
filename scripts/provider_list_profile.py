@@ -23,7 +23,7 @@ import re
 import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import NamedTuple
 
 try:
@@ -998,6 +998,17 @@ class ChannelReading:
     branded: bool = False            # "Music Choice: Smooth Jazz", "24/7: Dr Phil": the words in front matter
 
 
+class TodaysName(NamedTuple):
+    """The name of a channel that lists still call something else, see ``register_names``."""
+
+    words: tuple[str, ...]
+    only_here: bool  # no other country has a channel with the old name
+
+
+# {(country, the name a list uses, as ``shortened_names.tokens``): the name of today}
+TodaysNames = Mapping[tuple[str, tuple[str, ...]], TodaysName]
+
+
 class OwnListing(NamedTuple):
     """What a machine's choice has to make way for."""
 
@@ -1448,6 +1459,27 @@ class ListProfile:
             self.catalog.streaming(words, markets) for words in (names[:1] if reading.branded else names))), ())
         abroad = next(filter(None, (self.catalog.worldwide(words, markets) for words in names)), ())
         return tuple(dict.fromkeys((*own, *streaming, *abroad[:_GUIDES_FROM_ABROAD])))
+
+    def renamed(self, reading: ChannelReading, names: TodaysNames) -> tuple[str, ...]:
+        """Guides under the name the channel has today: MGM+ for "EPIX" (see ``register_names``).
+
+        A row that doesn't name its one country, or is marked for another one,
+        needs an old name that no other country has: Madagascar's "MATV" isn't
+        the French one, but "MOI et CIE (FR)" is only in Canada.
+        """
+        markets = reading.home or reading.preferred or reading.markets
+        found = {(market, names[market, name]) for market in markets
+                 for name in {*map(shortened_names.tokens, (reading.words, reading.joined))} if (market, name) in names}
+        if len(found) != 1 or reading.no_guide or reading.unique_only or reading.shared_initials or reading.resold:
+            return ()
+        market, name = next(iter(found))
+        in_its_country = reading.named and len(markets) == 1 and all(
+            market in (known_markets(label) or markets) for label in reading.labels)
+        if not (in_its_country or name.only_here):
+            return ()
+        return self._own_candidates(replace(
+            reading, words=name.words, joined=name.words, without_plus=(), markets=(market,), preferred=(), home=(),
+            elsewhere=()))
 
     def _shortened(self, reading: ChannelReading) -> frozenset[str]:
         """"SKY SPORTS PL" is "SkySp.PL.HD" in the guides.

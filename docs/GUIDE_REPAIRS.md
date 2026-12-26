@@ -42,7 +42,9 @@ tries, in this order:
 3. the station's guide by its call sign or its city,
 4. the network's guide, where the name says that a station carries it
    (`US Court TV (KSWB)`),
-5. the guide of another entry of the same channel in the same list.
+5. the guide of another entry of the same channel in the same list,
+6. the guide under the name the channel has today (`EPIX` is MGM+;
+   [how it is known](GUIDE_CONNECTIONS.md#names-of-yesterday)).
 
 The same check as for every connection applies: something must be on now and
 more must follow. If nothing passes, the row stays as it was.
