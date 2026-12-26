@@ -1994,7 +1994,12 @@ def validate_metadata_identity(server_id: str, kind: str, item: Mapping[str, Any
         raise vod.CatalogBuildError("App title lost its reviewed source evidence.")
 
 
-def validate(output: Path, *, epg_dir=None, expected_servers=vod.DEFAULT_SERVERS, index=None) -> dict:
+def validate(output: Path, *, epg_dir=None, expected_servers=vod.DEFAULT_SERVERS, index=None, published=False) -> dict:
+    """Refuse lists that do not fit together or lost a reviewed correction.
+
+    Those that an earlier build ``published`` hold the corrections of their day: one that was added since comes with the
+    next title build, and must stop neither that nor the live guide.
+    """
     if index is None:
         index = vod._read_bounded_json(output / "index.json", 2 * 1024 * 1024, "App index")
     if index.get("schemaVersion") != 1 or index.get("appName") != "SkyTVPlayer":
@@ -2032,7 +2037,8 @@ def validate(output: Path, *, epg_dir=None, expected_servers=vod.DEFAULT_SERVERS
                         raise vod.CatalogBuildError("App title identity is invalid or duplicated.")
                     base = {key: item[key] for key in ("id", "title", "category", "language", "languages", "genre", "genres", "releaseDate", "adult", "tmdbId", "artwork")}
                     vod._validate_catalog_item(base, label="App title")
-                    validate_metadata_identity(server["serverId"], kind, item)
+                    if not published:
+                        validate_metadata_identity(server["serverId"], kind, item)
                     if "service" in item and (not validate_title_service(item["service"]) or not item.get("tmdbId")):
                         raise vod.CatalogBuildError("App title service facet is invalid.")
                     provider_key = "providerStreamId" if kind == "movie" else "providerSeriesId"
@@ -2146,6 +2152,8 @@ def main(argv=None):
     parser.add_argument("--max-provider-detail-requests", type=int, default=40)
     parser.add_argument("--allow-insecure-http", action="store_true")
     parser.add_argument("--validate-only", action="store_true")
+    parser.add_argument("--published", action="store_true",
+                        help="With --validate-only: an earlier build may have made the lists.")
     args = parser.parse_args(argv)
     # Enrichment is optional. Keep an unresponsive provider from consuming the
     # entire app publication timeout; catalog list ingestion runs separately.
@@ -2180,7 +2188,7 @@ def main(argv=None):
                              or len(backfill_servers) != len(set(backfill_servers))):
         raise vod.CatalogBuildError("Release-date backfill requires only offline selected-server inputs.")
     if args.validate_only:
-        validate(args.output_dir, epg_dir=args.epg_dir, expected_servers=selected)
+        validate(args.output_dir, epg_dir=args.epg_dir, expected_servers=selected, published=args.published)
         print("SkyTVPlayer publication verified.")
         return 0
     if (not 0 <= args.max_series_requests <= 10000 or not 0 <= args.max_tmdb_requests <= 20000

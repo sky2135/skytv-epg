@@ -27,17 +27,17 @@ if [[ "$component" != vod ]]; then
   python scripts/programme_summaries.py validate --epg-dir public/EPG
 fi
 if [[ "$component" != live ]]; then
-  python scripts/build_vod_catalogs.py --validate-only \
-    --expected-server server_1 --expected-server server_2 --expected-server server_3 \
-    --output-dir public/VOD
-  app_check=(python scripts/build_skytvplayer_catalog.py --validate-only --output-dir public/skytvplayer)
-  if [[ "$component" == all ]]; then app_check+=(--epg-dir public/EPG); fi
-  "${app_check[@]}"
-  # Optional remains compatible when absent; every advertised graph is strict.
   # The live guide goes online beside the lists that are there already. Those were compared with their source by the
   # build that made them ("vod"). Today's rules may be others, and must not keep the live guide from being published.
   made=()
   if [[ "$component" == all ]]; then made=(--published); fi
+  python scripts/build_vod_catalogs.py --validate-only \
+    --expected-server server_1 --expected-server server_2 --expected-server server_3 \
+    --output-dir public/VOD "${made[@]}"
+  app_check=(python scripts/build_skytvplayer_catalog.py --validate-only --output-dir public/skytvplayer "${made[@]}")
+  if [[ "$component" == all ]]; then app_check+=(--epg-dir public/EPG); fi
+  "${app_check[@]}"
+  # Optional remains compatible when absent; every advertised graph is strict.
   python scripts/series_resume_publication.py validate --app-dir public/skytvplayer "${made[@]}"
   python scripts/opensubtitles_links.py validate --output-dir public/skytvplayer
   python scripts/library_files.py validate --app-dir public/skytvplayer "${made[@]}"

@@ -61,6 +61,15 @@ class AppCatalogClosureTests(unittest.TestCase):
         return next(parent for ref in manifest["shards"] for parent in catalog.read_artifact(directory, ref)["items"]
                     if parent["id"] == "202")
 
+    def test_the_last_good_lists_hold_the_corrections_of_their_day(self):
+        """A build could not be published because the lists before it had no correction that was added since."""
+        correction = {"rejectIdentity": True, "metadata": {"tmdbId": "1"}, "evidenceURLs": ["https://example.com/"]}
+        with mock.patch.object(catalog, "correction_for", return_value=correction):
+            with self.assertRaises(closure.ClosureError):
+                self.collect(self.old)
+            graph = closure.collect_app_closure(self.old, expected_servers=("server_1",), published=True)
+        self.assertEqual(self.collect(self.old)["files"], graph["files"])
+
     def test_collect_traverses_movies_home_external_episodes_and_all_lookup_children(self):
         result = self.collect(self.old)
         names = result["files"]

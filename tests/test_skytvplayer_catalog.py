@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from contextlib import redirect_stdout
 import copy
 import gzip
 import hashlib
+import io
 import json
 import random
 import string
@@ -716,6 +718,15 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
         self.assertEqual(item["metadataMatch"], "reviewed_correction")
         self.assertTrue(item["metadataEvidence"]["sourceURLs"])
         self.assertEqual(app.validate(self.output, expected_servers=["server_3"]), {"serverCount": 1})
+
+    def test_a_correction_that_is_newer_than_the_published_lists_waits_for_the_next_build(self):
+        self.build()
+        call = ["--validate-only", "--server", "server_1", "--output-dir", str(self.output)]
+        correction = {"rejectIdentity": True, "metadata": {"tmdbId": "1"}, "evidenceURLs": ["https://example.com/"]}
+        with mock.patch.object(app, "correction_for", return_value=correction), redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(vod.CatalogBuildError, "lost a reviewed metadata correction"):
+                app.main(call)
+            self.assertEqual(0, app.main([*call, "--published"]))
 
     def test_rejected_provider_identity_keeps_only_a_validated_clean_replacement(self):
         source = app_source()

@@ -294,11 +294,15 @@ class LibraryFilesTests(unittest.TestCase):
                                stdin=subprocess.DEVNULL, env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
                                                               "NOTES": str(root / "notes")})
                 return (root / "notes").read_text().splitlines()
-        lists = ["scripts/series_resume_publication.py validate --app-dir public/skytvplayer",
+        lists = ["scripts/build_vod_catalogs.py --validate-only --expected-server server_1 --expected-server server_2 "
+                 "--expected-server server_3 --output-dir public/VOD",
+                 "scripts/build_skytvplayer_catalog.py --validate-only --output-dir public/skytvplayer",
+                 "scripts/series_resume_publication.py validate --app-dir public/skytvplayer",
                  "scripts/library_files.py validate --app-dir public/skytvplayer"]
         self.assertEqual(set(), {call for call in calls("live") if call.startswith(tuple(lists))})
         self.assertLessEqual(set(lists), set(calls("vod")))
-        self.assertLessEqual({call + " --published" for call in lists}, set(calls("all")))
+        self.assertLessEqual({call + " --published" for call in lists},
+                             {call.removesuffix(" --epg-dir public/EPG") for call in calls("all")})
 
     def test_a_publish_that_fails_leaves_the_index_and_no_files(self):
         directory = self.app("a", FIRST)

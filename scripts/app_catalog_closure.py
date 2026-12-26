@@ -81,7 +81,8 @@ def collect_app_closure(app_dir: Path, *, expected_servers=None, index=None, pub
     ordinary index bytes are included only when reading that index directly.
     Live EPG references belong to the separate live publication component.
     With ``published`` the graph is one that was online before, written by the
-    code of its day: its lookup has to be whole, not to list what today's would.
+    code of its day: its lookup has to be whole, not to list what today's would,
+    and its titles hold the reviewed corrections of that day.
     """
     try:
         directory = snapshots._directory(lookup._io_path(app_dir), required=True)
@@ -107,7 +108,7 @@ def collect_app_closure(app_dir: Path, *, expected_servers=None, index=None, pub
         selected = tuple(expected_servers) if expected_servers is not None else tuple(observed)
         if len(observed) != len(document["servers"]) or len(set(observed)) != len(observed) or sorted(observed) != sorted(selected):
             raise ClosureError("The app descriptor server set is invalid.")
-        ordinary_validation = catalog.validate(directory, expected_servers=selected, index=document)
+        ordinary_validation = catalog.validate(directory, expected_servers=selected, index=document, published=published)
         lookup_validation = resume.validate_optional_graphs(directory, expected_servers=selected, index=document,
                                                             published=published)
 
