@@ -46,6 +46,8 @@ import requests
 from lxml import etree
 
 if __package__:
+    from . import adult_channels
+    from .adult_channels import fold as _security_normalize_text
     from .app_guide_check import app_keeps
     from .channel_metadata_enrichment import COUNTRY_REGIONS, ChannelRegistry, RegistryError, enrich_metadata
     from .logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
@@ -76,6 +78,8 @@ if __package__:
     from . import event_replays
     from . import west_feeds
 else:
+    import adult_channels
+    from adult_channels import fold as _security_normalize_text
     from app_guide_check import app_keeps
     from channel_metadata_enrichment import COUNTRY_REGIONS, ChannelRegistry, RegistryError, enrich_metadata
     from logo_enrichment import normalize_logo_url, logo_provenance, load_logo_verification
@@ -800,84 +804,12 @@ def infer_language(text: str) -> tuple[str, list[str], float]:
     return (found[0] if len(found) == 1 else "mul"), found, 0.82
 
 
-# Deliberately narrow parental-safety skeleton.  It is not used for channel
-# identity or general metadata normalization.  Keys are lowercase because the
-# security normalizer casefolds before translating, covering capitals too.
-_ADULT_CONFUSABLE_SKELETON = str.maketrans(
-    {
-        "α": "a",  # Greek alpha
-        "а": "a",  # Cyrillic a (for example: Аdult)
-        "ϲ": "c",  # Greek lunate sigma
-        "σ": "c",  # NFKC/casefold result of Greek lunate sigma
-        "с": "c",  # Cyrillic es (for example: erotiс)
-        "ԁ": "d",  # Cyrillic Komi de (for example: Aԁult)
-        "ε": "e",  # Greek epsilon
-        "е": "e",  # Cyrillic ie (for example: еrotic)
-        "ι": "i",  # Greek iota
-        "і": "i",  # Ukrainian i (for example: erotіc)
-        "ӏ": "l",  # Cyrillic palochka (for example: aduӏt)
-        "ο": "o",  # Greek omicron (for example: Pοrn)
-        "о": "o",  # Cyrillic o (for example: Pоrn)
-        "ρ": "p",  # Greek rho
-        "р": "p",  # Cyrillic er (for example: рorn)
-        "ѕ": "s",  # Cyrillic dze
-        "τ": "t",  # Greek tau
-        "т": "t",  # Cyrillic te
-        "υ": "u",  # Greek upsilon (for example: adυlt)
-        "χ": "x",  # Greek chi (for example: ΧΧΧ)
-        "х": "x",  # Cyrillic ha (for example: ххх)
-        "×": "x",  # multiplication sign (for example: ×××)
-        "у": "y",  # Cyrillic u (for example: plaуboy)
-    }
-)
-
-
-def _security_normalize_text(value: object) -> str:
-    """Fold Unicode disguises before applying parental-safety rules."""
-
-    normalized = unicodedata.normalize(
-        "NFKD", unicodedata.normalize("NFKC", str(value or ""))
-    )
-    characters: list[str] = []
-    for character in normalized:
-        category = unicodedata.category(character)
-        if unicodedata.combining(character) or category in {"Cf", "Cs"}:
-            continue
-        if category == "Cc":
-            # Newlines delimit the independently supplied evidence fields.
-            # Preserve that boundary while dropping all other controls.
-            if character.isspace():
-                characters.append(" ")
-            continue
-        characters.append(character)
-    folded = "".join(characters).casefold()
-    return re.sub(r"\s+", " ", folded).strip()
-
-
 def infer_genre(text: str) -> tuple[str, list[str], float]:
-    folded = _security_normalize_text(text)
-    adult_folded = folded.translate(_ADULT_CONFUSABLE_SKELETON)
     # Adult content must win before movie/lifestyle keywords so parental
-    # exclusion cannot be bypassed by a label such as "PORNO MOVIES". Adult
-    # Swim and the "adult contemporary" music format are explicit non-adult
-    # meanings of the word.
-    strong_adult_pattern = (
-        r"\b(?:for\s+adults?|xxx|playboy|brazzers|"
-        r"porn(?:o|hub|ography|ographic)?|erotic(?:a|ism)?|onlyfans|hustler|"
-        r"red\s*light|sextreme)\b|"
-        r"(?:^|\W)18\s*\+(?:\W|$)"
-    )
-    safe_adult_phrases = (
-        r"\badult[\s._-]+(?:swim|contemporary|alternative|education)\b|"
-        r"\b(?:pop|music)[\s._-]+adult\b"
-    )
-    bare_adult_evidence = re.sub(
-        safe_adult_phrases, " ", adult_folded, flags=re.I
-    )
-    if re.search(strong_adult_pattern, adult_folded, re.I) or re.search(
-        r"\badults?\b", bare_adult_evidence, re.I
-    ):
+    # exclusion cannot be bypassed by a label such as "PORNO MOVIES".
+    if adult_channels.says_adult(text):
         return "adult", [], 0.97
+    folded = _security_normalize_text(text)
     rules: tuple[tuple[str, str, list[str], float], ...] = (
         (r"\b(?:religion|religious|faith|gurbani|gurkirpa|gurkibani|kirtan|simran|khalsa|khalsaal|sikh|sikhism|guru|gurdwara|gurudwara|bhakti|aastha|astha|amritwani|shraddha|krishna|krsna|sadhna|satsang|sanskar|vedic|hindu|hinduism|islam|islamic|muslim|quran|masjid|iqra|ahlebait|madani|hidayat|takbeer|christian|christianity|catholic|church|bible|gospel|worship|jinvani|aadinath)\b|\b(?:tbn|3abn)\b", "religion", ["worship"], 0.88),
         (r"\b(?:sports?|sportowe|desporto|eurosport|fightbox|sporting tv|cricket|cric|willow|football|soccer|nfl|nba|nhl|mlb|tennis|golf|racing|boxing|mma|wrestling|kabaddi|badminton|espn|dazn)\b", "sports", ["linear_sports"], 0.86),
@@ -9033,6 +8965,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             + json_compact(market_name),
             flush=True,
         )
+        rows, adults = adult_channels.carried_by_operator(rows)
+        print(f"Marked {adults} channel(s) of an operator's list as adult by the name of a channel for adults.", flush=True)
         rows, genre_evidence = apply_live_genre_evidence(rows, connection, now_epoch=generated_at)
         source_provenance["genreEvidence"] = genre_evidence
         print("Filled unknown channel genres from agreeing evidence: " + json_compact(genre_evidence), flush=True)

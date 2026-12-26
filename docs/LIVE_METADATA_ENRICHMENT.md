@@ -29,6 +29,32 @@ explicitly. Permanent failed image checks are withheld; temporary network
 failures remain visible as unverified. Image checks are bounded and cached,
 so some URLs can remain unchecked until a later refresh.
 
+## Channels for adults
+
+`contentRating` `adult` hides a channel from everybody who hides adult titles.
+`scripts/adult_channels.py` decides it from the folder, the channel's name and
+its guide ID, each read by itself:
+
+- Words such as `XXX`, `18+` and `erotic`, and "for adults" in more than 20
+  languages (`Для взрослых`, `ADULTOS`, `Yetişkin`, `للكبار فقط`), also with
+  letters of another alphabet in between (`Рorn`).
+- Stations whose name is no other word: `Carib PlayboyTV`, `Dorcel`, `Barely Legal`.
+- A station whose name is an ordinary word (`Carib Venus`, `(AR) Claro VENUS`)
+  counts when a folder for adults has a channel of this very name and the
+  operator in front of it, not a country, stands on at least two more channels
+  for adults outside such folders. Pakistan's Venus, Peru's Latina and Israel's
+  HOT stay ordinary channels.
+
+`Adult Swim`, `Pop Adult`, `Sky Sport+ 18` and an `Adult Kickball Tournament`
+are not for adults. The register's mark for such stations counts as well, and
+so do the folders of movies and shows with these words.
+
+On 26 December 2026 this changed 12 of 54,356 channels: 11 stood in ordinary
+folders and were visible to everybody, and an ESPN channel had been hidden
+since a kickball cup. A fresh Claude agent read the 12 among 100 others without
+knowing the rule and judged all of them the same way. On the 28,248 names of
+the guide source the words find 193, all of them stations for adults.
+
 ## A logo by the channel's own name
 
 A channel without a guide has no listing to take a logo from, and its whole

@@ -31,6 +31,8 @@ from typing import Any, Iterable, Mapping, Sequence
 from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urljoin, urlsplit, urlunsplit
 
 import requests
+
+import adult_channels
 from vod_reviewed_corrections import apply_reviewed_correction, correction_for
 
 
@@ -990,8 +992,11 @@ def normalize_adult(
     genre_evidence = " ".join(
         _flatten_values(_first_value(sources, ("genres", "genre")))
     )
-    if rating in {"adult", "xxx", "18+", "x", "nc-17"} or ADULT_EVIDENCE_RE.search(
-        f"{category_name} {genre_evidence}"
+    if (
+        rating in {"adult", "xxx", "18+", "x", "nc-17"}
+        or ADULT_EVIDENCE_RE.search(f"{category_name} {genre_evidence}")
+        # "ADULTOS", "Для взрослых", "+18"
+        or adult_channels.says_adult(category_name)
     ):
         return True
     parsed = _boolish(explicit)
