@@ -274,6 +274,43 @@ class RenewedSourceBuildTests(unittest.TestCase):
                 self.assertEqual(build("after", NOW, night, {}, "--kept-listings", str(memory)),
                                  {"1": ["Film 0"], "2": [], "3": ["Film 0"], "4": ["Film 0"]})
 
+    def test_a_provider_s_listing_that_is_over_goes_on_as_in_the_last_guide(self):
+        films = [(NOW + hour * HOUR, NOW + (hour + 1) * HOUR, f"Film {'ABCDEFGHIJ'[hour % 10] * 3} {hour}") for hour in range(-12, 44)]
+        own = films[:10]  # until two hours before NOW
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "source.txt").touch()
+            (root / "mapping.csv").write_bytes(_mapping_bytes([_mapping_row(
+                server_id="server_3", stream_id="281263", channel_name="IN - SONY MAX EU", category_name="INDIA",
+                epg_id="SonyMax.uk", source="panel", epg_feed="PANEL")]))
+            self.source(root / "panel.gz", {"SonyMax.uk": own})
+            (root / "panel").write_bytes(gzip.decompress((root / "panel.gz").read_bytes()))
+
+            def build(name, now, listing, *more):
+                self.source(root / f"{name}.xml.gz", {"Sony.Max.uk": listing})
+                with mock.patch.object(builder, "read_guide_catalog_ids", return_value=("Sony.Max.uk",)):
+                    self.assertEqual(builder.main([
+                        "--mapping-file", str(root / "mapping.csv"), "--all-source-file", str(root / f"{name}.xml.gz"),
+                        "--all-source-catalog-file", str(root / "source.txt"), "--panel-file", f"server_3={root / 'panel'}",
+                        "--public-dir", str(root / name), "--work-dir", str(root / f"work-{name}"),
+                        "--icon-config", str(root / "no-icons.csv"), "--servers", "server_3", "--now-epoch", str(now), *more,
+                    ]), 0)
+                guide = json.loads(gzip.decompress((root / name / "EPG" / "server_3_epg.json.gz").read_bytes()))
+                epg_id = guide["streamToEpg"]["281263"]
+                return epg_id, [title for start, stop, title in guide["programmes"].get(epg_id, []) if start <= now < stop]
+
+            key = "PANEL::SonyMax.uk"
+            self.assertEqual(build("before", NOW - HOUR, films), (key, [films[11][2]]))
+            renewed = films[11:]  # EPGShare's next file begins later, so the two have no hour in common.
+            self.assertEqual(build("alone", NOW, renewed), (key, []))
+            memory = root / "before" / "EPG" / kept_listings.FILE_NAME
+            self.assertEqual(build("after", NOW, renewed, "--kept-listings", str(memory)), (key, [films[12][2]]))
+            # And so on, as long as the provider's guide stays as it is.
+            memory = root / "after" / "EPG" / kept_listings.FILE_NAME
+            self.assertEqual(build("later", NOW + 20 * HOUR, films[31:], "--kept-listings", str(memory)), (key, [films[32][2]]))
+            self.assertEqual(kept_listings.read(root / "later" / "EPG" / kept_listings.FILE_NAME)["panel:server_3"]["SonyMax.uk"][-1][:3],
+                             films[-1])
+
 
 if __name__ == "__main__":
     unittest.main()

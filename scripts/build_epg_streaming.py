@@ -9057,6 +9057,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             rows, shared_link_rows = provider_guide_links.apply_shared_playlist_aliases(rows, provider_links)
             if "providerPlaylistLinks" in source_provenance:
                 source_provenance["providerPlaylistLinks"]["sharedIdRowsBoundToSameSchedule"] += shared_link_rows
+            # With the hours that were added above: the next build can't find them for a listing that is over.
+            told.update(kept_listings.remember(
+                connection, now=generated_at, whole=(), needs_summary=summary_tells_a_game,
+                sources=[source_key for source_key in source_stats if source_key.startswith("panel:")]))
         guide_end = max(app_window_end, generated_at + int(args.synthetic_future_days) * 86400)
         rows, timetables = connect_harmandir_sahib(
             rows, connection, window_start=xml_window_start, window_end=guide_end)
