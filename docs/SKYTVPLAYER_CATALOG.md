@@ -438,8 +438,9 @@ had the details of the Japanese remake with 26 episodes, while the server held a
 nine seasons of the American show. `scripts/vod_show_episodes.py` compares how many
 episodes of each season a server holds, specials left out, with the seasons of every
 show of that name on TMDB. First come the shows that hold more episodes than theirs
-has or began over 60 days away from it, then those without details, then those in
-the folder of a network (as above) that is not theirs.
+has, or whose days or files (see below) speak against it, then those without details,
+then those in the folder of a network (as above) that is not theirs, or with a later
+season than theirs has.
 
 - The seasons must have nine of ten episodes in common, or six of ten when the first
   day is that of the show, too. One season of under 12 episodes only counts with the
@@ -454,11 +455,42 @@ the folder of a network (as above) that is not theirs.
   first day or the folder's network speaks for it. A folder of the network that made
   the present show decides for that one.
 - How long the files run can only speak against a show: they are as long as the
-  episodes of the show that the title has, or all 30% shorter or longer.
+  episodes of the show that the title has, or all 30% shorter or longer. Where TMDB has
+  hardly two lengths for a season, that is the time a channel gives the show, with its
+  advertising, and files that are a little shorter say nothing.
 - Of two shows that fit, the one with the network and the first day counts, then one
   with 20 votes and ten times those of the other. Otherwise nothing changes.
 - A title without details also takes the one show of its name that began on its first
   day, or one with another name that began that day and has the same seasons.
+
+A provider looks up the episodes, too, and says on which day each was first shown. Those
+days are often right where the title has a namesake: *The Good Fight* on server 1 was a
+Chinese series, with the days of the American one. So where the numbers settle nothing:
+
+- The days count for a title without details, and for one whose show was not on the air:
+  eight of ten days lie over 30 days before its beginning or after its end. The right
+  show had six of ten episodes on their days, in the season with the most of them.
+- That lookup goes wrong as well, so nothing else may speak against the show. Its language
+  is at home in the folder and not another one than the title names, the year in the title
+  falls into its time, it has room for the episodes, it began no later than 30 days after
+  the server got the first file, and no namesake has far more in common with the seasons.
+- A show from the network of the folder stays, and so does one with more of the episodes,
+  unless its own files speak against it: they are too many, they run otherwise, or they
+  came before it began.
+- "Paramedics AU" is the *Paramedics* that ran on its days.
+
+A name is asked for in its other spelling, too, when TMDB finds no show of it, or only the
+present one while the episodes speak against that: "&" for "and", and "Snow Fall" is
+*Snowfall*, not the Chinese show. Then its article can miss, too, or what stood behind its
+comma: "Piano" is *The Piano*, and "Sister" is *Sister, Sister*.
+
+The numbers alone also settle it for a title whose show lacks more than a third of the
+episodes on the server. The one namesake with most of them (six of ten, five when people
+know the show) takes its place when the present show speaks another language, which is not
+at home in the folder either: *Location, Location, Location* was Danish. Otherwise the
+present show must have hardly any of them (one in ten), and not have been running when the
+server got its files. A new season can have another number on TMDB: *Big Brother* of 2023
+is the 20th series, and the first of a show there.
 
 A provider's wrong lookup can change the title, too. *The Boys* stood in server 2's list as
 "The Hunt", and *The Sopranos* in server 1's as "Talking Sopranos". The files keep the name
@@ -467,7 +499,9 @@ show's files have it, the first one among them, or nine of ten. Where it is not 
 
 - The show is looked up under the name on its files, by the rules above. The title counts
   only while TMDB finds the show that it has under that name, too (*Money Heist*, "La casa
-  de papel"). If not, its details and its year go.
+  de papel"). If not, its details and its year go. They also go when that show began over
+  30 days after the server got the first file: those of "Planet Earth III" on server 1 are
+  *Planet Earth II*, and came a year before the third series.
 - The only show of the name is the right one when it has room for the episodes and its
   name has at least four letters. TMDB has many Indian soaps with hardly any episodes.
 - Server 2 cuts names at their last comma. So "Inc." can be *Alex, Inc.*, when the episodes
@@ -477,6 +511,13 @@ show's files have it, the first one among them, or nine of ten. Where it is not 
   spellings of one ("Illegals", *Illegal*).
 - A title with a code in front, "PL - Wiedźmin", can be a translation, and "Big Brother UK"
   says more than its files, "Big Brother". Such titles stay, and only take the details.
+
+After all other steps, a show loses its details when it began more than a year after the
+server got the first file, because those are another show's, even when nobody knows which:
+"Love Next Door" on server 1 has three episodes of 2022, and showed the Korean series of
+2024. TMDB has a wrong first day for some shows that hardly anybody knows. So one with
+fewer than 20 votes and nine of ten episodes in common stays, and so does one of which TMDB
+has five episodes or fewer.
 
 `--show-episode-requests` is the most that one build may ask TMDB for these shows, about
 three for each name; without it nothing is compared. Answers are kept, and the log says

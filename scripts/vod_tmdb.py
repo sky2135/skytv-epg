@@ -868,6 +868,18 @@ def _episode_minutes(season: Mapping[str, Any]) -> dict[int, int]:
     return {number: minutes for number, minutes in pairs if number and minutes}
 
 
+def _episode_days(season: Mapping[str, Any]) -> dict[int, str]:
+    """When the episodes of a season were first shown, by their number."""
+    episodes = season.get("episodes")
+    pairs = [(_integer(episode.get("episode_number"), 1, MAX_SERIES_SEASON_EPISODES), _date(episode.get("air_date")))
+             for episode in (episodes if isinstance(episodes, list) else ()) if isinstance(episode, dict)]
+    return {number: day for number, day in pairs if number and day}
+
+
+# What a season says about its episodes, and the field that TMDB has it in.
+SEASON_FACTS = {"minutes": ("runtime", _episode_minutes), "days": ("air_date", _episode_days)}
+
+
 def _spread(lifetime: int, key: str) -> int:
     """A lifetime a little shorter or longer: what came on one day must not all run out on another."""
     return int(lifetime * (0.7 + 0.6 * int(hashlib.sha256(key.encode()).hexdigest()[:4], 16) / 0xFFFF))
@@ -2639,9 +2651,16 @@ class TmdbClient:
 
     def episode_minutes(self, identifier: str, season: int) -> dict[int, int] | None:
         """How long the episodes of a season run, by their number, or None when TMDB could not be asked."""
-        key = f"series:episode-minutes-v1:{identifier}:{season}"
-        cached, fresh = self._read_cache(key)
-        known = _episode_minutes(cached) if cached else None
+        return self._season(identifier, season, "minutes")
+
+    def episode_days(self, identifier: str, season: int) -> dict[int, str] | None:
+        """When the episodes of a season were first shown, by their number, or None when TMDB could not be asked."""
+        return self._season(identifier, season, "days")
+
+    def _season(self, identifier: str, season: int, wanted: str) -> dict[int, Any] | None:
+        keys = {facts: f"series:episode-{facts}-v1:{identifier}:{season}" for facts in SEASON_FACTS}
+        cached, fresh = self._read_cache(keys[wanted])
+        known = SEASON_FACTS[wanted][1](cached) if cached else None
         if known is not None and fresh:
             self.stats["cacheHits"] += 1
             return known
@@ -2650,10 +2669,12 @@ class TmdbClient:
         if state not in ("ok", "not_found"):
             self.stats["staleFallbacks"] += known is not None
             return known
-        found = _episode_minutes(payload if state == "ok" else {})
-        self._write_cache(key, {"episodes": [
-            {"episode_number": number, "runtime": minutes} for number, minutes in found.items()]}, DETAIL_TTL)
-        return found
+        found = {}
+        for facts, (field, read) in SEASON_FACTS.items():  # One request tells them all.
+            found[facts] = read(payload if state == "ok" else {})
+            self._write_cache(keys[facts], {"episodes": [
+                {"episode_number": number, field: fact} for number, fact in found[facts].items()]}, DETAIL_TTL)
+        return found[wanted]
 
     def trending(self, kind: str) -> dict[str, int]:
         api_kind = self._kind(kind)

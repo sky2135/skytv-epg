@@ -460,6 +460,12 @@ def _settle_by_episodes(names, episodes, results, keys, settled, client, max_req
         return vod_show_episodes.settle(_shows(names, episodes, results, keys, settled), client)
 
 
+def _refuse_by_episodes(names, episodes, results, keys, settled, client, max_requests) -> dict[str, dict[str, Any]]:
+    """Shows that can't be the ones on the server, whichever step found them (see vod_show_episodes)."""
+    with _own_allowance(client, max_requests, SHOW_EPISODE_SECONDS):
+        return vod_show_episodes.refuse(_shows(names, episodes, results, keys, settled), client)
+
+
 def _settle_indian_shows(names, episodes, results, keys, settled, client, max_requests) -> dict[str, dict[str, Any]]:
     """Indian and Pakistani shows that a lookup by name missed (see vod_indian_shows)."""
     with _own_allowance(client, max_requests, INDIAN_SHOW_SECONDS):
@@ -740,6 +746,8 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
         settled.update(_settle_by_names(names, words, added, files or {}, held, results, keys, settled,
                                         client=client, max_requests=title_name_requests))
         _settle_copies(names, results, keys, settled)
+    if held and show_episode_requests:
+        settled.update(_refuse_by_episodes(names["series"], held, results, keys, settled, client, show_episode_requests))
     loose = vod_loose_episodes.settle(*([
         vod_loose_episodes.Title(content_id, name, settled.get(content_id) or results[keys[content_id]])
         for content_id, _folder, _base, name, _year in names[kind]] for kind in ("movie", "series")))
