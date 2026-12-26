@@ -47,6 +47,16 @@ tries, in this order:
 The same check as for every connection applies: something must be on now and
 more must follow. If nothing passes, the row stays as it was.
 
+A provider's own ID can be wrong, so step 1 asks whether it names the channel.
+It is a second witness, and may differ more from the name than a listing that
+is found by chance (`scripts/own_guide_ids.py`): general words (`TV 2`), a
+missing 1 (`TVM 1` under `TVM.mt`), one misspelled word (`SKY CRIM`), initials
+(`ID`), more words in the ID (`BBC EARTH` under `SonyBBCEarth.in`), and words
+that the list writes otherwise for three or more channels of the country: `OTE`
+where its IDs say Cosmote. The build learns those from the list itself. A name
+that says more than the ID is another channel (`AAJ TAK TEZ`), or another
+edition (`ZING EU`).
+
 Every guide that could be needed is asked for before EPGShare is read
 (`learned_list_connection_ids`), because the big list is read only once.
 

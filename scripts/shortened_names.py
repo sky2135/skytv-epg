@@ -31,8 +31,12 @@ _SHORT_FORMS: dict[str, frozenset[str]] = {
 # Brands that every list writes both ways.
 _BRANDS = (
     (("nat", "geo"), ("national", "geographic")), (("natgeo",), ("national", "geographic")),
-    (("ng", "wild"), ("national", "geographic", "wild")), (("nick",), ("nickelodeon",)),
-    (("television",), ("tv",)),
+    (("ng", "wild"), ("national", "geographic", "wild")), (("ngc",), ("national", "geographic")),
+    (("national", "geo"), ("national", "geographic")), (("nick",), ("nickelodeon",)),
+    (("id", "investigation", "discovery"), ("investigation", "discovery")),
+    (("discovery", "id"), ("investigation", "discovery")),
+    (("discovery", "investigation"), ("investigation", "discovery")), (("formula", "1"), ("f", "1")),
+    *(((word,), ("tv",)) for word in "television televisie televisione televizia televizija televizyon telewizja".split()),
 )
 # "Movies & Mysteries" is "Movies Mysteries"; "Crime + Investigation" too.
 _LINKS = frozenset({"and", "the", "plus"})
@@ -83,11 +87,12 @@ def _spelled_alike(first: str, second: str, letters: int = 2) -> bool:
 
 
 def _short_for(short: str, long: str, generic: Collection[str]) -> bool:
-    """"cent" for "central", "geo" for "geographic", "jr" for "junior"."""
+    """"cent" for "central", "geo" for "geographic", "jr" for "junior", but not "tele" for "telekids"."""
     if long in _SHORT_FORMS.get(short, ()):
         return True
-    return (3 <= len(short) <= 4 and len(long) - len(short) >= 2 and long.startswith(short)
-            and bool(_VOWELS & set(short)) and short not in generic)
+    rest = long[len(short):]  # "Telekids" lacks its second word in "Tele"; "Citytv" is only "City"
+    return (3 <= len(short) <= 4 and len(rest) >= 2 and long.startswith(short) and bool(_VOWELS & set(short))
+            and short not in generic and (rest not in generic or rest in {"tv", "channel"}))
 
 
 def may_stand_for(short: str, long: str, *, generic: Collection[str]) -> bool:
