@@ -75,7 +75,7 @@ def settle(titles: Iterable[Title]) -> dict[str, dict[str, Any]]:
         work = title.details["tmdbId"]
         if title.name and title.year:
             works[title.name, title.year].setdefault(work, title.details)
-        if title.picture:
+        if title.picture and not title.details.get("rejectedIdentity"):  # The picture came with the refused work.
             pictures[title.picture].add(work)
         languages[title.category][title.details.get("originalLanguage") or ""] += 1
     settled = {}
@@ -87,4 +87,5 @@ def settle(titles: Iterable[Title]) -> dict[str, dict[str, Any]]:
         shown = pictures.get(title.picture or "", set())
         if work in shown or not shown and _name_is_enough(title.name, details, languages[title.category]):
             settled[title.content_id] = dict(details, matchStatus="matched_search", rejectedIdentity=False)
+            settled[title.content_id].pop("title", None)  # That is the other copy's (see vod_show_episodes).
     return settled

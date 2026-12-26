@@ -444,6 +444,15 @@ def _settle_by_episodes(names, episodes, results, keys, settled, client, max_req
             for content_id, folder, base, name, year in names], client)
 
 
+def _under_its_title(show, details):
+    """An entry of _names under the title that the episodes gave its show, if any."""
+    content_id, folder, base, name, year = show
+    if details.get("title"):
+        name, _year = _title_and_year({"title": details["title"]}, cleanup=True, kind="series")
+        year = (details["releaseDate"] or "")[:4] or None
+    return content_id, folder, base, name, year
+
+
 def _added(groups) -> dict[str, str | None]:
     """When the servers got their movies, by content ID."""
     return {f"{group['serverId']}:movie:{identifier}": timestamp(row.get("added")) for group in groups
@@ -593,8 +602,10 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
     settled.update(by_folder)
     print(f"series: the folder's network settled {len(by_folder):,} shows, {replaced:,} of them from a namesake.")
     if episodes:
-        settled.update(_settle_by_episodes(
-            names["series"], episodes, results, keys, settled, client, show_episode_requests))
+        by_episodes = _settle_by_episodes(
+            names["series"], episodes, results, keys, settled, client, show_episode_requests)
+        settled.update(by_episodes)
+        names["series"] = [_under_its_title(show, by_episodes.get(show[0], {})) for show in names["series"]]
     added = _added(groups)
     if indian_film_requests:
         settled.update(_settle_indian_films(names["movie"], added, results, keys, settled, client, indian_film_requests))
@@ -613,7 +624,8 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
     shows = [(item["title"], settled.get(item["contentId"]) or results[key])
              for work in ranked for key, item, kind, _priority in work if kind == "series"]
     return _PrefetchedMetadata(results, resolution_queue, [
-        (title, metadata["originalLanguage"], metadata.get("releaseDate")) for title, metadata in shows
+        (metadata.get("title") or title, metadata["originalLanguage"], metadata.get("releaseDate"))
+        for title, metadata in shows
         if metadata.get("matchStatus", "").startswith("matched_") and metadata.get("originalLanguage")],
         {content_id: metadata.get("tmdbId") for content_id, key in keys.items() if ":series:" in content_id
          and (metadata := settled.get(content_id) or results[key]).get("matchStatus", "").startswith("matched_")},
@@ -673,6 +685,9 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
                       else _matching_item(item, row, kind, evidence))
         metadata = _resolve_metadata(client, server_id, kind, match_item, resolution_queue)
         correction = corrections.get(provider_id)
+        if metadata.get("title"):  # The files of a show name another one than the provider (see vod_show_episodes).
+            item["title"] = vod.clean_text(metadata["title"], 300)
+            correction = correction or correction_for(server_id, kind, item)
         rejected_identity = bool(metadata.get("rejectedIdentity")) or bool(correction and correction.get("rejectIdentity"))
         if rejected_identity:
             # No unrelated provider synopsis, artwork or date may reappear
