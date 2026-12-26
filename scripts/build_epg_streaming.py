@@ -4950,8 +4950,8 @@ def apply_learned_guide_connections(
         (``ListProfile.alike``): "LAT - FORO TV";
       * an automatic guide from another country ("TR: Disney Channel" on
         India's schedule) is replaced by its own country's same-name one, or
-        by a placeholder, unless it is the same channel there
-        (``ListProfile.foreign_guide``);
+        the one under the channel's name of today, or by a placeholder, unless
+        it is the same channel there (``ListProfile.foreign_guide``);
       * an automatic guide of a neighbour in the same country is replaced by
         the channel's own (``ListProfile.own_listing``), unless both show the
         same programmes, or by a placeholder where the name proves that it is
@@ -4976,6 +4976,8 @@ def apply_learned_guide_connections(
             kind, (found, stays) = "correctedCountryRows", profile.foreign_guide(*machine_choice)
             if not found and stays:
                 kind, (found, stays, siblings) = "ownListingRows", profile.own_listing(*machine_choice)
+            elif not found:  # "AU - SKY NEWS" on Britain's guide is News24 in Australia's.
+                found = profile.renamed(profile.read(row.channel_name, row.category_name), names or {})
         else:
             reading = profile.read(row.channel_name, row.category_name)
             if row.metadata.channel_role == "virtual" and "24x7" not in reading.words:

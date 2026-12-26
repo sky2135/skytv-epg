@@ -46,8 +46,9 @@ there, `UNITE8 SPORTS 1` is `ZEE.CAFE.in`, and what it used to call
 channels, which the build loads for countries and genres, knows them all: the
 further names of a channel, and which channel took the place of a closed one.
 `scripts/register_names.py` reads them. They come last, when a channel finds no
-guide under its own name nor under the ID of its present one, and only where the
-channel is told beyond doubt:
+guide under its own name nor under the ID of its present one, or only another
+country's: Australia's `SKY NEWS` is News24 there, and got Britain's guide. And
+they count only where the channel is told beyond doubt:
 
 * within one country. A row that names no country needs a name that no other
   country has (`SONY SIX`, but not `TEN SPORTS`, which Pakistan has too).

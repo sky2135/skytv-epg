@@ -187,15 +187,17 @@ class BuilderLaneTests(unittest.TestCase):
         self.assertEqual(output[1:], rows[1:])
         self.assertEqual((stats["correctedCountryRows"], stats["connectedRows"]), (1, 0))
 
-    def test_a_placeholder_gets_the_guide_under_the_channels_name_of_today(self):
-        self.schedule("Show.HD.tr", "NTV.HD.tr")
+    def test_a_row_without_its_own_guide_gets_the_one_under_the_channels_name_of_today(self):
+        self.schedule("Show.HD.tr", "NTV.HD.tr", "NTV.HD.ca2")
         names = {("tr", ("kanal", "old")): profile.TodaysName(("ntv",), only_here=False),
                  ("tr", ("show",)): profile.TodaysName(("ntv",), only_here=False)}
         rows = self.rows(("TR: KANAL OLD FHD", "TURKEY", "AUTO_DUMMY", "Variety.Dummy.us"),
-                         ("TR: SHOW", "TURKEY", "AUTO_DUMMY", "Variety.Dummy.us"))
-        output, _ = builder.apply_learned_guide_connections(
+                         ("TR: SHOW", "TURKEY", "AUTO_DUMMY", "Variety.Dummy.us"),
+                         ("TR: KANAL OLD FHD", "TURKEY", "AUTO_EPGSHARE", "NTV.HD.ca2"))  # another country's
+        output, stats = builder.apply_learned_guide_connections(
             rows, self.db, catalog_ids=CATALOG, now_epoch=NOW, names=names)
-        self.assertEqual([row.epg_id for row in output], ["NTV.HD.tr", "Show.HD.tr"])  # a guide of its own name goes first
+        self.assertEqual([row.epg_id for row in output], ["NTV.HD.tr", "Show.HD.tr", "NTV.HD.tr"])  # a guide of its own name goes first
+        self.assertEqual((stats["connectedRows"], stats["correctedCountryRows"], stats["otherCountryPlaceholderRows"]), (2, 1, 0))
         self.assertTrue(all(row.uses_local_synthetic for row in self.connect(rows)[0][:1]))
 
     def test_a_wrong_countrys_guide_gives_way_to_a_placeholder(self):
