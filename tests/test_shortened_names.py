@@ -54,6 +54,16 @@ class SameChannelTests(unittest.TestCase):
         self.assertFalse(same("SKY CINEMA DRAMA", "Sky.Drama.HD"))
 
 
+class TypingMistakeTests(unittest.TestCase):
+    def test_one_letter_inside_the_word(self):
+        for right, wrong in (("pravah", "parvah"), ("jazeera", "jazera"), ("central", "cetral"), ("amrita", "amritha"),
+                             ("sharqiya", "shqrqiya")):
+            self.assertTrue(shortened_names.typing_mistake(wrong, right), (wrong, right))
+        for one, other in (("mexicana", "mexicanal"), ("cinema", "minema"), ("jazeera", "jazeera"), ("prvaah", "pravha"),
+                           ("music", "magic")):
+            self.assertFalse(shortened_names.typing_mistake(one, other), (one, other))
+
+
 class CatalogueTests(unittest.TestCase):
     catalog = profile.GuideCatalog.from_ids([
         "SkySp.PL.HD.uk", "SkySp.F1.HD.uk", "Film4.HD.uk", "M6.fr", "M6.Music.fr", "Paramount.Network.(pl).cz",

@@ -494,10 +494,12 @@ class BuilderTests(unittest.TestCase):
         window = {"window_start": NOW - 2 * HOUR, "window_end": NOW + 72 * HOUR}
         self.assertEqual(builder.app_window_that_fits(rows, self.db, **window), NOW + 72 * HOUR)
         with mock.patch.object(builder, "MAX_APP_PROGRAMMES", 60):
-            self.assertEqual(builder.app_window_that_fits(rows, self.db, **window), NOW + 54 * HOUR)
+            self.assertEqual(builder.app_window_that_fits(rows, self.db, **window), NOW + 58 * HOUR)
             # The file holds a listing once for every feed it is connected through.
             rows += [dataclasses.replace(rows[0], stream_id="9", epg_feed="IT1")]
-            self.assertEqual(builder.app_window_that_fits(rows, self.db, **window), NOW + 24 * HOUR)
+            self.assertEqual(builder.app_window_that_fits(rows, self.db, **window), NOW + 28 * HOUR)
+        with mock.patch.object(builder, "MAX_APP_PROGRAMMES", 5):  # a day in any case
+            self.assertEqual(builder.app_window_that_fits(rows, self.db, **window), NOW + 22 * HOUR)
 
 
 class ChannelRoleTests(unittest.TestCase):

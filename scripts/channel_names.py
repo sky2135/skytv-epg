@@ -77,8 +77,6 @@ _SAYS_NOTHING = _PICTURE | _COPY_WORDS | _ANNOUNCES
 _COPY_NOTE = re.compile(  # what a bracket says about the copy, or about when it is on air
     r"(?i)\bonly\b|\bsolo\b|\b(?:live[ -]*)?e?ve+nts?\b|^live(?: match(?:es)?)?$|^multi\b|^sub(?:[ -]?\w\w)*$|"
     r"^stream[ -]?\d+$|^ch ?\d+$|^all day\b|^(?:tube|app|ott|new|vf|news|premium|if necessary)$")
-_FREE_SERVICES = frozenset(  # where a free channel was taken from, not which one it is
-    "rakuten tubi pluto plex roku xumo stirr distro freevee vizio".split())
 _NOTHING_ON = re.compile(
     r"(?i)(?:^|(?<=[|:])|\s-+(?=\s))\s*-*\s*(?:there is )?no (?:scheduled |live )?(?:events?|games?|match(?:es)?)\b"
     r"(?:\s+(?:scheduled|streaming|today|now))*\s*-*\s*(?=$|[|(])")
@@ -941,7 +939,7 @@ class NameReader:
         shout = _is_shouting(text) and len(words) == 1 and not _is_shouting(row.name)
         if key in {"west", "pacific", "alt", "alternate"} or re.fullmatch(r"\+ ?\d+ ?[hH]?", text):
             return text
-        if (key == "east" or key in _FREE_SERVICES or f"({key})" in self.suffixes or _COPY_NOTE.search(key)
+        if (key == "east" or key in profile.FREE_SERVICES or f"({key})" in self.suffixes or _COPY_NOTE.search(key)
                 or not text.isdigit() and (len(key) <= 3 or _is_code(text) or shout)):
             dropped.append(text)
             return ""

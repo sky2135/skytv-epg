@@ -353,7 +353,8 @@ class GuideFinder:
         """Every guide the builder may want for this channel after it has the schedules."""
         found = self.station(name, category)
         return {*self.candidates(name, category, guide_id, native=native), *self.film_channels(name, category),
-                *(self.stations.by_sign[found.sign] if found else ())}
+                *(self.stations.by_sign[found.sign] if found else ()),
+                *(epg_id for ids in self.profile.alike(self.profile.read(name, category)) for epg_id in ids)}
 
     def film_channels(self, name: str, category: str) -> tuple[str, ...]:
         """"Sky.Drama.HD" for "SKY CINEMA DRAMA": right only if it shows films.

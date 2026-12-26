@@ -61,6 +61,34 @@ beyond doubt:
 * A country behind a channel of a whole area: `EX-YU: EUROSPORT 1 | RS` is
   Serbia's Eurosport.
 
+* The TV company that sells the channels: `(AR) Claro AXN HD`, `Is: Yes Discovery
+  Channel`. It is learned for each category in which nearly every name begins with
+  the same word: without it many of the names must be known channels, and with it
+  hardly one is. `beIN` in `beIN SPORTS 1` is part of the name, and so is a free
+  service (`Pluto TV Movies`), whose channels are its own. The app keeps showing
+  the company, only the guide is looked for without it.
+
+## Nearly the same name
+
+These come last, when the whole name leads nowhere, and only where the row itself
+names its country.
+
+* The same words in another order: `TR - HISTORY VIASAT`, `ARENA 1 PREMIUM`. One
+  word must be a name of its own; `TV9 NEWS` isn't `News.9`.
+* One typing mistake: `STAR PARVAH`, `Comedy Cetral`, `AL JAZERA`. The mistake
+  stands inside a word of at least six letters that no guide in the whole source
+  has, and every other word and number is the same. A name of one word needs seven
+  letters: `SAMRRA TV` isn't Samira TV, and Karnataka's `JANATA TV` not Haryana's
+  Janta TV.
+
+## A channel of a whole area
+
+`LAT - FORO TV` or `VIP - NICKELODEON` in `DSTV AFRIQUE` don't say which country's
+channel it is, and several countries' listings have the name. When at least two of
+them have programmes now, and all of those show the same, the first is used. They
+often don't: Space and Golden have other hours in each country. A name with `EAST`
+is left out, because Univision East is America's.
+
 ## Stations of a network
 
 `scripts/station_names.py` names the networks and their regions. A station with
@@ -102,6 +130,25 @@ name. `Animal Planet` in Russia is another edition than Britain's.
 
 A genre in front of a name, `RU: Kids,Мульт HD`, is no part of it. It is learned:
 at least three known channels must stand behind the word.
+
+Bulgaria's public channels are written in Cyrillic letters too. `BNT 3` and `BNT 4`
+are the names that BNT HD and BNT World have since 2018, and the source still uses
+the old ones.
+
+## Names in Hebrew letters
+
+Israel's list names most channels in Hebrew, provider lists write `KESHET 12`, `YAM
+TICHONI` or `HIDABROOT`. Hebrew leaves out most vowels, so `scripts/hebrew_names.py`
+turns each letter into the Latin letters that lists use for it, with any vowels in
+between. Besides:
+
+* words that say what a channel shows are translated (`TURKISH DRAMA 2`, `HOME
+  PLUS`), and "channel" and the note "live broadcast" are no part of a name;
+* the public channels are known by their number as well: `CHANNEL 12` is Keshet. A
+  number needs the word "channel", because `YES 3` is a film channel;
+* several channels are listed twice. The listing without the note "live broadcast"
+  is taken, its times are to the minute;
+* one name must lead to one channel. `YALDUT` and `Yalduti` are two.
 
 ## Channels that are the same everywhere
 

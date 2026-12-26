@@ -30,6 +30,7 @@ import sys
 import time
 import unicodedata
 import xml.parsers.expat as expat
+from bisect import bisect_left
 from collections import Counter, defaultdict
 from collections.abc import Collection
 from dataclasses import dataclass, field, replace
@@ -4940,7 +4941,9 @@ def apply_learned_guide_connections(
     provider_list_profile). A schedule must pass the same current-and-upcoming
     gate as every connection. Three kinds of row change:
       * a machine placeholder gets its own country's same-name schedule, or
-        the one under the name the channel has today (``register_names``);
+        the one under the name the channel has today (``register_names``), or
+        the one that every country of its area lists alike
+        (``ListProfile.alike``): "LAT - FORO TV";
       * an automatic guide from another country ("TR: Disney Channel" on
         India's schedule) is replaced by its own country's same-name one, or
         by a placeholder, unless it is the same channel there
@@ -4960,6 +4963,7 @@ def apply_learned_guide_connections(
         ((row.server_id, row.channel_name, row.category_name) for row in rows), catalog,
     )
     candidates: list[tuple[int, str, provider_list_profile.OwnListing]] = []
+    in_every_country: dict[int, tuple[tuple[str, ...], ...]] = {}
     for position, row in enumerate(rows):
         profile = profiles[row.server_id]
         kind, stays, siblings = "connectedRows", True, ()
@@ -4973,13 +4977,17 @@ def apply_learned_guide_connections(
             if row.metadata.channel_role == "virtual" and "24x7" not in reading.words:
                 continue  # a looped "24/7: Friends", unlike the channel "NDTV 24x7"
             found = tuple(dict.fromkeys((*profile.candidates(reading), *profile.renamed(reading, names or {}))))
-            if not found or not _channel_placeholder(row):
+            listed = () if found else profile.alike(reading)
+            if not (found or listed) or not _channel_placeholder(row):
                 continue
-        if found or not stays or siblings:
+            if listed:
+                in_every_country[position] = listed
+        if found or not stays or siblings or position in in_every_country:
             stats["consideredRows"] += 1
             candidates.append((position, kind, provider_list_profile.OwnListing(found, stays, siblings)))
     usable = usable_epgshare_schedule_ids(
-        connection, {epg_id for *_, found in candidates for epg_id in (*found.better, *found.siblings)},
+        connection, {epg_id for *_, found in candidates for epg_id in (*found.better, *found.siblings)}.union(
+            *(ids for listed in in_every_country.values() for ids in listed)),
         now_epoch=now_epoch,
     )
 
@@ -4998,9 +5006,16 @@ def apply_learned_guide_connections(
             epg_id for epg_id in guides[1:] if guide_lengthening.in_latin_letters(schedule(epg_id))
             and guide_lengthening.same_broadcast(schedule(epg_id), schedule(guides[0]))), guides[0])
 
+    def alike(listed: Sequence[Sequence[str]]) -> str | None:
+        """The first country's guide, when at least two have one and all of them show the same programmes."""
+        guides = [guide for ids in listed if (guide := next((epg_id for epg_id in ids if epg_id in usable), None))]
+        return guides[0] if len(guides) > 1 and all(
+            guide_lengthening.same_broadcast(schedule(guides[0]), schedule(other)) for other in guides[1:]) else None
+
     output = list(rows)
     for position, kind, (found, stays, siblings) in candidates:
-        selected = readable([epg_id for epg_id in found if epg_id in usable])
+        selected = readable([epg_id for epg_id in found if epg_id in usable]) or alike(
+            in_every_country.get(position, ()))
         if kind == "ownListingRows" and selected:
             present = output[position].schedule_channel_key
             if readable((present, selected)) == present and guide_lengthening.same_broadcast(
@@ -6253,7 +6268,7 @@ def output_programme_title(title: object, fallback_channel_name: object) -> str:
     provider still shows it.
     """
 
-    cleaned = clean_text(title, 180)
+    cleaned = clean_text(title, 180).removesuffix("(lang=)")  # "blue Sport 1 Live(lang=)" between two games
     matched = _UNAVAILABLE_OUTPUT_TITLE_RE.fullmatch(cleaned)
     if matched is None:
         return cleaned
@@ -6632,19 +6647,17 @@ def build_shared_mapping_logos(
 def app_window_that_fits(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *, window_start: int, window_end: int,
 ) -> int:
-    """How far the app's guide can look ahead with the programmes it can hold.
+    """How many hours the app's guide can look ahead with the programmes it can hold.
 
     The file holds one listing once for every feed it is connected through
     ("US2::HGTV.us2" and "ALL_SOURCES1::HGTV.us2"), so it counts as often here.
     """
     guides = {row.schedule_key: (row.source_key, row.schedule_channel_key) for row in rows if row.runtime_eligible}
-    while window_end > window_start + 24 * 3600 and sum(
-        connection.execute(
-            "SELECT COUNT(*) FROM programmes WHERE source_key=? AND channel_key=? "
-            "AND stop_epoch>? AND start_epoch<?", (*guide, window_start, window_end),
-        ).fetchone()[0] for guide in guides.values()
-    ) > MAX_APP_PROGRAMMES:
-        window_end -= 6 * 3600
+    starts = sorted(start for guide in guides.values() for start, in connection.execute(
+        "SELECT start_epoch FROM programmes WHERE source_key=? AND channel_key=? "
+        "AND stop_epoch>? AND start_epoch<?", (*guide, window_start, window_end)))
+    while window_end > window_start + 24 * 3600 and bisect_left(starts, window_end) > MAX_APP_PROGRAMMES:
+        window_end -= 3600
     return window_end
 
 

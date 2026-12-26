@@ -591,7 +591,7 @@ class OnePassCatalogTests(unittest.TestCase):
             "Liiga: No Broadcasting",
             "NOVASPORTSEXTRA2HD: Ξανά κοντά σας",
             "Vivez en direct les évènements de CANAL+",
-            "Ξανά κοντά σας", "...",
+            "Ξανά κοντά σας", "...", "Trentino TV(lang=)",
         ):
             with self.subTest(title=title):
                 self.assertFalse(informative_programme_title(title))

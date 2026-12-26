@@ -3453,6 +3453,8 @@ class SyntheticGuideTests(unittest.TestCase):
             runner.output_programme_title("Real Programme", "Fallback Channel"),
             "Real Programme",
         )
+        self.assertEqual(
+            runner.output_programme_title("blue Sport 1 Live(lang=)", "CH| BLUE SPORT LIVE 1"), "blue Sport 1 Live")
 
     def test_server3_event_and_24x7_names_become_truthful_guide_titles(self) -> None:
         fixtures = (

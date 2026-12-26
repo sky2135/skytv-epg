@@ -1043,6 +1043,7 @@ def informative_programme_title(value: object) -> bool:
         and unicode_key != "vivez en direct les évènements de canal+"
         and not re.fullmatch(r"(?:n a|na)(?: (?:n a|na))+", normalized)
         and not PLACEHOLDER_TITLE_RE.fullmatch(title)
+        and not title.endswith("(lang=)")  # "Trentino TV(lang=)": the list knows nothing about it
     )
 
 

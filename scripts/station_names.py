@@ -137,6 +137,9 @@ _REGIONS: Sequence[tuple[str, Mapping[str, str], str]] = (
      "grand est|hauts de france|ile de france|languedoc roussillon|limousin|lorraine|midi pyrenees|"
      "nord pas de calais|normandie|nouvelle aquitaine|occitanie|paris|paris ile de france|pays de la loire|"
      "picardie|poitou charentes|provence alpes|rhone alpes"),
+    ("at", {"orf2": "orf 2"},
+     "burgenland|karnten|niederosterreich|oberosterreich|salzburg|steiermark|tirol|vorarlberg|wien|"
+     "b|k|n|o|s|st|t|v|w"),
     ("it", {"rai3": "rai 3"},
      "abruzzo|basilicata|calabria|campania|emilia romagna|friuli venezia giulia|lazio|liguria|lombardia|marche|"
      "molise|piemonte|puglia|sardegna|sicilia|toscana|umbria|valle d aosta|veneto"),
@@ -183,11 +186,16 @@ _CHANNELS: Mapping[str, Mapping[str, str]] = {
         "hypetvjamaica": "hype tv|hypetv", "pbcjamaica": "pbc",
     },
     "bb": {"cbc": "cbc barbados"},
+    "bg": {  # In Cyrillic letters, and two by the names they had until 2018
+        "бнт1": "bnt 1", "бнт2": "bnt 2", "бнт": "bnt 3", "бнтсвят": "bnt 4|bnt world",
+        "българияонеър": "bulgaria on air|bg on air|bon air", "еврокомнктв": "evrokom|evrokom tv|eurocom",
+    },
 }
 # The source's own name for these is another channel's name: "ICI.Tele.ca2" is
 # Montréal's ICI Télévision, and "CNN.International.ae" carries France 24.
 _MISLEADING: Mapping[str, frozenset[str]] = {
     "ca": frozenset({"icitele"}), "ae": frozenset({"cnninternational"}),
+    "il": frozenset({"ערוץ24בשידורחי"}),  # Spain's TVE
 }
 
 

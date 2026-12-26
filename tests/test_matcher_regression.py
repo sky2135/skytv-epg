@@ -362,6 +362,7 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('borrowedListingsSha256', 'scripts/borrowed_listings.py'),
             ('eventReplaysSha256', 'scripts/event_replays.py'),
             ('cyrillicNamesSha256', 'scripts/cyrillic_names.py'),
+            ('hebrewNamesSha256', 'scripts/hebrew_names.py'),
             ('secondGuideSourceSha256', 'scripts/second_guide_source.py'),
             ('secondGuideWorkflowSha256', '.github/workflows/second-guide.yml'),
         ):

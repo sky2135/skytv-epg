@@ -62,6 +62,18 @@ def tokens(words: Sequence[str]) -> tuple[str, ...]:
     return tuple(result)
 
 
+def typing_mistake(word: str, other: str) -> bool:
+    """Whether two words differ by one letter: added, left out, another one or swapped with the next.
+
+    Not the first or the last: "Mexicana" and "Mexicanal" are two words.
+    """
+    start = next((at for at, (one, two) in enumerate(zip(word, other)) if one != two), min(len(word), len(other)))
+    rest, own = word[start:], other[start:]
+    return start > 0 and word != other and word[-1] == other[-1] and (
+        rest[1:] == own[1:] or rest[1:] == own or rest == own[1:]
+        or rest[:2] == own[:2][::-1] and rest[2:] == own[2:])
+
+
 def numbers(name: Sequence[str]) -> tuple[str, ...]:
     return tuple(token for token in name if token.isdigit())
 
