@@ -322,6 +322,40 @@ the provider measured counts, which its answer shows by a bit rate or a picture 
 `--file-film-requests` is the most that one build may ask TMDB for these films;
 without it no file is read.
 
+### Shows told by their episodes
+
+A provider looks its shows up by name alone, and the first day that it sends with
+them comes from the same lookup, so a wrong show confirms itself. *Suits* on server 1
+had the details of the Japanese remake with 26 episodes, while the server held all
+nine seasons of the American show. `scripts/vod_show_episodes.py` compares how many
+episodes of each season a server holds, specials left out, with the seasons of every
+show of that name on TMDB. First come the shows that hold more episodes than theirs
+has or began over 60 days away from it, then those without details, then those in
+the folder of a network (as above) that is not theirs.
+
+- The seasons must have nine of ten episodes in common, or six of ten when the first
+  day is that of the show, too. One season of under 12 episodes only counts with the
+  first day or the folder's network behind it. For a title without details a well-known
+  show (20 votes) or a name of 16 letters is enough, the year, or the language that the
+  whole folder has.
+- An unknown show needs more than its name: a language that is at home in the folder
+  or that the title names, and a first day within two years of the provider's. Seasons
+  of three different lengths settle it alone.
+- A title gives up the details that it has when their show has no room for the episodes
+  on the server, or when the other show has clearly more in common with them and the
+  first day or the folder's network speaks for it. A folder of the network that made
+  the present show decides for that one.
+- How long the files run can only speak against a show: they are as long as the
+  episodes of the show that the title has, or all 30% shorter or longer.
+- Of two shows that fit, the one with the network and the first day counts, then one
+  with 20 votes and ten times those of the other. Otherwise nothing changes.
+- A title without details also takes the one show of its name that began on its first
+  day, or one with another name that began that day and has the same seasons.
+
+`--show-episode-requests` is the most that one build may ask TMDB for these shows, about
+three for each name; without it nothing is compared. Answers are kept, and the log says
+how many shows still wait.
+
 ### Titles that wait for a new lookup
 
 A title's details are stored under its name, year, ID and picture. When a
