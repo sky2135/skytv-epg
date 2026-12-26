@@ -1202,12 +1202,9 @@ encoded traversal, symlinks in local caches, and unexpected schema versions.
 The index's explicit EPG sibling references may point to `../EPG/`; resolve
 these through a separate constrained rule that permits only the same repository
 origin, `/skytv-epg/EPG/` prefix, and the selected server's exact
-`server_N_epg_v2.json.gz`, existing-format `server_N_epg.json.gz`, or
-`server_N_metadata.json.gz` filename. `epg.programme` retains the compatible
-schema v1 programme file. Optional `epg.programmeRich` advertises the rich
-schema v2 object-row feed for clients that explicitly support it. Do not
-weaken the VOD shard resolver to
-accept arbitrary `..` paths.
+existing-format `server_N_epg.json.gz` or `server_N_metadata.json.gz` filename.
+`epg.programme` retains the compatible schema v1 programme file. Do not
+weaken the VOD shard resolver to accept arbitrary `..` paths.
 
 ## GitHub setup
 
@@ -1318,7 +1315,7 @@ Use server_1/server_2/server_3, checksum-verified manifests, lazy movie/series
 shards, compact home previews, last verified local caching, and private session
 playback. Every VOD artifact uses file relative to the index directory; use
 providerCategoryIds on shard references for category loading. EPG sibling refs
-allow only the selected server's epg_v2, existing epg, and metadata JSON files.
+allow only the selected server's existing epg and metadata JSON files.
 Map providerStreamId/providerSeriesId to existing playback models; contentId
 is a separate catalog join key. Keep classification in the publisher.
 

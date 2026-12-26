@@ -1,16 +1,22 @@
 # Live programme JSON v2
 
-Every successful build publishes `EPG/server_N_epg_v2.json.gz` and
+Every successful build makes `EPG/server_N_epg_v2.json.gz` and
 `EPG/server_N_epg_v2_manifest.json` alongside the existing v1 guide. The v1
 filename, schema version, and `[start, stop, title]` programme rows remain
 compatible with existing app readers.
+
+**The website does not have the v2 files.** No app reads them, and they are 71 MB
+of a website that is nearly full. They stay in the live snapshot of the build: its
+audit, the data contract check and the short summaries below read them there. Only
+their manifests are online. Titles, times, texts and categories also stand in
+`epg/server_N_tivimate.xml.gz`. An app that is to read v2 one day should get it from
+the release page ([APP_RELEASE_FILES.md](APP_RELEASE_FILES.md)), where there is room.
 
 The app index `EPG/index.json` keeps its existing `dataFile` and `manifestFile`
 references. Each server build also provides `richSchemaVersion: 2`,
 `richDataFile`, `richManifestFile`, `richDataSha256`, and `richCompressedBytes`.
 The v1 manifest provides the same references relative to its own directory.
-The SKYtvPlayer catalog keeps `epg.programme` on v1 for current app readers
-and advertises v2 separately as optional `epg.programmeRich`.
+The SKYtvPlayer catalog keeps `epg.programme` on v1.
 
 The v2 envelope has `schemaVersion: 2`, `programmeRowFormat: "object"`,
 `serverId`, Unix UTC second timestamps in `generatedAt`, `windowStart` and
