@@ -105,6 +105,19 @@ FILMS = {
     "519316": ("The Dig", "The Dig", "2019-04-26", 97, 49, "en", "IE"),
     "321160": ("With This Ring", "With This Ring", "2015-01-24", 105, 53, "en", "US"),
     "412695": ("With This Ring", "With This Ring", "2016-01-30", 87, 1, "en", "CA"),
+    "69668": ("Dream House", "Dream House", "2011-09-29", 84, 1501, "en", "US"),
+    "11415": ("House", "House", "1985-12-06", 92, 664, "en", "US"),
+    "790963": ("Love on Trend", "Love on Trend", "2021-07-01", 85, 14, "en", "US"),
+    "754612": ("Love", "ലവ്", "2020-10-15", 91, 14, "ml", "IN"),
+    "803861": ("The Stay", "The Stay", "2021-03-16", 87, 19, "en", "US"),
+    "805102": ("Stay", "Stay", "2021-04-05", 83, 13, "en", "US"),
+    "284054": ("Black Panther", "Black Panther", "2018-02-13", 135, 24482, "en", "US"),
+    "358876": ("Christmas in Palm Springs", "Christmas in Palm Springs", "2014-11-23", 84, 17, "en", "US"),
+    "587792": ("Palm Springs", "Palm Springs", "2020-07-10", 90, 4095, "en", "US"),
+    "163907": ("The Villain", "The Villain", "1979-07-26", 89, 173, "en", "US"),
+    "660549": ("Villain", "Villain", "2020-02-28", 97, 47, "en", "GB"),
+    "892120": ("Art of Love", "Simone", "2021-10-14", 116, 15, "es", "US"),
+    "951446": ("The Art of Love", "The Art of Love", "2022-10-20", 106, 10, "en", "CH"),
     "1145490": ("Control", "Control", "2023-12-15", 84, 19, "en", "US"),
     "1505647": ("Control", "Control", "2024-12-19", 114, 0, "en", "US"),
     "973211": ("Come Back Home", "搜救", "2022-10-03", 102, 19, "zh", "CN"),
@@ -355,6 +368,27 @@ class SettleTests(unittest.TestCase):
         # ... but for a French one in a Tamil folder.
         self.assertEqual(self.found(movie("Mon fils Malik", "2021", "796185", "tamil"), 161.2,
                                     (movie("Malik", "2021", "553604", "tamil"), 161.2)), "553604")
+
+    def test_a_name_within_another_needs_more_when_the_file_is_nearly_as_long_as_the_film_that_is_shown(self):
+        dream, trend = movie("Dream House", "2011", "69668"), movie("Love on Trend", "2021", "790963")
+        house, love = movie("House", "1986", "11415"), movie("Love", "2021", "754612", "malayalam")
+        villain = movie("The Villain", "1979", "163907")
+        for title, minutes, other, wanted in (
+                # It runs for 92 minutes, and TMDB says 84. The other film is from another time.
+                (dream, 91.9, house, None),
+                (dream, 91.9, house._replace(details=dict(house.details, releaseDate="2012-03-09")), "11415"),
+                (movie("Christmas in Palm Springs", "2014", "358876"), 90.0, movie("Palm Springs", "2020", "587792"), None),
+                # That film was not a year old when the server got the file.
+                (villain, 97.2, movie("Villain", "2020", "660549"), None),
+                (villain._replace(added="2020-12-10T00:00:00Z"), 97.2, movie("Villain", "2020", "660549"), "660549"),
+                # Hardly anybody knows this film, and its language is at home in other folders. A longer name says more.
+                (movie("The Art of Love", "2022", "951446"), 113.9, movie("Art of Love", "2021", "892120"), "892120"),
+                (trend, 91.5, love, None), (trend._replace(folder="malayalam"), 91.5, love, "754612"),
+                (trend, 91.5, love._replace(details=dict(love.details, voteCount=100)), "754612"),
+                (movie("The Stay", "2021", "803861"), 82.3, movie("Stay", "2021", "805102"), "805102"),
+                # An Indian film goes before one from elsewhere in an Indian folder.
+                (movie("Black Panther", "2018", "284054", "hindi"), 124.5, movie("Black", "2005", "31977", "hindi"), "31977")):
+            self.assertEqual(self.found(title, minutes, (other, minutes)), wanted, (title.name, title.folder))
 
     def test_a_film_from_after_the_day_of_the_file_goes_when_it_is_far_shorter_or_longer(self):
         for name, shown, minutes, added, is_wrong in (

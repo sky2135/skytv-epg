@@ -427,12 +427,18 @@ film, so it proves nothing alone. One of these must speak for the other film:
   after the server got the file. Of 2,758 movies whose file was far too short or too long 88
   had such a partner, and of 28,551 whose file fits 47. By chance it is mostly a film that
   nobody knows. So the film must have ten votes, be of about the title's year, have been new
-  when the server got the file, or be in a language of the folder. When TMDB doesn't know how
-  long the film runs that is shown, only one from elsewhere in an Indian folder gives way. The
-  title takes the name and the year of the other film too, behind its own code, and loses the
-  picture that the provider sent. The last publish knows it only under that name, so when its
-  lookup waits, the title comes without details. Then the film that the server names for the
-  file stands for the one that it would show.
+  when the server got the file, or be in a language of the folder. TMDB is also a little wrong
+  about many films: "Dream House (2011)" runs for 92 minutes and not for 84, like *House* of
+  1985. Of 6,200 movies whose file is off by less than 12% eight had such a partner from
+  another time, and by chance it would be nine. So there the other film must be from within two
+  years of the title or have come out in the year before the server got the file. When its name
+  has seven letters at most it must also be at home in the folder or known to 100 people. An
+  Indian one that takes the place of a stranger in an Indian folder needs none of that. When
+  TMDB doesn't know how long the film runs that is shown, only one from elsewhere in an Indian
+  folder gives way. The title takes the name and the year of the other film too, behind its own
+  code, and loses the picture that the provider sent. The last publish knows it only under that
+  name, so when its lookup waits, the title comes without details. Then the film that the server
+  names for the file stands for the one that it would show.
 - **The film that the server names.** Here the server is right and our lookup, which goes by
   the year, is not: "The Witch (2015)" is the known film, which TMDB dates 2016, and not a
   Russian one from 2015. The server's film takes the place of one with ten votes at most when
