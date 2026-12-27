@@ -471,6 +471,19 @@ class SilentProviderTests(unittest.TestCase):
             _, asked = self.run_with(cache, source("1", "2"), self.answer, "2026-10-16T13:00:00Z")
             self.assertEqual(asked, ["1"])
 
+    def test_what_older_builds_could_not_read_gets_its_turn_like_a_new_show(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder)
+            self.run_with(cache, source("1", "2"), lambda *_a, **_k: {"info": {}}, NOW)
+            famous = {"2": 50.0, "3": 5.0, "1": 1.0}
+            _, asked = self.run_with(cache, source("1", "2", "3"), lambda *_a, **_k: {"info": {}}, "2026-10-16T13:00:00Z",
+                                     popularity=famous)
+            self.assertEqual(asked, ["3"])
+            for path in cache.rglob("*.json"):
+                path.write_text(json.dumps(dict(json.loads(path.read_bytes()), schemaVersion=5)), encoding="utf-8")
+            stats, asked = self.run_with(cache, source("1", "2", "3"), self.answer, "2026-10-16T14:00:00Z", popularity=famous)
+            self.assertEqual(asked, ["2", "3", "1"])
+
     def test_the_newest_provider_change_is_read_first_and_unchanged_shows_last(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             cache = Path(folder)
@@ -592,6 +605,22 @@ class EpisodeInventoryFactsTests(unittest.TestCase):
                 _, reused = series.enrich_series(source("1"), "server_1", cache, CONFIG, object(), now="2026-10-16T13:00:00Z")
                 self.assertEqual(request.call_count, 1)
                 self.assertEqual(reused["inventoryBySeries"], stats["inventoryBySeries"])
+
+    def test_a_list_of_seasons_is_read_like_seasons_with_their_numbers(self) -> None:
+        # A show with specials: PHP writes the seasons 0, 1 and 2 without their numbers.
+        special, pilot, second, late = numbered_detail(("90", 0, 1), ("91", 1, 1), ("92", 1, 2), ("93", 2, 1))["episodes"]
+        del special["season"], late["season"]
+        listed, complete = series._normalize_inventory({"info": {}, "episodes": [[special], [pilot, second], [late], []]}, CONFIG)
+        self.assertTrue(complete)
+        self.assertEqual([(row["id"], row["seasonNumber"], row["episodeNumber"]) for row in listed],
+                         [("90", 0, 1), ("91", 1, 1), ("92", 1, 2), ("93", 2, 1)])
+        self.assertEqual((listed, complete), series._normalize_inventory(
+            {"info": {}, "episodes": {"0": [special], "1": [pilot, second], "2": [late]}}, CONFIG))
+        # Among single episodes a list is no season, and with a broken episode a season is not whole.
+        self.assertEqual([row["id"] for row in listed[1:3]], [row["id"] for row in series._normalize_inventory(
+            {"episodes": [pilot, second, [late]]}, CONFIG)[0]])
+        self.assertFalse(series._normalize_inventory({"episodes": [pilot, second, [late]]}, CONFIG)[1])
+        self.assertFalse(series._normalize_inventory({"episodes": [[special], [{"id": "94"}]]}, CONFIG)[1])
 
     def test_malformed_authentication_and_error_envelopes_are_unknown_not_zero(self) -> None:
         invalid = (

@@ -37,6 +37,12 @@ class ReadingTests(unittest.TestCase):
             with self.subTest(empty=empty):
                 self.assertIsNone(sound.read(empty))
 
+    def test_a_list_of_seasons_counts_all_their_episodes(self):
+        rows = reply("hin", "eng", "und")["episodes"]
+        episodes = [row for season in (rows.values() if isinstance(rows, dict) else [rows]) for row in season]
+        self.assertEqual(sound.read({"episodes": [episodes[:1], episodes[1:], []]}), {"episodes": 3, "languages": {"en": 1, "hi": 1}})
+        self.assertIsNone(sound.read({"episodes": [[], []]}))
+
     def test_only_what_a_reading_returns_is_valid(self):
         self.assertTrue(sound.is_valid(None) and sound.is_valid(sound.read(reply("eng", "und"))))
         for forged in ({}, {"episodes": 2}, {"episodes": 0, "languages": {}}, {"episodes": 2, "languages": {"en": 3}},
