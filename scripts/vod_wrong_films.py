@@ -18,7 +18,8 @@ nothing. A shorter file needs more proof than a longer one. Five things do:
   same file, and shows a film of that length, both hold that film.
 - The same goes for another title whose name stands within this one, or begins with it: "Mission: Impossible"
   and "Mission: Impossible - Fallout". The title takes the name of that film as well. When the file is not far
-  from the film that is shown, the other one must also be from the time of the title or of the file.
+  from the film that is shown, the other one must also be from the time of the title or of the file, and the
+  title must have no word that the other name lacks.
 - In a folder of Indian films one from elsewhere is in doubt from the start: "TM - Black" is no French film.
   An Indian film of that name replaces it when it is about as long as the file.
 - Elsewhere another film needs the very same name and the same length to the minute. By chance that is so for
@@ -46,7 +47,7 @@ try:
     from .vod_file_lengths import LOOSE_MINUTES, File, _fits, _is_exact, _letters, _NoAnswer
     from .vod_first_days import _words
     from .vod_indian_films import _SUBTITLE, COUNTRIES, INDIAN, Film, Films, IndianFolders, Title, _existed, _only, listed
-    from .vod_tmdb import _empty, _title_and_year
+    from .vod_tmdb import _empty, _loose_title_key, _title_and_year
     from .vod_versions import picture
 except ImportError:
     from category_language import title_code
@@ -54,7 +55,7 @@ except ImportError:
     from vod_file_lengths import LOOSE_MINUTES, File, _fits, _is_exact, _letters, _NoAnswer
     from vod_first_days import _words
     from vod_indian_films import _SUBTITLE, COUNTRIES, INDIAN, Film, Films, IndianFolders, Title, _existed, _only, listed
-    from vod_tmdb import _empty, _title_and_year
+    from vod_tmdb import _empty, _loose_title_key, _title_and_year
     from vod_versions import picture
 
 # A file that is nearer than this to the running time of its film, in minutes or as a share of it, says
@@ -69,8 +70,6 @@ NEARER, NEARER_AT_HOME = 1 / 3, 2 / 3
 # chance, one with the second can stand against a film that is nearly as long as the file, and TMDB has its
 # first day right. One with the third is on every server.
 SOME_VOTES, MORE_VOTES, MANY_VOTES = 10, 50, 100
-# A name with so few letters stands within many others.
-SHORT_PART = 7
 # A server gets most films within so many days of their first showing, others within a year, and a film is recorded in a
 # cinema within so many.
 NEW_FILM, RECENT_FILM, IN_CINEMAS = timedelta(days=180), timedelta(days=365), timedelta(days=365)
@@ -147,6 +146,12 @@ def _names_within(name: str) -> Iterator[str]:
 def _beginnings(name: str) -> Iterator[str]:
     """The names with which this one begins: "Mission: Impossible" for "Mission: Impossible - Fallout"."""
     return (_letters(name[:found.start()]) for found in _SUBTITLE.finditer(name))
+
+
+def _says_more(title: Title, other: Title) -> bool:
+    """Whether a title has words that the name of the other one lacks, apart from an article: the "2" of "Baaghi 2"."""
+    return (_loose_title_key(title.name) != _loose_title_key(other.name)
+            and not _letters(other.name).startswith(_letters(title.name)))
 
 
 def _renamed(title: Title, other: Title) -> str:
@@ -293,10 +298,8 @@ class _Finder:
             is_new = _was_new(film, title, RECENT_FILM)
             if not shown.is_off(length, FAR):
                 # TMDB is a little wrong about many films: "Dream House (2011)" runs for 92 minutes, like "House" of 1985,
-                # and not for 84. Of 6,200 files like that eight had a partner from another time, and by chance it would be
-                # nine.
-                is_due = (_is_from(film, title, 2) or is_new) and (
-                    len(_letters(other.name)) > SHORT_PART or is_at_home or film.votes >= MANY_VOTES)
+                # and not for 84. So there an equal length is mostly chance, and the words of the title count.
+                is_due = (_is_from(film, title, 2) or is_new) and not _says_more(title, other)
             if self._can_be_cut(shown, length):
                 is_due = is_due and (is_new or _is_from(film, title, 1))
         return dict(other.details, title=_renamed(title, other)) if is_due else None
