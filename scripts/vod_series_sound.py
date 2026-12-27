@@ -45,11 +45,22 @@ def _spoken(episode: Mapping[str, Any]) -> set[str]:
     return found & _CODES
 
 
+def seasons(payload: Any) -> list[tuple[Any, Any]]:
+    """The groups of a show's episodes in a provider's answer, each with the season it stands under.
+
+    A show with the seasons 0, 1, 2 and so on comes as a list of lists: PHP leaves such keys out when it writes JSON.
+    """
+    if isinstance(payload, Mapping):
+        return list(payload.items())
+    if isinstance(payload, list) and payload and all(isinstance(rows, list) for rows in payload):
+        return list(enumerate(payload))
+    return [(None, payload)]
+
+
 def read(detail: Any) -> dict[str, Any] | None:
     """How many episodes a show has at the provider, and how many of them name each language."""
-    payload = detail.get("episodes") if isinstance(detail, Mapping) else None
-    seasons = payload.values() if isinstance(payload, Mapping) else [payload]
-    episodes = [row for rows in seasons if isinstance(rows, list) for row in rows if isinstance(row, Mapping)]
+    groups = seasons(detail.get("episodes") if isinstance(detail, Mapping) else None)
+    episodes = [row for _, rows in groups if isinstance(rows, list) for row in rows if isinstance(row, Mapping)]
     if not episodes:
         return None
     named = Counter(code for episode in episodes for code in _spoken(episode))

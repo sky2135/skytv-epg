@@ -31,8 +31,9 @@ except ImportError:
     import vod_series_sound as sound
 
 
-CACHE_SCHEMA = 5
+CACHE_SCHEMA = 6
 SOUND_SCHEMA = 4  # The first that holds the sound.
+SEASON_LIST_SCHEMA = 6  # The first of builds that read a list of seasons, see vod_series_sound.seasons.
 CACHE_TTL = timedelta(days=1)
 # After this many requests in a row without a usable answer, a few shows that
 # were read before tell whether the provider still answers anybody.
@@ -194,7 +195,7 @@ def _normalize_inventory(detail: Any, config: vod.ServerConfig | None = None) ->
                 complete = False
             if str(envelope.get("status", "")).casefold() in {"expired", "disabled", "banned"}:
                 complete = False
-    groups = payload.items() if isinstance(payload, Mapping) else [(None, payload)]
+    groups = sound.seasons(payload)
     episodes: dict[str, dict[str, Any]] = {}
     seen_rows = 0
     for season_hint, rows in groups:
@@ -291,7 +292,8 @@ def _load_cache(path: Path, server_id: str, series_id: str, config: vod.ServerCo
             or (value.get("schemaVersion"), frozenset(value)) not in {
                 (1, frozenset(LEGACY_CACHE_KEYS)), (2, frozenset(LEGACY_CACHE_KEYS | INVENTORY_KEYS)),
                 (3, frozenset(LEGACY_CACHE_KEYS | INVENTORY_KEYS)),
-                (SOUND_SCHEMA, frozenset(CACHE_KEYS - {"bareLists"})), (CACHE_SCHEMA, frozenset(CACHE_KEYS)),
+                (SOUND_SCHEMA, frozenset(CACHE_KEYS - {"bareLists"})), (5, frozenset(CACHE_KEYS)),
+                (CACHE_SCHEMA, frozenset(CACHE_KEYS)),
             }
             or value.get("serverId") != server_id or value.get("seriesId") != series_id
             or value.get("status") not in {"available", "stale", "unavailable"}
@@ -319,10 +321,11 @@ def _load_cache(path: Path, server_id: str, series_id: str, config: vod.ServerCo
             return None
         if facts["episodeInventoryComplete"] and value["fetchedAt"] != facts["episodeInventoryCheckedAt"]:
             return None
-        if (value["schemaVersion"] < 3 and value["status"] == "unavailable"
+        if (value["schemaVersion"] < SEASON_LIST_SCHEMA and value["status"] == "unavailable"
                 and not facts["episodeInventoryComplete"]):
-            # Older builds wrote this for every show when the provider answered
-            # nobody. It says nothing about the show, which was never read.
+            # Older builds wrote this for a show whose seasons came as a list, and the
+            # oldest for every show when the provider answered nobody. It says nothing
+            # about the show, so its turn comes like that of one nobody asked for yet.
             return None
         return dict(value, sound=value.get("sound"), bareLists=value.get("bareLists", int(_is_bare(episodes))), **facts)
     except (OSError, ValueError, TypeError, vod.CatalogBuildError):

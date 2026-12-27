@@ -906,7 +906,9 @@ distinguishes a checked `available` inventory, retained `stale` data, `pending`
 work and `unavailable` usable details after an attempt. An empty
 episode list is not proof that a show has no episodes. When details are pending
 or unavailable, the app may request that selected show's details privately
-from the provider. TMDB's next-airing episode is display information, not
+from the provider. A show with specials has the seasons 0, 1, 2 and so on. Its
+server can send them as a list of lists without these numbers, and the place in
+the list is the season then. TMDB's next-airing episode is display information, not
 evidence that the provider can play it.
 
 One build can read only some hundred shows per server. It asks once for those
@@ -917,7 +919,8 @@ without episodes those that the provider added or changed in the last 30 days co
 first, and then the best known by the last publish's `popularity`. Each server has 5
 minutes, and 15 while shows wait that changed or that nobody could read yet
 (`waiting` in `episodeRefresh` says how many are left, `withoutEpisodes` why shows were
-asked for in vain). It also ends for a server whose answers reach 1 GiB together
+asked for in vain; `unclear` is an answer that names the seasons and holds no episodes, as
+for 195 shows of the three servers on 26 December 2026). It also ends for a server whose answers reach 1 GiB together
 (`sizeLimit`). Before, a slow server with
 25,800 shows got through 550 in a build: on 26 December 2026 the episodes of 9,527
 were unknown, among them 39 in 100 of the 2,000 best known. A bare list names the
