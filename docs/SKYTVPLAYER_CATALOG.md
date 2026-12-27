@@ -431,17 +431,19 @@ film, so it proves nothing alone. One of these must speak for the other film:
   about many films: "Dream House (2011)" runs for 92 minutes and not for 84, like *House* of
   1985. Of 6,200 movies whose file is off by less than 12% eight had such a partner from
   another time, and by chance it would be nine. So there the other film must be from within two
-  years of the title or have come out in the year before the server got the file. When its name
-  has seven letters at most it must also be at home in the folder or known to 100 people. A
-  file up to a fifth shorter than its film can be a cut of it, or a copy with 25 pictures a
-  second: "Baaghi 2 (2018)" runs for 134 minutes and not for 145, like *Baaghi* of 2016. So
-  there one year takes the place of the two, unless another file of the film that is shown is
-  as long as TMDB says. An Indian one that takes the place of a stranger in an Indian folder
-  needs none of that. When TMDB doesn't know how long the film runs that is shown, only one from
-  elsewhere in an Indian folder gives way. The title takes the name and the year of the other
-  film too, behind its own code, and loses the picture that the provider sent. The last publish
-  knows it only under that name, so when its lookup waits, the title comes without details. Then
-  the film that the server names for the file stands for the one that it would show.
+  years of the title or have come out in the year before the server got the file, and the title
+  must have no word that the other name lacks, apart from an article: "The Villain (1979)" is
+  *Villain* of 2020, and "Sissi - Jonge Keizerin (1956)" is not *Sissi* of 1955. A file up to a
+  fifth shorter than its film can be a cut of it, or a copy with 25 pictures a second: "Fist of
+  the North Star (1995)" runs for 88 minutes and not for 103, like *The North Star* of 2016. So
+  there the other film must be from within a year of the title or new, unless another file of
+  the film that is shown is as long as TMDB says. An Indian one that takes the place of a
+  stranger in an Indian folder needs none of that. When TMDB doesn't know how long the film runs
+  that is shown, only one from elsewhere in an Indian folder gives way. The title takes the name
+  and the year of the other film too, behind its own code, and loses the picture that the
+  provider sent. The last publish knows it only under that name, so when its lookup waits, the
+  title comes without details. Then the film that the server names for the file stands for the
+  one that it would show.
 - **The film that the server names.** Here the server is right and our lookup, which goes by
   the year, is not: "The Witch (2015)" is the known film, which TMDB dates 2016, and not a
   Russian one from 2015. The server's film takes the place of one with ten votes at most when

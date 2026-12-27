@@ -112,14 +112,16 @@ FILMS = {
     "803861": ("The Stay", "The Stay", "2021-03-16", 87, 19, "en", "US"),
     "805102": ("Stay", "Stay", "2021-04-05", 83, 13, "en", "US"),
     "284054": ("Black Panther", "Black Panther", "2018-02-13", 135, 24482, "en", "US"),
-    "358876": ("Christmas in Palm Springs", "Christmas in Palm Springs", "2014-11-23", 84, 17, "en", "US"),
-    "587792": ("Palm Springs", "Palm Springs", "2020-07-10", 90, 4095, "en", "US"),
     "163907": ("The Villain", "The Villain", "1979-07-26", 89, 173, "en", "US"),
     "660549": ("Villain", "Villain", "2020-02-28", 97, 47, "en", "GB"),
     "892120": ("Art of Love", "Simone", "2021-10-14", 116, 15, "es", "US"),
     "951446": ("The Art of Love", "The Art of Love", "2022-10-20", 106, 10, "en", "CH"),
     "496316": ("Baaghi 2", "बाघी 2", "2018-03-30", 145, 97, "hi", "IN"),
     "391629": ("Baaghi", "बाघी", "2016-04-29", 134, 157, "hi", "IN"),
+    "458": ("Sissi: The Young Empress", "Sissi - Die junge Kaiserin", "1956-12-01", 107, 386, "de", "AT"),
+    "457": ("Sissi", "Sissi", "1955-12-22", 102, 542, "de", "AT"),
+    "346592": ("Ice Age", "عصر یخبندان", "2015-06-10", 106, 10, "fa", "IR"),
+    "278154": ("Ice Age: Collision Course", "Ice Age: Collision Course", "2016-06-23", 95, 5087, "en", "US"),
     "26300": ("Fist of the North Star", "Fist of the North Star", "1995-04-22", 103, 91, "en", "US"),
     "387308": ("The North Star", "The North Star", "2016-03-01", 88, 2, "en", "US"),
     "420260": ("The Drowning", "The Drowning", "2016-10-08", 95, 135, "en", "US"),
@@ -380,31 +382,29 @@ class SettleTests(unittest.TestCase):
                                     (movie("Malik", "2021", "553604", "tamil"), 161.2)), "553604")
 
     def test_a_name_within_another_needs_more_when_the_file_is_nearly_as_long_as_the_film_that_is_shown(self):
-        dream, trend = movie("Dream House", "2011", "69668"), movie("Love on Trend", "2021", "790963")
-        house, love = movie("House", "1986", "11415"), movie("Love", "2021", "754612", "malayalam")
         villain = movie("The Villain", "1979", "163907")
         for title, minutes, other, wanted in (
-                # It runs for 92 minutes, and TMDB says 84. The other film is from another time.
-                (dream, 91.9, house, None),
-                (dream, 91.9, house._replace(details=dict(house.details, releaseDate="2012-03-09")), "11415"),
-                (movie("Christmas in Palm Springs", "2014", "358876"), 90.0, movie("Palm Springs", "2020", "587792"), None),
-                # That film was not a year old when the server got the file.
+                # It runs for 92 minutes, and TMDB says 84. A film from the title's time is as long by chance, too.
+                (movie("Dream House", "2011", "69668"), 91.9, movie("House", "1986", "11415"), None),
+                (movie("Love on Trend", "2021", "790963"), 91.5, movie("Love", "2021", "754612", "malayalam"), None),
+                (movie("Sissi - Jonge Keizerin", "1956", "458", "german"), 101.3, movie("Sissi", "1955", "457"), None),
+                (movie("Baaghi 2", "2018", "496316", "hindi"), 134.6, movie("Baaghi", "2016", "391629", "hindi"), None),
+                # The names differ by an article only. The other film was not a year old when the server got the file.
                 (villain, 97.2, movie("Villain", "2020", "660549"), None),
                 (villain._replace(added="2020-12-10T00:00:00Z"), 97.2, movie("Villain", "2020", "660549"), "660549"),
-                # Hardly anybody knows this film, and its language is at home in other folders. A longer name says more.
                 (movie("The Art of Love", "2022", "951446"), 113.9, movie("Art of Love", "2021", "892120"), "892120"),
-                (trend, 91.5, love, None), (trend._replace(folder="malayalam"), 91.5, love, "754612"),
-                (trend, 91.5, love._replace(details=dict(love.details, voteCount=100)), "754612"),
                 (movie("The Stay", "2021", "803861"), 82.3, movie("Stay", "2021", "805102"), "805102"),
+                # The other name goes on where this one ends.
+                (movie("Ice Age", "2015", "346592"), 94.5, movie("Ice Age: Collision Course", "2016", "278154"), "278154"),
                 # An Indian film goes before one from elsewhere in an Indian folder.
+                (movie("Love on Trend", "2021", "790963", "malayalam"), 91.5, movie("Love", "2021", "754612", "malayalam"),
+                 "754612"),
                 (movie("Black Panther", "2018", "284054", "hindi"), 124.5, movie("Black", "2005", "31977", "hindi"), "31977")):
             self.assertEqual(self.found(title, minutes, (other, minutes)), wanted, (title.name, title.folder))
 
     def test_a_shorter_file_can_hold_the_film_that_is_shown(self):
         ring = movie("With This Ring", "2015", "321160")
         for title, minutes, *others, wanted in (
-                # Copies run for 137 to 140 minutes, and for 134 with 25 pictures a second. TMDB says 145.
-                (movie("Baaghi 2", "2018", "496316", "hindi"), 134.6, movie("Baaghi", "2016", "391629", "hindi"), "391629"),
                 # The American cut. The other film is hardly known and is there by chance.
                 (movie("Fist of the North Star", "1995", "26300"), 88.3, movie("The North Star", "2016", "387308"), "387308"),
                 (movie("The Drowning", "2016", "420260"), 81.3, movie("Drowning", "2019", "641229"), "641229"),
