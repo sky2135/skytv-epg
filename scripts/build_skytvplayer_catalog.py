@@ -562,7 +562,7 @@ def _settle_by_file(names, added, results, keys, settled, client, max_requests, 
     with _own_allowance(client, max_requests, FILE_FILM_SECONDS):
         return vod_file_lengths.settle([
             vod_file_lengths.Title(content_id, folder, name, year, settled.get(content_id) or results[keys[content_id]],
-                                   base.get("tmdbId"), added.get(content_id), files.get(content_id))
+                                   base.get("tmdbId"), added.get(content_id), files.get(content_id), poster_identity(base))
             for content_id, folder, base, name, year in names], client)
 
 
@@ -757,6 +757,10 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
         settled.update(_refuse_by_episodes(names["series"], held, results, keys, settled, client, show_episode_requests))
     if files:
         settled.update(vod_wrong_films.refuse(_movies(names["movie"], added, results, keys, settled), files))
+        # The length may tell the film of those. And the picture of a server, or a copy without a length, can have
+        # brought back a short film that a long file had refused.
+        settled.update(_settle_by_file(
+            names["movie"], added, results, keys, settled, client, file_film_requests, files))
     loose = vod_loose_episodes.settle(*([
         vod_loose_episodes.Title(content_id, name, settled.get(content_id) or results[keys[content_id]])
         for content_id, _folder, _base, name, _year in names[kind]] for kind in ("movie", "series")))
