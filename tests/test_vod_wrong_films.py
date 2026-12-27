@@ -103,6 +103,18 @@ FILMS = {
     "710210": ("Run", "రన్", "2020-05-29", 87, 1, "te", "IN"),
     "532865": ("The Dig", "The Dig", "2021-01-14", 112, 1449, "en", "GB"),
     "519316": ("The Dig", "The Dig", "2019-04-26", 97, 49, "en", "IE"),
+    "1145490": ("Control", "Control", "2023-12-15", 84, 19, "en", "US"),
+    "1505647": ("Control", "Control", "2024-12-19", 114, 0, "en", "US"),
+    "973211": ("Come Back Home", "搜救", "2022-10-03", 102, 19, "zh", "CN"),
+    "1030173": ("Come Back Home", "Come Back Home", "2022-11-11", None, 0, "en", "US"),
+    "492414": ("Alive", "Alive", "2018-09-07", 91, 118, "en", "US"),
+    "614696": ("#Alive", "#살아있다", "2020-06-24", 98, 2177, "ko", "KR"),
+    "593910": ("Cinderella", "Cinderella", "2021-09-03", 112, 1508, "en", "US"),
+    "877600": ("Cinderella", "சிண்ட்ரெல்லா", "2021-09-24", 122, 2, "ta", "IN"),
+    "808746": ("Icon", "Icon", "2021-03-20", 107, 1, "en", "US"),
+    "610349": ("Icon", "Мария. Спасти Москву", "2022-01-27", 120, 20, "ru", "RU"),
+    "1676040": ("Thala", "തല", "", 107, 0, "ml", "IN"),
+    "1446069": ("Thala", "తల", "2025-02-14", 122, 1, "te", "IN"),
 }
 
 
@@ -124,6 +136,10 @@ class Tmdb:
         if identifier in self.silent:
             return None
         return {"details": details(identifier), "countries": [FILMS[identifier][-1]]} if identifier in FILMS else {}
+
+    def work(self, _kind, identifier):
+        title, original, *_more = FILMS[identifier]
+        return None if title in self.silent else {"names": [title, original]}
 
     def _rows(self, wanted):
         return [[identifier, title, original, released, votes] for identifier, (
@@ -153,7 +169,8 @@ def folder(name, *languages):
 
 
 LISTS = [*folder("english", "en"), *folder("dutch", "en", "en", "en", "nl"), *folder("german", "en", "de"),
-         *folder("italian", "it"), *folder("russian", "ru"), *folder("tamil", "ta"), *folder("hindi", "hi"), *folder("south", "hi", "ta", "te", "ml")]
+         *folder("italian", "it"), *folder("russian", "ru"), *folder("tamil", "ta"), *folder("hindi", "hi"),
+         *folder("malayalam", "ml"), *folder("south", "hi", "ta", "te", "ml")]
 
 
 def settle(*titles, client=None):
@@ -234,6 +251,30 @@ class SettleTests(unittest.TestCase):
         self.assertEqual(found(witch._replace(folder="russian"), 92.5, "310131"), None)
         with self.assertRaises(KeyError):  # What TMDB did not answer changes nothing.
             settle((witch, File(92.5, "310131")), client=Tmdb("310131"))[witch.content_id]
+
+    def test_the_film_that_the_server_names_is_right_when_only_that_one_goes_with_the_file(self):
+        control, home = movie("Control", "2024", "1505647"), movie("Come Back Home", "2022", "1030173")
+        control = control._replace(details=dict(control.details, adult=True))
+        alive, cinderella = movie("Alive", "2020", "614696"), movie("Cinderella", "2021", "877600")
+        icon, thala = movie("Icon", "2022", "610349"), movie("Thala", "2026", "1446069", "malayalam")
+        for title, minutes, own, wanted in (
+                (control, 84.4, "1145490", "1145490"), (control, 86.4, "1145490", None), (control, 84.4, None, None),
+                (home, 102.3, "973211", "973211"),  # Its original name is another one.
+                (home._replace(name="Come Home"), 102.3, "973211", None),
+                # Two years apart, but the file is not the known one of the title's year.
+                (alive, 91.4, "492414", "492414"), (alive, 95.4, "492414", None),
+                (alive._replace(year="2021"), 91.4, "492414", None), (alive._replace(year=None), 91.4, "492414", "492414"),
+                (cinderella, 112.5, "593910", "593910"),
+                # A Tamil film in its folder can be another cut.
+                (cinderella._replace(folder="tamil"), 112.5, "593910", None),
+                # One that hardly anybody knows must be from the year of the title, or in the language of its folder.
+                (icon, 107.6, "808746", None), (icon._replace(year="2021"), 107.6, "808746", "808746"),
+                (thala, 107.3, "1676040", "1676040"), (thala._replace(folder="south"), 107.3, "1676040", "1676040"),
+                (thala._replace(folder="english"), 107.3, "1676040", None)):
+            found = settle((title, File(minutes, own))).get(title.content_id, {})
+            self.assertEqual(found.get("tmdbId"), wanted, (title.name, title.year, title.folder, minutes, own))
+        with self.assertRaises(KeyError):  # What TMDB did not answer changes nothing.
+            settle((home, File(102.3, "973211")), client=Tmdb("Come Back Home"))[home.content_id]
 
     def test_two_servers_have_the_same_file(self):
         title, other = movie("The Hunt", "2020", "514847", "dutch"), movie("The Hunt", "2012", "103663")

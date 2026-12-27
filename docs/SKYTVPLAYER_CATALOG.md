@@ -351,7 +351,7 @@ A lookup by name and year often finds an unknown short film: `Oculus (2013)` is 
 Dutch short of 14 minutes, and also the horror film of 104 minutes that TMDB dates
 2014. The provider knows how long its file runs, and
 `scripts/vod_file_lengths.py` compares that with TMDB. It asks the providers about
-the movies that show a film of under 40 minutes first, then about movies without
+the movies that show a film of up to 40 minutes first, then about movies without
 details, the newest first, for 600 seconds per server and build. What a file said
 is kept in the private build cache (`file-lengths/`) as long as its title stays the
 same, and a file that said nothing is asked again after seven days, behind the movies
@@ -436,9 +436,15 @@ film, so it proves nothing alone. One of these must speak for the other film:
 - **The film that the server names.** Here the server is right and our lookup, which goes by
   the year, is not: "The Witch (2015)" is the known film, which TMDB dates 2016, and not a
   Russian one from 2015. The server's film takes the place of one with ten votes at most when
-  it has 100, the name of the title, about its year and the length of the file to the minute.
-  In a folder with more films in the language of the one shown that one stays. This is the only
-  way in which a film for adults gives way.
+  it has 100, the name of the title in any language, about its year and the length of the file
+  to the minute.
+  In a folder with more films in the language of the one shown that one stays. It also takes the
+  place of any film that doesn't go with the file, when it has the name, is from within two
+  years of the title and agrees to the minute: the file of "Alive (2020)" runs for 91 minutes
+  like the film of 2018 that the server names, and "#Alive" for 98. One with fewer than ten
+  votes must be from the title's very year or in the language of its Indian folder. An Indian
+  film in its own folder is often cut, so there it stays beside one from elsewhere. This is the
+  only way in which a film for adults gives way.
 - **An Indian folder.** A film from elsewhere is in doubt there from the start. An Indian
   film of the name takes its place when it fits the file and is from the title's year, was
   new when the server got the title, or agrees to the minute. The only one of the name in

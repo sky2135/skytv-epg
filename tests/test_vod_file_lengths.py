@@ -49,6 +49,8 @@ FILMS = {
     "1109939": ("UFC 288: Sterling vs. Cejudo", "UFC 288: Sterling vs. Cejudo", "2023-05-06", 3, 1, "en"),
     "654170": ("The Painter and the Thief", "Kunstneren og tyven", "2020-09-05", 102, 73, "no"),
     "191436": ("The Painter and the Thief", "The Painter and the Thief", "2013-11-07", 21, 5, "en"),
+    "512364": ("Sidelined", "Sidelined", "2018-04-20", 40, 1, "en"),
+    "497896": ("Sidelined", "Sidelined", "2017-09-25", 85, 13, "en"),
 }
 POSTER = "https://image.tmdb.org/t/p/w500"
 PICTURES = {"250002": ("/mission.jpg", "/mission-fr.jpg")}  # The first one comes with the details.
@@ -237,6 +239,7 @@ class SettleTests(unittest.TestCase):
         self.assertEqual(self.found(movie("Oculus", "2013", 104.0, "250001")), "157547")
         self.assertEqual(self.found(movie("Commando", "2013", 124.6, "250007")), "197537")  # With its subtitle
         self.assertEqual(self.found(movie("The Final Mission", "2018", 85.2, "250002")), "")
+        self.assertEqual(self.found(movie("Sidelined", "2018", 86.1, "512364")), "497896")  # Up to 40 minutes are short.
         for minutes in (59, None):  # Too little to tell
             self.assertIsNone(self.found(movie("Oculus", "2013", minutes, "250001")))
 
