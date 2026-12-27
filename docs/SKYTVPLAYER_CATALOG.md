@@ -430,12 +430,15 @@ film, so it proves nothing alone. One of these must speak for the other film:
   when the server got the file, or be in a language of the folder. When TMDB doesn't know how
   long the film runs that is shown, only one from elsewhere in an Indian folder gives way. The
   title takes the name and the year of the other film too, behind its own code, and loses the
-  picture that the provider sent.
+  picture that the provider sent. The last publish knows it only under that name, so when its
+  lookup waits, the title comes without details. Then the film that the server names for the
+  file stands for the one that it would show.
 - **The film that the server names.** Here the server is right and our lookup, which goes by
   the year, is not: "The Witch (2015)" is the known film, which TMDB dates 2016, and not a
   Russian one from 2015. The server's film takes the place of one with ten votes at most when
   it has 100, the name of the title, about its year and the length of the file to the minute.
-  In a folder with more films in the language of the one shown that one stays.
+  In a folder with more films in the language of the one shown that one stays. This is the only
+  way in which a film for adults gives way.
 - **An Indian folder.** A film from elsewhere is in doubt there from the start. An Indian
   film of the name takes its place when it fits the file and is from the title's year, was
   new when the server got the title, or agrees to the minute. The only one of the name in
@@ -456,6 +459,9 @@ that shows a film which by its day can't be the one loses its details at the end
 people voted for that film and the file is 12% shorter or longer: "Jungle Cruise (2021)" ran
 for 90 minutes, eight months before the film came out. TMDB has a late day for some films that
 hardly anybody knows, so they stay.
+
+The films are compared twice: early, so that no copy takes a wrong film, and again after the
+last step, because many titles get their details from a copy or by a name in between.
 
 All movies get measured for this, behind those of the step before. First come the titles that
 show a film from after their own day, with every title whose name stands within theirs, since

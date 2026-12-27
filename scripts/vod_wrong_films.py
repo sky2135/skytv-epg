@@ -226,19 +226,25 @@ class _Finder:
         if not identified(title.details):
             same = _out_by_then(title, self._same.called(title, length))
             film, *others = same or [None]
+            if not film:
+                # While its lookup waits, the film that the server names stands for the one that it would show.
+                named = own and self._same.called_in_part(title, length, 1) and self._answer(own).get("details")
+                if not named or named.get("adult") or _fits(length, named.get("runtimeMinutes")):
+                    return None
+                return self._called_in_part(title, _Film.of(named), length)
             # "Laila-Majnu (1979)" can be the film of 1976, and that of 2018 is seven minutes longer than the file.
-            is_later = film and film.released and title.year and film.released[:4] > title.year
+            is_later = film.released and title.year and film.released[:4] > title.year
             is_unclear = others or is_later and abs(length - film.minutes) > LOOSE_MINUTES
-            return same[film].details if film and not is_unclear else None
+            return None if is_unclear else same[film].details
         shown = _Film.of(title.details)
         if own not in (None, shown.tmdb_id) and shown.votes <= SOME_VOTES and (
                 film := self._own_film(title, shown, length, own)):
             return film
-        if _fits(length, shown.minutes) or shown.tmdb_id in INTERACTIVE:
+        if title.details.get("adult") or _fits(length, shown.minutes) or shown.tmdb_id in INTERACTIVE:
             return None
         same = self._in_same_file(title, shown, length, self._same.called(title, length))
-        if not same and (other := self._called_in_part(title, shown, length)):
-            return dict(other.details, title=_renamed(title, other))
+        if not same and (details := self._called_in_part(title, shown, length)):
+            return details
         film, languages = None, self._folders.languages_of(title)
         if _is_stranger(shown.language, languages):
             if same and self._is_at_home(_Film.of(same.details), title):
@@ -261,8 +267,8 @@ class _Finder:
         film, *others = (films if len(films) == 1 else exact) or [None]
         return same[film] if film and not others else None
 
-    def _called_in_part(self, title: Title, shown: _Film, length: float) -> Title | None:
-        """The title with the same file whose name stands within that of this one, or begins with it.
+    def _called_in_part(self, title: Title, shown: _Film, length: float) -> Mapping[str, Any] | None:
+        """The details and the name of a title with the same file, whose name stands within that of this one or begins with it.
 
         Names of one or two words stand within many others, so this needs more than the same name does.
         """
@@ -274,7 +280,7 @@ class _Finder:
         # By chance it is mostly a film that nobody knows.
         is_due = film and (film.votes >= SOME_VOTES or _is_from(film, title, 1) or _was_new(film, title) or
                            self._is_at_home(film, title) or languages and film.language in INDIAN)
-        return other if is_due else None
+        return dict(other.details, title=_renamed(title, other)) if is_due else None
 
     def _own_film(self, title: Title, shown: _Film, length: float, own: str) -> Mapping[str, Any] | None:
         """The well-known film that the server names, where our lookup took one for it that hardly anybody knows."""
@@ -424,8 +430,7 @@ def settle(titles: Iterable[Title], files: Mapping[str, File], client: Any) -> d
     """
     titles = list(titles)
     finder, settled, counts = _Finder(titles, files, client), {}, Counter()
-    measured = [title for title in titles if title.content_id in files and files[title.content_id].minutes
-                and not title.details.get("adult")]
+    measured = [title for title in titles if title.content_id in files and files[title.content_id].minutes]
     for title in sorted(measured, key=lambda title: title.added or "", reverse=True):
         file = files[title.content_id]
         try:

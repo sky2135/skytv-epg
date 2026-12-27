@@ -744,10 +744,14 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
             names["movie"], added, results, keys, settled, client, file_film_requests, files))
     if own_id_requests:
         settled.update(_settle_by_own_id(names, words, held, results, keys, settled, client, own_id_requests, files))
+
+    def settle_wrong_films() -> None:
+        found = _settle_wrong_films(names["movie"], added, results, keys, settled, client, file_film_requests, files)
+        settled.update(found)
+        names["movie"] = [_under_its_title("movie", movie, found.get(movie[0], {})) for movie in names["movie"]]
+
     if files:
-        by_same_file = _settle_wrong_films(names["movie"], added, results, keys, settled, client, file_film_requests, files)
-        settled.update(by_same_file)
-        names["movie"] = [_under_its_title("movie", movie, by_same_file.get(movie[0], {})) for movie in names["movie"]]
+        settle_wrong_films()
     _settle_copies(names, results, keys, settled)
     if title_name_requests:
         settled.update(_settle_by_names(names, words, added, files or {}, held, results, keys, settled,
@@ -756,6 +760,7 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
     if held and show_episode_requests:
         settled.update(_refuse_by_episodes(names["series"], held, results, keys, settled, client, show_episode_requests))
     if files:
+        settle_wrong_films()  # Many movies had no film until now, and take one from a copy or by their name.
         settled.update(vod_wrong_films.refuse(_movies(names["movie"], added, results, keys, settled), files))
         # The length may tell the film of those. And the picture of a server, or a copy without a length, can have
         # brought back a short film that a long file had refused.
