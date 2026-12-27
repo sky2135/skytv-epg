@@ -272,6 +272,22 @@ class SettleTests(unittest.TestCase):
             # What the server sends with the name of the other film, its picture for one, goes too.
             self.assertEqual((details["tmdbId"], details["title"], details["rejectedIdentity"]), (film, called, True))
 
+    def test_while_its_lookup_waits_a_title_goes_by_the_film_that_the_server_names(self):
+        waiting = movie("Avengers: Doomsday", "2024", None, added="2024-08-31T00:00:00Z")._replace(
+            title="EN - Avengers: Doomsday (2024)")
+        party = movie("The Invitation Party", "2016", None)
+        doomsday, invitation = movie("Doomsday", "2008", "13460"), movie("The Invitation", "2015", "633548")
+        for title, file, other, length, client, wanted in (
+                (waiting, File(108.9, "1003596"), doomsday, 109.0, Tmdb(), ("13460", "EN - Doomsday (2008)")),
+                # Without that film nothing says that the name is wrong, and it is right when the film is as long as the file.
+                (waiting, File(108.9, None), doomsday, 109.0, Tmdb(), (None, None)),
+                (waiting, File(108.9, "999"), doomsday, 109.0, Tmdb(), (None, None)),
+                (waiting, File(108.9, "1003596"), doomsday, 109.0, Tmdb("1003596"), (None, None)),
+                (party, File(100.1, "306947"), invitation, 100.1, Tmdb(), (None, None))):
+            details = settle((title, file), (other._replace(content_id="server_2:movie:0"), length), client=client).get(
+                title.content_id, {})
+            self.assertEqual((details.get("tmdbId"), details.get("title")), wanted, (title.name, file, client.silent))
+
     def test_a_name_within_another_proves_nothing_without_the_very_same_file(self):
         strange, doctor = movie("Doctor Strange", "2016", "284052"), movie("Doctor", "2021", "673692", "tamil")
         self.assertEqual(self.found(strange, 149.5, (doctor, 149.5)), "673692")
@@ -355,6 +371,11 @@ class SettleTests(unittest.TestCase):
         self.assertEqual(settle((movie("Seven", "1996", None), 126.8), (adult, 126.8)), {})
         title = movie("Parasite", "2004", "291545")
         self.assertEqual(settle((title._replace(details=dict(title.details, adult=True)), 132.0)), {})
+        # But our lookup can take such a film for a known one with the same name.
+        title = movie("The Invitation", "2015", "633548")
+        title = title._replace(details=dict(title.details, adult=True))
+        self.assertEqual([settle((title, File(100.1, own))).get(title.content_id, {}).get("tmdbId") for own in ("306947", None)],
+                         ["306947", None])
 
     def test_the_provider_s_picture_goes_with_its_wrong_film_only(self):
         for own, told, wanted in (("291545", None, True), (None, "291545", True), ("496243", "496243", False), (None, None, False)):
@@ -455,6 +476,14 @@ class BuilderTests(unittest.TestCase):
             # The film came out half a year later, and no step gives it back. Nor does one here, but an older film has
             # the name and the length.
             "5": (None, None), "6": ("519316", None)})
+
+    def test_a_movie_that_takes_its_film_from_a_copy_is_compared_too(self):
+        titles = {"1": "EN - Avengers: Doomsday (2024)", "2": "AR - Doomsday (2008)", "3": "FR - Avengers: Doomsday (2024)"}
+        # The lookup of the first one waits, and nobody could read the file of the last one.
+        found = prefetch(groups_of(titles, added="1725062400"), {"1": None, "2": "13460", "3": "1003596"}, {
+            "server_1:movie:1": File(108.9, None), "server_1:movie:2": File(109.0, None)})
+        self.assertEqual({identifier: (details["tmdbId"], details.get("title")) for identifier, details in found.items()}, {
+            "1": ("13460", "EN - Doomsday (2008)"), "2": ("13460", None), "3": ("1003596", None)})
 
 
 if __name__ == "__main__":
