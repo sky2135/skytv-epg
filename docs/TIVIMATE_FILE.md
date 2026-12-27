@@ -20,7 +20,9 @@ to four times on average.
 - An ID that is only the channel's name once more goes, "US NBC 23 (KNDO) Yakima (H)". No other
   channel has it, and the name leads to the same guide. Renamed, such a channel is found again with
   the next guide.
-- An ID that leads one of its channels to another channel's guide goes too, and the names decide.
+- An ID leads to the guide that its channels have in the app, also when the guide source calls another
+  listing so ("Newsmax.us"). When the provider gave one ID to channels with different guides, it goes too
+  and the names decide: KCAL 9 of Los Angeles has the ID of KCBS 2 on server 2.
 - An ID stays in any case where the name would lead to a wrong guide or to none.
 - A channel's own name leads only to its own guide.
 - No entry has more than 12 names. A guide with more gets a second entry.
