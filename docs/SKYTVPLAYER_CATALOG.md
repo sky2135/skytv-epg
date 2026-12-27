@@ -384,6 +384,9 @@ one provider writes minutes.
   *UFC 288: Sterling vs. Cejudo* runs for 3 minutes.
 - Copies of the same name, year and wrong film follow, also those whose file nobody
   could read. A film with under 50 votes must be at home in their category.
+- Later steps can bring a short film back: through the picture that the provider sent, or
+  a copy whose first lookup had no answer that day. So the picture goes too when it is one
+  of that film's, and at the end all movies are compared once more.
 
 `--file-film-requests` is the most that one build may ask TMDB for these films;
 without it no file is read.
@@ -428,6 +431,11 @@ film, so it proves nothing alone. One of these must speak for the other film:
   long the film runs that is shown, only one from elsewhere in an Indian folder gives way. The
   title takes the name and the year of the other film too, behind its own code, and loses the
   picture that the provider sent.
+- **The film that the server names.** Here the server is right and our lookup, which goes by
+  the year, is not: "The Witch (2015)" is the known film, which TMDB dates 2016, and not a
+  Russian one from 2015. The server's film takes the place of one with ten votes at most when
+  it has 100, the name of the title, about its year and the length of the file to the minute.
+  In a folder with more films in the language of the one shown that one stays.
 - **An Indian folder.** A film from elsewhere is in doubt there from the start. An Indian
   film of the name takes its place when it fits the file and is from the title's year, was
   new when the server got the title, or agrees to the minute. The only one of the name in
@@ -439,11 +447,15 @@ film, so it proves nothing alone. One of these must speak for the other film:
   better known one that fits nearly as well leaves the choice open, and so does one of the
   title's year in another cut.
 
-A film that came out later than 30 days after the server got the title is never the one,
-and one that is about as long as the file stays in any case. A title that shows such a later
-film loses its details at the end, when 50 people voted for that film and the file is 12%
-shorter or longer: "Jungle Cruise (2021)" ran for 90 minutes, eight months before the film
-came out. TMDB has a late day for some films that hardly anybody knows, so they stay.
+A film that came out later than 30 days after the server got the title is never the one, and
+neither is one from more than a year before when the file was recorded in a cinema: "Hexed
+(2026) [CAM]" is not the *Hexed* of 1993, although it is as long. Apart from the film that the
+server names, one that is about as long as the file stays. So does *Choose Love*, in which the
+viewer chooses what happens: TMDB counts 130 minutes, and one viewing takes about 77. A title
+that shows a film which by its day can't be the one loses its details at the end, when 50
+people voted for that film and the file is 12% shorter or longer: "Jungle Cruise (2021)" ran
+for 90 minutes, eight months before the film came out. TMDB has a late day for some films that
+hardly anybody knows, so they stay.
 
 All movies get measured for this, behind those of the step before. First come the titles that
 show a film from after their own day, with every title whose name stands within theirs, since

@@ -12,7 +12,7 @@ Strange (2016)" the Tamil film "Doctor". An app shows all titles of a film on on
 the copies of the other film.
 
 Most files that are longer or shorter than their film are another cut of it, so the length alone proves
-nothing. Four things do:
+nothing. Five things do:
 
 - Servers have many files in common, equal to a few seconds. When another title has the same name and the
   same file, and shows a film of that length, both hold that film.
@@ -23,6 +23,8 @@ nothing. Four things do:
 - Elsewhere another film needs the very same name and the same length to the minute. By chance that is so for
   one title in thirty, mostly with a film that nobody knows. So it must be of about the title's year, or be
   known well enough.
+- Our lookup can be wrong and the server right. "The Witch (2015)" of one server is the known film, which TMDB
+  dates 2016, and the lookup took a Russian one from 2015. The server's own ID and the length say so.
 
 A film that came out after the server got the file can't be in it. When the length doesn't fit either, the title
 loses the details of that film, even if nothing tells which one it holds.
@@ -44,6 +46,7 @@ try:
     from .vod_first_days import _words
     from .vod_indian_films import _SUBTITLE, COUNTRIES, INDIAN, Film, Films, IndianFolders, Title, _existed, _only, listed
     from .vod_tmdb import _empty, _title_and_year
+    from .vod_versions import picture
 except ImportError:
     from category_language import title_code
     from vod_copies import HOME_SHARE, HOME_TITLES, identified
@@ -51,6 +54,7 @@ except ImportError:
     from vod_first_days import _words
     from vod_indian_films import _SUBTITLE, COUNTRIES, INDIAN, Film, Films, IndianFolders, Title, _existed, _only, listed
     from vod_tmdb import _empty, _title_and_year
+    from vod_versions import picture
 
 # A file that is nearer than this to the running time of its film, in minutes or as a share of it, says
 # nothing: TMDB is often a few minutes off. Up to the second distance most files are another cut.
@@ -62,10 +66,12 @@ NEARER, NEARER_AT_HOME = 1 / 3, 2 / 3
 # chance, one with the second can stand against a film that is nearly as long as the file, and TMDB has its
 # first day right. One with the third is on every server.
 SOME_VOTES, MORE_VOTES, MANY_VOTES = 10, 50, 100
-# A server gets most films within so many days of their first showing.
-NEW_FILM = timedelta(days=180)
+# A server gets most films within so many days of their first showing, and a film is recorded in a cinema within so many.
+NEW_FILM, IN_CINEMAS = timedelta(days=180), timedelta(days=365)
 # The file of an Indian film can be so much shorter than TMDB says, when no other one has the name.
 CUT_SHARE = 0.1
+# In "Choose Love" the viewer chooses what happens. TMDB counts 130 minutes, and one viewing takes about 77.
+INTERACTIVE = frozenset({"956502"})
 # Words and numbers that are no name when nothing else stands beside them.
 NO_NAME = frozenset(
     "a an and das de del der die el et ii iii il in la las le les los of on the to und y chapter film movie part".split())
@@ -104,9 +110,13 @@ def _was_new(film: _Film, title: Title) -> bool:
         date.fromisoformat(title.added[:10]) - date.fromisoformat(film.released) <= NEW_FILM)
 
 
-def _was_out(film: _Film, title: Title) -> bool:
+def _was_out(film: Film | _Film, title: Title) -> bool:
     """Whether a film can be in the file of a title by the day on which it came out."""
-    return not film.released or _existed(film, title)
+    if not film.released or not title.added:
+        return True
+    age = date.fromisoformat(title.added[:10]) - date.fromisoformat(film.released)
+    # What was recorded in a cinema is new: "Hexed (2026) [CAM]" is not the film of 1993.
+    return _existed(film, title) and (age <= IN_CINEMAS or picture(title.title, None) != "cam")
 
 
 def _out_by_then(title: Title, others: Iterable[Title]) -> dict[_Film, Title]:
@@ -208,8 +218,11 @@ class _Finder:
             raise _NoAnswer
         return answer
 
-    def find(self, title: Title, length: float) -> Mapping[str, Any] | None:
-        """The details of the film in the file of a title, or None when it can be the one that the title shows."""
+    def find(self, title: Title, length: float, own: str | None = None) -> Mapping[str, Any] | None:
+        """The details of the film in the file of a title, or None when it can be the one that the title shows.
+
+        ``own`` is the ID that the server sends with it.
+        """
         if not identified(title.details):
             same = _out_by_then(title, self._same.called(title, length))
             film, *others = same or [None]
@@ -218,7 +231,10 @@ class _Finder:
             is_unclear = others or is_later and abs(length - film.minutes) > LOOSE_MINUTES
             return same[film].details if film and not is_unclear else None
         shown = _Film.of(title.details)
-        if _fits(length, shown.minutes):
+        if own not in (None, shown.tmdb_id) and shown.votes <= SOME_VOTES and (
+                film := self._own_film(title, shown, length, own)):
+            return film
+        if _fits(length, shown.minutes) or shown.tmdb_id in INTERACTIVE:
             return None
         same = self._in_same_file(title, shown, length, self._same.called(title, length))
         if not same and (other := self._called_in_part(title, shown, length)):
@@ -260,6 +276,20 @@ class _Finder:
                            self._is_at_home(film, title) or languages and film.language in INDIAN)
         return other if is_due else None
 
+    def _own_film(self, title: Title, shown: _Film, length: float, own: str) -> Mapping[str, Any] | None:
+        """The well-known film that the server names, where our lookup took one for it that hardly anybody knows."""
+        details = self._answer(own).get("details")
+        if not details or _letters(details.get("originalTitle") or "") != _letters(title.name):
+            return None
+        film = _Film.of(details)
+        # An Indian film in its own folder is right, and so is one in a language that is more usual in another folder.
+        languages, indian = self._languages[title.folder], self._folders.languages_of(title) or ()
+        is_at_home = film.language != shown.language and (
+            shown.language in indian or languages[shown.language] > languages[film.language])
+        is_due = film.votes >= MANY_VOTES and film.minutes and _is_exact(length, film.minutes) and (
+            _is_from(film, title, 1) and _was_out(film, title) and not is_at_home)
+        return details if is_due else None
+
     def _films(self, tmdb_ids: Iterable[str]) -> list[_Film]:
         return [_Film.of(answer["details"]) for tmdb_id in tmdb_ids if (answer := self._answer(tmdb_id))]
 
@@ -297,7 +327,7 @@ class _Finder:
         least = max(SOME_VOTES, min(shown.votes + 1, MANY_VOTES))
         named = self._films(film.tmdb_id for film in (Film(*row, language="") for row in rows)
                             if film.tmdb_id != shown.tmdb_id and name in (_letters(film.title), _letters(film.original))
-                            and film.released and _existed(film, title)
+                            and film.released and _was_out(film, title)
                             and (film.votes >= least or _is_from(film, title, 1)))
         if not shown.is_off(length, FAR):
             named = [film for film in named if film.votes >= max(MORE_VOTES, shown.votes)]
@@ -399,7 +429,7 @@ def settle(titles: Iterable[Title], files: Mapping[str, File], client: Any) -> d
     for title in sorted(measured, key=lambda title: title.added or "", reverse=True):
         file = files[title.content_id]
         try:
-            details = finder.find(title, file.minutes)
+            details = finder.find(title, file.minutes, file.tmdb_id or title.tmdb_id)
         except _NoAnswer:
             counts["waiting"] += 1
             continue
@@ -417,7 +447,7 @@ def settle(titles: Iterable[Title], files: Mapping[str, File], client: Any) -> d
 
 
 def refuse(titles: Iterable[Title], files: Mapping[str, File]) -> dict[str, dict[str, Any]]:
-    """Empty details, by content ID, for movies that show a film which came out after the server got their file.
+    """Empty details, by content ID, for movies that show a film which by its first day can't be in their file.
 
     TMDB has a late day for some films that hardly anybody knows. So the film has to be a known one, and the file must
     be far shorter or longer.
@@ -430,5 +460,6 @@ def refuse(titles: Iterable[Title], files: Mapping[str, File]) -> dict[str, dict
         film = _Film.of(title.details)
         if film.minutes and film.votes >= MORE_VOTES and film.is_off(length, FAR) and not _was_out(film, title):
             refused[title.content_id] = dict(_empty(None, "no_match"), rejectedIdentity=True)
-    print(f"movie: {len(refused):,} titles lost the details of a film that came out after the server got their file.")
+    print(f"movie: {len(refused):,} titles lost the details of a film that came out after the server got their file, "
+          "or long before it was recorded in a cinema.")
     return refused

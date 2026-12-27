@@ -50,6 +50,8 @@ FILMS = {
     "654170": ("The Painter and the Thief", "Kunstneren og tyven", "2020-09-05", 102, 73, "no"),
     "191436": ("The Painter and the Thief", "The Painter and the Thief", "2013-11-07", 21, 5, "en"),
 }
+POSTER = "https://image.tmdb.org/t/p/w500"
+PICTURES = {"250002": ("/mission.jpg", "/mission-fr.jpg")}  # The first one comes with the details.
 # What one server wrote itself about "PL - KONOPACKA - WALKA O ZLOTO (2023) POLSKI".
 KONOPACKA = "Opowieść o pierwszej polskiej złotej medalistce olimpijskiej Halinie Konopackiej."
 
@@ -59,7 +61,8 @@ def details(identifier):
         return tmdb._empty(None, "no_match")
     _title, original, released, minutes, votes, language = FILMS[identifier]
     return dict(tmdb._empty(identifier, "matched_search"), originalTitle=original, releaseDate=released,
-                runtimeMinutes=minutes, voteCount=votes, originalLanguage=language)
+                runtimeMinutes=minutes, voteCount=votes, originalLanguage=language,
+                posterUrl=f"{POSTER}{PICTURES[identifier][0]}" if identifier in PICTURES else None)
 
 
 class Tmdb:
@@ -71,6 +74,10 @@ class Tmdb:
     def film(self, identifier):
         self.asked.append(identifier)
         return None if identifier in self.silent else {"details": details(identifier)} if identifier in FILMS else {}
+
+    def has_poster(self, _kind, identifier, picture):
+        self.asked.append((identifier, picture))
+        return None if picture in self.silent else picture in PICTURES.get(identifier, ())
 
     def films_called(self, name, year):
         self.asked.append((name, year))
@@ -243,10 +250,17 @@ class SettleTests(unittest.TestCase):
         self.assertEqual(self.found(movie("The Painter and the Thief", "2013", 140, "191436")), "")
 
     def test_the_provider_s_picture_goes_with_its_wrong_film_only(self):
-        def refused(given):
-            return lengths.settle([movie("The Final Mission", "2018", 85.2, "250002", given)], Tmdb())["server_1:movie:1"][
-                "rejectedIdentity"]
-        self.assertEqual([refused("250002"), refused(None)], [True, False])
+        client = Tmdb("/unanswered.jpg")
+
+        def refused(given=None, picture=None):
+            title = movie("The Final Mission", "2018", 85.2, "250002", given)._replace(picture=picture)
+            return lengths.settle([title], client)[title.content_id]["rejectedIdentity"]
+        self.assertEqual([refused("250002"), refused()], [True, False])
+        # Many servers send no ID, and their picture would bring the short film back.
+        self.assertEqual([refused(picture=picture) for picture in (
+            "/mission.jpg", "/mission-fr.jpg", "/another.jpg", "/unanswered.jpg")], [True, True, False, False])
+        # The first picture of a film is known without a question.
+        self.assertNotIn(("250002", "/mission.jpg"), client.asked)
 
     def test_a_movie_without_details_takes_the_film_of_its_length(self):
         self.assertEqual(self.found(movie("Lover", "2024", 144.5)), "300003")
@@ -393,6 +407,37 @@ class BuilderTests(unittest.TestCase):
             self.assertEqual(films(Path(directory)), "157547")
             # The lookup finds the short film every day, and what its file said is still known.
             self.assertEqual((films(None), asked.call_count), ("157547", 1))
+
+    def test_no_copy_brings_a_short_film_back(self):
+        class Client(Tmdb):
+            token = api_key = ""
+            max_requests, cache_dir, _now = 0, Path("/tmp/none"), None
+
+            def __init__(self, *_args, **_options):
+                super().__init__()
+                self.stats = {"requests": 0}
+
+            def reset_elapsed_budget(self, _seconds):
+                pass
+
+            def enrich(self, item, _kind):
+                # The lookup of the first title has no answer today, so nobody knows what it showed before.
+                return tmdb._empty(None, "unavailable") if item["id"] == "1" else details("250002")
+
+            def close(self):
+                pass
+
+        rows = [{"id": str(n), "contentId": f"server_1:movie:{n}", "title": title, "tmdbId": None, "releaseDate": None,
+                 "category": {"id": "1", "name": "WAR MOVIES"}, "artwork": {"posterUrl": f"{POSTER}/mission.jpg"}}
+                for n, title in ((1, "The Final Mission (2018)"), (2, "TG - The Final Mission (2018)"), (3, "The Final Mission (2017)"))]
+        groups = [{"serverId": "server_1", "kind": "movie", "prepared": {
+            "normalized": rows, "raw_rows": {row["id"]: {} for row in rows}, "details": {}, "corrections": {}}}]
+        # Nobody could read the file of the second one. The third one has another year and is another title.
+        for minutes, wanted in ((85.2, [None, None, "250002"]), (18.4, ["250002"] * 3)):
+            ready = app._prefetch_metadata(
+                groups, Client(), 1, None, None, file_film_requests=9, files={"server_1:movie:1": File(minutes, None)},
+                client_factory=Client, session_factory=lambda *_args: Client())
+            self.assertEqual([ready.enrich(row, "movie")["tmdbId"] for row in rows], wanted, minutes)
 
     def test_a_movie_that_nobody_knows_shows_what_its_server_wrote(self):
         found = {"1": {"matchStatus": "no_match"}, "2": {"matchStatus": "matched_search", "tmdbId": "157547"},

@@ -90,6 +90,19 @@ FILMS = {
     "603340": ("Ishq", "ഇഷ്ക്", "2019-05-17", 134, 41, "ml", "IN"),
     "796185": ("My Son Malik", "Mon fils Malik", "2021-03-03", None, 0, "fr", "FR"),
     "553604": ("Malik", "മാലിക്", "2021-07-15", 161, 59, "ml", "IN"),
+    "1538497": ("Hexed", "Hexed", "2026-11-25", 103, 135, "en", "US"),
+    "75686": ("Hexed", "Hexed", "1993-01-22", 93, 38, "en", "US"),
+    "889737": ("Joker: Folie à Deux", "Joker: Folie à Deux", "2024-10-01", 138, 3300, "en", "US"),
+    "956502": ("Choose Love", "Choose Love", "2023-08-30", 130, 146, "en", "US"),
+    "1184476": ("Choose Love", "Choose Love", "2023-02-03", 75, 0, "en", "US"),
+    "310131": ("The Witch", "The Witch", "2016-02-19", 92, 8158, "en", "US"),
+    "526667": ("The Witch", "Ведьма", "2015-06-23", 90, 10, "ru", "RU"),
+    "306947": ("The Invitation", "The Invitation", "2016-04-08", 100, 3055, "en", "US"),
+    "633548": ("The Invitation", "The Invitation", "2015-07-22", 101, 2, "en", "US"),
+    "646207": ("Run", "Run", "2020-11-20", 87, 3065, "en", "US"),
+    "710210": ("Run", "రన్", "2020-05-29", 87, 1, "te", "IN"),
+    "532865": ("The Dig", "The Dig", "2021-01-14", 112, 1449, "en", "GB"),
+    "519316": ("The Dig", "The Dig", "2019-04-26", 97, 49, "en", "IE"),
 }
 
 
@@ -140,7 +153,7 @@ def folder(name, *languages):
 
 
 LISTS = [*folder("english", "en"), *folder("dutch", "en", "en", "en", "nl"), *folder("german", "en", "de"),
-         *folder("italian", "it"), *folder("tamil", "ta"), *folder("hindi", "hi"), *folder("south", "hi", "ta", "te", "ml")]
+         *folder("italian", "it"), *folder("russian", "ru"), *folder("tamil", "ta"), *folder("hindi", "hi"), *folder("south", "hi", "ta", "te", "ml")]
 
 
 def settle(*titles, client=None):
@@ -189,6 +202,38 @@ class SettleTests(unittest.TestCase):
         self.assertIsNone(self.found(beast, 99.8, (later, 99.8)))
         self.assertIsNone(self.found(movie("Berlin", "2019", None, added="2022-02-01T00:00:00Z"), 120.0,
                                      (movie("Berlin", "2023", "1184551", "hindi"), 120.0)))
+
+    def test_what_was_recorded_in_a_cinema_is_a_new_film(self):
+        hexed = movie("Hexed", "2026", "1538497", added="2026-11-27T00:00:00Z")
+        old = movie("Hexed", "1993", "75686"), 92.6
+        for title, wanted in (("Hexed (2026)", "75686"), ("Hexed (2026) [CAM]", None), ("Hexed (2026) (English) (HDCAM)", None)):
+            self.assertEqual(self.found(hexed._replace(title=title), 92.6, old), wanted, title)
+        self.assertIsNone(self.found(hexed._replace(title="Hexed (2026) [CAM]"), 92.6))  # nor by the length alone
+        for title, wanted in (("Joker (2024)", []), ("Joker (2024) (CAM)", ["server_1:movie:1"])):
+            joker = movie("Joker", "2024", "475557", added="2024-10-05T00:00:00Z")._replace(title=title)
+            self.assertEqual([*wrong.refuse([joker], {joker.content_id: File(138.0, None)})], wanted, title)
+
+    def test_an_interactive_film_is_longer_than_a_viewing_of_it(self):
+        self.assertIsNone(self.found(movie("Choose Love", "2023", "956502"), 75.7))
+
+    def test_the_known_film_that_the_server_names_goes_before_one_that_nobody_knows(self):
+        def found(title, minutes, own):
+            return settle((title, File(minutes, own))).get(title.content_id, {}).get("tmdbId")
+        witch, invitation = movie("The Witch", "2015", "526667"), movie("The Invitation", "2015", "633548")
+        for title, minutes, own, wanted in (
+                (witch, 92.5, "310131", "310131"), (invitation, 100.1, "306947", "306947"),
+                (witch, 92.5, None, None), (witch, 94.0, "310131", None),  # The length or the server alone is not enough.
+                (witch._replace(name="Witch"), 92.5, "310131", None), (witch._replace(year="2013"), 92.5, "310131", None),
+                (witch._replace(added="2015-08-01T00:00:00Z"), 92.5, "310131", None),
+                # Known films can have one name too, and here the lookup went by the year.
+                (movie("The Dark", "2018", "463322"), 87.5, "17", None),
+                # A Telugu film is right in its folder, and in one that has more of them.
+                (movie("Run", "2020", "710210", "south"), 86.6, "646207", None),
+                (movie("Run", "2020", "710210"), 86.6, "646207", "646207")):
+            self.assertEqual(found(title, minutes, own), wanted, (title.name, title.folder, minutes, own))
+        self.assertEqual(found(witch._replace(folder="russian"), 92.5, "310131"), None)
+        with self.assertRaises(KeyError):  # What TMDB did not answer changes nothing.
+            settle((witch, File(92.5, "310131")), client=Tmdb("310131"))[witch.content_id]
 
     def test_two_servers_have_the_same_file(self):
         title, other = movie("The Hunt", "2020", "514847", "dutch"), movie("The Hunt", "2012", "103663")
@@ -398,17 +443,18 @@ class BuilderTests(unittest.TestCase):
 
     def test_the_title_that_a_file_gave_a_movie_is_its_name_for_the_other_steps_too(self):
         titles = {"1": "EN - Avengers: Doomsday (2024)", "2": "AR - Doomsday (2008)", "3": "FR - Avengers: Doomsday (2024)",
-                  "4": "NL - Doomsday (2008)", "5": "EN - Jungle Cruise (2021)"}
-        shown = {"1": "1003596", "2": "13460", "3": None, "4": None, "5": "451048"}
-        lengths = {"1": 108.9, "2": 109.0, "5": 89.9}
-        found = prefetch(groups_of(titles, added="1609459200"), shown, {
+                  "4": "NL - Doomsday (2008)", "5": "EN - Jungle Cruise (2021)", "6": "The Dig (2021)"}
+        shown = {"1": "1003596", "2": "13460", "3": None, "4": None, "5": "451048", "6": "532865"}
+        lengths = {"1": 108.9, "2": 109.0, "5": 89.9, "6": 97.3}
+        found = prefetch(groups_of(titles, added="1604880000"), shown, {
             f"server_1:movie:{identifier}": File(minutes, None) for identifier, minutes in lengths.items()})
         self.assertEqual({identifier: (details["tmdbId"], details.get("title")) for identifier, details in found.items()}, {
             "1": ("13460", "EN - Doomsday (2008)"), "2": ("13460", None),
             # A copy without details takes those of the title that is called like it now.
             "3": (None, None), "4": ("13460", None),
-            # The film came out half a year later, and no step gives it back.
-            "5": (None, None)})
+            # The film came out half a year later, and no step gives it back. Nor does one here, but an older film has
+            # the name and the length.
+            "5": (None, None), "6": ("519316", None)})
 
 
 if __name__ == "__main__":
