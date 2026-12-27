@@ -77,7 +77,20 @@ def _read(directory: Path, reference: dict) -> dict:
         expanded_limit=catalog.MAX_JSON_BYTES, optional={"providerCategoryIds", "languages"})
 
 
-def collect_app_closure(app_dir: Path, *, expected_servers=None, index=None, published=False) -> dict:
+def _known(directory: Path, answer: dict | None) -> dict | None:
+    """An earlier answer, if this folder holds the very same files.
+
+    The index names its files by SHA-256 and those name theirs, so equal bytes get an equal answer.
+    """
+    try:
+        if answer and all(_file(directory / name) == metadata for name, metadata in answer["files"].items()):
+            return copy.deepcopy(answer)
+    except (ClosureError, OSError):
+        pass  # The full check says what is wrong with it.
+    return None
+
+
+def collect_app_closure(app_dir: Path, *, expected_servers=None, index=None, published=False, checked=None) -> dict:
     """Return exact file metadata for one fully validated descriptor graph.
 
     ``index`` may be a previously accepted parsed descriptor whose hashed files
@@ -87,6 +100,9 @@ def collect_app_closure(app_dir: Path, *, expected_servers=None, index=None, pub
     With ``published`` the graph is one that was online before, written by the
     code of its day: its lookup has to be whole, not to list what today's would,
     and its titles hold the reviewed corrections of that day.
+    ``checked`` is the memory of one command that copies, keeps and seals its
+    lists and asks after each step: reading 290,000 titles again takes minutes,
+    comparing the bytes with those of the first time a few seconds.
     """
     try:
         directory = snapshots._directory(lookup._io_path(app_dir), required=True)
@@ -112,6 +128,9 @@ def collect_app_closure(app_dir: Path, *, expected_servers=None, index=None, pub
         selected = tuple(expected_servers) if expected_servers is not None else tuple(observed)
         if len(observed) != len(document["servers"]) or len(set(observed)) != len(observed) or sorted(observed) != sorted(selected):
             raise ClosureError("The app descriptor server set is invalid.")
+        question = (hashlib.sha256(raw).hexdigest(), index is None, tuple(sorted(selected)), published)
+        if checked is not None and (answer := _known(directory, checked.get(question))):
+            return answer
         ordinary_validation = catalog.validate(directory, expected_servers=selected, index=document, published=published)
         lookup_validation = resume.validate_optional_graphs(directory, expected_servers=selected, index=document,
                                                             published=published)
@@ -144,10 +163,13 @@ def collect_app_closure(app_dir: Path, *, expected_servers=None, index=None, pub
                         if reference.get("empty") is not True:
                             read(reference)
                 lookup_count += 1
-        return {"files": files, "indexSha256": hashlib.sha256(raw).hexdigest(),
+        answer = {"files": files, "indexSha256": hashlib.sha256(raw).hexdigest(),
             "validation": {"app": ordinary_validation, "lookup": lookup_validation},
             "metrics": {"serverCount": len(selected), "lookupServerCount": lookup_count,
                 "closureFileCount": len(files), "closureBytes": sum(row["bytes"] for row in files.values())}}
+        if checked is not None:
+            checked[question] = copy.deepcopy(answer)
+        return answer
     except ClosureError:
         raise
     except (OSError, ValueError, KeyError, TypeError, vod.CatalogBuildError) as error:
@@ -325,7 +347,7 @@ def _room_for_both(candidate: Path, old: Path, current: dict, last_good: dict) -
 
 
 def retain_app_closures(candidate_app_dir: Path, last_good_app_dir: Path, *, expected_servers=None,
-                        compensation_index=None, lookup_change_source_index=None) -> dict:
+                        compensation_index=None, lookup_change_source_index=None, checked=None) -> dict:
     """Keep current + last-good current + at most one bounded compensation anchor.
 
     Where the website has no room for the last-good lists too, they stay only if they are that anchor. The apps from
@@ -339,8 +361,8 @@ def retain_app_closures(candidate_app_dir: Path, last_good_app_dir: Path, *, exp
         candidate = snapshots._directory(lookup._io_path(candidate_app_dir), required=True)
         old = snapshots._directory(lookup._io_path(last_good_app_dir), required=True)
         snapshots._separate(candidate, old)
-        current_graph = collect_app_closure(candidate, expected_servers=expected_servers)
-        old_graph = collect_app_closure(old, expected_servers=expected_servers, published=True)
+        current_graph = collect_app_closure(candidate, expected_servers=expected_servers, checked=checked)
+        old_graph = collect_app_closure(old, expected_servers=expected_servers, published=True, checked=checked)
         actual = {name: _file(path) for name, path in snapshots._tree(candidate).items()}
         original_index = (candidate / "index.json").read_bytes()
         current_index = lookup._strict_json(original_index)

@@ -26,6 +26,7 @@ The feed is optional: an app that finds no ``library`` reads the ordinary files.
 from __future__ import annotations
 
 import argparse
+from functools import partial
 import hashlib
 import json
 import math
@@ -37,6 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import build_skytvplayer_catalog as catalog
 import build_vod_catalogs as vod
+from side_by_side import side_by_side
 
 DIRECTORY = "library"
 SCHEMA_VERSION = 1
@@ -48,6 +50,7 @@ MAX_MANIFEST_FILES = 4_000  # The Android app refuses longer manifests.
 # (app_catalog_closure.py), then the small title files of it.
 MAX_COMPONENT_BYTES = 640 * 1024 * 1024
 MAX_COMPONENT_FILES = 18_000
+MANY_FILES = 200  # Fewer are compared before another process has started.
 KINDS = {"movies": "providerStreamId", "series": "providerSeriesId"}
 
 # What the apps save of a title: Android (readSearchTitle in SearchCatalogueIndexModels.kt), Apple
@@ -299,13 +302,14 @@ def validate(app_dir: Path, index: dict | None = None, *, published: bool = Fals
             expected.update(kept)
             for reference in kept.values():
                 catalog.read_artifact(directory, reference)
-        for kind, provider in KINDS.items():
-            _compare(app_dir, directory, server, kind, provider, published)
+    side_by_side(partial(_compare, app_dir, directory, published), [(server, kind) for server in index["servers"] for kind in KINDS],
+                 worth_it=len(expected) > MANY_FILES)
     if {path.name for path in directory.iterdir()} != expected:
         raise LibraryError("The library directory holds other files than the index names.")
 
 
-def _compare(app_dir: Path, directory: Path, server: dict, kind: str, provider: str, published: bool) -> None:
+def _compare(app_dir: Path, directory: Path, published: bool, which: tuple[dict, str]) -> None:
+    server, kind = which
     manifest = catalog.read_artifact(app_dir, server[kind])
     library = catalog.read_artifact(directory, server["library"][kind])
     if (library["catalogueSha256"] != server[kind]["sha256"] or library["schemaVersion"] != SCHEMA_VERSION
@@ -331,7 +335,7 @@ def _compare(app_dir: Path, directory: Path, server: dict, kind: str, provider: 
                 or reference["languages"] != sorted({language for i in items for language in i["languages"]})):
             raise LibraryError("A library file is invalid.")
         for item in items:
-            if item[provider] != item["id"] or wanted.pop(item["contentId"], None) != print_of(item):
+            if item[KINDS[kind]] != item["id"] or wanted.pop(item["contentId"], None) != print_of(item):
                 raise LibraryError("A library title differs from the catalogue.")
     if wanted:
         raise LibraryError("The library lacks titles of the catalogue.")

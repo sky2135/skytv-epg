@@ -93,7 +93,7 @@ def _source_manifest(public: Path) -> dict:
 
 
 def _validate_public(public: Path, expected_servers: Sequence[str], *, require_lookup=False,
-                     withheld_servers: Sequence[str] = (), ordinary_only=False) -> dict:
+                     withheld_servers: Sequence[str] = (), ordinary_only=False, checked: dict | None = None) -> dict:
     ordinary_vod = vod.validate_publication(public / "VOD", expected_servers=expected_servers)
     index = None
     if ordinary_only:
@@ -106,7 +106,7 @@ def _validate_public(public: Path, expected_servers: Sequence[str], *, require_l
     # validators. Reuse their returned metrics instead of reparsing the same
     # full movie/series catalogues a second time in this one call.
     closure_result = closure.collect_app_closure(public / "skytvplayer", expected_servers=expected_servers,
-                                                index=index)
+                                                index=index, checked=checked)
     validation = closure_result["validation"]
     graphs = dict(validation["lookup"])
     _require(not require_lookup or graphs["lookupServerCount"] == len(expected_servers) - len(withheld_servers),
@@ -153,8 +153,9 @@ def prepare(candidate_public_dir: Path, last_good_app_dir: Path, output_dir: Pat
             source_retention_record = closure.validate_retention_owner(source / "skytvplayer", index=origin)
             if enabled or compensate:
                 lookup_change_source_index = origin
-        _validate_public(source, expected_servers, ordinary_only=compensate)
-        closure.collect_app_closure(last_good, expected_servers=expected_servers, published=True)
+        checked = {}
+        _validate_public(source, expected_servers, ordinary_only=compensate, checked=checked)
+        closure.collect_app_closure(last_good, expected_servers=expected_servers, published=True, checked=checked)
         source_manifest = _source_manifest(source)
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".resume-component-", dir=target.parent) as temp:
@@ -189,9 +190,10 @@ def prepare(candidate_public_dir: Path, last_good_app_dir: Path, output_dir: Pat
             origin_options = ({"lookup_change_source_index": lookup_change_source_index}
                               if lookup_change_source_index is not None else {})
             retention = closure.retain_app_closures(app_dir, last_good, expected_servers=expected_servers,
-                                                   compensation_index=compensation_index, **origin_options)
+                                                   compensation_index=compensation_index, checked=checked,
+                                                   **origin_options)
             validation = _validate_public(public, expected_servers, require_lookup=enabled,
-                                          withheld_servers=attachment.get("withheldServers", ()))
+                                          withheld_servers=attachment.get("withheldServers", ()), checked=checked)
             final_manifest = _source_manifest(public)
             snapshot = staging / "snapshot"
             sealed = snapshots.package("vod", public, snapshot)
@@ -245,14 +247,15 @@ def materialize(bundle_dir: Path, public_output_dir: Path, *, expected_snapshot_
         for entry in manifest["files"]:
             _require(_digest(source / entry["path"]) == {key: entry[key] for key in ("bytes", "sha256")},
                      "A sealed component file failed its exact checksum or size.")
-        validation = _validate_public(source, expected_servers)
+        checked = {}
+        validation = _validate_public(source, expected_servers, checked=checked)
         _require(_source_manifest(source) == manifest, "The prepared component closure changed.")
         target.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".resume-materialize-", dir=target.parent) as temp:
             staging = Path(temp)
             candidate = staging / "public"
             _copy_component(manifest, source, candidate)
-            _validate_public(candidate, expected_servers)
+            _validate_public(candidate, expected_servers, checked=checked)
             _require(_source_manifest(candidate) == manifest, "Copied component differs from its seal.")
             _pin(snapshot / "snapshot.json", expected_snapshot_sha256, maximum=snapshots.MAX_MANIFEST_BYTES)
             _require(not target.exists(), "The private destination changed during materialization.")
