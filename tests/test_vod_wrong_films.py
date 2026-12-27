@@ -103,6 +103,8 @@ FILMS = {
     "710210": ("Run", "రన్", "2020-05-29", 87, 1, "te", "IN"),
     "532865": ("The Dig", "The Dig", "2021-01-14", 112, 1449, "en", "GB"),
     "519316": ("The Dig", "The Dig", "2019-04-26", 97, 49, "en", "IE"),
+    "321160": ("With This Ring", "With This Ring", "2015-01-24", 105, 53, "en", "US"),
+    "412695": ("With This Ring", "With This Ring", "2016-01-30", 87, 1, "en", "CA"),
     "1145490": ("Control", "Control", "2023-12-15", 84, 19, "en", "US"),
     "1505647": ("Control", "Control", "2024-12-19", 114, 0, "en", "US"),
     "973211": ("Come Back Home", "搜救", "2022-10-03", 102, 19, "zh", "CN"),
@@ -205,6 +207,8 @@ class SettleTests(unittest.TestCase):
                 ("Revenge", "1990", "14249", "english", 100.3),
                 # The Hindi film is as long, but among films of this name that can be chance.
                 ("Joker", "2019", "475557", "english", 103.4),
+                # It runs for 87 minutes and not for 105. A film of the next year does so too, but nobody knows it.
+                ("With This Ring", "2015", "321160", "english", 87.7),
                 # The other one is less known, and eight minutes are not much.
                 ("The Dark", "2005", "17", "english", 94.7),
                 # A better known film of 2022 is nearly as long as the file, so it needn't be the one of 1996.

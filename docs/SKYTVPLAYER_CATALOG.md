@@ -452,7 +452,10 @@ film, so it proves nothing alone. One of these must speak for the other film:
   2024 and not the French one.
 - **The very same name, and the length to the minute.** By chance that is so for one title
   in thirty, mostly with a film that nobody knows. So the film must be of about the title's
-  year, or have as many votes as the one shown (100 are always enough, 10 the least). A
+  year, or have as many votes as the one shown (100 are always enough, 10 the least). With
+  fewer than ten votes it must be from the very year, or in another language than the one
+  shown that is at home in the folder: TMDB is wrong about some lengths, and "With This Ring
+  (2015)" runs for 87 minutes and not for 105, like an unknown film of 2016. A
   better known one that fits nearly as well leaves the choice open, and so does one of the
   title's year in another cut.
 

@@ -357,7 +357,9 @@ class _Finder:
         fitting = [film for film in named if _fits(length, film.minutes) and (self._is_at_home(film, title) or (
             film.votes >= least and (self._is_english(title) or length > shown.minutes)))]
         exact = _only(film for film in fitting if _is_exact(length, film.minutes))
-        if not exact:
+        # TMDB can be wrong about the length of the film that is shown. Then one from another year that nobody knows is
+        # there by chance, unless its language goes better with the folder.
+        if not exact or exact.votes < SOME_VOTES and exact.language == shown.language and not _is_from(exact, title):
             return None
         # A better known film can be in the file just as well when it is nearly as long. One from the title's year
         # can also be there in another cut.
