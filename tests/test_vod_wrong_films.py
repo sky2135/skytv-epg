@@ -71,6 +71,25 @@ FILMS = {
     "1029827": ("Drishyam 2", "दृश्यम 2", "2022-11-11", 140, 144, "hi", "IN"),
     "813360": ("Flight", "Flight", "2021-04-02", 110, 1, "hi", "IN"),
     "87502": ("Flight", "Flight", "2012-02-22", 138, 6786, "en", "US"),
+    "1003596": ("Avengers: Doomsday", "Avengers: Doomsday", "2026-12-16", 152, 1367, "en", "US"),
+    "13460": ("Doomsday", "Doomsday", "2008-03-14", 108, 1501, "en", "GB"),
+    "284052": ("Doctor Strange", "Doctor Strange", "2016-10-25", 115, 24389, "en", "US"),
+    "673692": ("Doctor", "டாக்டர்", "2021-10-09", 150, 69, "ta", "IN"),
+    "800158": ("The Killer", "The Killer", "2023-10-25", 118, 3183, "en", "US"),
+    "938008": ("The Killer: A Girl Who Deserves to Die", "더 킬러: 죽어도 되는 아이", "2022-07-13", 95, 449, "ko", "KR"),
+    "205048": ("Oggy and the Cockroaches: The Movie", "Oggy et les Cafards", "2013-08-07", 81, 73, "fr", "FR"),
+    "785545": ("Shaun the Sheep: The Flight Before Christmas", "Shaun the Sheep: The Flight Before Christmas", "2021-12-03",
+               30, 197, "en", "GB"),
+    "451048": ("Jungle Cruise", "Jungle Cruise", "2021-07-30", 127, 6450, "en", "US"),
+    "831815": ("Saving Bikini Bottom: The Sandy Cheeks Movie", "Saving Bikini Bottom: The Sandy Cheeks Movie", "2024-08-01",
+               87, 196, "en", "US"),
+    "553699": ("Raja Bheema", "ராஜபீமா", "2025-01-31", 119, 0, "ta", "IN"),
+    "81570": ("Robbie Williams: What We Did Last Summer - Live at Knebworth", "Live at Knebworth", "2003-09-29", 100, 16, "en", "GB"),
+    "808960": ("Live", "Прямой эфир", "2023-04-06", 76, 3, "ru", "RU"),
+    "626905": ("Ishq My Religion", "Ishq My Religion", "2019-08-30", None, 0, "pa", "IN"),
+    "603340": ("Ishq", "ഇഷ്ക്", "2019-05-17", 134, 41, "ml", "IN"),
+    "796185": ("My Son Malik", "Mon fils Malik", "2021-03-03", None, 0, "fr", "FR"),
+    "553604": ("Malik", "മാലിക്", "2021-07-15", 161, 59, "ml", "IN"),
 }
 
 
@@ -187,6 +206,63 @@ class SettleTests(unittest.TestCase):
             self.assertEqual(self.found(movie("Laila-Majnu", "1979", None, "hindi"), minutes,
                                         (movie("Laila Majnu", "2018", shown, "hindi"), minutes)), wanted, minutes)
 
+    def test_the_title_with_the_same_file_can_have_a_name_that_stands_within_this_one(self):
+        doomsday = movie("Avengers: Doomsday", "2024", "1003596", added="2024-08-31T00:00:00Z")._replace(
+            title="EN - Avengers: Doomsday (2024)")
+        strange = movie("Doctor Strange", "2016", "284052", added="2022-04-24T00:00:00Z")._replace(title="AL - Doctor Strange (2016)")
+        killer = movie("The Killer", "2023", "800158", "tamil")._replace(title="The Killer (2023) (Tamil)")
+        sheep = movie("Shaun the Sheep: The Flight Before Christmas", "2021", "785545")._replace(
+            title="Shaun.the.Sheep.The.Flight.Before.Christmas.2021")
+        for title, minutes, other, length, film, called in (
+                # Doomsday came out years after the server got the file, so the length needn't be the very same.
+                (doomsday, 108.9, movie("Doomsday", "2008", "13460"), 109.0, "13460", "EN - Doomsday (2008)"),
+                (strange, 149.5, movie("DOCTOR", None, "673692", "tamil"), 149.5, "673692", "AL - Doctor (2021)"),
+                (sheep, 138.6, movie("Flight", "2012", "87502"), 138.6, "87502", "Flight (2012)"),
+                # The other name can also go on where this one ends.
+                (killer, 95.4, movie("The Killer - Mission: Save the Girl", "2022", "938008"), 95.4, "938008",
+                 "The Killer - Mission: Save the Girl (2022) (Tamil)")):
+            found = settle((title, minutes), (other._replace(content_id="server_2:movie:0"), length))
+            self.assertEqual([*found], [title.content_id], called)
+            details = found[title.content_id]
+            # What the server sends with the name of the other film, its picture for one, goes too.
+            self.assertEqual((details["tmdbId"], details["title"], details["rejectedIdentity"]), (film, called, True))
+
+    def test_a_name_within_another_proves_nothing_without_the_very_same_file(self):
+        strange, doctor = movie("Doctor Strange", "2016", "284052"), movie("Doctor", "2021", "673692", "tamil")
+        self.assertEqual(self.found(strange, 149.5, (doctor, 149.5)), "673692")
+        for title, minutes, *others in (
+                (strange, 149.5, (doctor, 149.6)),
+                (strange, 115.8, (doctor._replace(details=dict(doctor.details, runtimeMinutes=116)), 115.8)),
+                # That film came out after the server got the file.
+                (strange._replace(added="2020-12-10T00:00:00Z"), 149.5, (doctor, 149.5)),
+                # Either of two names can be meant.
+                (movie("Flight of the Doctor", "2016", "284052"), 144.0, (doctor, 144.0), (movie("Flight", "2012", "87502"), 144.0)),
+                # Every other name goes on like this one, and a name can begin with the same word.
+                (movie("Oggy and the Cockroaches: The Movie", "2013", "205048"), 95.4, (movie("The Movie", None, "938008"), 95.4)),
+                (movie("The Killer", "2023", "800158"), 95.4, (movie("The Killer Girl", "2022", "938008"), 95.4)),
+                # Nobody knows the other film, and it was no new one.
+                (movie("Robbie Williams: What We Did Last Summer - Live at Knebworth", "2003", "81570", added="2023-11-24T00:00:00Z"),
+                 76.0, (movie("Live", "2023", "808960"), 76.0)),
+                # TMDB doesn't know how long the film runs that the title shows, so nothing speaks against it ...
+                (movie("Ishq My Religion", "2019", "626905", "tamil"), 132.8, (movie("Ishq", "2017", "603340", "tamil"), 132.8))):
+            self.assertIsNone(self.found(title, minutes, *others), title.name)
+        # ... but for a French one in a Tamil folder.
+        self.assertEqual(self.found(movie("Mon fils Malik", "2021", "796185", "tamil"), 161.2,
+                                    (movie("Malik", "2021", "553604", "tamil"), 161.2)), "553604")
+
+    def test_a_film_from_after_the_day_of_the_file_goes_when_it_is_far_shorter_or_longer(self):
+        for name, shown, minutes, added, is_wrong in (
+                ("Jungle Cruise", "451048", 89.9, "2020-12-11", True), ("Jungle Cruise", "451048", 89.9, "2021-07-15", False),
+                ("Jungle Cruise", "451048", 118.0, "2020-12-11", False), ("Jungle Cruise", "451048", None, "2020-12-11", False),
+                # A copy of it was on the internet months before.
+                ("Saving Bikini Bottom", "831815", 82.2, "2024-01-23", False),
+                # Hardly anybody knows this one, and TMDB has the day of a cinema.
+                ("RajaBheema", "553699", 103.2, "2022-07-13", False)):
+            title = movie(name, None, shown, added=f"{added}T00:00:00Z")
+            refused = wrong.refuse([title, movie("Seven", None, None, at="server_1:movie:2")], {title.content_id: File(minutes, None)})
+            self.assertEqual([(content_id, details["tmdbId"], details["rejectedIdentity"]) for content_id, details in refused.items()],
+                             [(title.content_id, None, True)] if is_wrong else [], (name, minutes, added))
+
     def test_the_other_title_with_the_file_can_be_wrong_too(self):
         # A Tamil film in its folder is right, whatever the same file is called elsewhere.
         self.assertIsNone(self.found(movie("Rebel", "2024", "1196856", "tamil"), 135.9, (movie("Rebel", "2022", "853332"), 135.9)))
@@ -250,7 +326,7 @@ def published(content_id, title, shown, folder="1", added="2026-01-01T00:00:00Z"
 
 
 class WorthAskingTests(unittest.TestCase):
-    def test_files_of_movies_with_a_namesake_and_of_strangers_are_measured_the_newest_first(self):
+    def test_the_files_that_can_tell_most_are_measured_first_and_of_these_the_newest(self):
         indian = [dict(published(f"server_3:movie:9{n}", f"TM - Known {n}", "807", "7"), originalLanguage="ta") for n in range(20)]
         self.assertEqual(wrong.worth_asking([
             published("server_1:movie:1", "Parasite (2004)", "291545"),
@@ -260,36 +336,53 @@ class WorthAskingTests(unittest.TestCase):
             published("server_2:movie:5", "Se7en (1995)", "807"),  # Everybody shows the same film.
             published("server_3:movie:6", "EN - Se7en (1995)", "807"),
             published("server_3:movie:7", "EN - Parasite", None),  # Its file is measured anyway.
-            published("server_3:movie:8", "TM - Black", "356626", "7"), *indian]),
-            {"server_1": ["2", "1"], "server_2": ["3", "4"], "server_3": ["8"]})
+            published("server_3:movie:8", "TM - Black", "356626", "7"), *indian,
+            # The film came out after the server got the file, so another one is in it, or a copy from the internet.
+            published("server_3:movie:10", "EN - Avengers: Doomsday (2024)", "1003596", added="2024-08-31T00:00:00Z"),
+            published("server_3:movie:11", "AR - Doomsday (2008)", "13460", added="2024-11-14T00:00:00Z"),
+            dict(published("server_3:movie:12", "AR - Doomsday (2008)", "13460"), adult=True)]),
+            {"server_1": ["2", "1"], "server_2": ["3", "4", "5"],
+             "server_3": ["11", "10", "8", "6", *(f"9{n}" for n in range(20))]})
+
+
+class Builder(Tmdb):
+    """The client of the builder, for titles of which the films are known by ID."""
+    token = api_key = ""
+    max_requests, cache_dir, _now = 0, Path("/tmp/none"), None
+
+    def __init__(self, shown):
+        super().__init__()
+        self.shown, self.stats = shown, {"requests": 0}
+
+    def reset_elapsed_budget(self, _seconds):
+        pass
+
+    def enrich(self, item, _kind):
+        return details(self.shown[item["id"]])
+
+    def close(self):
+        pass
+
+
+def groups_of(titles, added="1788480000"):
+    """The list of a server with these titles, by ID."""
+    return [{"serverId": "server_1", "kind": "movie", "prepared": {
+        "normalized": [{"id": identifier, "contentId": f"server_1:movie:{identifier}", "title": title, "tmdbId": None,
+                        "releaseDate": None, "category": {"id": "1", "name": "ENGLISH | FHD 2026"},
+                        "artwork": {"posterUrl": None}} for identifier, title in titles.items()],
+        "raw_rows": {identifier: {"added": added} for identifier in titles}, "details": {}, "corrections": {}}}]
+
+
+def prefetch(groups, shown, files):
+    ready = app._prefetch_metadata(groups, Builder(shown), 1, None, None, file_film_requests=9, files=files,
+                                   client_factory=lambda *_args, **_options: Builder(shown), session_factory=lambda *_args: Builder(shown))
+    return {row["id"]: ready.enrich(row, "movie") for row in groups[0]["prepared"]["normalized"]}
 
 
 class BuilderTests(unittest.TestCase):
     def test_the_builder_measures_the_file_and_shows_its_film(self):
-        class Client(Tmdb):
-            token = api_key = ""
-            max_requests, cache_dir, _now = 0, Path("/tmp/none"), None
-
-            def __init__(self, *_args, **_options):
-                super().__init__()
-                self.stats = {"requests": 0}
-
-            def reset_elapsed_budget(self, _seconds):
-                pass
-
-            def enrich(self, item, _kind):
-                return details("1368337" if item["id"] == "7" else "587130")
-
-            def close(self):
-                pass
-
         titles = {"7": "The Odyssey (2026) (English)", "8": "The Reckoning (2021)"}
-        rows = [{"id": identifier, "contentId": f"server_1:movie:{identifier}", "title": title, "tmdbId": None, "releaseDate": None,
-                 "category": {"id": "1", "name": "ENGLISH | FHD 2026"}, "artwork": {"posterUrl": None}}
-                for identifier, title in titles.items()]
-        groups = [{"serverId": "server_1", "kind": "movie", "prepared": {
-            "normalized": rows, "raw_rows": {identifier: {"added": "1788480000"} for identifier in titles},
-            "details": {}, "corrections": {}}}]
+        groups = groups_of(titles)
         last = [published("server_1:movie:7", titles["7"], "1368337"), published("server_1:movie:8", titles["8"], "587130"),
                 published("server_1:movie:9", "The Odyssey (2026)", "1698863")]
         config = vod.ServerConfig("server_1", "http://panel.example", "customer", "s3cret")
@@ -297,12 +390,25 @@ class BuilderTests(unittest.TestCase):
                 patch.object(app, "published_titles", side_effect=lambda *_args: iter(last)), \
                 patch.object(vod, "_request_panel_json_once", return_value={"info": {"duration_secs": 5160, "bitrate": 1500}}) as asked:
             (Path(directory) / "index.json").write_text("{}", encoding="utf-8")
-            files = app._read_files(groups, {"server_1": config}, Path(directory), Path(directory), 2, "2026-12-26T00:00:00Z")
-            ready = app._prefetch_metadata(groups, Client(), 1, None, None, file_film_requests=9, files=files,
-                                           client_factory=Client, session_factory=lambda *_args: Client())
-        # Nobody asks for a film that is the only one of its name.
-        self.assertEqual([call.kwargs["item_id"] for call in asked.call_args_list], ["7"])
-        self.assertEqual([ready.enrich(row, "movie")["tmdbId"] for row in rows], ["1698863", "587130"])
+            files = app._read_files(groups, {"server_1": config}, Path(directory), Path(directory), 1, "2026-12-26T00:00:00Z")
+        # The film that is the only one of its name comes last.
+        self.assertEqual([call.kwargs["item_id"] for call in asked.call_args_list], ["7", "8"])
+        found = prefetch(groups, {"7": "1368337", "8": "587130"}, files)
+        self.assertEqual([details["tmdbId"] for details in found.values()], ["1698863", "587130"])
+
+    def test_the_title_that_a_file_gave_a_movie_is_its_name_for_the_other_steps_too(self):
+        titles = {"1": "EN - Avengers: Doomsday (2024)", "2": "AR - Doomsday (2008)", "3": "FR - Avengers: Doomsday (2024)",
+                  "4": "NL - Doomsday (2008)", "5": "EN - Jungle Cruise (2021)"}
+        shown = {"1": "1003596", "2": "13460", "3": None, "4": None, "5": "451048"}
+        lengths = {"1": 108.9, "2": 109.0, "5": 89.9}
+        found = prefetch(groups_of(titles, added="1609459200"), shown, {
+            f"server_1:movie:{identifier}": File(minutes, None) for identifier, minutes in lengths.items()})
+        self.assertEqual({identifier: (details["tmdbId"], details.get("title")) for identifier, details in found.items()}, {
+            "1": ("13460", "EN - Doomsday (2008)"), "2": ("13460", None),
+            # A copy without details takes those of the title that is called like it now.
+            "3": (None, None), "4": ("13460", None),
+            # The film came out half a year later, and no step gives it back.
+            "5": (None, None)})
 
 
 if __name__ == "__main__":
