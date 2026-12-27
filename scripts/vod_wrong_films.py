@@ -17,7 +17,8 @@ nothing. Five things do:
 - Servers have many files in common, equal to a few seconds. When another title has the same name and the
   same file, and shows a film of that length, both hold that film.
 - The same goes for another title whose name stands within this one, or begins with it: "Mission: Impossible"
-  and "Mission: Impossible - Fallout". The title takes the name of that film as well.
+  and "Mission: Impossible - Fallout". The title takes the name of that film as well. When the file is not far
+  from the film that is shown, the other one must also be from the time of the title or of the file.
 - In a folder of Indian films one from elsewhere is in doubt from the start: "TM - Black" is no French film.
   An Indian film of that name replaces it when it is about as long as the file.
 - Elsewhere another film needs the very same name and the same length to the minute. By chance that is so for
@@ -66,8 +67,11 @@ NEARER, NEARER_AT_HOME = 1 / 3, 2 / 3
 # chance, one with the second can stand against a film that is nearly as long as the file, and TMDB has its
 # first day right. One with the third is on every server.
 SOME_VOTES, MORE_VOTES, MANY_VOTES = 10, 50, 100
-# A server gets most films within so many days of their first showing, and a film is recorded in a cinema within so many.
-NEW_FILM, IN_CINEMAS = timedelta(days=180), timedelta(days=365)
+# A name with so few letters stands within many others.
+SHORT_PART = 7
+# A server gets most films within so many days of their first showing, others within a year, and a film is recorded in a
+# cinema within so many.
+NEW_FILM, RECENT_FILM, IN_CINEMAS = timedelta(days=180), timedelta(days=365), timedelta(days=365)
 # The file of an Indian film can be so much shorter than TMDB says, when no other one has the name.
 CUT_SHARE = 0.1
 # In "Choose Love" the viewer chooses what happens. TMDB counts 130 minutes, and one viewing takes about 77.
@@ -104,10 +108,10 @@ def _is_from(film: Film | _Film, title: Title, years: int = 0) -> bool:
     return bool(film.released and title.year) and abs(int(film.released[:4]) - int(title.year)) <= years
 
 
-def _was_new(film: _Film, title: Title) -> bool:
+def _was_new(film: _Film, title: Title, limit: timedelta = NEW_FILM) -> bool:
     """Whether a film was new when the server got the title."""
     return bool(film.released and title.added) and (
-        date.fromisoformat(title.added[:10]) - date.fromisoformat(film.released) <= NEW_FILM)
+        date.fromisoformat(title.added[:10]) - date.fromisoformat(film.released) <= limit)
 
 
 def _was_out(film: Film | _Film, title: Title) -> bool:
@@ -275,10 +279,17 @@ class _Finder:
         if was_out and not shown.minutes and (not languages or shown.language in INDIAN):
             return None  # Nothing speaks against the film that is shown.
         other = self._in_same_file(title, shown, length, self._same.called_in_part(title, length, apart=0 if was_out else 1))
-        film = _Film.of(other.details) if other else None
+        if not other:
+            return None
+        film = _Film.of(other.details)
+        is_at_home, is_indian = self._is_at_home(film, title), bool(languages) and film.language in INDIAN
         # By chance it is mostly a film that nobody knows.
-        is_due = film and (film.votes >= SOME_VOTES or _is_from(film, title, 1) or _was_new(film, title) or
-                           self._is_at_home(film, title) or languages and film.language in INDIAN)
+        is_due = film.votes >= SOME_VOTES or _is_from(film, title, 1) or _was_new(film, title) or is_at_home or is_indian
+        if was_out and not shown.is_off(length, FAR) and not (is_indian and shown.language not in INDIAN):
+            # TMDB is a little wrong about many films: "Dream House (2011)" runs for 92 minutes, like "House" of 1985, and
+            # not for 84. Of 6,200 files like that eight had a partner from another time, and by chance it would be nine.
+            is_due = (_is_from(film, title, 2) or _was_new(film, title, RECENT_FILM)) and (
+                len(_letters(other.name)) > SHORT_PART or is_at_home or film.votes >= MANY_VOTES)
         return dict(other.details, title=_renamed(title, other)) if is_due else None
 
     def _own_film(self, title: Title, shown: _Film, length: float, own: str) -> Mapping[str, Any] | None:
