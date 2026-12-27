@@ -12,7 +12,7 @@ Strange (2016)" the Tamil film "Doctor". An app shows all titles of a film on on
 the copies of the other film.
 
 Most files that are longer or shorter than their film are another cut of it, so the length alone proves
-nothing. Five things do:
+nothing. A shorter file needs more proof than a longer one. Five things do:
 
 - Servers have many files in common, equal to a few seconds. When another title has the same name and the
   same file, and shows a film of that length, both hold that film.
@@ -60,6 +60,8 @@ except ImportError:
 # A file that is nearer than this to the running time of its film, in minutes or as a share of it, says
 # nothing: TMDB is often a few minutes off. Up to the second distance most files are another cut.
 OFF, FAR = (6, 0.08), (8, 0.12)
+# A cut of a film, a television film without its breaks or a copy that runs faster can be so much shorter than TMDB says.
+SHORTER = (8, 0.2)
 # Another film must be so much nearer to the length of the file, and less so when it is in the language of an
 # Indian folder and the one that is shown is not.
 NEARER, NEARER_AT_HOME = 1 / 3, 2 / 3
@@ -165,11 +167,13 @@ class _SameFiles:
     """
 
     def __init__(self):
+        self.films: set[str] = set()
         self._called: dict[tuple[str, int], dict[str, Title]] = defaultdict(dict)
         self._beginning: dict[tuple[str, int], dict[str, Title]] = defaultdict(dict)
 
     def add(self, title: Title, length: float) -> None:
         film, tenths = title.details["tmdbId"], round(10 * length)
+        self.films.add(film)
         self._called[_letters(title.name), tenths].setdefault(film, title)
         for name in _beginnings(title.name):
             self._beginning[name, tenths].setdefault(film, title)
@@ -285,12 +289,24 @@ class _Finder:
         is_at_home, is_indian = self._is_at_home(film, title), bool(languages) and film.language in INDIAN
         # By chance it is mostly a film that nobody knows.
         is_due = film.votes >= SOME_VOTES or _is_from(film, title, 1) or _was_new(film, title) or is_at_home or is_indian
-        if was_out and not shown.is_off(length, FAR) and not (is_indian and shown.language not in INDIAN):
-            # TMDB is a little wrong about many films: "Dream House (2011)" runs for 92 minutes, like "House" of 1985, and
-            # not for 84. Of 6,200 files like that eight had a partner from another time, and by chance it would be nine.
-            is_due = (_is_from(film, title, 2) or _was_new(film, title, RECENT_FILM)) and (
-                len(_letters(other.name)) > SHORT_PART or is_at_home or film.votes >= MANY_VOTES)
+        if was_out and not (is_indian and shown.language not in INDIAN):
+            is_new = _was_new(film, title, RECENT_FILM)
+            if not shown.is_off(length, FAR):
+                # TMDB is a little wrong about many films: "Dream House (2011)" runs for 92 minutes, like "House" of 1985,
+                # and not for 84. Of 6,200 files like that eight had a partner from another time, and by chance it would be
+                # nine.
+                is_due = (_is_from(film, title, 2) or is_new) and (
+                    len(_letters(other.name)) > SHORT_PART or is_at_home or film.votes >= MANY_VOTES)
+            if self._can_be_cut(shown, length):
+                is_due = is_due and (is_new or _is_from(film, title, 1))
         return dict(other.details, title=_renamed(title, other)) if is_due else None
+
+    def _can_be_cut(self, shown: _Film, length: float) -> bool:
+        """Whether a file can hold the film that is shown although it is shorter.
+
+        A longer one can't, and neither can one of a film that another file has at the length that TMDB says.
+        """
+        return not shown.is_off(length, SHORTER) and length < shown.minutes and shown.tmdb_id not in self._same.films
 
     def _own_film(self, title: Title, shown: _Film, length: float, own: str) -> Mapping[str, Any] | None:
         """The film of this name that the server means, where our lookup took another one.
@@ -368,9 +384,10 @@ class _Finder:
         fitting = [film for film in named if _fits(length, film.minutes) and (self._is_at_home(film, title) or (
             film.votes >= least and (self._is_english(title) or length > shown.minutes)))]
         exact = _only(film for film in fitting if _is_exact(length, film.minutes))
-        # TMDB can be wrong about the length of the film that is shown. Then one from another year that nobody knows is
-        # there by chance, unless its language goes better with the folder.
-        if not exact or exact.votes < SOME_VOTES and exact.language == shown.language and not _is_from(exact, title):
+        # The file can be a cut of the film that is shown. Then one from another year that nobody knows is there by chance,
+        # unless its language goes better with the folder.
+        if not exact or (exact.votes < SOME_VOTES and exact.language == shown.language and not _is_from(exact, title)
+                         and self._can_be_cut(shown, length)):
             return None
         # A better known film can be in the file just as well when it is nearly as long. One from the title's year
         # can also be there in another cut.
