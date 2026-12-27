@@ -352,7 +352,7 @@ Dutch short of 14 minutes, and also the horror film of 104 minutes that TMDB dat
 2014. The provider knows how long its file runs, and
 `scripts/vod_file_lengths.py` compares that with TMDB. It asks the providers about
 the movies that show a film of under 40 minutes first, then about movies without
-details, the newest first, for 240 seconds per server and build. What a file said
+details, the newest first, for 600 seconds per server and build. What a file said
 is kept in the private build cache (`file-lengths/`) as long as its title stays the
 same, and a file that said nothing is asked again after seven days, behind the movies
 that were never asked for: a provider can leave the length out for a while. Only a
@@ -403,10 +403,13 @@ it out.
 A provider looks its movies up by name, and of two films with one name it takes the wrong
 one now and then. It writes the year of that one behind the title and its ID beside it, so
 our own lookup can only agree. "Parasite (2004)" showed a horror film of 93 minutes, while
-its file runs for 132, like the Korean film of 2019. After the steps above
-`scripts/vod_wrong_films.py` compares the length of the file with the film that a movie
-shows. A length that doesn't fit is mostly another cut of the film, so it proves nothing
-alone. One of these must speak for the other film:
+its file runs for 132, like the Korean film of 2019. It also takes a better known film whose
+name only holds the one that it looks for, and calls the title after it: "Avengers: Doomsday
+(2024)" was *Doomsday* of 2008, and "Doctor Strange (2016)" the Tamil film *Doctor*. An app
+shows all titles with the ID of a film on one card, so such a file stood there as a copy of
+the other film. After the steps above `scripts/vod_wrong_films.py` compares the length of the
+file with the film that a movie shows. A length that doesn't fit is mostly another cut of the
+film, so it proves nothing alone. One of these must speak for the other film:
 
 - **The same file.** Servers have many files in common. Of 11,286 pairs of titles with one
   name whose files were equally long to a tenth of a minute, 94% showed the same film. When
@@ -414,6 +417,17 @@ alone. One of these must speak for the other film:
   film: "The Hunt (2020)" is the Danish one of 2012. A movie without details takes it as
   well. A film from elsewhere in an Indian folder counts here only when it is as long as
   the file to the minute.
+- **The same file under a part of the name.** The name of the other title stands within
+  this one ("Doomsday"), or goes on where this one ends ("The Killer" and "The Killer -
+  Mission: Save the Girl"). Many names stand within others, so the two files must be equal
+  to the tenth of a minute. They may be a tenth apart when the film that is shown came out
+  after the server got the file. Of 2,758 movies whose file was far too short or too long 88
+  had such a partner, and of 28,551 whose file fits 47. By chance it is mostly a film that
+  nobody knows. So the film must have ten votes, be of about the title's year, have been new
+  when the server got the file, or be in a language of the folder. When TMDB doesn't know how
+  long the film runs that is shown, only one from elsewhere in an Indian folder gives way. The
+  title takes the name and the year of the other film too, behind its own code, and loses the
+  picture that the provider sent.
 - **An Indian folder.** A film from elsewhere is in doubt there from the start. An Indian
   film of the name takes its place when it fits the file and is from the title's year, was
   new when the server got the title, or agrees to the minute. The only one of the name in
@@ -426,9 +440,16 @@ alone. One of these must speak for the other film:
   title's year in another cut.
 
 A film that came out later than 30 days after the server got the title is never the one,
-and one that is about as long as the file stays in any case. The movies that get measured
-for this have a name that several films in the lists share, or show a film from elsewhere in
-an Indian folder. They follow behind those of the step before.
+and one that is about as long as the file stays in any case. A title that shows such a later
+film loses its details at the end, when 50 people voted for that film and the file is 12%
+shorter or longer: "Jungle Cruise (2021)" ran for 90 minutes, eight months before the film
+came out. TMDB has a late day for some films that hardly anybody knows, so they stay.
+
+All movies get measured for this, behind those of the step before. First come the titles that
+show a film from after their own day, with every title whose name stands within theirs, since
+one of these can have the same file. Next are movies whose name several films in the lists
+share, and those that show a film from elsewhere in an Indian folder. The others follow, the
+newest first.
 
 ### Shows told by their episodes
 

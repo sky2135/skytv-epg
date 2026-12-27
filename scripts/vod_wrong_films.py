@@ -6,37 +6,51 @@ only agree. On 26 December 2026 the "Parasite (2004)" of one server showed a hor
 while its file runs for 132, like the Korean film of 2019. "The Odyssey (2026)" of another showed the
 film with Matt Damon. Its file runs for 86 minutes, like a cheap one of that name.
 
+It also takes a better known film whose name only holds the one that it looks for, and calls the title after
+that one. On 27 December 2026 "Avengers: Doomsday (2024)" of one server held "Doomsday" of 2008, and its "Doctor
+Strange (2016)" the Tamil film "Doctor". An app shows all titles of a film on one card, so such a file stood among
+the copies of the other film.
+
 Most files that are longer or shorter than their film are another cut of it, so the length alone proves
-nothing. Three things do:
+nothing. Four things do:
 
 - Servers have many files in common, equal to a few seconds. When another title has the same name and the
   same file, and shows a film of that length, both hold that film.
+- The same goes for another title whose name stands within this one, or begins with it: "Mission: Impossible"
+  and "Mission: Impossible - Fallout". The title takes the name of that film as well.
 - In a folder of Indian films one from elsewhere is in doubt from the start: "TM - Black" is no French film.
   An Indian film of that name replaces it when it is about as long as the file.
 - Elsewhere another film needs the very same name and the same length to the minute. By chance that is so for
   one title in thirty, mostly with a film that nobody knows. So it must be of about the title's year, or be
   known well enough.
+
+A film that came out after the server got the file can't be in it. When the length doesn't fit either, the title
+loses the details of that film, even if nothing tells which one it holds.
 """
 from __future__ import annotations
 
+import re
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from datetime import date, timedelta
 from functools import lru_cache
+from itertools import combinations
 from typing import Any, NamedTuple
 
 try:
     from .category_language import title_code
     from .vod_copies import HOME_SHARE, HOME_TITLES, identified
     from .vod_file_lengths import LOOSE_MINUTES, File, _fits, _is_exact, _letters, _NoAnswer
-    from .vod_indian_films import COUNTRIES, INDIAN, Film, Films, IndianFolders, Title, _existed, _only, listed
-    from .vod_tmdb import _title_and_year
+    from .vod_first_days import _words
+    from .vod_indian_films import _SUBTITLE, COUNTRIES, INDIAN, Film, Films, IndianFolders, Title, _existed, _only, listed
+    from .vod_tmdb import _empty, _title_and_year
 except ImportError:
     from category_language import title_code
     from vod_copies import HOME_SHARE, HOME_TITLES, identified
     from vod_file_lengths import LOOSE_MINUTES, File, _fits, _is_exact, _letters, _NoAnswer
-    from vod_indian_films import COUNTRIES, INDIAN, Film, Films, IndianFolders, Title, _existed, _only, listed
-    from vod_tmdb import _title_and_year
+    from vod_first_days import _words
+    from vod_indian_films import _SUBTITLE, COUNTRIES, INDIAN, Film, Films, IndianFolders, Title, _existed, _only, listed
+    from vod_tmdb import _empty, _title_and_year
 
 # A file that is nearer than this to the running time of its film, in minutes or as a share of it, says
 # nothing: TMDB is often a few minutes off. Up to the second distance most files are another cut.
@@ -45,13 +59,16 @@ OFF, FAR = (6, 0.08), (8, 0.12)
 # Indian folder and the one that is shown is not.
 NEARER, NEARER_AT_HOME = 1 / 3, 2 / 3
 # Votes of films that people know. One with fewer than the first number has the name and the length by
-# chance, one with the second can stand against a film that is nearly as long as the file, and one with the
-# third is on every server.
+# chance, one with the second can stand against a film that is nearly as long as the file, and TMDB has its
+# first day right. One with the third is on every server.
 SOME_VOTES, MORE_VOTES, MANY_VOTES = 10, 50, 100
 # A server gets most films within so many days of their first showing.
 NEW_FILM = timedelta(days=180)
 # The file of an Indian film can be so much shorter than TMDB says, when no other one has the name.
 CUT_SHARE = 0.1
+# Words and numbers that are no name when nothing else stands beside them.
+NO_NAME = frozenset(
+    "a an and das de del der die el et ii iii il in la las le les los of on the to und y chapter film movie part".split())
 
 
 class _Film(NamedTuple):
@@ -87,25 +104,77 @@ def _was_new(film: _Film, title: Title) -> bool:
         date.fromisoformat(title.added[:10]) - date.fromisoformat(film.released) <= NEW_FILM)
 
 
+def _was_out(film: _Film, title: Title) -> bool:
+    """Whether a film can be in the file of a title by the day on which it came out."""
+    return not film.released or _existed(film, title)
+
+
+def _out_by_then(title: Title, others: Iterable[Title]) -> dict[_Film, Title]:
+    """Other titles by the film that they show, as far as it was out when the server got this title."""
+    films = {other.details["tmdbId"]: other for other in others}
+    return {film: other for other in films.values() if _was_out(film := _Film.of(other.details), title)}
+
+
 def _is_stranger(language: str | None, languages: Collection[str] | None) -> bool:
     """Whether a film is in none of the languages of an Indian folder. Other folders have no ``languages``."""
     return bool(languages) and language not in languages
 
 
+def _names_within(name: str) -> Iterator[str]:
+    """The names that stand within this one: "Avengers" and "Doomsday" within "Avengers: Doomsday"."""
+    words = _words(name)
+    for first, last in combinations(range(len(words) + 1), 2):
+        if last - first < len(words) and not all(word in NO_NAME or word.isdigit() for word in words[first:last]):
+            yield "".join(words[first:last])
+
+
+def _beginnings(name: str) -> Iterator[str]:
+    """The names with which this one begins: "Mission: Impossible" for "Mission: Impossible - Fallout"."""
+    return (_letters(name[:found.start()]) for found in _SUBTITLE.finditer(name))
+
+
+def _renamed(title: Title, other: Title) -> str:
+    """A title under the name of the film that another one shows: "EN - Doomsday (2008)"."""
+    year = (other.details.get("releaseDate") or "")[:4] or other.year
+    own = re.search(rf"\b{re.escape(other.name)}\b", title.name, re.IGNORECASE)  # The other one can be in capitals.
+    called = own[0] if own else other.name
+    front, name, behind = title.title.partition(title.name)
+    if not name:
+        return f"{called} ({year})" if year else called
+    return f"{front}{called}{behind.replace(title.year, year, 1) if title.year and year else behind}"
+
+
 class _SameFiles:
-    """The films of the files that are as long as their film, by the name of the title and the length."""
+    """The titles whose file is as long as the film that they show, by their name and that length.
+
+    Lengths are kept in tenths of a minute. Those of one file can differ by one.
+    """
 
     def __init__(self):
-        self._films: dict[tuple[str, int], dict[str, Mapping[str, Any]]] = defaultdict(dict)
+        self._called: dict[tuple[str, int], dict[str, Title]] = defaultdict(dict)
+        self._beginning: dict[tuple[str, int], dict[str, Title]] = defaultdict(dict)
 
     def add(self, title: Title, length: float) -> None:
-        self._films[_letters(title.name), round(10 * length)].setdefault(title.details["tmdbId"], title.details)
+        film, tenths = title.details["tmdbId"], round(10 * length)
+        self._called[_letters(title.name), tenths].setdefault(film, title)
+        for name in _beginnings(title.name):
+            self._beginning[name, tenths].setdefault(film, title)
 
-    def of(self, title: Title, length: float) -> dict[str, Mapping[str, Any]]:
-        """The films of the same file. Lengths are kept in tenths of a minute, which can differ by one."""
-        name, tenths = _letters(title.name), round(10 * length)
-        return {tmdb_id: details for near in range(tenths - 1, tenths + 2) if name
-                for tmdb_id, details in self._films.get((name, near), {}).items()}
+    def called(self, title: Title, length: float) -> list[Title]:
+        """One title for each film that this file has under the same name."""
+        return self._found(self._called, [_letters(title.name)], length, 1)
+
+    def called_in_part(self, title: Title, length: float, apart: int) -> list[Title]:
+        """The same for the names that stand within that of the title, and for those that begin with it."""
+        return [*self._found(self._called, _names_within(title.name), length, apart),
+                *self._found(self._beginning, [_letters(title.name)], length, apart)]
+
+    @staticmethod
+    def _found(titles: Mapping[tuple[str, int], Mapping[str, Title]], names: Iterable[str], length: float,
+               apart: int) -> list[Title]:
+        tenths = round(10 * length)
+        return [title for name in names if name for near in range(tenths - apart, tenths + apart + 1)
+                for title in titles.get((name, near), {}).values()]
 
 
 class _Finder:
@@ -142,31 +211,29 @@ class _Finder:
     def find(self, title: Title, length: float) -> Mapping[str, Any] | None:
         """The details of the film in the file of a title, or None when it can be the one that the title shows."""
         if not identified(title.details):
-            same = self._same_file(title, length)
+            same = _out_by_then(title, self._same.called(title, length))
             film, *others = same or [None]
             # "Laila-Majnu (1979)" can be the film of 1976, and that of 2018 is seven minutes longer than the file.
             is_later = film and film.released and title.year and film.released[:4] > title.year
-            return None if others or is_later and abs(length - film.minutes) > LOOSE_MINUTES else same.get(film)
+            is_unclear = others or is_later and abs(length - film.minutes) > LOOSE_MINUTES
+            return same[film].details if film and not is_unclear else None
         shown = _Film.of(title.details)
         if _fits(length, shown.minutes):
             return None
-        same, film = self._in_same_file(title, shown, length), None
-        languages = self._folders.languages_of(title)
+        same = self._in_same_file(title, shown, length, self._same.called(title, length))
+        if not same and (other := self._called_in_part(title, shown, length)):
+            return dict(other.details, title=_renamed(title, other))
+        film, languages = None, self._folders.languages_of(title)
         if _is_stranger(shown.language, languages):
-            if same and self._is_at_home(_Film.of(same), title):
-                return same
+            if same and self._is_at_home(_Film.of(same.details), title):
+                return same.details
             film = self._indian_film(title, shown, length, languages)
         film = film or self._known_film(title, shown, length)
-        return self._answer(film.tmdb_id)["details"] if film else same
+        return self._answer(film.tmdb_id)["details"] if film else same and same.details
 
-    def _same_file(self, title: Title, length: float) -> dict[_Film, Mapping[str, Any]]:
-        """The films of titles with the same name and the same file, as far as they were out for this title."""
-        same = {_Film.of(details): details for details in self._same.of(title, length).values()}
-        return {film: details for film, details in same.items() if not film.released or _existed(film, title)}
-
-    def _in_same_file(self, title: Title, shown: _Film, length: float) -> Mapping[str, Any] | None:
-        """The film that another title with the same name and the same file shows."""
-        same, is_shown_at_home = self._same_file(title, length), self._is_at_home(shown, title)
+    def _in_same_file(self, title: Title, shown: _Film, length: float, others: Iterable[Title]) -> Title | None:
+        """The one of these titles with the same file that shows the film in it."""
+        same, is_shown_at_home = _out_by_then(title, others), self._is_at_home(shown, title)
         films = []
         for film in same:
             is_at_home = self._is_at_home(film, title)
@@ -177,6 +244,21 @@ class _Finder:
         exact = [film for film in films if _is_exact(length, film.minutes)]
         film, *others = (films if len(films) == 1 else exact) or [None]
         return same[film] if film and not others else None
+
+    def _called_in_part(self, title: Title, shown: _Film, length: float) -> Title | None:
+        """The title with the same file whose name stands within that of this one, or begins with it.
+
+        Names of one or two words stand within many others, so this needs more than the same name does.
+        """
+        languages, was_out = self._folders.languages_of(title), _was_out(shown, title)
+        if was_out and not shown.minutes and (not languages or shown.language in INDIAN):
+            return None  # Nothing speaks against the film that is shown.
+        other = self._in_same_file(title, shown, length, self._same.called_in_part(title, length, apart=0 if was_out else 1))
+        film = _Film.of(other.details) if other else None
+        # By chance it is mostly a film that nobody knows.
+        is_due = film and (film.votes >= SOME_VOTES or _is_from(film, title, 1) or _was_new(film, title) or
+                           self._is_at_home(film, title) or languages and film.language in INDIAN)
+        return other if is_due else None
 
     def _films(self, tmdb_ids: Iterable[str]) -> list[_Film]:
         return [_Film.of(answer["details"]) for tmdb_id in tmdb_ids if (answer := self._answer(tmdb_id))]
@@ -267,12 +349,16 @@ def _rank(film: _Film, title: Title, shown: _Film, length: float, is_own: bool, 
 
 
 def worth_asking(published: Iterable[Mapping[str, Any]]) -> dict[str, list[str]]:
-    """The published movies of all servers that can hold another film, by server, the newest first.
+    """The published movies of all servers whose file can tell which film they hold, by server, in the order to ask.
 
-    Either several films in the lists have their name, or they are strangers in an Indian folder.
+    First come those that show a film from after their own day, and the titles whose names stand within theirs: one of
+    them can have the same file. Next are movies whose name several films in the lists have, and strangers in an Indian
+    folder, and then all the others. In each of these the newest go first.
     """
     titles, films = [], defaultdict(set)
     for item in published:
+        if item.get("adult") is True:
+            continue
         # Two hundred thousand movies: only what is needed of each one is kept.
         details = {field: item.get(field) for field in ("tmdbId", "originalLanguage", "releaseDate")}
         details["matchStatus"] = item.get("metadataMatch")
@@ -282,13 +368,23 @@ def worth_asking(published: Iterable[Mapping[str, Any]]) -> dict[str, list[str]]
                             added=item.get("addedAt"), code=title_code(item["title"])))
         if identified(details):
             films[_letters(name)].add(details["tmdbId"])
-    folders, doubtful = IndianFolders(titles), defaultdict(list)
-    for title in sorted(titles, key=lambda title: title.added or "", reverse=True):
-        if identified(title.details) and (len(films[_letters(title.name)]) > 1 or _is_stranger(
-                title.details.get("originalLanguage"), folders.languages_of(title))):
-            server_id, _kind, identifier = title.content_id.split(":", 2)
-            doubtful[server_id].append(identifier)
-    return doubtful
+    folders, wanted = IndianFolders(titles), defaultdict(list)
+    titles = [title for title in titles if identified(title.details)]
+    names = {name for title in titles if not _was_out(_Film.of(title.details), title)
+             for name in (_letters(title.name), *_names_within(title.name))}
+
+    def turn(title: Title) -> int:
+        name = _letters(title.name)
+        if name in names:
+            return 0
+        is_stranger = _is_stranger(title.details.get("originalLanguage"), folders.languages_of(title))
+        return 1 if is_stranger or len(films[name]) > 1 else 2
+
+    titles.sort(key=lambda title: title.added or "", reverse=True)
+    for title in sorted(titles, key=turn):
+        server_id, _kind, identifier = title.content_id.split(":", 2)
+        wanted[server_id].append(identifier)
+    return wanted
 
 
 def settle(titles: Iterable[Title], files: Mapping[str, File], client: Any) -> dict[str, dict[str, Any]]:
@@ -308,11 +404,31 @@ def settle(titles: Iterable[Title], files: Mapping[str, File], client: Any) -> d
             counts["waiting"] += 1
             continue
         if details:
-            # What a provider has with the ID of another film, its picture for one, is about that film.
+            # What a provider has with the ID or the name of another film, its picture for one, is about that film.
             others = {title.tmdb_id, file.tmdb_id} - {None, details["tmdbId"]}
-            settled[title.content_id] = dict(details, matchStatus="matched_search", rejectedIdentity=bool(others))
+            settled[title.content_id] = dict(
+                details, matchStatus="matched_search", rejectedIdentity=bool(others or details.get("title")))
             counts[identified(title.details)] += 1
+            counts["renamed"] += bool(details.get("title"))
     print(f"movie: {counts[True]:,} titles took the details of another film, because it is in their file and not the one "
-          f"that they showed; {counts[False]:,} without details took those of the same file; {counts['waiting']:,} "
-          "wait for TMDB.")
+          f"that they showed, {counts['renamed']:,} of them with its name; {counts[False]:,} without details took those of "
+          f"the same file; {counts['waiting']:,} wait for TMDB.")
     return settled
+
+
+def refuse(titles: Iterable[Title], files: Mapping[str, File]) -> dict[str, dict[str, Any]]:
+    """Empty details, by content ID, for movies that show a film which came out after the server got their file.
+
+    TMDB has a late day for some films that hardly anybody knows. So the film has to be a known one, and the file must
+    be far shorter or longer.
+    """
+    refused = {}
+    for title in titles:
+        length = files[title.content_id].minutes if title.content_id in files else None
+        if not length or not identified(title.details):
+            continue
+        film = _Film.of(title.details)
+        if film.minutes and film.votes >= MORE_VOTES and film.is_off(length, FAR) and not _was_out(film, title):
+            refused[title.content_id] = dict(_empty(None, "no_match"), rejectedIdentity=True)
+    print(f"movie: {len(refused):,} titles lost the details of a film that came out after the server got their file.")
+    return refused
