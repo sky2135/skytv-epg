@@ -80,6 +80,36 @@ class OneEntryPerGuideTests(unittest.TestCase):
         for channel in channels:
             self.assertEqual(found(kept, channel.playlist_id, channel.name), channel.guide)
 
+    def test_a_shared_id_goes_also_when_the_guide_source_uses_it_itself(self):
+        """The provider gave KCAL the ID of KCBS, and the guide source calls KCBS so too."""
+        kcbs, kcal = ("epgshare01", "CBSKCBS.us"), ("epgshare01", "KCAL-DT.us_locals1")
+        entries = by_id(entry("CBSKCBS.us", kcbs, "US CBS 2 (KCBS) Los Angeles", kind="canonical_epg_id"),
+                        entry("US CBS 2 (KCBS) Los Angeles", kcbs),
+                        entry("KCAL-DT.us_locals1", kcal, "US CBS 9 (KCAL) Los Angeles", kind="canonical_epg_id"),
+                        entry("US CBS 9 (KCAL) Los Angeles", kcal))
+        channels = [Channel("CBSKCBS.us", "US CBS 2 (KCBS) Los Angeles", kcbs), Channel("CBSKCBS.us", "US CBS 9 (KCAL) Los Angeles", kcal)]
+        kept = tivimate_entries.one_entry_per_guide(entries, channels)
+        self.assertEqual(set(kept), {"US CBS 2 (KCBS) Los Angeles", "KCAL-DT.us_locals1"})
+        for channel in channels:
+            self.assertEqual(found(kept, channel.playlist_id, channel.name), channel.guide)
+
+    def test_an_id_leads_to_the_guide_of_its_channels_not_to_the_one_that_the_source_calls_so(self):
+        """The playlist's Newsmax.us is Newsmax. The guide source has another channel's listing by that ID."""
+        newsmax, other = ("epgshare01", "Newsmax.TV.HD.us2"), ("epgshare01", "Newsmax.us")
+        entries = by_id(entry("Newsmax.us", other, "Newsmax", "(TO) Newsmax", kind="canonical_epg_id"), entry("(TO) Newsmax", other),
+                        entry("Newsmax.TV.HD.us2", newsmax, "US Newsmax", kind="canonical_epg_id"), entry("US Newsmax", newsmax))
+        kept = tivimate_entries.one_entry_per_guide(entries, [Channel("Newsmax.us", "US Newsmax", newsmax), Channel("", "(TO) Newsmax", other)])
+        self.assertEqual(set(kept), {"Newsmax.us", "(TO) Newsmax"})
+        for playlist_id, name, guide in (("Newsmax.us", "US Newsmax", newsmax), ("Newsmax.us", "Renamed since", newsmax),
+                                         ("", "US Newsmax", newsmax), ("", "(TO) Newsmax", other), ("", "Newsmax", other)):
+            self.assertEqual(found(kept, playlist_id, name), guide)
+
+    def test_a_channel_without_programmes_takes_no_id_from_the_others(self):
+        entries = by_id(entry("espn", ESPN, "US: ESPN", kind="provider_epg_id_alias"), entry("US: ESPN", ESPN))
+        kept = tivimate_entries.one_entry_per_guide(entries, [Channel("espn", "US: ESPN", ESPN), Channel("espn", "US: ESPN 8", ("epgshare01", "ESPN8.us"))])
+        self.assertEqual(set(kept), {"espn"})
+        self.assertEqual(found(kept, "espn", "Renamed since"), ESPN)
+
     def test_a_channels_own_name_leads_to_its_own_guide_only(self):
         entries = by_id(entry("A.us", ESPN, "Sports", kind="canonical_epg_id"), entry("Sports", ESPN2, "Sports"))
         kept = tivimate_entries.one_entry_per_guide(entries, [Channel("", "Sports", ESPN2)])

@@ -60,32 +60,45 @@ def one_entry_per_guide(
 ) -> dict[str, Any]:
     """The entries to write, so that every channel of the playlist finds the guide it found before, or its own.
 
-    A name that is a channel's own leads to that channel's guide only. An ID of the playlist keeps its
-    copy, unless it is only the channel's name once more, or leads one of its channels to another's
-    guide. Then the name decides, as long as it leads to a guide.
+    A name that is a channel's own leads to that channel's guide only. An ID of the playlist leads to the
+    guide of its channels, also when the guide source has another one by that ID. It goes when it is only
+    the channel's name once more, and when its channels have different guides. Then the name decides, as
+    long as it leads to a guide.
     """
 
     channels = list(channels)
-    own_ids = {channel.playlist_id for channel in channels if not channel.only_its_name} - {
-        channel.playlist_id for channel in channels
-        if channel.playlist_id in entries and _guide(entries[channel.playlist_id]) != channel.guide}
     by_guide: dict[Guide, list[Any]] = defaultdict(list)
     for channel_id in sorted(entries, key=_in_file_order):
         by_guide[_guide(entries[channel_id])].append(entries[channel_id])
 
+    guides_of: dict[str, set[Guide]] = defaultdict(set)
+    for channel in channels:
+        if channel.playlist_id in entries and channel.guide in by_guide:
+            guides_of[channel.playlist_id].add(channel.guide)
+    own_ids: dict[Guide, list[str]] = defaultdict(list)
+    for playlist_id in sorted({channel.playlist_id for channel in channels if not channel.only_its_name}, key=_in_file_order):
+        if len(guides_of.get(playlist_id, ())) == 1:
+            own_ids[next(iter(guides_of[playlist_id]))].append(playlist_id)
+    taken = {playlist_id for ids in own_ids.values() for playlist_id in ids}
+
     kept: dict[str, Any] = {}
     for guide, copies in by_guide.items():
         # Without an ID of the playlist the one of the guide source, which stays the same from update to update.
-        copies.sort(key=lambda entry: (entry.channel_id not in own_ids, entry.entry_type != "canonical_epg_id"))
+        # Last an ID that would lead one of its channels to another's guide.
+        spare = sorted((entry for entry in copies if entry.channel_id not in taken),
+                       key=lambda entry: (entry.channel_id in guides_of, entry.entry_type != "canonical_epg_id"))
+        ids = own_ids[guide] + [entry.channel_id for entry in spare]
+        if not ids:  # its only ID leads to the guide of the channels that have it, and no other channel has this one
+            continue
         names = sorted({name for entry in copies for name in entry.display_names
                         if name not in entries or _guide(entries[name]) == guide}, key=_in_file_order)
-        share = max(MAX_NAMES, -(-len(names) // len(copies)))
+        share = max(MAX_NAMES, -(-len(names) // len(ids)))
         icon = next((entry.icon_url for entry in copies if entry.icon_url), "")
-        count = max(1, sum(entry.channel_id in own_ids for entry in copies), -(-len(names) // share))
-        for number, entry in enumerate(copies[:count]):
-            kept[entry.channel_id] = replace(
-                entry, icon_url=entry.icon_url or icon,
-                display_names=set(names[number * share:(number + 1) * share]) or {entry.channel_id})
+        for number, channel_id in enumerate(ids[:max(1, len(own_ids[guide]), -(-len(names) // share))]):
+            entry = entries[channel_id] if _guide(entries[channel_id]) == guide else copies[0]
+            kept[channel_id] = replace(
+                entry, channel_id=channel_id, icon_url=entry.icon_url or icon,
+                display_names=set(names[number * share:(number + 1) * share]) or {channel_id})
 
     found = found_in(kept)
     for channel in channels:
