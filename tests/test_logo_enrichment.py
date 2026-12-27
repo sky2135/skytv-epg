@@ -38,6 +38,33 @@ class LogoEnrichmentTests(unittest.TestCase):
             with self.subTest(value=value):
                 self.assertEqual(logos.normalize_logo_url(value), "")
 
+    def test_a_logo_has_one_address_in_the_size_that_a_tv_needs(self):
+        gracenote, fandom = "https://dtil.tmsimg.com/assets/", "https://static.wikia.nocookie.net/logopedia/images/"
+        commons = "wikimedia.org/wikipedia/commons/thumb/2/2c/TBS_2020.svg/960px-TBS_2020.svg.png"
+        for given, expected in (
+            # The original is 3200 pixels wide and ten times as heavy. The guide source asks for the small one.
+            (f"{gracenote}s28708_ll_h15_ac.png?w=360&amp;h=270", f"{gracenote}s28708_ll_h15_ac.png?w=360&h=270"),
+            (f"{gracenote}s142495_ld_h15_aa.png?lock=720x540", f"{gracenote}s142495_ld_h15_aa.png?w=360&h=270"),
+            (f"{gracenote}GNLZZGG002RFQBE.png", f"{gracenote}GNLZZGG002RFQBE.png?w=360&h=270"),
+            (f"{gracenote}p10911954_b_v8_aa.jpg?w=960&h=540", f"{gracenote}p10911954_b_v8_aa.jpg"),  # a film's poster
+            # The TV app can't draw an SVG. Fandom makes a picture of it.
+            (f"{fandom}b/b1/TLC_%282021%29.svg/revision/latest?cb=20231224193428",
+             f"{fandom}b/b1/TLC_%282021%29.svg/revision/latest/scale-to-width-down/330"),
+            (f"{fandom}8/8a/Pro_TV.png/revision/latest/scale-to-width-down/1000",
+             f"{fandom}8/8a/Pro_TV.png/revision/latest/scale-to-width-down/330"),
+            (f"{fandom}b/b0/24KZ2023.svg", f"{fandom}b/b0/24KZ2023.svg/revision/latest/scale-to-width-down/330"),
+            # Wikimedia's second address is that of the page that linked to the picture.
+            (f"https://thumb.{commons}?utm_source=en.wikipedia.org&utm_campaign=index", f"https://upload.{commons}"),
+        ):
+            with self.subTest(given=given):
+                self.assertEqual(logos.normalize_logo_url(given), expected)
+                self.assertEqual(logos.normalize_logo_url(expected), expected)
+        for refused in (f"{gracenote}s28708_ll_h15_ac.png?w=360&h=270&token=secret",
+                        f"{fandom}b/b1/TLC.svg/revision/latest?cb=1&path-prefix=es",  # another wiki's picture
+                        f"https://upload.{commons}?key=secret", "https://notwikimedia.org/a.png?utm_source=x"):
+            with self.subTest(refused=refused):
+                self.assertEqual(logos.normalize_logo_url(refused), "")
+
     def test_known_generic_source_placeholders_are_not_channel_logos(self):
         for url in ("http://dtil.tmsimg.com/sources/generic/generic_sources_h3.png",
                     "https://images.test/placeholder.png", "https://images.test/no-logo.png",

@@ -20,7 +20,7 @@ import urllib.request
 from collections import defaultdict
 from pathlib import Path
 from typing import Iterable, Mapping
-from urllib.parse import parse_qsl, unquote, urljoin, urlsplit, urlunsplit
+from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
 
 
 _HTTPS_IMAGE_HOSTS = frozenset({
@@ -35,14 +35,26 @@ _GENERIC_FILES = frozenset({
 })
 MAX_IMAGE_BYTES = 2 * 1024 * 1024
 CACHE_SCHEMA_VERSION = 1
+# What these hosts add to the address of a picture names no other picture: its size, its version, or the page
+# that linked to it. An address with any other parameter is refused, because it can hold a secret.
+_HARMLESS_PARAMETERS = {
+    "tmsimg.com": re.compile(r"(?:w|h|lock)=[0-9x]{1,9}"),
+    "wikimedia.org": re.compile(r"(?:utm_[a-z]+|_)=[\w.-]{0,60}"),
+    "static.wikia.nocookie.net": re.compile(r"cb=[0-9]{1,20}"),
+}
+# A channel's logo at Gracenote and the size in which guides ask for it. The original is 3200 pixels wide.
+_GRACENOTE_LOGO = re.compile(r"/assets/(?:s[0-9]+_[a-z]+_h[0-9]+_[a-z]+|GNLZZGG\w+)\.png")
+_GRACENOTE_SIZE = "w=360&h=270"
+# A picture at Fandom, which makes a small picture of each, also of a drawing (SVG).
+_FANDOM_PICTURE = re.compile(r"(/[^/]+/images/[0-9a-f]/[0-9a-f]{2}/[^/]+)(?:/revision/latest(?:/.*)?)?")
+_FANDOM_SMALL = "/revision/latest/scale-to-width-down/330"
 
 
 def normalize_logo_url(value: object, *, base_url: str = "") -> str:
-    """Repair known public image formats without publishing arbitrary queries.
+    """The one public address of a logo, in the size that a TV needs where the host offers it.
 
-    TMS resize dimensions are presentation parameters on a static image path;
-    removing only those numeric parameters recovers the original image while
-    keeping signed/private URL query strings out of public XML and JSON.
+    The host's own parameters for size or version are left out; signed and private
+    URL query strings stay out of public XML and JSON.
     """
     raw = html.unescape(str(value or "").strip())
     if not raw or len(raw) > 2_000 or any(ord(char) < 32 for char in raw):
@@ -89,20 +101,25 @@ def normalize_logo_url(value: object, *, base_url: str = "") -> str:
             or (host == "focus.telerama.fr" and path.endswith("/clear-192.png"))):
         return ""
     if parts.query:
-        resize = parse_qsl(parts.query, keep_blank_values=True)
-        if (host != "tmsimg.com" and not host.endswith(".tmsimg.com")) or not resize:
+        harmless = next((rule for name, rule in _HARMLESS_PARAMETERS.items()
+                         if host == name or host.endswith("." + name)), None)
+        parameters = parts.query.split("&")
+        if not harmless or not all(map(harmless.fullmatch, parameters)):
             return ""
-        if any(key not in {"w", "h"} or not re.fullmatch(r"[0-9]{1,4}", val)
-               or not 1 <= int(val) <= 4096 for key, val in resize):
+        if len({parameter.split("=")[0] for parameter in parameters}) != len(parameters):
             return ""
-        if len({key for key, _ in resize}) != len(resize):
-            return ""
-    scheme = parts.scheme.casefold()
+    scheme, path, query = parts.scheme.casefold(), parts.path, ""
+    if host == "thumb.wikimedia.org":  # a second address of the small pictures, which commons_logos doesn't know
+        host = "upload.wikimedia.org"
     if host in _HTTPS_IMAGE_HOSTS or host.endswith(".tmsimg.com"):
         scheme = "https"
-    # The normalized output has no credentials, query or fragment.
+    if host == "dtil.tmsimg.com" and _GRACENOTE_LOGO.fullmatch(path):
+        query = _GRACENOTE_SIZE
+    elif host == "static.wikia.nocookie.net" and (picture := _FANDOM_PICTURE.fullmatch(path)):
+        path = picture[1] + _FANDOM_SMALL
+    # The normalized output has no credentials or fragment, and no query but the size written above.
     netloc = f"[{host}]" if ":" in host else host
-    return urlunsplit((scheme, netloc, parts.path, "", ""))
+    return urlunsplit((scheme, netloc, path, query, ""))
 
 
 def load_logo_verification(path: Path | str | None) -> dict[str, dict]:
@@ -301,8 +318,8 @@ def logo_provenance(
             kind, source, match = "source_channel_logo", "epgshare", "unique_exact_name"
         elif notes.startswith("REGISTRY_LOGO:"):
             kind, source, match = "source_channel_logo", "iptv-org", "exact_registry_channel"
-        elif notes.startswith("OWN_NAME_LOGO:"):
-            source = "iptv-org" if notes.startswith("OWN_NAME_LOGO: iptv-org:") else "epgshare"
+        elif notes.startswith(("OWN_NAME_LOGO:", "SPARE_LOGO:")):
+            source = "iptv-org" if notes.partition(" ")[2].startswith("iptv-org:") else "epgshare"
             kind = "source_channel_logo"
             match = ("own_name_in_many_countries" if "same name in" in notes
                      else "name_like_its_own" if "a name like its own" in notes else "own_name_and_country")
@@ -451,8 +468,8 @@ def collect_logo_verification_urls(
 ) -> list[str]:
     """Prioritize selected external overrides and omit unused source channels.
 
-    Provider stream icons come last so they never crowd out the checks that
-    existing logos rely on; positive results are cached for two weeks.
+    The spare logos and then the provider's stream icons come last so they never crowd out the checks
+    that existing logos rely on; positive results are cached for two weeks.
     """
     import csv
     from collections import defaultdict
@@ -481,13 +498,16 @@ def collect_logo_verification_urls(
             mapping_urls.append(row.get("logo_url") or row.get("stream_icon") or "")
             if source(row) in {"epgshare01", "epgshare"}:
                 source_ids.add(str(row["epg_id"]).strip())
-    urls = []
+    urls, spares = [], []
     if icon_config is not None:
         with icon_config.open(encoding="utf-8-sig", newline="") as handle:
             for row in csv.DictReader(handle):
                 if not enabled(row) or not row.get("icon_url", "").strip():
                     # Local-file artwork is staged by this build and must not
                     # be rejected because its public URL is not deployed yet.
+                    continue
+                if row.get("notes", "").startswith("SPARE_LOGO:"):  # also of channels that the mapping has switched off
+                    spares.append(row["icon_url"])
                     continue
                 if selected is not None:
                     stream = str(row.get("stream_id", "")).strip()
@@ -508,6 +528,7 @@ def collect_logo_verification_urls(
     catalog = json.loads(source_icon_catalog.read_text(encoding="utf-8"))
     urls.extend(record.get("icon_url", "") for record in catalog.get("channel_records", [])
                 if selected is None or record.get("epg_id") in source_ids)
+    urls.extend(spares)
     if provider_inventory_csv is not None and provider_inventory_csv.is_file():
         with provider_inventory_csv.open(encoding="utf-8-sig", newline="") as handle:
             urls.extend(row.get("provider_logo_url") or "" for row in csv.DictReader(handle))

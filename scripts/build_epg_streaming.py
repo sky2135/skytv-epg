@@ -4389,6 +4389,8 @@ class IconOverrides:
     network_logos: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict)
     # (server_id, stream_id) -> the public channel list's channel and its logo, where a row has no other.
     listed_logos: dict[tuple[str, str], tuple[str, str]] = field(default_factory=dict)
+    # (server_id, stream_id) -> the public list's logo by the row's own name, for a row whose others all fail.
+    spare_logos: dict[tuple[str, str], IconOverride] = field(default_factory=dict)
     # Place of a picture at Wikimedia Commons -> this site's copy of it.
     copies: dict[str, str] = field(default_factory=dict)
 
@@ -4483,6 +4485,9 @@ def load_icon_overrides(
                 priority=priority,
                 notes=clean_text(row.get("notes", ""), 1_200),
             )
+            if item.notes.startswith(SPARE_LOGO):
+                result.spare_logos[server_id, stream_id] = item
+                continue
             result.rows.append(item)
             for value, index in (
                 (stream_id, result.by_stream),
@@ -6609,6 +6614,7 @@ def provider_stream_logo(row: MappingRow, overrides: IconOverrides) -> str:
 
 
 OWN_NAME_LOGO = "OWN_NAME_LOGO:"
+SPARE_LOGO = "SPARE_LOGO:"
 
 
 def own_name_logo(row: MappingRow, overrides: IconOverrides) -> str:
@@ -6629,10 +6635,23 @@ def listed_logo(row: MappingRow, overrides: IconOverrides) -> tuple[str, str]:
     return channel, _unless_broken(url, overrides)
 
 
+def spare_logo(row: MappingRow, overrides: IconOverrides) -> tuple[str, str]:
+    """The note and the public list's logo by the row's own name.
+
+    It is there for a row whose chosen logo can't be loaded, or was that of a guide which the build took away.
+    """
+    spare = getattr(overrides, "spare_logos", {}).get((row.server_id, row.stream_id))
+    if spare is None or spare.channel_name.casefold() != row.channel_name.casefold():  # an event channel's new title
+        return "", ""
+    return spare.notes, _unless_broken(spare.icon_url, overrides)
+
+
 def found_row_icon(
     row: MappingRow,
     connection: sqlite3.Connection,
     overrides: IconOverrides,
+    *,
+    spare: bool = True,
 ) -> str:
     """Identity logo first, then cross-server reuse, the provider icon, the own name's, the network's and the list's."""
     return (
@@ -6642,6 +6661,7 @@ def found_row_icon(
         or own_name_logo(row, overrides)
         or network_logo(row, overrides)[1]
         or listed_logo(row, overrides)[1]
+        or (spare_logo(row, overrides)[1] if spare else "")
     )
 
 
@@ -6661,7 +6681,7 @@ def find_network_logos(
         brand = brands.get(brand_logos.network_id(
             {"channel_name": row.channel_name, "category_name": row.category_name}))
         if (brand and row.runtime_eligible and _unless_broken(brand["icon_url"], overrides)
-                and not found_row_icon(row, connection, overrides)):
+                and not found_row_icon(row, connection, overrides, spare=False)):
             found[row.server_id, row.stream_id] = brand_logos.brand_note(brand), brand["icon_url"]
     return found
 
@@ -6679,7 +6699,8 @@ def find_listed_logos(
     """
     found = {}
     for row in rows:
-        if not row.runtime_eligible or row.uses_local_synthetic or found_row_icon(row, connection, overrides):
+        if (not row.runtime_eligible or row.uses_local_synthetic
+                or found_row_icon(row, connection, overrides, spare=False)):
             continue
         logo = registry_logos.lookup({
             "channel_name": row.channel_name, "canonical_name": row.canonical_name, "epg_id": row.epg_id,
@@ -7087,7 +7108,9 @@ def write_metadata_json(
             )
             if personalization_eligible:
                 eligible_count += 1
-            logo = found_row_icon(row, connection, icon_overrides)
+            logo = found_row_icon(row, connection, icon_overrides, spare=False)
+            spare_notes, spare_url = ("", "") if logo else spare_logo(row, icon_overrides)
+            logo = logo or spare_url
             payload = {
                 "channelName": row.channel_name,
                 "canonicalName": row.canonical_name,
@@ -7122,7 +7145,7 @@ def write_metadata_json(
                 logo, mapping_url=row.logo_url,
                 override_notes=(configured_notes if configured_url == logo else
                                 network_notes if network_url == logo else
-                                f"REGISTRY_LOGO: {listed_channel}" if listed_url == logo else ""),
+                                f"REGISTRY_LOGO: {listed_channel}" if listed_url == logo else spare_notes),
                 source_icon=source_icon,
                 verification=getattr(icon_overrides, "verification", {}),
                 shared_mapping_icon=shared_mapping_logo(row, icon_overrides),
