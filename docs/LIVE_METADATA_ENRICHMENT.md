@@ -193,6 +193,24 @@ without a logo theirs. A fresh Claude agent read 40 of them without knowing the
 rule: 38 right, none wrong, 2 unsure. The two are the register's present names,
 NewTV for Lubelska TV and Nova TV for Nova BH.
 
+## The second logo
+
+Whether a picture can be loaded is known only after the logos are chosen, and
+the build takes a guide away when it is another country's, and its logo with
+it. `RO: HISTORY CHANNEL` had none, because its listing names a picture that is
+gone. So `generate_missing_icon_overrides.py` also notes the public registry's
+logo by the channel's own name (the rules above) for every channel that got
+another logo or none (`SPARE_LOGO:`), and the build shows it when all others
+fail.
+
+Channels that their provider renamed get theirs in the same way. The Sheet's
+row is switched off then, and the build starts the channel again under its name
+of today, which the provider's own list tells (`--provider-inventory-csv`).
+
+On the three lists of 26 December 2026 this and the addresses below gave 428
+channels a logo that had none. A fresh Claude agent read 40 of them without
+knowing the rules: 39 right, none wrong, 1 unsure (`AR - PALESTINE NEWS`).
+
 ## Logos at Wikimedia Commons
 
 Since 25 August 2025 Wikimedia answers 403 to every request that only names a
@@ -223,6 +241,24 @@ A drawing (SVG) that lies elsewhere counts as a logo that can't be loaded: the
 app has nothing that draws one, and the channel shows its next logo instead. On
 26 December 2026 that was so for 98 channels, `NO: V SPORT 2 HD`, `RO: AXN SPIN`
 and `PT - DAZN 2 UHD` among them.
+
+## One address for each logo
+
+`normalize_logo_url` in `scripts/logo_enrichment.py` refuses an address with
+parameters, because they can hold a secret. Three hosts add some that name only
+a size, a version or the page that linked to the picture. They get one address:
+
+- Gracenote (`tmsimg.com`): the size in which guides ask for a channel's logo,
+  `?w=360&h=270`, 7 to 53 kB. The original is 3,200 pixels wide and 90 kB to
+  1.2 MB. Until 26 December 2026 the size was cut off here, and 6,813 channels
+  had the original.
+- Fandom: 330 pixels wide. That also turns a drawing (SVG) into a picture that
+  the app can show.
+- Wikimedia: without parameters. `thumb.wikimedia.org`, a second address of the
+  small pictures, becomes `upload.wikimedia.org`, so that the copies above are
+  found for it, too.
+
+Any other parameter, or the same one twice, still refuses the address.
 
 ## Guides, files and checks
 

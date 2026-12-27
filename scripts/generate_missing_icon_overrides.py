@@ -93,6 +93,7 @@ NAMED_SYMBOL_NOTE_PREFIX = "NAMED_SYMBOL:"
 SOURCE_NAME_LOGO_NOTE_PREFIX = "SOURCE_NAME_LOGO:"
 REGISTRY_LOGO_NOTE_PREFIX = "REGISTRY_LOGO:"
 OWN_NAME_LOGO_NOTE_PREFIX = "OWN_NAME_LOGO:"  # used last, where no nearer source has a logo
+SPARE_LOGO_NOTE_PREFIX = "SPARE_LOGO:"  # used after all others, where a row's logo can't be loaded
 EPHEMERAL_NOTE_PREFIXES = (
     GENERATED_NOTE_PREFIX,
     NAMED_FALLBACK_NOTE_PREFIX,
@@ -101,6 +102,8 @@ EPHEMERAL_NOTE_PREFIXES = (
     BRAND_LOGO_NOTE_PREFIX,
     SOURCE_NAME_LOGO_NOTE_PREFIX,
     REGISTRY_LOGO_NOTE_PREFIX,
+    OWN_NAME_LOGO_NOTE_PREFIX,
+    SPARE_LOGO_NOTE_PREFIX,
 )
 TRUE_VALUES = frozenset({"1", "true", "yes", "y", "on", "enabled"})
 FALSE_VALUES = frozenset({"0", "false", "no", "n", "off", "disabled"})
@@ -138,6 +141,10 @@ def is_enabled(value: object) -> bool:
 def safe_http_url(value: object, *, base_url: str = "") -> str:
     """Use the icon-specific public URL policy, including known resize repair."""
     return normalize_logo_url(value, base_url=base_url)
+
+
+def row_identity(row: Mapping[str, str]) -> tuple[str, str]:
+    return str(row.get("server_id", "") or "").strip(), identifier(row.get("stream_id", ""))
 
 
 def requested_source(row: Mapping[str, str]) -> str:
@@ -475,6 +482,34 @@ def own_name_logo(
     return None
 
 
+def spare_logo_rows(
+    rows: Iterable[Mapping[str, str]], own_names: Mapping[tuple[str, str], ListedName], given: Mapping[tuple[str, str], str],
+    registry: RegistryLogoIndex, many: Mapping[str, int], near: NearNames,
+) -> list[dict[str, str]]:
+    """The public list's logo by its own name for each row that got another or none.
+
+    Whether a picture can be loaded is only known later, and the build can take a guide away when it is another
+    country's, and its logo with it. "RO: HISTORY CHANNEL" had none, because its listing names a picture that is gone.
+    """
+    found: dict[ListedName, tuple[str, str] | None] = {}
+    spares = []
+    for row in rows:
+        identity = row_identity(row)
+        own = own_names.get(identity)
+        if own is None:
+            continue
+        if own not in found:
+            found[own] = own_name_logo(own, {}, {}, registry, many.get(own.name, 0), near)
+        if found[own] and found[own][1] != given.get(identity):
+            spares.append({
+                "enabled": "true", "server_id": identity[0], "stream_id": identity[1],
+                "epg_id": "", "channel_name": identifier(row.get("channel_name", "")),
+                "icon_url": found[own][1], "local_file": "", "priority": "5",
+                "notes": f"{SPARE_LOGO_NOTE_PREFIX} {found[own][0]}",
+            })
+    return spares
+
+
 def role_for(row: Mapping[str, str]) -> str:
     """The channel's role, unless it is a radio only by a guess that the row's own words deny.
 
@@ -601,6 +636,7 @@ def generate(
     source_icon_catalog: Path | None = None,
     channel_registry_dir: Path | None = None,
     guide_catalog: Path | None = None,
+    provider_inventory_csv: Path | None = None,
     category_extension: str = "png",
 ) -> dict[str, object]:
     if base_config.resolve() == output_config.resolve():
@@ -647,7 +683,14 @@ def generate(
         brand_catalog or Path("config/brand_logos.csv")
     )
     registry_logos = RegistryLogoIndex.from_directory(channel_registry_dir) if channel_registry_dir else None
-    own_names = read_names(enabled_rows, (
+    # A channel that the provider renamed is switched off in the mapping. The build starts it again under its
+    # name of today (channel_under_current_name), so its logo goes by that name.
+    known = {row_identity(row) for row in enabled_rows}
+    renamed_rows = [
+        {name: row[name] for name in ("server_id", "stream_id", "channel_name", "category_name")}
+        for row in (read_csv(provider_inventory_csv)[1] if provider_inventory_csv else ())
+        if row_identity(row) not in known]
+    own_names = read_names([*enabled_rows, *renamed_rows], (
         entry.epg_id for entry in parse_all_sources_text(guide_catalog.read_bytes()).entries)) if guide_catalog else {}
     many = in_many_countries(own_names.values())
     near = NearNames(registry_logos, own_names.values()) if registry_logos else None
@@ -920,7 +963,11 @@ def generate(
 
     if sum(covered_by.values()) != len(enabled_rows):
         raise AssertionError("Icon coverage accounting does not match enabled rows.")
-    write_config(output_config, [*base_rows, *ephemeral_rows])
+    spares = spare_logo_rows(
+        [*enabled_rows, *renamed_rows], own_names,
+        dict(zip(exact_keys, (row["icon_url"] for row in ephemeral_rows))),
+        registry_logos, many, near) if near else []
+    write_config(output_config, [*base_rows, *ephemeral_rows, *spares])
     return {
         "enabled_mapping_rows": len(enabled_rows),
         "preserved_base_config_rows": len(base_rows),
@@ -930,8 +977,9 @@ def generate(
         "brand_logo_rows": covered_by["brand_logo"],
         "registry_logo_rows": covered_by["registry_logo"],
         "own_name_logo_rows": covered_by["own_name_and_country"],
+        "spare_logo_rows": len(spares),
         "named_fallback_rows": 0,
-        "final_private_config_rows": len(base_rows) + len(ephemeral_rows),
+        "final_private_config_rows": len(base_rows) + len(ephemeral_rows) + len(spares),
         "coverage": dict(sorted(covered_by.items())),
         "generated_categories": dict(sorted(category_counts.items())),
         "named_assets": dict(sorted(named_counts.items())),
@@ -947,6 +995,7 @@ def main() -> int:
     parser.add_argument("--source-icon-catalog", type=Path)
     parser.add_argument("--channel-registry-dir", type=Path)
     parser.add_argument("--guide-catalog", type=Path, help="EPGShare's text list of guide IDs")
+    parser.add_argument("--provider-inventory-csv", type=Path, help="The channels as their providers list them now")
     parser.add_argument(
         "--base-config", type=Path, default=Path("config/channel_icons.csv")
     )
@@ -978,6 +1027,7 @@ def main() -> int:
         source_icon_catalog=args.source_icon_catalog,
         channel_registry_dir=args.channel_registry_dir,
         guide_catalog=args.guide_catalog,
+        provider_inventory_csv=args.provider_inventory_csv,
         category_extension=args.category_extension,
     )
     print(json.dumps(summary, indent=2, sort_keys=True))

@@ -267,6 +267,19 @@ class VerificationCollectionTests(unittest.TestCase):
             self.assertEqual(urls, ["https://epg.example/a.png", GOOD])
             self.assertEqual(logos.collect_logo_verification_urls(catalog), ["https://epg.example/a.png"])
 
+    def test_second_logos_are_checked_after_those_in_use(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, icons, mapping = root / "icons.json", root / "icons.csv", root / "mapping.csv"
+            catalog.write_text(json.dumps({"channel_records": [{"epg_id": "A.us", "icon_url": "https://epg.example/a.png"}]}))
+            mapping.write_text("server_id,stream_id,channel_name,epg_id,enabled,source\n"
+                               "server_1,1,Alpha,A.us,TRUE,epgshare01\nserver_1,2,Old name,A.us,FALSE,epgshare01\n")
+            icons.write_text("enabled,server_id,stream_id,epg_id,channel_name,icon_url,notes\n"
+                             "true,server_1,2,,Beta,https://list.example/beta.png,SPARE_LOGO: iptv-org: Beta.us\n"  # renamed
+                             "true,server_1,1,,Alpha,https://list.example/alpha.png,OWN_NAME_LOGO: iptv-org: Alpha.us\n")
+            self.assertEqual(logos.collect_logo_verification_urls(catalog, icon_config=icons, mapping_csv=mapping), [
+                "https://list.example/alpha.png", "https://epg.example/a.png", "https://list.example/beta.png"])
+
 
 if __name__ == "__main__":
     unittest.main()
