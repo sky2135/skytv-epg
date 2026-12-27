@@ -33,7 +33,7 @@ from vod_provider_evidence import DeadlineSession, _error_category
 from vod_series_language import _ISO3
 
 HEAD, LARGEST_INDEX = 256 * 1024, 48 * 1024 * 1024
-READING, PAUSE = 25 * 60, 8 * 60
+READING, PAUSE = 15 * 60, 8 * 60
 REFUSALS = 3  # So many in a row mean that the account is in use, and so many of one file that it isn't to be had.
 _COMMENTARY = re.compile(r"comment|descri|narrat|\bAD\b", re.I)
 
@@ -234,15 +234,22 @@ class Account:
         self.config = config
 
     def is_free(self) -> bool:
+        return self.in_use() is False
+
+    def in_use(self) -> bool | None:
+        """Whether every connection of the account is taken; nothing when the server doesn't say."""
         vod.ACTION_FILE_NAMES.setdefault("", "account")
         session = DeadlineSession(time.monotonic() + 60, {"requests": 0}, 10)
         try:
             answer = vod._request_panel_json_once(session, self.config, "", maximum_bytes=1024 * 1024)
             info = answer.get("user_info") or {}
-            return int(info.get("active_cons") or 0) < int(info.get("max_connections") or 1)
+            used, most = int(info.get("active_cons") or 0), int(info.get("max_connections") or 1)
+            if used:
+                print(json.dumps({"connections in use": used, "of": most}), flush=True)
+            return used >= most
         except Exception as error:
             print("the account could not be asked:", _error_category(error, self.config.server_id), flush=True)
-            return False
+            return None
         finally:
             session.close()
 
@@ -255,7 +262,7 @@ class Account:
         return False
 
 
-def read_all(movies, tracks_of, account, save, until: float, wait: float = 2) -> dict[str, dict]:
+def read_all(movies, tracks_of, account, save, until: float, wait: float = 1) -> dict[str, dict]:
     """The tracks of each movie, until the time is over. A refused file is tried again at the end."""
     found, trouble, refused, in_a_row = {}, Counter(), Counter(), 0
     queue = list(movies)

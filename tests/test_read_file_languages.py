@@ -130,8 +130,8 @@ class ReadAllTests(unittest.TestCase):
         movies = [str(number) for number in range(1000)]
         found, opened = self.run_with(lambda *_: {}, movies=movies)
         gaps = [b - a for (_, a), (_, b) in zip(opened, opened[1:])]
-        self.assertEqual((len(found), max(gaps), gaps.count(max(gaps))), (1000, reader.PAUSE + 2, 1))
-        self.assertLess(len(self.run_with(lambda *_: {}, minutes=10, movies=movies)[0]), 400)
+        self.assertEqual((len(found), max(gaps), gaps.count(max(gaps))), (1000, reader.PAUSE + 1, 1))
+        self.assertLess(len(self.run_with(lambda *_: {}, minutes=10, movies=movies)[0]), 700)
 
 
 if __name__ == "__main__":
