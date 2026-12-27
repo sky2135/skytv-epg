@@ -7,6 +7,7 @@ import json
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -304,6 +305,45 @@ class OrderTests(unittest.TestCase):
             finally:
                 connection.close()
 
+    def test_the_spare_logo_counts_when_every_other_fails(self):
+        spare, listed, guide = (f"https://logos.test/{name}.png" for name in ("spare", "listed", "guide"))
+        note = "SPARE_LOGO: iptv-org: Alpha.uk, the same name in 9 countries; https://logos.test"
+        row = builder.parse_mapping_csv(_mapping_bytes([_mapping_row(
+            server_id="server_1", stream_id="1", channel_name="AL: Alpha", category_name="ALBANIA", epg_id="Alpha.us")]), {"server_1"})[0]
+        index = mock.Mock()
+        index.lookup.return_value = ("Alpha.us", listed)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "icons.csv"
+            with path.open("w", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(handle, fieldnames=generator.CONFIG_COLUMNS)
+                writer.writeheader()
+                writer.writerow({"enabled": "true", "server_id": "server_1", "stream_id": "1", "channel_name": "AL: Alpha",
+                                 "icon_url": spare, "priority": "5", "notes": note})
+            overrides = builder.load_icon_overrides(path, repository_root=ROOT, staging_public=Path(directory), public_base_url="")
+            connection = builder.create_database(Path(directory) / "guide.sqlite3")
+            connection.execute("INSERT INTO channels VALUES (?, ?, 'Alpha.us', 'Alpha', ?)", (row.source_key, row.schedule_channel_key, guide))
+            try:
+                def shown(row=row):
+                    return builder.resolve_row_icon(row, connection, overrides)
+                self.assertEqual(shown(), guide)
+                self.assertEqual(shown(replace(row, channel_name="AL: Alpha 2 | Duke vs. Lipscomb")), guide)
+                overrides.verification = {guide: {"status": "http_error"}}
+                self.assertEqual(shown(), spare)
+                self.assertEqual(shown(replace(row, channel_name="AL: Alpha 2 | Duke vs. Lipscomb")), "")  # another channel now
+                builder.write_metadata_json(
+                    destination=Path(directory) / "metadata.json.gz", rows=[row], connection=connection, generated_at=1_790_000_000,
+                    mapping_sha256="fixture", icon_overrides=overrides)
+                told = json.loads(gzip.decompress((Path(directory) / "metadata.json.gz").read_bytes()))["streamMetadata"]["1"]
+                self.assertEqual((told["logoUrl"], told["logoProvenance"]["match"]), (spare, "own_name_in_many_countries"))
+                overrides.listed_logos = builder.find_listed_logos([row], connection, overrides, index)
+                self.assertEqual(shown(), listed)  # the channel of its guide says more than its name
+                gone = replace(row, action="AUTO_DUMMY", requested_source="dummy", effective_source="dummy", epg_feed="DUMMY_CHANNELS",
+                               epg_id="provider.othercountry.1.local", runtime_epg_id="")
+                overrides.verification, overrides.listed_logos = {}, builder.find_listed_logos([gone], connection, overrides, index)
+                self.assertEqual(shown(gone), spare)  # another country's guide was taken away, and its logo with it
+            finally:
+                connection.close()
+
     def test_the_published_data_says_where_the_logo_is_from(self):
         def told(note):
             found = logos.logo_provenance("https://logos.test/a.png", override_notes=f"OWN_NAME_LOGO: {note}")
@@ -425,6 +465,47 @@ class GeneratorTests(unittest.TestCase):
         self.assertEqual(configured["0"]["notes"], "OWN_NAME_LOGO: epgshare: the listing of its own name and country")
         self.assertNotIn("1", configured)
         self.assertEqual(summary["own_name_logo_rows"], len([row for row in configured.values() if row["notes"].startswith("OWN_NAME")]))
+
+    def test_a_second_logo_comes_from_the_public_list(self):
+        names = ("IT - CINE 34 HD", "IT - CINE 34 UHD", "IT - NOBODY KNOWS IT", "IT - OLD NAME")
+        rows = _rows(*((name, "|IT| CINEMA") for name in names))
+        registry = ChannelRegistry([{"id": f"{name.replace(' ', '')}.it", "name": name, "country": "IT"} for name in ("Cine34", "La7")],
+                                   [], [{"code": "IT", "name": "Italy"}])
+        index = logos.RegistryLogoIndex(registry, [
+            {"channel": channel, "feed": None, "in_use": True, "url": f"https://list.test/{channel}.png"} for channel in registry.records])
+        listed = mock.Mock(entries=[mock.Mock(epg_id=epg_id) for epg_id in CATALOG])
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "logos").mkdir()
+            def write(name, fields, rows):
+                with (root / name).open("w", encoding="utf-8", newline="") as handle:
+                    writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+                    writer.writeheader()
+                    writer.writerows(rows)
+            write("mapping.csv", MAPPING_COLUMNS, (
+                {**row, "enabled": "FALSE" if row is rows[3] else "TRUE", "action": "KEEP", "source": "epgshare01", "epg_feed": "ALL_SOURCES1",
+                 "epg_id": "Cine34.HD.it" if row is rows[1] else "", "genre": "movies", "channel_role": "linear"} for row in rows))
+            write("inventory.csv", ("server_id", "stream_id", "channel_name", "category_name"), (
+                {**row, "channel_name": "IT - LA7"} if row is rows[3] else row for row in rows))
+            write("base.csv", generator.CONFIG_COLUMNS, ())
+            (root / "catalog.csv").write_text("subject_type,subject_name,asset_kind,review_status,license_id,local_file\n")
+            (root / "source.xml").write_text(
+                '<tv><channel id="Cine34.HD.it"><display-name>Cine34 HD</display-name><icon src="https://logos.test/cine34.png"/></channel></tv>')
+            (root / "ids.txt").write_text("")
+            with mock.patch.object(generator, "parse_all_sources_text", return_value=listed), \
+                    mock.patch.object(generator.RegistryLogoIndex, "from_directory", return_value=index):
+                summary = generator.generate(
+                    mapping_csv=root / "mapping.csv", source_xmltv=root / "source.xml", base_config=root / "base.csv",
+                    output_config=root / "output.csv", logo_root=root / "logos", asset_catalog=root / "catalog.csv",
+                    guide_catalog=root / "ids.txt", channel_registry_dir=root, provider_inventory_csv=root / "inventory.csv")
+            with (root / "output.csv").open(encoding="utf-8", newline="") as handle:
+                given = [(row["stream_id"], row["channel_name"], row["notes"].split(":")[0], row["icon_url"])
+                         for row in csv.DictReader(handle) if int(row["stream_id"]) < len(names)]
+        self.assertEqual(sorted(given), [
+            ("0", "IT - CINE 34 HD", "REGISTRY_LOGO", "https://list.test/Cine34.it.png"),  # has the list's already
+            ("1", "IT - CINE 34 UHD", "SPARE_LOGO", "https://list.test/Cine34.it.png"),  # its guide has one
+            ("3", "IT - LA7", "SPARE_LOGO", "https://list.test/La7.it.png")])  # renamed since the mapping was made
+        self.assertEqual(summary["spare_logo_rows"], 2)
 
 
 if __name__ == "__main__":
