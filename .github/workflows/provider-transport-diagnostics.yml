@@ -13,6 +13,7 @@ on:
           - vod_identity_coverage
           - vod_recent_samples
           - vod_detail_fields
+          - file_languages
           - cricket_mapping
         default: live
 
@@ -22,7 +23,7 @@ permissions:
 jobs:
   diagnose:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ inputs.mode == 'file_languages' && 350 || 10 }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,6 +71,14 @@ jobs:
             if [[ "${ALLOW_INSECURE_PANEL_HTTP,,}" == "true" ]]; then insecure=(--allow-insecure-http); fi
             timeout --signal=TERM --kill-after=10s 6m python -u scripts/diagnose_vod_detail_fields.py \
               --per-kind 40 "${insecure[@]}"
+          elif [[ "$DIAGNOSTIC_MODE" == "file_languages" ]]; then
+            # Counts only: safe for this public log.
+            insecure=()
+            if [[ "${ALLOW_INSECURE_PANEL_HTTP,,}" == "true" ]]; then insecure=(--allow-insecure-http); fi
+            mkdir -p file-languages
+            timeout --signal=TERM --kill-after=10s 340m python -u scripts/read_file_languages.py \
+              --server server_2 --movies data/files_to_read.json --output file-languages/found.json \
+              --minutes 320 "${insecure[@]}"
           elif [[ "$DIAGNOSTIC_MODE" == "live" ]]; then
             python -u scripts/diagnose_provider_transport.py
           elif [[ "$DIAGNOSTIC_MODE" == "native_epg" ]]; then
@@ -101,6 +110,16 @@ jobs:
           path: .build/cricket-mapping-gates/report.json
           if-no-files-found: error
           retention-days: 1
+          compression-level: 6
+
+      - name: Retain the languages read from files
+        if: ${{ always() && inputs.mode == 'file_languages' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: file-languages-${{ github.run_id }}
+          path: file-languages/found.json
+          if-no-files-found: warn
+          retention-days: 7
           compression-level: 6
 
       - name: Retain aggregate native guide diagnostic
