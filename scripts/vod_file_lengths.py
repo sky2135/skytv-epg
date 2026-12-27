@@ -156,7 +156,7 @@ def worth_asking(published: Iterable[Mapping[str, Any]]) -> list[str]:
     for item in published:
         match = item.get("metadataMatch") or ""
         if match.startswith("matched_"):
-            if 0 < (item.get("runtimeMinutes") or 0) < SHORT_MINUTES:
+            if 0 < (item.get("runtimeMinutes") or 0) <= SHORT_MINUTES:
                 shorts.append(item)
         elif not match.startswith("reviewed_") and item.get("adult") is not True:
             unknown.append(item)
@@ -298,7 +298,7 @@ def _is_exact(length: float, minutes: int) -> bool:
 def _holds_another(title: Title) -> bool:
     """Whether the file is far too long for the film that the title shows."""
     minutes = title.details.get("runtimeMinutes") or 0
-    return bool(title.length) and 0 < minutes < SHORT_MINUTES and title.length >= max(FEATURE_MINUTES, 2 * minutes)
+    return bool(title.length) and 0 < minutes <= SHORT_MINUTES and title.length >= max(FEATURE_MINUTES, 2 * minutes)
 
 
 def _name_length(title: Title) -> int:

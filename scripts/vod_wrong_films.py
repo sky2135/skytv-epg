@@ -237,8 +237,7 @@ class _Finder:
             is_unclear = others or is_later and abs(length - film.minutes) > LOOSE_MINUTES
             return None if is_unclear else same[film].details
         shown = _Film.of(title.details)
-        if own not in (None, shown.tmdb_id) and shown.votes <= SOME_VOTES and (
-                film := self._own_film(title, shown, length, own)):
+        if own not in (None, shown.tmdb_id) and (film := self._own_film(title, shown, length, own)):
             return film
         if title.details.get("adult") or _fits(length, shown.minutes) or shown.tmdb_id in INTERACTIVE:
             return None
@@ -283,18 +282,36 @@ class _Finder:
         return dict(other.details, title=_renamed(title, other)) if is_due else None
 
     def _own_film(self, title: Title, shown: _Film, length: float, own: str) -> Mapping[str, Any] | None:
-        """The well-known film that the server names, where our lookup took one for it that hardly anybody knows."""
-        details = self._answer(own).get("details")
-        if not details or _letters(details.get("originalTitle") or "") != _letters(title.name):
+        """The film of this name that the server means, where our lookup took another one.
+
+        Either hardly anybody knows that one, or it doesn't go with the file and the server's does.
+        """
+        is_misfit = not _fits(length, shown.minutes)
+        details = self._answer(own).get("details") if is_misfit or shown.votes <= SOME_VOTES else None
+        film = _Film.of(details) if details else None
+        if not film or not film.minutes or not _is_exact(length, film.minutes) or not _was_out(film, title):
             return None
-        film = _Film.of(details)
-        # An Indian film in its own folder is right, and so is one in a language that is more usual in another folder.
         languages, indian = self._languages[title.folder], self._folders.languages_of(title) or ()
-        is_at_home = film.language != shown.language and (
-            shown.language in indian or languages[shown.language] > languages[film.language])
-        is_due = film.votes >= MANY_VOTES and film.minutes and _is_exact(length, film.minutes) and (
-            _is_from(film, title, 1) and _was_out(film, title) and not is_at_home)
-        return details if is_due else None
+        if shown.language in indian and film.language not in indian:
+            return None  # An Indian film in its own folder is right.
+        if is_misfit:
+            is_due = (not (film.released and title.year) or _is_from(film, title, 2)) and (
+                # One that nobody knows has the name and the length by chance now and then.
+                film.votes >= SOME_VOTES or _is_from(film, title) or film.language in indian)
+        else:
+            # A film in a language that is more usual in the folder than that of the other one is right, too.
+            is_due = film.votes >= MANY_VOTES and _is_from(film, title, 1) and (
+                languages[film.language] >= languages[shown.language])
+        return details if is_due and self._is_called(title, film, details.get("originalTitle") or "") else None
+
+    def _is_called(self, title: Title, film: _Film, original: str) -> bool:
+        """Whether a film has the name of the title in any language."""
+        name = _letters(title.name)
+        if _letters(original) == name:
+            return True
+        if (work := self._client.work("movie", film.tmdb_id)) is None:
+            raise _NoAnswer
+        return name in map(_letters, work.get("names", ()))
 
     def _films(self, tmdb_ids: Iterable[str]) -> list[_Film]:
         return [_Film.of(answer["details"]) for tmdb_id in tmdb_ids if (answer := self._answer(tmdb_id))]
