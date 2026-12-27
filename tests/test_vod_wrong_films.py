@@ -118,6 +118,16 @@ FILMS = {
     "660549": ("Villain", "Villain", "2020-02-28", 97, 47, "en", "GB"),
     "892120": ("Art of Love", "Simone", "2021-10-14", 116, 15, "es", "US"),
     "951446": ("The Art of Love", "The Art of Love", "2022-10-20", 106, 10, "en", "CH"),
+    "496316": ("Baaghi 2", "बाघी 2", "2018-03-30", 145, 97, "hi", "IN"),
+    "391629": ("Baaghi", "बाघी", "2016-04-29", 134, 157, "hi", "IN"),
+    "26300": ("Fist of the North Star", "Fist of the North Star", "1995-04-22", 103, 91, "en", "US"),
+    "387308": ("The North Star", "The North Star", "2016-03-01", 88, 2, "en", "US"),
+    "420260": ("The Drowning", "The Drowning", "2016-10-08", 95, 135, "en", "US"),
+    "641229": ("Drowning", "Drowning", "2019-10-29", 82, 3, "en", "US"),
+    "446827": ("Prodigy", "Prodigy", "2017-03-04", 80, 175, "en", "US"),
+    "525821": ("Prodigy", "Prodigy", "2018-12-19", 111, 7, "en", "US"),
+    "638979": ("Bad Hombres", "Bad Hombres", "2019-10-15", 70, 1, "en", "US"),
+    "749291": ("Bad Hombres", "Bad Hombres", "2020-10-16", 101, 1, "en", "US"),
     "1145490": ("Control", "Control", "2023-12-15", 84, 19, "en", "US"),
     "1505647": ("Control", "Control", "2024-12-19", 114, 0, "en", "US"),
     "973211": ("Come Back Home", "搜救", "2022-10-03", 102, 19, "zh", "CN"),
@@ -389,6 +399,27 @@ class SettleTests(unittest.TestCase):
                 # An Indian film goes before one from elsewhere in an Indian folder.
                 (movie("Black Panther", "2018", "284054", "hindi"), 124.5, movie("Black", "2005", "31977", "hindi"), "31977")):
             self.assertEqual(self.found(title, minutes, (other, minutes)), wanted, (title.name, title.folder))
+
+    def test_a_shorter_file_can_hold_the_film_that_is_shown(self):
+        ring = movie("With This Ring", "2015", "321160")
+        for title, minutes, *others, wanted in (
+                # Copies run for 137 to 140 minutes, and for 134 with 25 pictures a second. TMDB says 145.
+                (movie("Baaghi 2", "2018", "496316", "hindi"), 134.6, movie("Baaghi", "2016", "391629", "hindi"), "391629"),
+                # The American cut. The other film is hardly known and is there by chance.
+                (movie("Fist of the North Star", "1995", "26300"), 88.3, movie("The North Star", "2016", "387308"), "387308"),
+                (movie("The Drowning", "2016", "420260"), 81.3, movie("Drowning", "2019", "641229"), "641229"),
+                (ring, 87.7, "412695")):
+            beside = [(other, minutes) for other in others]
+            self.assertIsNone(self.found(title, minutes, *beside), title.name)
+            # Another file of the film is as long as TMDB says. So this one holds something else.
+            whole = title, float(FILMS[title.details["tmdbId"]][3])
+            self.assertEqual(self.found(title, minutes, whole, *beside), wanted, title.name)
+
+    def test_a_longer_file_holds_another_film(self):
+        """Even one that nobody knows and that is from another year."""
+        for name, year, shown, minutes, wanted in (
+                ("Prodigy", "2017", "446827", 110.7, "525821"), ("Bad Hombres", "2019", "638979", 102.0, "749291")):
+            self.assertEqual(self.found(movie(name, year, shown), minutes), wanted, name)
 
     def test_a_film_from_after_the_day_of_the_file_goes_when_it_is_far_shorter_or_longer(self):
         for name, shown, minutes, added, is_wrong in (

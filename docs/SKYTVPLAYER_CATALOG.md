@@ -432,13 +432,16 @@ film, so it proves nothing alone. One of these must speak for the other film:
   1985. Of 6,200 movies whose file is off by less than 12% eight had such a partner from
   another time, and by chance it would be nine. So there the other film must be from within two
   years of the title or have come out in the year before the server got the file. When its name
-  has seven letters at most it must also be at home in the folder or known to 100 people. An
-  Indian one that takes the place of a stranger in an Indian folder needs none of that. When
-  TMDB doesn't know how long the film runs that is shown, only one from elsewhere in an Indian
-  folder gives way. The title takes the name and the year of the other film too, behind its own
-  code, and loses the picture that the provider sent. The last publish knows it only under that
-  name, so when its lookup waits, the title comes without details. Then the film that the server
-  names for the file stands for the one that it would show.
+  has seven letters at most it must also be at home in the folder or known to 100 people. A
+  file up to a fifth shorter than its film can be a cut of it, or a copy with 25 pictures a
+  second: "Baaghi 2 (2018)" runs for 134 minutes and not for 145, like *Baaghi* of 2016. So
+  there one year takes the place of the two, unless another file of the film that is shown is
+  as long as TMDB says. An Indian one that takes the place of a stranger in an Indian folder
+  needs none of that. When TMDB doesn't know how long the film runs that is shown, only one from
+  elsewhere in an Indian folder gives way. The title takes the name and the year of the other
+  film too, behind its own code, and loses the picture that the provider sent. The last publish
+  knows it only under that name, so when its lookup waits, the title comes without details. Then
+  the film that the server names for the file stands for the one that it would show.
 - **The film that the server names.** Here the server is right and our lookup, which goes by
   the year, is not: "The Witch (2015)" is the known film, which TMDB dates 2016, and not a
   Russian one from 2015. The server's film takes the place of one with ten votes at most when
@@ -460,9 +463,10 @@ film, so it proves nothing alone. One of these must speak for the other film:
   in thirty, mostly with a film that nobody knows. So the film must be of about the title's
   year, or have as many votes as the one shown (100 are always enough, 10 the least). With
   fewer than ten votes it must be from the very year, or in another language than the one
-  shown that is at home in the folder: TMDB is wrong about some lengths, and "With This Ring
-  (2015)" runs for 87 minutes and not for 105, like an unknown film of 2016. A
-  better known one that fits nearly as well leaves the choice open, and so does one of the
+  shown that is at home in the folder, when the file can be a cut like that: "With This Ring
+  (2015)" runs for 87 minutes and not for 105, like an unknown film of 2016. A longer file is
+  no cut: "Prodigy - 2017" runs for 111 minutes and not for 80, like the unknown one of 2018.
+  A better known film that fits nearly as well leaves the choice open, and so does one of the
   title's year in another cut.
 
 A film that came out later than 30 days after the server got the title is never the one, and
