@@ -17,6 +17,7 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any, Collection, Iterable, Iterator, Mapping, Sequence
 from urllib.parse import urlsplit
@@ -52,6 +53,7 @@ from vod_versions import copy_order, each_work_once
 from category_language import CategoryLanguage, CategoryLanguageResolver, ProviderLanguageProfile, title_code
 from series_original_language import EnglishOriginals
 from shared_pictures import SharedPictures, share_artwork
+from side_by_side import side_by_side
 from vod_reviewed_corrections import apply_reviewed_correction, correction_for
 from vod_resolution_queue import ResolutionQueue
 from vod_provider_evidence import MovieEvidenceCollector
@@ -101,6 +103,7 @@ TEXT_SECONDS = 120
 # A title has a rating when this many people gave one.
 LEAST_VOTES = 10
 MAX_INLINE_EPISODE_BYTES = 256 * 1024
+MANY_TITLES = 20_000  # Fewer are checked before another process has started.
 SAFE_EXTENSION = re.compile(r"[A-Za-z0-9]{1,8}\Z")
 ARTIFACT_NAME = re.compile(r"[a-z0-9_.-]+\.[0-9a-f]{16}\.json(?:\.gz)?\Z")
 ATTRIBUTION = "This product uses the TMDB API but is not endorsed or certified by TMDB."
@@ -1594,13 +1597,22 @@ def write_dataset(output: Path, server_id: str, kind: str, items: list[dict], no
                           compressed=False, count=len(shards))
 
 
+def fits_inline(item: Mapping[str, Any]) -> bool:
+    """Whether a show with its episodes is small enough to stand in the list itself.
+
+    Packing makes a text at most a few bytes longer, so most shows need none to know it.
+    """
+    text = json_bytes(item)
+    return len(text) <= MAX_INLINE_EPISODE_BYTES - 1024 or len(gzip.compress(text, mtime=0)) <= MAX_INLINE_EPISODE_BYTES
+
+
 def write_episode_files(output: Path, server_id: str, series: list[dict], now: str) -> None:
     """Move large episode inventories into separately fetchable bounded shards."""
     for item in series:
         episodes = item["episodes"]
         item["availableEpisodeCount"] = len(episodes)
         item["episodeFiles"] = []
-        if not episodes or (len(episodes) <= MAX_SHARD_RECORDS and len(gzip.compress(json_bytes(item), mtime=0)) <= MAX_INLINE_EPISODE_BYTES):
+        if not episodes or (len(episodes) <= MAX_SHARD_RECORDS and fits_inline(item)):
             continue
         series_key = hashlib.sha256(item["id"].encode("utf-8")).hexdigest()[:16]
         def write_batch(batch, start):
@@ -2086,7 +2098,7 @@ def validate_episode_inventory(output: Path, server_id: str, item: Mapping[str, 
         or len(episodes) > MAX_SHARD_RECORDS
     ):
         raise vod.CatalogBuildError("App episode inventory is invalid.")
-    if episodes and len(gzip.compress(json_bytes(item), mtime=0)) > MAX_INLINE_EPISODE_BYTES:
+    if episodes and not fits_inline(item):
         raise vod.CatalogBuildError("App inline episode inventory exceeds its size limit.")
     total = len(episodes)
     logical_episodes = {(episode["seasonNumber"], episode["episodeNumber"]) for episode in episodes}
@@ -2154,6 +2166,87 @@ def validate_metadata_identity(server_id: str, kind: str, item: Mapping[str, Any
         raise vod.CatalogBuildError("App title lost its reviewed source evidence.")
 
 
+def _validate_server(output: Path, metadata_version: int | None, epg_dir: Path | None, published: bool,
+                     server: Mapping[str, Any]) -> None:
+    """``validate`` for the lists of one server."""
+    all_items = {}
+    for plural in ("movies", "series"):
+        manifest = read_artifact(output, server[plural])
+        version = manifest.get("seriesMetadataVersion") if plural == "series" else None
+        if (version is not None and (type(version) is not int or version != SERIES_METADATA_VERSION)
+                or plural == "series" and metadata_version == SERIES_METADATA_VERSION and version != SERIES_METADATA_VERSION):
+            raise vod.CatalogBuildError("App series metadata version is invalid.")
+        if manifest.get("serverId") != server["serverId"] or manifest.get("dataset") != f"vod-{plural}" or len(manifest["shards"]) != server[plural]["recordCount"]:
+            raise vod.CatalogBuildError("App dataset identity does not match.")
+        count = 0
+        for ref in manifest["shards"]:
+            shard = read_artifact(output, ref)
+            if ref["compressedBytes"] > MAX_SHARD_BYTES or shard.get("serverId") != server["serverId"] or shard.get("dataset") != f"vod-{plural}":
+                raise vod.CatalogBuildError("App shard identity or size is invalid.")
+            items = shard.get("items", [])
+            if len(items) > MAX_SHARD_RECORDS or len(items) != ref["recordCount"] or len(items) != shard.get("recordCount"):
+                raise vod.CatalogBuildError("App shard count does not match.")
+            if ref.get("providerCategoryIds") != sorted({item["category"]["id"] for item in items if item["category"]["id"]}) or ref.get("languages") != sorted({language for item in items for language in item["languages"]}):
+                raise vod.CatalogBuildError("App shard browse hints do not match its records.")
+            for item in items:
+                content_id = item["contentId"]
+                kind = "movie" if plural == "movies" else "series"
+                if content_id in all_items or content_id != f"{server['serverId']}:{kind}:{item['id']}":
+                    raise vod.CatalogBuildError("App title identity is invalid or duplicated.")
+                base = {key: item[key] for key in ("id", "title", "category", "language", "languages", "genre", "genres", "releaseDate", "adult", "tmdbId", "artwork")}
+                vod._validate_catalog_item(base, label="App title")
+                if not published:
+                    validate_metadata_identity(server["serverId"], kind, item)
+                if "service" in item and (not validate_title_service(item["service"]) or not item.get("tmdbId")):
+                    raise vod.CatalogBuildError("App title service facet is invalid.")
+                provider_key = "providerStreamId" if kind == "movie" else "providerSeriesId"
+                if item.get(provider_key) != item["id"]:
+                    raise vod.CatalogBuildError("App playback identifier does not match its catalog ID.")
+                if kind == "movie":
+                    extension = item.get("containerExtension")
+                    if extension is not None and (not isinstance(extension, str) or not SAFE_EXTENSION.fullmatch(extension)):
+                        raise vod.CatalogBuildError("App movie extension is invalid.")
+                else:
+                    if version == SERIES_METADATA_VERSION and not SERIES_METADATA_FIELDS <= item.keys():
+                        raise vod.CatalogBuildError("App series lost its advertised metadata fields.")
+                    if item.get("episodesStatus") not in {"available", "stale", "pending", "unavailable"}:
+                        raise vod.CatalogBuildError("App episode status is invalid.")
+                    validate_episode_inventory(output, server["serverId"], item, manifest["generatedAt"])
+                all_items[content_id] = item
+            count += len(items)
+        expected_count = server["movieCount" if plural == "movies" else "seriesCount"]
+        if count != manifest["totalRecords"] or count != expected_count:
+            raise vod.CatalogBuildError("App dataset total does not match.")
+    home = read_artifact(output, server["home"])
+    if server["home"]["compressedBytes"] > MAX_SHARD_BYTES or home.get("serverId") != server["serverId"] or len(home["items"]) != server["home"]["recordCount"]:
+        raise vod.CatalogBuildError("App Home identity does not match.")
+    for content_id, preview in home["items"].items():
+        if content_id not in all_items or not home_preview_matches(preview, all_items[content_id]):
+            raise vod.CatalogBuildError("App Home preview does not match its catalog.")
+    if "serviceCatalog" in home and home["serviceCatalog"] != {
+            plural: catalog_services(item for content_id, item in all_items.items()
+                                     if content_id.split(":")[1] == kind)
+            for plural, kind in (("movies", "movie"), ("series", "series"))}:
+        raise vod.CatalogBuildError("App service catalog does not match its records.")
+    def check_rows(rows):
+        for row in rows:
+            for content_id in row["itemIds"]:
+                if content_id not in home["items"] or home["items"][content_id]["adult"] is not False:
+                    raise vod.CatalogBuildError("App Home contains an invalid discovery title.")
+                item = all_items[content_id]
+                if "providerSeriesId" in item and not (
+                        has_series_inventory(item) if row["id"] in {"newEpisodes", "newSeries"}
+                        else is_home_series(item)):
+                    raise vod.CatalogBuildError("App Home series lacks provider episode inventory.")
+                if row["id"] == "newSeries" and not recent_series_release(item, home["generatedAt"]):
+                    raise vod.CatalogBuildError("App New Series lacks a recent premiere date.")
+            check_rows(row.get("rows", []))
+            check_rows(row.get("byLanguage", {}).values())
+    check_rows(home["movieRows"] + home["seriesRows"])
+    if epg_dir is not None and server["epg"] != epg_references(epg_dir, server["serverId"]):
+        raise vod.CatalogBuildError("App EPG references do not match this publication.")
+
+
 def validate(output: Path, *, epg_dir=None, expected_servers=vod.DEFAULT_SERVERS, index=None, published=False) -> dict:
     """Refuse lists that do not fit together or lost a reviewed correction.
 
@@ -2170,83 +2263,10 @@ def validate(output: Path, *, epg_dir=None, expected_servers=vod.DEFAULT_SERVERS
     servers = index.get("servers", [])
     if len(servers) != index.get("serverCount") or sorted(row["serverId"] for row in servers) != sorted(expected_servers):
         raise vod.CatalogBuildError("App index server set is incomplete or duplicated.")
-    for server in servers:
-        all_items = {}
-        for plural in ("movies", "series"):
-            manifest = read_artifact(output, server[plural])
-            version = manifest.get("seriesMetadataVersion") if plural == "series" else None
-            if (version is not None and (type(version) is not int or version != SERIES_METADATA_VERSION)
-                    or plural == "series" and index.get("seriesMetadataVersion") == SERIES_METADATA_VERSION and version != SERIES_METADATA_VERSION):
-                raise vod.CatalogBuildError("App series metadata version is invalid.")
-            if manifest.get("serverId") != server["serverId"] or manifest.get("dataset") != f"vod-{plural}" or len(manifest["shards"]) != server[plural]["recordCount"]:
-                raise vod.CatalogBuildError("App dataset identity does not match.")
-            count = 0
-            for ref in manifest["shards"]:
-                shard = read_artifact(output, ref)
-                if ref["compressedBytes"] > MAX_SHARD_BYTES or shard.get("serverId") != server["serverId"] or shard.get("dataset") != f"vod-{plural}":
-                    raise vod.CatalogBuildError("App shard identity or size is invalid.")
-                items = shard.get("items", [])
-                if len(items) > MAX_SHARD_RECORDS or len(items) != ref["recordCount"] or len(items) != shard.get("recordCount"):
-                    raise vod.CatalogBuildError("App shard count does not match.")
-                if ref.get("providerCategoryIds") != sorted({item["category"]["id"] for item in items if item["category"]["id"]}) or ref.get("languages") != sorted({language for item in items for language in item["languages"]}):
-                    raise vod.CatalogBuildError("App shard browse hints do not match its records.")
-                for item in items:
-                    content_id = item["contentId"]
-                    kind = "movie" if plural == "movies" else "series"
-                    if content_id in all_items or content_id != f"{server['serverId']}:{kind}:{item['id']}":
-                        raise vod.CatalogBuildError("App title identity is invalid or duplicated.")
-                    base = {key: item[key] for key in ("id", "title", "category", "language", "languages", "genre", "genres", "releaseDate", "adult", "tmdbId", "artwork")}
-                    vod._validate_catalog_item(base, label="App title")
-                    if not published:
-                        validate_metadata_identity(server["serverId"], kind, item)
-                    if "service" in item and (not validate_title_service(item["service"]) or not item.get("tmdbId")):
-                        raise vod.CatalogBuildError("App title service facet is invalid.")
-                    provider_key = "providerStreamId" if kind == "movie" else "providerSeriesId"
-                    if item.get(provider_key) != item["id"]:
-                        raise vod.CatalogBuildError("App playback identifier does not match its catalog ID.")
-                    if kind == "movie":
-                        extension = item.get("containerExtension")
-                        if extension is not None and (not isinstance(extension, str) or not SAFE_EXTENSION.fullmatch(extension)):
-                            raise vod.CatalogBuildError("App movie extension is invalid.")
-                    else:
-                        if version == SERIES_METADATA_VERSION and not SERIES_METADATA_FIELDS <= item.keys():
-                            raise vod.CatalogBuildError("App series lost its advertised metadata fields.")
-                        if item.get("episodesStatus") not in {"available", "stale", "pending", "unavailable"}:
-                            raise vod.CatalogBuildError("App episode status is invalid.")
-                        validate_episode_inventory(output, server["serverId"], item, manifest["generatedAt"])
-                    all_items[content_id] = item
-                count += len(items)
-            expected_count = server["movieCount" if plural == "movies" else "seriesCount"]
-            if count != manifest["totalRecords"] or count != expected_count:
-                raise vod.CatalogBuildError("App dataset total does not match.")
-        home = read_artifact(output, server["home"])
-        if server["home"]["compressedBytes"] > MAX_SHARD_BYTES or home.get("serverId") != server["serverId"] or len(home["items"]) != server["home"]["recordCount"]:
-            raise vod.CatalogBuildError("App Home identity does not match.")
-        for content_id, preview in home["items"].items():
-            if content_id not in all_items or not home_preview_matches(preview, all_items[content_id]):
-                raise vod.CatalogBuildError("App Home preview does not match its catalog.")
-        if "serviceCatalog" in home and home["serviceCatalog"] != {
-                plural: catalog_services(item for content_id, item in all_items.items()
-                                         if content_id.split(":")[1] == kind)
-                for plural, kind in (("movies", "movie"), ("series", "series"))}:
-            raise vod.CatalogBuildError("App service catalog does not match its records.")
-        def check_rows(rows):
-            for row in rows:
-                for content_id in row["itemIds"]:
-                    if content_id not in home["items"] or home["items"][content_id]["adult"] is not False:
-                        raise vod.CatalogBuildError("App Home contains an invalid discovery title.")
-                    item = all_items[content_id]
-                    if "providerSeriesId" in item and not (
-                            has_series_inventory(item) if row["id"] in {"newEpisodes", "newSeries"}
-                            else is_home_series(item)):
-                        raise vod.CatalogBuildError("App Home series lacks provider episode inventory.")
-                    if row["id"] == "newSeries" and not recent_series_release(item, home["generatedAt"]):
-                        raise vod.CatalogBuildError("App New Series lacks a recent premiere date.")
-                check_rows(row.get("rows", []))
-                check_rows(row.get("byLanguage", {}).values())
-        check_rows(home["movieRows"] + home["seriesRows"])
-        if epg_dir is not None and server["epg"] != epg_references(epg_dir, server["serverId"]):
-            raise vod.CatalogBuildError("App EPG references do not match this publication.")
+    titles = sum(count for server in servers for count in (server.get("movieCount"), server.get("seriesCount"))
+                 if type(count) is int)
+    side_by_side(partial(_validate_server, output, index.get("seriesMetadataVersion"), epg_dir, published), servers,
+                 worth_it=titles > MANY_TITLES)
     return {"serverCount": len(servers)}
 
 

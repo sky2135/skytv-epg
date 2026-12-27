@@ -9,6 +9,8 @@ import os
 import re
 import stat
 import zlib
+from concurrent.futures import BrokenExecutor, ProcessPoolExecutor
+from multiprocessing import get_context
 from pathlib import Path
 from urllib.parse import quote, quote_plus, urlsplit
 
@@ -310,10 +312,8 @@ def annotation_path(path: Path) -> str:
     )
 
 try:
-    files = sorted(
-        path for root in active_roots for path in root.rglob("*")
-    )
-    for path in files:
+    files = []
+    for path in sorted(path for root in active_roots for path in root.rglob("*")):
         if path.is_symlink():
             raise OSError
         mode = path.lstat().st_mode
@@ -321,13 +321,18 @@ try:
             continue
         if not stat.S_ISREG(mode):
             raise OSError
-        if contains_token(path):
-            print(
-                f"::error file={annotation_path(path)}::{failure}",
-                flush=True,
-            )
-            raise SystemExit(1)
-except (OSError, EOFError, gzip.BadGzipFile, zlib.error):
+        files.append(path)
+    # The whole website is several GB of text. All processors read it side by side, and the answers keep their order.
+    with ProcessPoolExecutor(mp_context=get_context("fork")) as pool:
+        for path, found in zip(files, pool.map(contains_token, files, chunksize=4)):
+            if found:
+                pool.shutdown(wait=False, cancel_futures=True)
+                print(
+                    f"::error file={annotation_path(path)}::{failure}",
+                    flush=True,
+                )
+                raise SystemExit(1)
+except (OSError, EOFError, gzip.BadGzipFile, zlib.error, BrokenExecutor):
     raise SystemExit(failure) from None
 
 print("Public-file safety scan passed.")

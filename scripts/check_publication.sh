@@ -45,7 +45,7 @@ if [[ "$component" != live ]]; then
   python scripts/library_files.py validate --app-dir public/skytvplayer "${made[@]}"
   python scripts/show_extras.py validate --app-dir public/skytvplayer
 fi
-while IFS= read -r -d '' file; do gzip -t "$file"; done < <(find public -type f -name '*.gz' -print0)
+find public -type f -name '*.gz' -print0 | xargs -0 --no-run-if-empty -n 100 -P "$(nproc)" gzip -t --
 PUBLICATION_COMPONENT="$component" python - <<'PY'
 import json
 import os

@@ -39,7 +39,10 @@ import hashlib
 import json
 import sys
 import xml.etree.ElementTree as ET
+from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
+from functools import partial
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -318,21 +321,33 @@ def sample_paths(server_dir: Path) -> dict[str, Path]:
     }
 
 
+def check_published(sample: int, paths: dict[str, Path]) -> tuple[Findings, dict[str, Any]]:
+    findings = Findings()
+    return findings, check_server(paths, load_validators(), findings, sample=sample, verify_files=True)
+
+
 def run(mode: str, public_dir: Path, sample: int) -> tuple[Findings, list[dict[str, Any]]]:
-    validators = load_validators()
     findings = Findings()
     summaries = []
     if mode == "samples":
+        validators = load_validators()
         for server_dir in sorted(p for p in SAMPLES.iterdir() if p.is_dir()):
             summaries.append(check_server(sample_paths(server_dir), validators, findings,
                                           sample=sample, verify_files=False))
     else:
+        published = []
         for server in SERVERS:
             paths = public_paths(public_dir, server)
             if paths is None:
                 findings.note(f"{server}: no guide published")
-                continue
-            summaries.append(check_server(paths, validators, findings, sample=sample, verify_files=True))
+            else:
+                published.append(paths)
+        # A minute and more for each guide, so they are read side by side.
+        with ProcessPoolExecutor(len(SERVERS), mp_context=get_context("fork")) as pool:
+            for found, summary in pool.map(partial(check_published, sample), published):
+                findings.violations += found.violations
+                findings.notes += found.notes
+                summaries.append(summary)
         if not summaries:
             findings.violation("no server guides found")
     return findings, summaries
