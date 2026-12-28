@@ -206,6 +206,16 @@ provider's own `audio_languages`, for the same number under the same title only
 (`scripts/vod_file_languages.py`). For the other copies of this kind, apps go by the
 label: `docs/VOD_VERSIONS.md`.
 
+In December 2026 that list got nearly all movies that server 2 calls "Multi Audio".
+Until then such a copy had the language its film was made in: *Night of the Killer
+Bears* was Thai, although the file has no Thai, but English, Hindi, Tamil and Telugu,
+and nobody who picked one of those four could find it. The language a film was made
+in stands first when the file has it, because apps name two languages beside a title.
+`scripts/read_file_languages.py` opens the head of a file, one file at a time and none
+while somebody watches with the same account. A file gets no row when one of its
+tracks doesn't tell its language, or when several tracks all say English, which many
+programs write on everything.
+
 A show that steps 4 to 6 settle can speak more than its name says. *Squid Game*
 in `ENGLISH | NETFLIX` is the English dub, and as a Korean show nobody who picked
 English could find it. With each episode a provider sends the language of a sound

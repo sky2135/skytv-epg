@@ -4,10 +4,12 @@
 A server says of a copy only "Multi Audio". The file itself names the language of each track:
 
     python scripts/read_file_languages.py --server server_2 --movies movies.json --output found.json
+    python scripts/read_file_languages.py --server server_2 --movies movies.json --found found.json --read-on 2026-12-28
 
-``movies.json`` is a list of ["stream number", "container"]. ``found.json`` gets, for each number, the size of the file and
-its sound tracks as [code the track states, code its name states, whether it is a commentary]. What the guide does with
-the languages: scripts/vod_file_languages.py.
+``movies.json`` is a list of ["stream number", "container", "title"]. ``found.json`` gets, for each number, the size of the
+file and its sound tracks as [code the track states, code its name states, whether it is a commentary]. The second command
+needs no server: it puts the languages into data/vod_file_languages.json, where the guide takes them from
+(scripts/vod_file_languages.py).
 
 Somebody may be watching with the same account, and it may allow one connection only. So one file is open at a time, none
 while the account has no free connection, and every READING seconds comes a PAUSE in which somebody else gets in: a server
@@ -29,13 +31,15 @@ from pathlib import Path
 import requests
 
 import build_vod_catalogs as vod
+import vod_file_languages
 from vod_provider_evidence import DeadlineSession, _error_category
-from vod_series_language import _ISO3
+from vod_series_language import _CODES, _ISO3
 
 HEAD, LARGEST_INDEX = 256 * 1024, 48 * 1024 * 1024
 READING, PAUSE = 15 * 60, 8 * 60
 REFUSALS = 3  # So many in a row mean that the account is in use, and so many of one file that it isn't to be had.
 _COMMENTARY = re.compile(r"comment|descri|narrat|\bAD\b", re.I)
+_SAME = {"cmn": "zh", "yue": "zh", "zhx": "zh", "ch": "zh", "nob": "no", "nno": "no"}  # Mandarin, Cantonese and slips for them.
 
 
 class Refused(Exception):
@@ -203,8 +207,8 @@ def _mkv_tracks(data: bytes, start: int, end: int) -> list[list]:
         fields = {part: data[c:d] for part, c, d, _end in _elements(data, a, b)}
         if int.from_bytes(fields.get(0x83, b""), "big") != 2:
             continue
-        # A language that isn't stated is English by the format's own rule, but tools leave it out when they don't know.
-        code = _text(fields.get(0x22B59D) or fields.get(0x22B59C) or b"")
+        # A language that isn't stated is English, by the format's own rule. "und" says that the tool didn't know it.
+        code = _text(fields.get(0x22B59D) or fields.get(0x22B59C) or b"eng")
         described = any(int.from_bytes(fields.get(flag, b""), "big") for flag in (0x55AC, 0x55AF))
         tracks.append(_track(code, _text(fields.get(0x536E, b"")), described))
     return tracks
@@ -217,6 +221,38 @@ def _track(code: str, name: str, described: bool = False) -> list:
     named = {vod.LANGUAGE_NAMES[word] for word in re.findall(r"[a-z]+", name.casefold()) if word in vod.LANGUAGE_NAMES}
     named |= {_ISO3[word.casefold()] for word in re.findall(r"\b[A-Z]{3}\b", name) if word.casefold() in _ISO3}
     return [code, named.pop() if len(named) == 1 else "several" if named else "", described or bool(_COMMENTARY.search(name))]
+
+
+def languages_of(tracks) -> list[str]:
+    """The languages a film can be heard in, or none when its tracks don't tell all of them.
+
+    A commentary isn't one. The name of a track was written for this film, so it goes before the code. Many programs write
+    English on every track, so several tracks that all say English say nothing.
+    """
+    film = [track for track in tracks if not track[2]] or tracks
+    codes = [name if name and name != "several" else code for code, name, _ in film]
+    if "" in codes or len(codes) > 1 and set(codes) == {"en"}:
+        return []
+    return sorted({_SAME.get(code, code) for code in codes} & _CODES)
+
+
+def rows(server: str, movies, found, read_on: str) -> list[dict]:
+    """What was found, as rows for the guide's list."""
+    return [{"serverId": server, "kind": "movie", "recordId": number, "title": title, "languages": languages, "readOn": read_on}
+            for number, _kind, title in movies
+            if number in found and (languages := languages_of(found[number]["tracks"]))]
+
+
+def with_rows(document: dict, new: list[dict]) -> str:
+    """The guide's list as text, one line for each file. A file that was read again gets its new row."""
+    def key(row):
+        return row["serverId"], row["kind"], int(row["recordId"])
+    files = {key(row): row for row in [*document["files"], *new]}
+    document = {**document, "files": [files[place] for place in sorted(files)]}
+    vod_file_languages._validate(document)
+    lines = ",\n".join("    " + json.dumps(row, ensure_ascii=False) for row in document["files"])
+    return (f'{{\n  "version": {document["version"]},\n  "about": {json.dumps(document["about"], ensure_ascii=False)},\n'
+            f'  "files": [\n{lines}\n  ]\n}}\n')
 
 
 def read_tracks(remote) -> list[list]:
@@ -305,12 +341,21 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--server", required=True)
     parser.add_argument("--movies", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--output", type=Path, default=Path("found.json"))
+    parser.add_argument("--found", type=Path, help="what an earlier run wrote: goes into the guide's list, nothing is opened")
+    parser.add_argument("--read-on", help="the day of that run")
     parser.add_argument("--minutes", type=float, default=300)
     parser.add_argument("--allow-insecure-http", action="store_true")
     args = parser.parse_args(argv)
+    listed = json.loads(args.movies.read_text(encoding="utf-8"))
+    if args.found:
+        found = json.loads(args.found.read_text(encoding="utf-8"))
+        new, place = rows(args.server, listed, found, args.read_on), vod_file_languages.DATA
+        place.write_text(with_rows(json.loads(place.read_text(encoding="utf-8")), new), encoding="utf-8")
+        print(json.dumps({"files read": len(found), "with their languages": len(new)}))
+        return 0
     config = vod.load_server_config(args.server, allow_insecure_http=args.allow_insecure_http)
-    movies = [(number, kind) for number, kind in json.loads(args.movies.read_text(encoding="utf-8"))]
+    movies = [(number, kind) for number, kind, *_title in listed]
     if not all(re.fullmatch(r"[0-9]{1,10}", number) and re.fullmatch(r"[a-z0-9]{1,5}", kind) for number, kind in movies):
         raise SystemExit("Wrong list of movies.")
     read = [0]

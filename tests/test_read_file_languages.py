@@ -1,3 +1,4 @@
+import json
 import struct
 import sys
 import unittest
@@ -60,7 +61,8 @@ class ReadTracksTests(unittest.TestCase):
                   (2, {0x22B59C: b"eng", 0x22B59D: b"en-US"}),
                   (2, {0x22B59C: b"und", 0x536E: "Tamil DDP5.1".encode()}),
                   (2, {0x22B59C: b"cat"}),
-                  (2, {0x536E: b"Hindi - Telugu"}),
+                  (2, {0x22B59C: b"und", 0x536E: b"Hindi - Telugu"}),
+                  (2, {}),
                   (2, {0x22B59C: b"eng", 0x536E: b"Director's Commentary"}),
                   (2, {0x22B59C: b"eng", 0x55AC: b"\1"}),
                   (17, {0x22B59C: b"ara"})]
@@ -68,7 +70,7 @@ class ReadTracksTests(unittest.TestCase):
             with self.subTest(behind=behind):
                 self.assertEqual(reader.read_tracks(Remote(mkv(tracks, behind))), [
                     ["hi", "", False], ["en", "", False], ["", "ta", False], ["cat", "", False], ["", "several", False],
-                    ["en", "", True], ["en", "", True]])
+                    ["en", "", False], ["en", "", True], ["en", "", True]])
 
     def test_mp4(self):
         tracks = [(b"vide", "und", b"VideoHandler"), (b"soun", "hin", b"SoundHandler"), (b"soun", "und", b"ENG 2.0"),
@@ -82,6 +84,39 @@ class ReadTracksTests(unittest.TestCase):
         for data in (b"<html>Too many connections</html>", mkv([])[:60], box("ftyp", b"isom") + box("mdat", b"x")):
             with self.subTest(data=data[:8]), self.assertRaises(reader.NoTracks):
                 reader.read_tracks(Remote(data))
+
+
+class ListTests(unittest.TestCase):
+    def test_the_languages_of_a_file(self):
+        def track(code, name="", commentary=False):
+            return [code, name, commentary]
+        for tracks, languages in (
+                ([track("te"), track("ta"), track("hi"), track("hi")], ["hi", "ta", "te"]),
+                ([track("en"), track("en", commentary=True)], ["en"]),
+                ([track("en", commentary=True), track("th")], ["th"]),
+                ([track("en", commentary=True)], ["en"]),
+                ([track("en", "hi"), track("en", "en")], ["en", "hi"]),
+                ([track("hi", "several"), track("", "ta")], ["hi", "ta"]),
+                ([track("hi"), track("cmn"), track("ice")], ["hi", "zh"]),  # The apps have no name for Icelandic.
+                ([track("hi"), track("")], []),  # Not all of them are known.
+                ([track("en"), track("en")], []),  # What many programs write on every track.
+                ([track("ori")], [])):
+            with self.subTest(tracks=tracks):
+                self.assertEqual(reader.languages_of(tracks), languages)
+
+    def test_the_guides_list(self):
+        text = reader.vod_file_languages.DATA.read_text(encoding="utf-8")
+        document = json.loads(text)
+        self.assertEqual(reader.with_rows(document, []), text)
+        found = {"7": {"tracks": [["hi", "", False], ["ta", "", False]]}, "8": {"tracks": [["", "", False]]}}
+        movies = [["7", "mkv", "One - 2020 | Multi Audio"], ["8", "mkv", "Two - 2020 | Multi Audio"], ["9", "mkv", "Three - 2020"]]
+        new = reader.rows("server_2", movies, found, "2026-12-28")
+        self.assertEqual(new, [{"serverId": "server_2", "kind": "movie", "recordId": "7", "title": "One - 2020 | Multi Audio",
+                                "languages": ["hi", "ta"], "readOn": "2026-12-28"}])
+        once = json.loads(reader.with_rows(document, new))
+        self.assertEqual(once["files"][0], new[0])
+        again = json.loads(reader.with_rows(once, [{**new[0], "languages": ["hi"]}]))
+        self.assertEqual((len(again["files"]), again["files"][0]["languages"]), (len(document["files"]) + 1, ["hi"]))
 
 
 class ReadAllTests(unittest.TestCase):
