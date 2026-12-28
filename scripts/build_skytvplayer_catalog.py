@@ -822,9 +822,6 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
         old = state["items"].get(content_id, {})
         row = raw_rows.get(provider_id, {})
         sources = vod._nested_sources(row, details.get(provider_id, {}))
-        in_file = vod_file_languages.file_languages(server_id, kind, base)
-        if in_file:
-            sources = [*sources, {"audio_languages": in_file}]
         item = dict(base)
         provider_picture = base["artwork"]["posterUrl"]  # The details below take its place.
         item["contentId"] = content_id
@@ -845,6 +842,9 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
         if metadata.get("title"):  # The files hold another work (see vod_show_episodes and vod_wrong_films).
             item["title"] = vod.clean_text(metadata["title"], 300)
             correction = correction or correction_for(server_id, kind, item)
+        in_file = vod_file_languages.file_languages(server_id, kind, provider_id, base["title"], item["title"])
+        if in_file:
+            sources = [*sources, {"audio_languages": in_file}]
         rejected_identity = bool(metadata.get("rejectedIdentity")) or bool(correction and correction.get("rejectIdentity"))
         if rejected_identity:
             # No unrelated provider synopsis, artwork or date may reappear

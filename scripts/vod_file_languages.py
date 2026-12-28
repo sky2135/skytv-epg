@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -54,10 +53,11 @@ def _files() -> dict[tuple[str, str, str], dict[str, Any]]:
     return _validate(json.loads(DATA.read_text(encoding="utf-8")))
 
 
-def file_languages(server_id: str, kind: str, item: Mapping[str, Any]) -> list[str]:
+def file_languages(server_id: str, kind: str, record_id: Any, *titles: Any) -> list[str]:
     """The languages read from the file of this copy, or none.
 
-    A provider gives the number of a title that left to another one, so the title must be the same.
+    A provider gives the number of a title that left to another one, so one of its titles must be the same: the provider's,
+    or the one that the guide gave the copy because the file holds another film (see vod_wrong_films).
     """
-    row = _files().get((server_id, kind, str(item.get("id"))))
-    return list(row["languages"]) if row and _signature(item.get("title")) == _signature(row["title"]) else []
+    row = _files().get((server_id, kind, str(record_id)))
+    return list(row["languages"]) if row and _signature(row["title"]) in map(_signature, titles) else []
