@@ -207,9 +207,24 @@ def _is_set(row: Any) -> bool:
             or metadata.genre == "adult" or metadata.content_rating == "adult")
 
 
+def _told_by_a_wrong_guide(row: Any) -> bool:
+    """Whether nothing calls a channel religious but a guide that this run took off it, because it is another channel's.
+
+    Argentina's America TV had the guide "Danbi.Christian.TV.us2" in the Sheet, and that ID was read for its kind.
+    """
+    evidence = row.metadata_evidence
+    connected, withheld = evidence.get("guideConnection") or {}, evidence.get("guideWithheld") or {}
+    wrong = (connected.get("replacedOtherCountryGuide"), connected.get("replacedNeighbourGuide"),
+             withheld.get("otherCountryGuide"), withheld.get("otherChannelGuide"))
+    return ("genre" not in evidence.get("facets", {}) and any(map(says_religious, wrong))
+            and not says_religious("\n".join((row.category_name, row.channel_name, row.canonical_name, row.epg_id))))
+
+
 def complete(rows: Sequence[Any], registry: ChannelRegistry | None, *,
              kind_of: Callable[[str], str]) -> tuple[list[Any], dict[str, int]]:
     """Mark the religious channels that only the register knows, and give the religious ones their faith.
+
+    A channel that only another channel's guide called religious loses the mark.
 
     ``kind_of`` tells the kind that a channel's own name says. "Good News TV" stays a news channel. Where nobody knows the
     faith of a channel that is marked here, it stays empty: the app then goes by the language of the list, as before.
@@ -234,6 +249,9 @@ def complete(rows: Sequence[Any], registry: ChannelRegistry | None, *,
                 evidence = {**evidence, "facets": {**facets, "genre": "register_religious_channel_of_this_name"},
                             "religiousChannels": list(channels)}
                 counts["markedRows"] += 1
+        if metadata.genre == "religion" and not channels and _told_by_a_wrong_guide(row):
+            updates = {"genre": kind_of(f"{row.category_name}\n{row.channel_name}"), "subgenres": []}
+            counts["unmarkedRows"] += 1
         religions = updates.get("religions", metadata.religions)
         if updates.get("genre", metadata.genre) != "religion":
             if religions:  # A game that was religious for its team's name is an event now.

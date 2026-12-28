@@ -124,8 +124,10 @@ picks "None" among the faith channels. `scripts/faith_channels.py` decides both:
 A kind that the channel's own name says (`Good News TV`), that its programmes
 show or that a person decided stays. The kind and the faith that discovery wrote
 into the Sheet were guesses by the words of that day, so today's words replace
-them. The step is `complete`, after the names were cleaned, and
-`metadataEvidence.facets.genre` is then `register_religious_channel_of_this_name`.
+them. A guide that proved to be another channel's says nothing: Argentina's
+America TV was religious for `Danbi.Christian.TV.us2`. The step is `complete`,
+after the names were cleaned, and `metadataEvidence.facets.genre` is then
+`register_religious_channel_of_this_name`.
 
 `config/faith_channels.json` has the faith of the register's channels whose
 names don't tell it, each looked up. Without an entry the faith stays empty. Eight
@@ -133,8 +135,8 @@ channels that the register calls religious, such as Spain's Trece with its
 westerns and DAAI TV of Indonesia, are corrected with their sources in
 `config/channel_metadata_facts.json`.
 
-On 28 December 2026 this marked 247 more of 54,356 channels, among them Daystar,
-EWTN, 23 with Gurbani and 81 Islamic ones, took the mark off 29, 16 of them
+On 28 December 2026 this marked 246 more of 54,356 channels, among them Daystar,
+EWTN, 23 with Gurbani and 80 Islamic ones, took the mark off 31, 16 of them
 college games, and named the faith of 166 that had none or only
 `general_spirituality`. Two fresh Claude agents, one after the other, read 80 of
 the changed channels and all 29 others by folder and name only: 104 right, none
