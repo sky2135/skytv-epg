@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "checkedAt": "2026-12-28",
+  "faiths": {
+    "sikhism": [
+      "FatehTV.in", "GDNSLudhiana.in", "NamdhariTV.in", "PBC.uk"
+    ],
+    "hinduism": [
+      "CVROMSpiritual.in", "DivyaDarshanTV.np", "JayJagannath.in", "JothiTV.in", "LakshyaTV.in", "NimbarkTV.in",
+      "OmShanti.in", "PeaceofMindTV.in", "SankhyaTV.tt", "SidharthUtsav.in", "SriSankaraTV.lk", "SVBC.in", "SVBC2.in",
+      "SVBC3.in", "TuljaBhavani.in"
+    ],
+    "islam": [
+      "AlfathSonnahTV.eg", "AlfathTV.eg", "AlHudaTV.ke", "AlImanTV.lb", "AlInsenTV.tn", "AlistiqamaTV.om",
+      "AlMaarefTV.qa", "AlResalah.sa", "AlSalamTV.iq", "AlWilayah.ir", "AlZahraTV.ir", "AmozhgaryTV.iq", "ARYQtv.pk",
+      "AsfiyahiTV.sn", "Assadissa.ma", "ChannelWIN.in", "DaewaTV.et", "DiyanetTV.tr", "DMITV.id", "DostTV.tr",
+      "DuaTV.iq", "ElMahadra.mr", "EmanChannel.uk", "EslahTV.af", "FadakTV.uk", "HadiTV1.iq", "HadiTV2.iq",
+      "HadiTV3.iq", "HadiTV5.iq", "HadiTV6.iq", "HadiTV7.iq", "HilaalTV.za", "IIPCTV.ca", "ITVNetworks.za",
+      "KTVEthraa.kw", "LalegulTV.tr", "LampFallTV.sn", "MahaasinTV.tz", "MahdiTV.ke", "MalikiaTV.sn", "MourchidTV.sn",
+      "MourideTV.sn", "NoorDubai.ae", "NoorTV.uk", "PeaceTVUrdu.ae", "PiraiTV.lk", "SafaTV.eg", "ToubaMondeBiTV.sn",
+      "ToubaTV.sn", "TVImaan.tz", "ZawyaTV.et"
+    ],
+    "christianity": [
+      "4E.gr", "AaseervathamTV.in", "ABNsat.iq", "AlFadyTV.us", "AlHorreyaTV.us", "AlientoVision.us",
+      "AmazingDiscoveriesTV.ca", "AngelTV.in", "AngelusTV.ro", "ApostolTV.hu", "AradanaTV.in", "AriseShineTV.tz",
+      "Asomavision.ec", "AtmadarshanTV.in", "Canal27.gt", "ChristArmyTV.et", "CornerstoneTV.us", "CredoTV.ro",
+      "CTSTV.kr", "DoveTV.ng", "Dumisa.za", "DunamisTV.ng", "EMCITV.fr", "EMCITVAmerica.ca", "EmmanuelTV.ng",
+      "ESNETV.us", "EvangileTV.fr", "FaithWorldTV.uk", "Firstlight.nz", "GloriousTimesTV.ug", "GoodnessTV.in",
+      "GoodNewsTV.in", "GrapheTV.mq", "HarvestTV.in", "HopeChannelAfrica.za", "HopeTV.ke", "IBCSiluvai.uk",
+      "JoelOsteenNetwork.us", "Kanal10Norway.no", "KICCTV.uk", "KTO.fr", "KTV.de", "KuriakosTV.pt", "LaudatoTV.hr",
+      "LiberationTV.ng", "LogosTV.es", "LogosTV.us", "LoveworldSAT.ng", "MadhaTV.in", "MariaTV.ro", "MiracleChannel.ca",
+      "MoreGraceTV.ng", "NambikkaiTV.in", "NourAlKoddass.lb", "NourAlSharq.lb", "NourMariam.lb", "Noursat.lb",
+      "NRBTV.us", "PacisTV.rw", "PaxTV.hu", "PowervisionTV.in", "QuoVadisTV.ca", "RedeVida.br", "Reformed21.id",
+      "RhemaTV.gt", "Shalom.in", "Soyuz.ru", "SperantaTV.ro", "SuboroTV.lb", "TCT.us", "TeleLouange.ht",
+      "TeleSoleil.ht", "TheNowNetwork.us", "TheWordNetwork.us", "TV2000.it", "TVAparecida.br", "TVFatima.pt",
+      "TVHram.rs", "TVL.no", "YadahTV.zw"
+    ],
+    "buddhism": [
+      "BodhiTV.np"
+    ],
+    "jainism": [
+      "ArihantTV.in", "ParasTV.in"
+    ],
+    "judaism": [
+      "Hidabroot.il"
+    ],
+    "general_spirituality": [
+      "ScientologyNetwork.us"
+    ]
+  }
+}

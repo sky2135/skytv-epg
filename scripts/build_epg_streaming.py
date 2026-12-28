@@ -78,6 +78,7 @@ if __package__:
     from . import brand_logos
     from . import commons_logos
     from . import event_days, event_replays
+    from . import faith_channels
     from . import west_feeds
 else:
     import adult_channels
@@ -122,6 +123,7 @@ else:
     import commons_logos
     import event_days
     import event_replays
+    import faith_channels
     import west_feeds
 
 
@@ -821,9 +823,10 @@ def infer_genre(text: str) -> tuple[str, list[str], float]:
     # exclusion cannot be bypassed by a label such as "PORNO MOVIES".
     if adult_channels.says_adult(text):
         return "adult", [], 0.97
+    if faith_channels.says_religious(text):
+        return "religion", ["worship"], 0.88
     folded = _security_normalize_text(text)
     rules: tuple[tuple[str, str, list[str], float], ...] = (
-        (r"\b(?:religion|religious|faith|gurbani|gurkirpa|gurkibani|kirtan|simran|khalsa|khalsaal|sikh|sikhism|guru|gurdwara|gurudwara|bhakti|aastha|astha|amritwani|shraddha|krishna|krsna|sadhna|satsang|sanskar|vedic|hindu|hinduism|islam|islamic|muslim|quran|masjid|iqra|ahlebait|madani|hidayat|takbeer|christian|christianity|catholic|church|bible|gospel|worship|jinvani|aadinath)\b|\b(?:tbn|3abn)\b", "religion", ["worship"], 0.88),
         (r"\b(?:sports?|sportowe|desporto|eurosport|fightbox|sporting tv|cricket|cric|willow|football|soccer|nfl|nba|nhl|mlb|tennis|golf|racing|boxing|mma|wrestling|kabaddi|badminton|espn|dazn)\b", "sports", ["linear_sports"], 0.86),
         (r"\b(?:news|current affairs|weather|cnn|msnbc|newsmax)\b", "news", [], 0.86),
         (r"\b(?:kids?|children|cartoon|nickelodeon|disney junior|baby)\b", "kids", [], 0.86),
@@ -871,18 +874,7 @@ def infer_sports(text: str, genre: str) -> list[str]:
 def infer_religions(text: str, genre: str) -> list[str]:
     if genre != "religion":
         return []
-    folded = text.casefold()
-    rules = (
-        (r"\b(?:gurbani|gurkirpa|gurkibani|kirtan|simran|khalsa|khalsaal|sikh|guru|nanak|gurdwara|gurudwara)\b", "sikhism"),
-        (r"\b(?:bhakti|aastha|astha|amritwani|shraddha|krishna|krsna|sadhna|satsang|sanskar|vedic|hindu|mandir|temple)\b", "hinduism"),
-        (r"\b(?:islam|islamic|muslim|quran|masjid|makkah|madinah|madina|iqra|ahlebait|madani|hidayat|takbeer)\b", "islam"),
-        (r"\b(?:christian|catholic|church|bible|gospel|jesus|tbn|3abn|revelation)\b", "christianity"),
-        (r"\b(?:buddha|buddhist|buddhism)\b", "buddhism"),
-        (r"\b(?:jain|jainism|jinvani|aadinath)\b", "jainism"),
-        (r"\b(?:jewish|judaism|torah)\b", "judaism"),
-    )
-    found = [code for pattern, code in rules if re.search(pattern, folded, re.I)]
-    return list(dict.fromkeys(found)) or ["general_spirituality"]
+    return faith_channels.faiths(text) or ["general_spirituality"]
 
 
 _RADIO_ROLE_RE = re.compile(
@@ -1015,7 +1007,14 @@ def build_metadata(raw: Mapping[str, str], row_number: int) -> ChannelMetadata:
         and clean_text(raw.get("metadata_status", ""), 30).casefold() != "approved"
         and infer_genre(identity_evidence)[0] not in {"adult", "unknown"}
     )
-    if outdated_adult_guess:
+    # And another. A college game was religious for "Dallas Christian College", and Daystar entertainment.
+    outdated_faith_guess = (
+        sheet_genre not in {"", "adult"} and not locked
+        and clean_text(raw.get("metadata_status", ""), 30).casefold() != "approved"
+        and clean_text(raw.get("metadata_source", ""), 40).casefold() != "manual"
+        and (sheet_genre == "religion") != faith_channels.says_religious(classification_evidence)
+    )
+    if outdated_adult_guess or outdated_faith_guess:
         sheet_genre = ""
     genre = sheet_genre or ("unknown" if locked else inferred_genre)
     if inferred_genre == "adult":
@@ -1032,10 +1031,10 @@ def build_metadata(raw: Mapping[str, str], row_number: int) -> ChannelMetadata:
     primary_language = clean_text(raw.get("primary_language", ""), 24) or (
         "und" if locked else inferred_primary
     )
-    subgenres = split_values(raw.get("subgenres", ""))
+    subgenres = [] if outdated_faith_guess else split_values(raw.get("subgenres", ""))
     if not subgenres and not locked:
         subgenres = inferred_subgenres
-    sports = split_values(raw.get("sport_codes", ""))
+    sports = [] if outdated_faith_guess else split_values(raw.get("sport_codes", ""))
     if sports == ["motorsport"] and not locked and live_sports_feed.HORSE_RACING_RE.search(identity_evidence):
         # Discovery stored a guess: an older rule took every race for one of cars.
         sports = []
@@ -1043,7 +1042,7 @@ def build_metadata(raw: Mapping[str, str], row_number: int) -> ChannelMetadata:
         sports = infer_sports(identity_evidence, genre)
         if sports == ["multi_sport"]:
             sports = infer_sports(classification_evidence, genre)
-    religions = split_values(raw.get("religion_codes", ""))
+    religions = [] if outdated_faith_guess else split_values(raw.get("religion_codes", ""))
     if not religions and not locked:
         religions = infer_religions(identity_evidence, genre)
         if religions == ["general_spirituality"]:
@@ -9251,6 +9250,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
             source_provenance["channelGroups"] = channel_group_stats
             print("Joined repeated channels: " + json_compact(channel_group_stats), flush=True)
+        rows, faith_stats = faith_channels.complete(rows, channel_registry, kind_of=lambda name: infer_genre(name)[0])
+        source_provenance["faithChannels"] = faith_stats
+        print("Completed the religious channels and their faiths: " + json_compact(faith_stats), flush=True)
         if "providerPlaylistLinks" in source_provenance:
             source_provenance["providerPlaylistLinks"]["sharedIdRowsBoundToSameSchedule"] = shared_link_rows
         source_provenance["reviewedGuideConnections"] = {
