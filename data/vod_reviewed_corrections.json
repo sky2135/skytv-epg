@@ -753,30 +753,6 @@
     {
       "serverId": "server_3",
       "kind": "movie",
-      "recordId": "403711",
-      "displayNames": [
-        "EN - Jungle Cruise (2021)"
-      ],
-      "rejectIdentity": false,
-      "metadata": {
-        "releaseDate": "2021-07-30",
-        "genres": [
-          "action",
-          "adventure",
-          "comedy"
-        ],
-        "directors": [
-          "Jaume Collet-Serra"
-        ]
-      },
-      "evidenceURLs": [
-        "https://movies.disney.com/jungle-cruise"
-      ],
-      "year": "2021"
-    },
-    {
-      "serverId": "server_3",
-      "kind": "movie",
       "recordId": "403965",
       "displayNames": [
         "EN - Fisherman's Friends 2 (2021)"

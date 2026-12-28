@@ -127,6 +127,7 @@ class Title(NamedTuple):
     tmdb_id: str | None = None  # the provider's own
     added: str | None = None  # when the server got it
     code: str | None = None  # in front of the title: "eng" for "ENG - Beast (2022)"
+    title: str = ""  # as the provider writes it
 
     @property
     def work(self) -> tuple:

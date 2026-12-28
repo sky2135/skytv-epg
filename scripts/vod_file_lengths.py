@@ -38,12 +38,14 @@ try:
     from . import build_vod_catalogs as vod
     from .vod_copies import HOME_SHARE, HOME_TITLES, KNOWN_VOTES, SHORT_NAME, identified
     from .vod_indian_films import _SUBTITLE, EARLY, KNOWN_SHORT_VOTES, SHORT_MINUTES
+    from .vod_poster_index import poster_identity
     from .vod_provider_evidence import DeadlineSession
     from .vod_tmdb import DOMINANT_MATCH_MIN_VOTES, DOMINANT_MATCH_RATIO, _empty
 except ImportError:
     import build_vod_catalogs as vod
     from vod_copies import HOME_SHARE, HOME_TITLES, KNOWN_VOTES, SHORT_NAME, identified
     from vod_indian_films import _SUBTITLE, EARLY, KNOWN_SHORT_VOTES, SHORT_MINUTES
+    from vod_poster_index import poster_identity
     from vod_provider_evidence import DeadlineSession
     from vod_tmdb import DOMINANT_MATCH_MIN_VOTES, DOMINANT_MATCH_RATIO, _empty
 
@@ -94,6 +96,7 @@ class Title(NamedTuple):
     tmdb_id: str | None = None  # the provider's own
     added: str | None = None  # when the server got it
     file: File | None = None
+    picture: str | None = None  # the provider's own, when it is one of TMDB's
 
     @property
     def length(self) -> float | None:
@@ -153,7 +156,7 @@ def worth_asking(published: Iterable[Mapping[str, Any]]) -> list[str]:
     for item in published:
         match = item.get("metadataMatch") or ""
         if match.startswith("matched_"):
-            if 0 < (item.get("runtimeMinutes") or 0) < SHORT_MINUTES:
+            if 0 < (item.get("runtimeMinutes") or 0) <= SHORT_MINUTES:
                 shorts.append(item)
         elif not match.startswith("reviewed_") and item.get("adult") is not True:
             unknown.append(item)
@@ -295,7 +298,7 @@ def _is_exact(length: float, minutes: int) -> bool:
 def _holds_another(title: Title) -> bool:
     """Whether the file is far too long for the film that the title shows."""
     minutes = title.details.get("runtimeMinutes") or 0
-    return bool(title.length) and 0 < minutes < SHORT_MINUTES and title.length >= max(FEATURE_MINUTES, 2 * minutes)
+    return bool(title.length) and 0 < minutes <= SHORT_MINUTES and title.length >= max(FEATURE_MINUTES, 2 * minutes)
 
 
 def _name_length(title: Title) -> int:
@@ -419,6 +422,12 @@ class _Finder:
             return letters >= SHORT_NAME and " " in title.name.strip()
         return letters >= LONG_NAME and len(self._called(title)[0]) <= 1
 
+    def has_its_picture(self, title: Title) -> bool:
+        """Whether the provider's picture is one of the film that the title shows."""
+        return bool(title.picture) and (
+            title.picture == poster_identity({"artwork": title.details})
+            or bool(self._client.has_poster("movie", title.details["tmdbId"], title.picture)))
+
     def at_home(self, film: _Film, folder: str) -> bool:
         """Whether the folder holds other films in the language of this one."""
         languages = self._languages[folder]
@@ -441,9 +450,11 @@ def settle(titles: Iterable[Title], client: Any) -> dict[str, dict[str, Any]]:
     settled, verdicts, counts = {}, defaultdict(dict), Counter()
 
     def replace(title: Title, film: _Film | None) -> None:
-        # What a provider has with the ID of another film, its picture for one, is about that film.
+        # What a provider has with the ID of another film, its picture for one, is about that film. Many send only the
+        # picture, and that would bring the film back.
         others = {title.tmdb_id, title.given_id} - {None, film.tmdb_id if film else None}
-        settled[title.content_id] = dict(film.details if film else _empty(None, "no_match"), rejectedIdentity=bool(others))
+        is_about_another = bool(others) or identified(title.details) and finder.has_its_picture(title)
+        settled[title.content_id] = dict(film.details if film else _empty(None, "no_match"), rejectedIdentity=is_about_another)
         counts[identified(title.details), bool(film)] += 1
 
     for title in [*wrong, *sorted(unknown, key=lambda title: title.added or "", reverse=True)]:

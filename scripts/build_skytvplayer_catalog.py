@@ -84,10 +84,11 @@ NEW_FILE_DAYS = 182  # The apps' rows of new episodes look no further back.
 # Time for the lists of Indian films and for the details of those that were found. The
 # first 4,200 requests took two to three minutes, a later day needs a small part of them.
 INDIAN_FILM_SECONDS = 300
-# Time for reading how long the files of doubtful movies run, for each server: about 14 a
-# second. Then for the films of their names, for all servers together: once for movies without
-# details and short films, and once for those that can show another film.
-FILE_LENGTH_SECONDS = 240
+# Time for reading how long the files of the movies run, for each server: 13 to 22 a second.
+# On 27 December 2026 some 190,000 movies were still to read. Then for the films of their
+# names, for all servers together: once for movies without details and short films, and once
+# for those that can show another film.
+FILE_LENGTH_SECONDS = 600
 FILE_FILM_SECONDS = 240
 # Time for the shows of the names whose episodes on a server don't agree with their details.
 SHOW_EPISODE_SECONDS = 300
@@ -505,11 +506,11 @@ def _settle_by_first_day(names, words, episodes, results, keys, settled, client,
         return vod_first_days.settle(_wanted(names, words, episodes, results, keys, settled), client)
 
 
-def _under_its_title(show, details):
-    """An entry of _names under the title that the episodes gave its show, if any."""
-    content_id, folder, base, name, year = show
+def _under_its_title(kind, title, details):
+    """An entry of _names under the title that the files gave it, if any."""
+    content_id, folder, base, name, year = title
     if details.get("title"):
-        name, _year = _title_and_year({"title": details["title"]}, cleanup=True, kind="series")
+        name, _year = _title_and_year({"title": details["title"]}, cleanup=True, kind=kind, movie_query=kind == "movie")
         year = (details["releaseDate"] or "")[:4] or None
     return content_id, folder, base, name, year
 
@@ -523,7 +524,7 @@ def _added(groups) -> dict[str, str | None]:
 def _movies(names, added, results, keys, settled) -> list[vod_indian_films.Title]:
     """The movies of all lists with what is known of them."""
     return [vod_indian_films.Title(content_id, folder, name, year, settled.get(content_id) or results[keys[content_id]],
-                                   base.get("tmdbId"), added.get(content_id), title_code(base["title"]))
+                                   base.get("tmdbId"), added.get(content_id), title_code(base["title"]), base["title"])
             for content_id, folder, base, name, year in names]
 
 
@@ -534,7 +535,7 @@ def _settle_indian_films(names, added, results, keys, settled, client, max_reque
 
 
 def _read_files(groups, configs, cache, last_publish, workers, now) -> dict[str, vod_file_lengths.File]:
-    """What the files of doubtful movies say, by content ID (see vod_file_lengths)."""
+    """What the files of the movies say, by content ID (see vod_file_lengths and vod_wrong_films)."""
     movies = [group for group in groups if group["kind"] == "movie"]
     is_online = last_publish is not None and (last_publish / "index.json").is_file()
     can_be_wrong = vod_wrong_films.worth_asking(published_titles(
@@ -561,7 +562,7 @@ def _settle_by_file(names, added, results, keys, settled, client, max_requests, 
     with _own_allowance(client, max_requests, FILE_FILM_SECONDS):
         return vod_file_lengths.settle([
             vod_file_lengths.Title(content_id, folder, name, year, settled.get(content_id) or results[keys[content_id]],
-                                   base.get("tmdbId"), added.get(content_id), files.get(content_id))
+                                   base.get("tmdbId"), added.get(content_id), files.get(content_id), poster_identity(base))
             for content_id, folder, base, name, year in names], client)
 
 
@@ -729,7 +730,7 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
     if held and show_episode_requests:
         by_episodes = _settle_by_episodes(names["series"], held, results, keys, settled, client, show_episode_requests)
         settled.update(by_episodes)
-        names["series"] = [_under_its_title(show, by_episodes.get(show[0], {})) for show in names["series"]]
+        names["series"] = [_under_its_title("series", show, by_episodes.get(show[0], {})) for show in names["series"]]
     if indian_show_requests:
         settled.update(_settle_indian_shows(names["series"], held, results, keys, settled, client, indian_show_requests))
     if first_day_requests:
@@ -743,9 +744,14 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
             names["movie"], added, results, keys, settled, client, file_film_requests, files))
     if own_id_requests:
         settled.update(_settle_by_own_id(names, words, held, results, keys, settled, client, own_id_requests, files))
+
+    def settle_wrong_films() -> None:
+        found = _settle_wrong_films(names["movie"], added, results, keys, settled, client, file_film_requests, files)
+        settled.update(found)
+        names["movie"] = [_under_its_title("movie", movie, found.get(movie[0], {})) for movie in names["movie"]]
+
     if files:
-        settled.update(_settle_wrong_films(
-            names["movie"], added, results, keys, settled, client, file_film_requests, files))
+        settle_wrong_films()
     _settle_copies(names, results, keys, settled)
     if title_name_requests:
         settled.update(_settle_by_names(names, words, added, files or {}, held, results, keys, settled,
@@ -753,6 +759,13 @@ def _prefetch_metadata(groups, client, workers, evidence, resolution_queue, last
         _settle_copies(names, results, keys, settled)
     if held and show_episode_requests:
         settled.update(_refuse_by_episodes(names["series"], held, results, keys, settled, client, show_episode_requests))
+    if files:
+        settle_wrong_films()  # Many movies had no film until now, and take one from a copy or by their name.
+        settled.update(vod_wrong_films.refuse(_movies(names["movie"], added, results, keys, settled), files))
+        # The length may tell the film of those. And the picture of a server, or a copy without a length, can have
+        # brought back a short film that a long file had refused.
+        settled.update(_settle_by_file(
+            names["movie"], added, results, keys, settled, client, file_film_requests, files))
     loose = vod_loose_episodes.settle(*([
         vod_loose_episodes.Title(content_id, name, settled.get(content_id) or results[keys[content_id]])
         for content_id, _folder, _base, name, _year in names[kind]] for kind in ("movie", "series")))
@@ -829,7 +842,7 @@ def make_items(server_id: str, kind: str, source: Mapping[str, Any],
                       else _matching_item(item, row, kind, evidence))
         metadata = _resolve_metadata(client, server_id, kind, match_item, resolution_queue)
         correction = corrections.get(provider_id)
-        if metadata.get("title"):  # The files of a show name another one than the provider (see vod_show_episodes).
+        if metadata.get("title"):  # The files hold another work (see vod_show_episodes and vod_wrong_films).
             item["title"] = vod.clean_text(metadata["title"], 300)
             correction = correction or correction_for(server_id, kind, item)
         rejected_identity = bool(metadata.get("rejectedIdentity")) or bool(correction and correction.get("rejectIdentity"))
