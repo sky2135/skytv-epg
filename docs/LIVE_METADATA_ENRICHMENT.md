@@ -103,6 +103,43 @@ On 26 December 2026 this raised 23 channels, 16 of them in ordinary folders. A
 fresh Claude agent read them among 40 others by name and folder only: it called
 all 23 channels for adults, and the ESPN channel an ordinary one.
 
+## Religious channels
+
+The app shows a channel with the genre `religion` under "Religious", asks its
+`religions` which faith it belongs to, and hides all of them from a viewer who
+picks "None" among the faith channels. `scripts/faith_channels.py` decides both:
+
+- **Words** of the folder, the name and the guide ID: `gurdwara`, `Dukh Niwaran`,
+  `Karbala`, `Radio Maria`, also the names of worldwide networks such as `EWTN`
+  and `Daystar`. A word that is a team's or a show's name does not count:
+  `Dallas Christian College vs Schreiner`, `Judge Faith`, `TBN 24` of Bangladesh.
+  Some words, such as `Sahib` or `Mandir`, tell only the faith of a channel that
+  is religious for another reason. `Zee Chitra Mandir` shows films.
+- **The public register**, for names that say nothing: `KTO`, `SVBC`, `Hidabroot`.
+  Its category must be `religious` and nothing else, and so must that of every
+  other channel of this name in the country of the list. Among the channels of
+  another country, or where the country is not known, the name must be one that
+  only religious channels have: `Nour Al Koddass`, but not `Horizon`.
+
+A kind that the channel's own name says (`Good News TV`), that its programmes
+show or that a person decided stays. The kind and the faith that discovery wrote
+into the Sheet were guesses by the words of that day, so today's words replace
+them. The step is `complete`, after the names were cleaned, and
+`metadataEvidence.facets.genre` is then `register_religious_channel_of_this_name`.
+
+`config/faith_channels.json` has the faith of the register's channels whose
+names don't tell it, each looked up. Without an entry the faith stays empty. Eight
+channels that the register calls religious, such as Spain's Trece with its
+westerns and DAAI TV of Indonesia, are corrected with their sources in
+`config/channel_metadata_facts.json`.
+
+On 28 December 2026 this marked 247 more of 54,356 channels, among them Daystar,
+EWTN, 23 with Gurbani and 81 Islamic ones, took the mark off 29, 16 of them
+college games, and named the faith of 166 that had none or only
+`general_spirituality`. Two fresh Claude agents, one after the other, read 80 of
+the changed channels and all 29 others by folder and name only: 104 right, none
+wrong, 5 they could not tell. They found DAAI TV and Great American Faith & Living.
+
 ## A logo by the channel's own name
 
 A channel without a guide has no listing to take a logo from, and its whole

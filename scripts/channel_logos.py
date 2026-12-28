@@ -104,12 +104,12 @@ def in_many_countries(names: Iterable[ListedName]) -> dict[str, int]:
         and not all(word.isdigit() or word in profile.GENERIC_WORDS for word in name.split())}
 
 
-def _words(name: str) -> list[str]:
+def words_of(name: str) -> list[str]:
     plain = "".join(letter for letter in unicodedata.normalize("NFKD", name.casefold()) if not unicodedata.combining(letter))
     return re.findall(r"[^\W_]+", plain.replace("&", " and ").replace("+", " plus "))
 
 
-def _without_kind(words: Sequence[str]) -> tuple[str, str]:
+def without_kind(words: Sequence[str]) -> tuple[str, str]:
     """A name in one word without what only says that it is a channel, and that word: "Red Sea TV" is ("redsea", "tv")."""
     words = [word for word in words if word not in _QUALITY]
     if len(words) > 1 and words[0] == "the":
@@ -134,7 +134,7 @@ class NearNames:
         for channel in logos.by_channel:
             record = logos.registry.records[channel]
             for name in record.names:
-                plain, kind = _without_kind(_words(name))
+                plain, kind = without_kind(words_of(name))
                 if len(plain) > 1:
                     self._near[record.country, plain][channel] = kind
         names = tuple(names)
@@ -166,7 +166,7 @@ class NearNames:
         countries = tuple(countries)
         if found := self._logos.named(name, countries):
             return found
-        plain, kind = _without_kind(name.split())
+        plain, kind = without_kind(name.split())
         channels = {channel for country in countries for channel, other in self._near.get((country, plain), {}).items()
                     if kind == other or not kind or not other}
         if len(channels) != 1:

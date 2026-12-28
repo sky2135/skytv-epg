@@ -175,6 +175,8 @@ class MetadataEnrichmentTests(unittest.TestCase):
         for genre in ("entertainment", "sports", "religion"):
             with self.subTest(genre=genre):
                 raw = {"channel_name": "Explicit Channel", "genre": genre,
+                       # A stored "religion" counts only when the folder or the name says so today.
+                       "category_name": "Religious" if genre == "religion" else "",
                        "content_rating": "general", "audience_codes": "general",
                        "sport_codes": "multi_sport" if genre == "sports" else "",
                        "religion_codes": "general_spirituality" if genre == "religion" else "",
@@ -444,8 +446,10 @@ class AuditedLiveRegressionTests(unittest.TestCase):
     def test_known_genre_replacements_are_limited_to_confirmed_audit_facts(self):
         facts = enrichment.load_curated_facts()
         self.assertEqual({fact["id"] for fact in facts if fact.get("replaceAutomaticGenre")},
-                         {"skywitness", "zing", "news18gujarati", "zeebiskope", "aljazeeradocumentary", "starbharat", "andtv"})
-        self.assertTrue(all(fact["sourceUrl"].startswith("https://") and fact["checkedAt"] == "2026-10-20" for fact in facts))
+                         {"skywitness", "zing", "news18gujarati", "zeebiskope", "aljazeeradocumentary", "starbharat", "andtv",
+                          # The register calls these religious.
+                          "trece", "sharjahtv", "alsahraatv", "alrafidaintv", "alsahattv", "baryatv", "daaitv"})
+        self.assertTrue(all(fact["sourceUrl"].startswith("https://") and fact["checkedAt"] in {"2026-10-20", "2026-12-28"} for fact in facts))
         self.assertTrue(all("logo" not in key.casefold() and "brandverified" not in key.casefold() for fact in facts for key in fact))
 
 

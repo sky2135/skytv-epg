@@ -375,6 +375,8 @@ class ChannelRegistry:
         self.country_names = {_country(row["code"]): _text(row["name"]) for row in countries}
         self.country_names["GB"] = self.country_names.get("GB", self.country_names.get("UK", "United Kingdom"))
         self.valid_countries = set(self.country_names)
+        self.country_languages = {
+            _country(row["code"]): tuple(LANGUAGE_TAGS.get(code, code) for code in row.get("languages", ())) for row in countries}
         feed_rows: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
         for feed in feeds:
             feed_rows[_text(feed["channel"])].append(feed)

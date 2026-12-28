@@ -2760,6 +2760,185 @@
       "checkedAt": "2026-10-20",
       "notes": "Explicitly named English/Arabic global service. Unqualified Al Jazeera is not proof of an English-language feed.",
       "directExactNameOnly": true
+    },
+    {
+      "id": "trece",
+      "names": [
+        "Trece",
+        "13tv",
+        "Trece TV"
+      ],
+      "channelIds": [
+        "Trece.es"
+      ],
+      "originCountries": [
+        "ES"
+      ],
+      "genre": "general",
+      "replaceAutomaticGenre": true,
+      "language": "es",
+      "languageMarkets": [
+        "ES"
+      ],
+      "sourceUrl": "https://en.wikipedia.org/wiki/Trece_(Spanish_TV_channel)",
+      "sourceTitle": "Wikipedia: Trece (Spanish TV channel)",
+      "checkedAt": "2026-12-28",
+      "notes": "The public register calls it a religious channel and nothing else. It belongs to the Church in Spain and shows films, most of them westerns, talk and news."
+    },
+    {
+      "id": "sharjahtv",
+      "names": [
+        "Sharjah TV",
+        "Sharjah"
+      ],
+      "channelIds": [
+        "SharjahTV.ae"
+      ],
+      "originCountries": [
+        "AE"
+      ],
+      "genre": "general",
+      "replaceAutomaticGenre": true,
+      "language": "ar",
+      "languageMarkets": [
+        "AE"
+      ],
+      "sourceUrl": "https://www.wam.ae/en/article/3blvr549-sharjah-broadcasting-authority-unveils-its-ramadan",
+      "sourceTitle": "WAM: Sharjah Broadcasting Authority's Ramadan 2026 programmes",
+      "checkedAt": "2026-12-28",
+      "notes": "The public register calls it a religious channel and nothing else. It shows drama series, talk and sports beside religious programmes."
+    },
+    {
+      "id": "alsahraatv",
+      "names": [
+        "Al Sahraa TV"
+      ],
+      "channelIds": [
+        "AlSahraaTV.sa"
+      ],
+      "originCountries": [
+        "SA"
+      ],
+      "genre": "general",
+      "replaceAutomaticGenre": true,
+      "language": "ar",
+      "languageMarkets": [
+        "SA"
+      ],
+      "sourceUrl": "https://gulfnews.com/world/gulf/saudi/saudi-heritage-themed-tv-to-pull-the-plug-1.95360449",
+      "sourceTitle": "Gulf News: Saudi heritage-themed TV",
+      "checkedAt": "2026-12-28",
+      "notes": "The public register calls it a religious channel and nothing else. It shows folk heritage, camels and poetry."
+    },
+    {
+      "id": "alrafidaintv",
+      "names": [
+        "Al-Rafidain TV"
+      ],
+      "channelIds": [
+        "AlRafidainTV.tr"
+      ],
+      "originCountries": [
+        "TR"
+      ],
+      "genre": "news",
+      "replaceAutomaticGenre": true,
+      "language": "ar",
+      "languageMarkets": [
+        "TR"
+      ],
+      "sourceUrl": "https://en.wikipedia.org/wiki/Al-Rafidain_TV",
+      "sourceTitle": "Wikipedia: Al-Rafidain TV",
+      "checkedAt": "2026-12-28",
+      "notes": "The public register calls it a religious channel and nothing else. It is a channel for Iraqi politics that broadcasts from Istanbul."
+    },
+    {
+      "id": "alsahattv",
+      "names": [
+        "Al-Sahat TV"
+      ],
+      "channelIds": [
+        "AlSahatTV.ye"
+      ],
+      "originCountries": [
+        "YE"
+      ],
+      "genre": "news",
+      "replaceAutomaticGenre": true,
+      "language": "ar",
+      "languageMarkets": [
+        "YE"
+      ],
+      "sourceUrl": "https://www.altkia.com/al-sahat/",
+      "sourceTitle": "Altkia: Al Sahat",
+      "checkedAt": "2026-12-28",
+      "notes": "The public register calls it a religious channel and nothing else. It shows political and local news of Yemen."
+    },
+    {
+      "id": "baryatv",
+      "names": [
+        "Barya TV"
+      ],
+      "channelIds": [
+        "BaryaTV.af"
+      ],
+      "originCountries": [
+        "AF"
+      ],
+      "genre": "news",
+      "replaceAutomaticGenre": true,
+      "language": "ps",
+      "languageMarkets": [
+        "AF"
+      ],
+      "sourceUrl": "https://cpj.org/2024/04/taliban-shuts-down-broadcasters-noor-and-barya-seals-noor-offices/",
+      "sourceTitle": "Committee to Protect Journalists: Taliban shuts down broadcasters Noor and Barya",
+      "checkedAt": "2026-12-28",
+      "notes": "The public register calls it a religious channel and nothing else. It was the station of the politician Gulbuddin Hekmatyar."
+    },
+    {
+      "id": "nepalmandaltv",
+      "names": [
+        "Nepal Mandal TV"
+      ],
+      "channelIds": [
+        "NepalMandalTV.np"
+      ],
+      "originCountries": [
+        "NP"
+      ],
+      "genre": null,
+      "replaceAutomaticGenre": false,
+      "language": null,
+      "languageMarkets": [
+        "NP"
+      ],
+      "sourceUrl": "https://iptv-org.github.io/channels/np/NepalMandalTV",
+      "sourceTitle": "iptv-org: Nepal Mandal TV",
+      "checkedAt": "2026-12-28",
+      "notes": "The public register calls it a religious channel and nothing else. No other source was found that says so, and it bears the name of the Kathmandu valley. Its kind stays open."
+    },
+    {
+      "id": "daaitv",
+      "names": [
+        "DAAI TV"
+      ],
+      "channelIds": [
+        "DAAITV.id"
+      ],
+      "originCountries": [
+        "ID"
+      ],
+      "genre": "general",
+      "replaceAutomaticGenre": true,
+      "language": null,
+      "languageMarkets": [
+        "ID"
+      ],
+      "sourceUrl": "https://www.goodnewsfromindonesia.id/indonesiana/humaniora/daai-tv-kedepankan-nilai-kemanusiaan-dalam-siaran-elisa-tsai-aman-dikonsumsi-keluarga",
+      "sourceTitle": "Good News From Indonesia: DAAI TV",
+      "checkedAt": "2026-12-28",
+      "notes": "The public register calls it a religious channel and nothing else. A Buddhist foundation runs it, and it shows programmes on society, education, health and culture."
     }
   ]
 }
