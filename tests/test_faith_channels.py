@@ -65,7 +65,8 @@ class WordsTests(unittest.TestCase):
             "islam": ("Iq| Karbala TV", "Sa| Saudia Sunnah HD", "AR - MECCA", "DZ - TV CORAN *", "PAK - AHLULBAYT TV EU",
                       "AR - IMAM ALI TV LQ"),
             "christianity": ("US Daystar", "CA EWTN FHD", "PL | cdaPL | GOD TV", "GOD-TV/SWARGA-TV", "Carib BET_Gospel",
-                             "FR - Radio Maria", "CY - SAT 7 TURK", "BG - HOPE CHANNEL"),
+                             "FR - Radio Maria", "CY - SAT 7 TURK", "BG - HOPE CHANNEL", "IN-GUJ | PRARTHANA BHAWAN", "TL : CALVARY TV"),
+            "hinduism": ("ORI: Prarthana SD", "ORI : PRARTHANA LIFE", "IN-NEWS | Shubh TV", "IN - ISHWAR TV", "Tata Play Darshan"),
             "buddhism": ("BUDDHIST-TV", "NEPAL:  Buddha Awaaz"),
         }.items():
             for name in names:

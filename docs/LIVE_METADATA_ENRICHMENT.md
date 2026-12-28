@@ -135,12 +135,16 @@ channels that the register calls religious, such as Spain's Trece with its
 westerns and DAAI TV of Indonesia, are corrected with their sources in
 `config/channel_metadata_facts.json`.
 
-On 28 December 2026 this marked 246 more of 54,356 channels, among them Daystar,
+On 28 December 2026 this marked 257 more of 54,356 channels, among them Daystar,
 EWTN, 23 with Gurbani and 80 Islamic ones, took the mark off 31, 16 of them
-college games, and named the faith of 166 that had none or only
+college games, and named the faith of 167 that had none or only
 `general_spirituality`. Two fresh Claude agents, one after the other, read 80 of
 the changed channels and all 29 others by folder and name only: 104 right, none
 wrong, 5 they could not tell. They found DAAI TV and Great American Faith & Living.
+India's Ministry of Information and Broadcasting lists the country's devotional
+channels, and DreamDTH's guide to them tells their faiths. Of the 100 channels
+with a name from either, 95 are marked. Chardikla Time TV, Darshana TV and Good
+News TV stay what the register or their own name says.
 
 ## A logo by the channel's own name
 

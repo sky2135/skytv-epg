@@ -38,13 +38,16 @@ _FAITHS = {
         r"|guru\s(?:nanak|granth|gobind|ram\s?das|arjan|ravidas\w*)|nanaksar|sgpc|golden\stemple|h[ae]rmandir|singh\ssabha"
         r"|dukh\s?ni[vw]aran|ratwara|(?:sri|shri|shree)\s\w+\ssahib|akaal|kanshi|sangat\stv"),
     "hinduism": (
-        r"bhakti|aastha|astha|amritwani|shraddha|krishna|krsna|sadhna|satsang|sanskar|vedic|hindu(?:ism)?"),
+        r"bhakti|aastha|astha|amritwani|shraddha|krishna|krsna|sadhna|satsang|sanskar|vedic|hindu(?:ism)?"
+        # India's Ministry of Information and Broadcasting lists these as devotional (June 2024). Darshan shows temples.
+        r"|prarthana(?!\sbha[vw]an)|(?:shubh|divya|ishwar)\stv|tata\splay\sdarshan"),
     "islam": (
         r"islam|islamic|islamsk\w*|muslim|quran|[ck]oran|sunnah?|masjid|makkah|mecca|madinah|iqra|madani|hidayat|takbeer"
         r"|ahle\s?bait|ahlul\s?bayt|hadith|karbala|imam\s(?:ali|hussein|hussain)"),
     "christianity": (
         r"christian|christianity|catholic|church|bible|gospel|tbn(?!\W{0,3}24\b)|3abn|ewtn|daystar|god\W?tv|hillsong"
-        r"|sat\W?7\s(?:pars|arabic|turk|kids)|aghapy|padre\spio|radio\smaria|maria\svision|lumen\schristi|hope\s(?:channel|tv)"),
+        r"|sat\W?7\s(?:pars|arabic|turk|kids)|aghapy|padre\spio|radio\smaria|maria\svision|lumen\schristi|hope\s(?:channel|tv)"
+        r"|prarthana\sbha[vw]an|calvary\stv"),
     "buddhism": r"buddhist|buddhism|buddha\s(?:tv|awaaz)",
     "jainism": r"jinvani|aadinath",
 }
