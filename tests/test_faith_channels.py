@@ -65,7 +65,8 @@ class WordsTests(unittest.TestCase):
             "islam": ("Iq| Karbala TV", "Sa| Saudia Sunnah HD", "AR - MECCA", "DZ - TV CORAN *", "PAK - AHLULBAYT TV EU",
                       "AR - IMAM ALI TV LQ"),
             "christianity": ("US Daystar", "CA EWTN FHD", "PL | cdaPL | GOD TV", "GOD-TV/SWARGA-TV", "Carib BET_Gospel",
-                             "FR - Radio Maria", "CY - SAT 7 TURK", "BG - HOPE CHANNEL"),
+                             "FR - Radio Maria", "CY - SAT 7 TURK", "BG - HOPE CHANNEL", "IN-GUJ | PRARTHANA BHAWAN", "TL : CALVARY TV"),
+            "hinduism": ("ORI: Prarthana SD", "ORI : PRARTHANA LIFE", "IN-NEWS | Shubh TV", "IN - ISHWAR TV", "Tata Play Darshan"),
             "buddhism": ("BUDDHIST-TV", "NEPAL:  Buddha Awaaz"),
         }.items():
             for name in names:
@@ -177,6 +178,19 @@ class RegisterTests(unittest.TestCase):
         (row,), counts = _complete(game)
         self.assertEqual((row.metadata.genre, row.metadata.religions, row.metadata.subgenres), ("events", [], []))
         self.assertEqual(counts, {"clearedRows": 1})
+
+    def test_the_guide_of_another_channel_proves_nothing(self):
+        wrong = "Danbi.Christian.TV.us2"
+        for evidence in ({"guideConnection": {"replacedOtherCountryGuide": wrong}}, {"guideWithheld": {"otherChannelGuide": wrong}}):
+            with self.subTest(evidence=evidence):
+                stored = _row("LAT - AMERICA TV", "|AM| ARGENTINA", display_name="America TV", countries=["AR"], epg_id=wrong)
+                self.assertEqual(stored.metadata.religions, ["christianity"])
+                self.assertEqual(_complete(stored), ([stored], {}))
+                (row,), counts = _complete(replace(stored, metadata_evidence=evidence))
+                self.assertEqual((row.metadata.genre, row.metadata.religions, row.metadata.subgenres), ("unknown", [], []))
+                self.assertEqual(counts, {"clearedRows": 1, "unmarkedRows": 1})
+        own_name = _row("US Daystar", "US | General", epg_id=wrong, evidence={"guideConnection": {"replacedNeighbourGuide": wrong}})
+        self.assertEqual(_complete(own_name)[0][0].metadata.genre, "religion")
 
     def test_without_the_register_the_words_still_count(self):
         (row, other), counts = _complete(
