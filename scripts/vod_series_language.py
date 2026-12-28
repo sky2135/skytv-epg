@@ -182,7 +182,7 @@ def _provider_audio(sources: Any, original: str | None) -> dict[str, Any] | None
                     codes.extend(parsed[0])
                     multi = multi or parsed[1]
             if codes or multi:
-                if multi and original:
+                if original and (multi or original in codes):  # First, because apps name two languages beside a title.
                     codes.insert(0, original)
                 return _result(codes, "provider_audio", multi=multi,
                                complete=not (multi or incomplete or len(values) > 100))

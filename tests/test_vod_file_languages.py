@@ -27,13 +27,30 @@ class FileLanguagesTests(unittest.TestCase):
     def test_a_wrong_list_is_refused(self):
         document = json.loads(files.DATA.read_text(encoding="utf-8"))
         files._validate(document)
-        row = document["files"][0]
+        row = document["files"][-1]
         for wrong in ({**row, "languages": []}, {**row, "languages": ["en", "en"]}, {**row, "languages": ["en", "mul"]},
                       {**row, "readOn": "today"}, {**row, "title": " "}, {**row, "kind": "live"}, {**row, "url": "x"}):
             with self.subTest(wrong), self.assertRaises(ValueError):
                 files._validate({**document, "files": [wrong]})
         with self.assertRaises(ValueError):
             files._validate({**document, "files": [row, row]})
+
+    def test_a_movie_has_the_languages_of_its_file(self):
+        class Client:
+            def enrich(self, item, kind):
+                return {"matchStatus": "matched_search", "tmdbId": "945729", "originalLanguage": "th"}
+
+        def movie(number, category):
+            source = {"get_vod_streams": [{"stream_id": number, "name": "Night of the Killer Bears - 2022 | Multi Audio",
+                                           "category_id": "1", "container_extension": "mkv"}],
+                      "get_vod_categories": [{"category_id": "1", "category_name": category}]}
+            return app.make_items("server_2", "movie", source, {"items": {}}, Client(), "2026-12-28T12:00:00Z")[0]
+
+        for category in ("VOD | MultiAudio", "HINDI | MOVIES"):
+            with self.subTest(category):
+                read = movie(2618873, category)
+                self.assertEqual((read["language"], read["languages"]), ("mul", ["en", "hi", "ta", "te"]))
+        self.assertEqual(movie(2618874, "VOD | MultiAudio")["languages"], ["th"])
 
     def test_both_copies_of_harry_potter_can_be_chosen(self):
         """From the service's list to what the apps get: two sets of languages are two choices."""

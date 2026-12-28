@@ -146,6 +146,8 @@ class SeriesLanguageTests(unittest.TestCase):
         self.assertEqual(result["languageSource"], "provider_audio")
         self.assertTrue(result["languageListComplete"])
         self.assertEqual(sources, before)
+        self.assertEqual(self.classify("Show", "fr", sources)["languages"], ["fr", "en"])  # Its own language leads.
+        self.assertEqual(self.classify("Show", "fr", sources, verified=False)["languages"], ["en", "fr"])
 
     def test_specific_provider_audio_source_wins_without_union(self):
         result = self.classify("Show (Hindi)", "hi", [{"audio_language": ["en"]}, {"audio_language": [{"iso_639_1": "ta"}]}])

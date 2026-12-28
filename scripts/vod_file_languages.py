@@ -5,7 +5,8 @@ second one holds, so both were English, and an app, which offers one choice per 
 and hid the other. They are not the same thing: on 26 December 2026 the English of that [MULTI] copy was the version
 with a narrator for blind people.
 
-``data/vod_file_languages.json`` holds the few copies that were read. They count like a provider's own field for audio.
+``data/vod_file_languages.json`` holds the copies that were read, among them the movies that server 2 calls "Multi Audio"
+(``scripts/read_file_languages.py``). They count like a provider's own field for audio.
 How apps tell the other copies of this kind apart is written in docs/VOD_VERSIONS.md.
 """
 from __future__ import annotations
