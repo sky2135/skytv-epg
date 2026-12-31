@@ -14,6 +14,7 @@ on:
           - vod_recent_samples
           - vod_detail_fields
           - iphone_hand
+          - free_hosts
           - cricket_mapping
         default: live
 
@@ -32,8 +33,19 @@ jobs:
       - name: Use a made-up page on a simulated iPhone
         run: bash scripts/iphone/on-mac.sh
 
+  free-hosts:
+    if: ${{ inputs.mode == 'free_hosts' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ask free web hosts what plain http and https answer
+        run: python3 scripts/iphone/hosts.py
+
   diagnose:
-    if: ${{ inputs.mode != 'iphone_hand' }}
+    if: ${{ inputs.mode != 'iphone_hand' && inputs.mode != 'free_hosts' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
