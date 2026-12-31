@@ -12,12 +12,15 @@ neutral public one), and lets each of them ask a server and play from it, as a w
 """
 from __future__ import annotations
 
+import gzip
 import json
 import queue
+import random
 import subprocess
 import sys
 import threading
 import time
+from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import HTTPError
@@ -273,8 +276,9 @@ def channels(server: look.Server) -> list:
 
 def main() -> int:
     device, folder, helpers, *names = sys.argv[1:]
-    minute = "minute" in names  # Only one channel of each server, but for a whole minute.
-    names = [name for name in names if name != "minute"]
+    # minute: only one channel of each server, but for a whole minute. chance: what share of the .mp4 movies plays.
+    other = {"minute": whole_minute, "chance": films_by_chance}.get(names[0]) if names else None
+    names = names[1:] if other else names
     Films.folder = Path(folder)
     server = ThreadingHTTPServer(("0.0.0.0", 80), Films)
     server.handle_error = lambda *_: None  # A browser that hangs up early is no news.
@@ -287,10 +291,10 @@ def main() -> int:
         if device == "mac":
             say("the https page", safari.open(SECURE))
         say("the http page", safari.open(HERE))
-        if minute:
+        if other:
             for name in names:
                 try:
-                    whole_minute(safari, look.Server(name, listed[name]), say)
+                    other(safari, look.Server(name, listed[name]), say)
                 except Exception as failure:  # Never its text: it could hold an address.
                     say(f"{name} stopped", type(failure).__name__)
             return 0
@@ -330,6 +334,45 @@ def whole_minute(safari: Phone, server: look.Server, say) -> None:
         time.sleep(6)
         if found.get("plays"):
             break
+
+
+def films_by_chance(safari: Phone, server: look.Server, say) -> None:
+    """Codecs of many .mp4 movies by the server's own list, where nothing is played, then a few that the phone does play."""
+    account = free_account(server, say)
+    if not account:
+        return
+
+    def read(name):
+        body = look.ask(look.CATALOGUE + name, limit=40_000_000, page=False)["body"]
+        return json.loads(gzip.decompress(body) if body[:2] == b"\x1f\x8b" else body)
+
+    chance, numbers, told, began = random.Random(server.id + " films"), [], Counter(), time.monotonic()
+    entry = next(row for row in read("index.json")["servers"] if row["serverId"] == server.id)
+    shards = read(entry["movies"]["file"])["shards"]
+    for reference in chance.sample(shards, min(40, len(shards))):
+        rows = [row["providerStreamId"] for row in read(reference["file"])["items"] if row.get("adult") is False and row.get("containerExtension") == "mp4"]
+        numbers += chance.sample(rows, min(3, len(rows)))
+    chance.shuffle(numbers)
+    for number in numbers:
+        if time.monotonic() - began > 130:
+            break
+        try:
+            found = server.json("get_vod_info", 1_000_000, vod_id=number)[0]
+            told[look.codecs((found.get("info") or {}) if isinstance(found, dict) else {})] += 1
+        except (look.Failed, ValueError, AttributeError):
+            told["no answer"] += 1
+    say(f"{server.id}: {sum(told.values())} .mp4 movies by the server's own list", dict(told.most_common(14)))
+    for number in numbers[:7]:
+        found = safari.test("video", server.path(server.address, "movie", number, "mp4"), 30)
+        if not found.get("plays"):
+            time.sleep(8)
+            try:
+                data, place, _answer = look.mp4_index(server.path(server.address, "movie", number, "mp4"), server.home)
+                found["inside"] = " ".join(name for name in ("avc1", "avc3", "hev1", "hvc1", "dvh1", "dvhe", "mp4v", "mp4a", "ac-3", "ec-3") if name.encode() in data) + f", index {place}"
+            except look.Failed as failure:
+                found["inside"] = str(failure)
+        say(f"{server.id}: .mp4 movie by chance", found)
+        time.sleep(12)
 
 
 def free_account(server: look.Server, say) -> dict | None:
