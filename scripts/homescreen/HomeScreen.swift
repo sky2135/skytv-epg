@@ -62,7 +62,9 @@ final class HomeScreen: XCTestCase {
         for turn in 0..<6 where !page.waitForExistence(timeout: 15) {
             shot("waiting-\(turn)"); note("waiting-\(turn)", safari)
             for name in ["Continue", "Not Now", "Close", "OK"] where named(safari, name)?.isHittable == true { named(safari, name)!.tap(); sleep(2) }
+            XCUIDevice.shared.system.open(URL(string: "http://webcheck.test/app.html")!)  // A phone that just started forgets the first one.
         }
+        XCTAssertTrue(page.exists, "no page")
         sleep(14)
         shot("in-safari"); note("in-safari", safari)
         closeTips()
