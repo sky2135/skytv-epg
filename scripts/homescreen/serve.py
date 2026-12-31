@@ -13,6 +13,8 @@ PAGE = b"""<!doctype html><html><head><meta charset="utf-8"><title>Webcheck</tit
 <body style="font:20px -apple-system;background:#101828;color:#fff;padding:60px 20px">
 <h2>Made-up page</h2><p id="where"></p><p id="film">Film: starting</p>
 <video id="v" muted playsinline autoplay style="width:100%" src="/h264-aac.mp4"></video>
+<form onsubmit="return false" style="margin-top:20px"><input name="user" autocomplete="username" placeholder="Username" style="font:20px -apple-system;width:45%">
+<input type="password" name="word" autocomplete="current-password" placeholder="Password" style="font:20px -apple-system;width:45%"></form>
 <script>
 var v = document.getElementById('v'), told = false;
 var where = {standalone: !!navigator.standalone, display: matchMedia('(display-mode: standalone)').matches, from: location.protocol,

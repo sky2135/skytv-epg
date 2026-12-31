@@ -39,6 +39,16 @@ final class HomeScreen: XCTestCase {
         return false
     }
 
+    /// Safari's own tips lie over the buttons of a phone that was never used.
+    func closeTips() {
+        for _ in 0..<3 {
+            let close = safari.buttons["xmark.circle.fill"].firstMatch
+            guard close.exists else { return }
+            if close.isHittable { close.tap() } else { safari.otherElements["PopoverDismissRegion"].firstMatch.tap() }
+            sleep(2)
+        }
+    }
+
     func testFromTheHomeScreen() throws {
         continueAfterFailure = false
         XCUIDevice.shared.system.open(URL(string: "http://webcheck.test/app.html")!)
@@ -50,10 +60,17 @@ final class HomeScreen: XCTestCase {
         }
         sleep(14)
         shot("in-safari"); note("in-safari", safari)
+        closeTips()
+        let word = safari.secureTextFields.firstMatch
+        if word.exists {
+            word.tap(); sleep(5); shot("password-in-safari"); note("password-in-safari", safari)
+            safari.staticTexts["Made-up page"].firstMatch.tap(); sleep(3)
+        }
         if !tap(safari, "Share", "ShareButton", wait: 4) {
-            XCTAssertTrue(tap(safari, "More", "MoreMenuButton", "PageFormatMenuButton", "Page Menu"), "no menu")
-            sleep(2); shot("menu"); note("menu", safari)
-            XCTAssertTrue(tap(safari, "Share", "ShareButton"), "no Share")
+            let more = tap(safari, "MoreMenuButton", "More", wait: 6)
+            if !more { safari.buttons["MoreMenuButton"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+            sleep(3); shot("menu"); note("menu", safari)
+            XCTAssertTrue(tap(safari, "Share", "ShareButton", "Share…"), "no Share")
         }
         sleep(4); shot("share"); note("share", safari)
         var found = tap(safari, "Add to Home Screen", wait: 3)
@@ -75,6 +92,13 @@ final class HomeScreen: XCTestCase {
         XCTAssertTrue(icon.exists, "no icon")
         icon.tap()
         sleep(15); shot("from-the-home-screen")
-        note("from-the-home-screen", XCUIApplication(bundleIdentifier: "com.apple.webapp"))
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        icon.press(forDuration: 0.1)
+        sleep(15); shot("opened-again")
+        let web = XCUIApplication(bundleIdentifier: "com.apple.webapp")
+        note("opened-again", web)
+        let word = web.secureTextFields.firstMatch
+        if word.waitForExistence(timeout: 10) { word.tap(); sleep(5); shot("password-in-the-web-app"); note("password-in-the-web-app", web) }
     }
 }
