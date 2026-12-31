@@ -55,13 +55,17 @@ final class Hand: XCTestCase {
             field.typeText(task["text"] as? String ?? "")
         case "press":
             // A button of the phone itself or of an app, by what it is called. The first name that is there counts.
-            let names = task["names"] as? [String] ?? [], end = Date().addingTimeInterval(number("wait", 8))
+            // To look for it, what stands in a web page counts too. To press it, it doesn't: ours says "Share" as well.
+            let names = task["names"] as? [String] ?? [], look = task["look"] as? Bool == true, end = Date().addingTimeInterval(number("wait", 8))
             repeat {
                 guard app.state == .runningForeground else { usleep(200_000); continue }
                 for name in names {
-                    let found = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@ OR identifier ==[c] %@", name, name))
-                    for one in found.allElementsBoundByIndex.prefix(6) where one.isHittable {
-                        if task["look"] as? Bool != true { one.tap() }
+                    let called = NSPredicate(format: "label ==[c] %@ OR identifier ==[c] %@", name, name)
+                    var page: [CGRect]? = look ? [] : nil
+                    for one in app.descendants(matching: .any).matching(called).allElementsBoundByIndex.prefix(8) where one.isHittable {
+                        if page == nil { page = app.webViews.descendants(matching: .any).matching(called).allElementsBoundByIndex.map { $0.frame } }
+                        if page!.contains(one.frame) { continue }
+                        if !look { one.tap() }
                         return ["ok": true, "name": name]
                     }
                 }

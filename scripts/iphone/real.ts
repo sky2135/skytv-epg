@@ -2,7 +2,7 @@
  * The same iPhone with real servers, once the page is online: does it open from there, sign in, and do its channels, movies and
  * episodes play? One stream is open at a time. PAGE is the page's address; SERVER_1_USERNAME and so on are the accounts.
  *   node --experimental-transform-types real.ts mac <id of the phone> <folder of the hand> <folder> server_1 server_2 server_3
- * Without a server it only opens the page straight from its host, by link and typed, and from the Home Screen.
+ * With `none` for the servers it only opens the page straight from its host, by link and typed, and from the Home Screen.
  * Everybody can read a public log, so it gets a line without names for each step. What was seen goes into the folder, as log.txt and
  * pictures, and leaves the Mac only sealed (seal.mjs). No address of a server and no login is written down, there either.
  * To try the walk itself on Linux, with Chrome and the made-up world: PAGE_FILES=../../dist-phone FILMS=films KEY=... CERT=... ONLY=movie
@@ -13,7 +13,7 @@ import { lookup } from 'node:dns/promises';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { APP, SAFARI, SPRINGBOARD, clean, serve, simulator, sleep, walker, type Film, type Finger } from './iphone.ts';
 
-const [mode = 'linux', id = '', desk = '', out = '/tmp/walk', ...servers] = process.argv.slice(2);
+const [mode = 'linux', id = '', desk = '', out = '/tmp/walk', ...rest] = process.argv.slice(2), servers = rest.filter(name => name.startsWith('server_'));
 const mac = mode === 'mac', address = process.env.PAGE ?? 'http://phone.test/', { hostname: host } = new URL(address), FRONT = '.pages > .page:not(.gone)';
 clean(out);
 const internet = mac ? undefined : await (await import('./internet.ts')).madeUp(process.env.FILMS!), made = mac ? undefined : (await import('../browser/world.ts')).ACCOUNT;
@@ -83,7 +83,7 @@ if (mac) {
     await w.step('it opens from there', async () => { const ms = await w.fresh(() => w.icon('SKY TV')); await w.sees('Username'); await sleep(900); await w.picture('from the home screen'); return `${ms} ms, ${eyes.now()?.app ? 'as an app' : 'NOT as an app'}`; });
   else await w.open(address);
 }
-if (!eyes.now()?.app) await w.tap('Continue in Safari').catch(() => undefined);
+for (let i = 0; i < 3 && !eyes.now()?.app && !await w.sees('Username', 3000).then(() => true, () => false); i++) await w.tap('Continue in Safari').catch(e => console.log('not past the welcome:', String(e.message)));
 
 for (const server of servers) {
   const name = `Server ${server.at(-1)}`, [username, password] = account(server), since = Date.now();
