@@ -16,6 +16,8 @@ import gzip
 import json
 import queue
 import random
+import re
+import struct
 import subprocess
 import sys
 import threading
@@ -277,7 +279,8 @@ def channels(server: look.Server) -> list:
 def main() -> int:
     device, folder, helpers, *names = sys.argv[1:]
     # minute: only one channel of each server, but for a whole minute. chance: what share of the .mp4 movies plays.
-    other = {"minute": whole_minute, "chance": films_by_chance}.get(names[0]) if names else None
+    # inside: what the files themselves hold, and whether each one with H.264 plays.
+    other = {"minute": whole_minute, "chance": films_by_chance, "inside": films_inside}.get(names[0]) if names else None
     names = names[1:] if other else names
     Films.folder = Path(folder)
     server = ThreadingHTTPServer(("0.0.0.0", 80), Films)
@@ -336,23 +339,87 @@ def whole_minute(safari: Phone, server: look.Server, say) -> None:
             break
 
 
-def films_by_chance(safari: Phone, server: look.Server, say) -> None:
-    """Codecs of many .mp4 movies by the server's own list, where nothing is played, then a few that the phone does play."""
-    account = free_account(server, say)
-    if not account:
-        return
-
+def by_chance(server: look.Server, word: str, each: int) -> list:
+    """Numbers of .mp4 movies from 40 parts of the public list, the same ones for the same word."""
     def read(name):
         body = look.ask(look.CATALOGUE + name, limit=40_000_000, page=False)["body"]
         return json.loads(gzip.decompress(body) if body[:2] == b"\x1f\x8b" else body)
 
-    chance, numbers, told, began = random.Random(server.id + " films"), [], Counter(), time.monotonic()
+    chance, numbers = random.Random(server.id + word), []
     entry = next(row for row in read("index.json")["servers"] if row["serverId"] == server.id)
     shards = read(entry["movies"]["file"])["shards"]
     for reference in chance.sample(shards, min(40, len(shards))):
         rows = [row["providerStreamId"] for row in read(reference["file"])["items"] if row.get("adult") is False and row.get("containerExtension") == "mp4"]
-        numbers += chance.sample(rows, min(3, len(rows)))
+        numbers += chance.sample(rows, min(each, len(rows)))
     chance.shuffle(numbers)
+    return numbers
+
+
+def tracks(data: bytes) -> str:
+    """What the tracks of an .mp4 file hold, by its index: the picture first."""
+    found = []
+
+    def walk(at, end):
+        while at + 8 <= end:
+            length, name = struct.unpack_from(">I4s", data, at)
+            body = at + 8
+            if length == 1:
+                length, body = struct.unpack_from(">Q", data, at + 8)[0], at + 16
+            if length < 8:
+                return
+            if name == b"trak":
+                found.append(["", ""])
+            if name in (b"moov", b"trak", b"mdia", b"minf", b"stbl"):
+                walk(body, min(at + length, end))
+            elif name == b"hdlr" and found and not found[-1][0]:
+                found[-1][0] = data[body + 8:body + 12].decode("latin-1")
+            elif name == b"stsd" and found:
+                found[-1][1] = re.sub(r"[^a-z0-9-]", "", data[body + 12:body + 16].decode("latin-1").lower()) or "nameless"
+            at += length
+
+    walk(0, len(data))
+    return " + ".join([name for kind, name in found if kind == "vide"] + [name for kind, name in found if kind == "soun"]) or "no tracks"
+
+
+def films_inside(safari: Phone, server: look.Server, say) -> None:
+    """What 40 .mp4 movies hold by their own index, then whether the phone plays those with H.264."""
+    if not free_account(server, say):
+        return
+    held, plain, began = Counter(), [], time.monotonic()
+    before = by_chance(server, " films", 3)[1:2]  # The one of the other look that had no known picture format.
+    for place, number in enumerate(before + by_chance(server, " inside", 1)):
+        if time.monotonic() - began > 240:
+            break
+        try:
+            data, where, _answer = look.mp4_index(server.path(server.address, "movie", number, "mp4"), server.home)
+            holds = where if where == "really .mkv" else tracks(data)
+        except look.Failed as failure:
+            holds = f"not read: {failure}"[:90]
+        if place < len(before):
+            say(f"{server.id}: the movie without a known picture format holds", holds)
+            continue
+        held[holds] += 1
+        if holds.startswith("avc1"):
+            plain.append((number, holds))
+        time.sleep(1)
+    say(f"{server.id}: inside of {sum(held.values())} .mp4 movies", dict(held.most_common(16)))
+    began = time.monotonic()
+    for number, holds in plain[:12]:
+        if time.monotonic() - began > 270:
+            break
+        found = safari.test("video", server.path(server.address, "movie", number, "mp4"), 30)
+        if not found.get("plays"):
+            time.sleep(6)
+            found["asked again"] = look.short(look.follow(server.path(server.address, "movie", number, "mp4"), server.home, part="0-1", limit=2)["steps"])
+        say(f"{server.id}: movie with {holds}", found)
+        time.sleep(8)
+
+
+def films_by_chance(safari: Phone, server: look.Server, say) -> None:
+    """Codecs of many .mp4 movies by the server's own list, where nothing is played, then a few that the phone does play."""
+    if not free_account(server, say):
+        return
+    numbers, told, began = by_chance(server, " films", 3), Counter(), time.monotonic()
     for number in numbers:
         if time.monotonic() - began > 130:
             break
