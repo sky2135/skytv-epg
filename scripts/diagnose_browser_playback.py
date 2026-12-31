@@ -30,6 +30,9 @@ CATALOGUE = "https://sky2135.github.io/skytv-epg/skytvplayer/"
 PAGE = "https://example.com"
 SAFARI = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
           "Version/26.0 Mobile/15E148 Safari/604.1")
+PLAYERS = {"Safari": SAFARI, "Apple's player": "AppleCoreMedia/1.0.0.22H20 (iPhone; U; CPU OS 18_7 like Mac OS X; en_us)",
+           "our Android app": "Dalvik/2.1.0 (Linux; U; Android 14; Android TV Build/UTT1)", "VLC": "VLC/3.0.21 LibVLC/3.0.21"}
+KNOWN = re.compile(r"\b(?:cnn|espn|bbc|fox|nbc|abc|cbs|tsn|sportsnet|ctv|cbc|zee|star|sony|colors|sky|hbo|discovery|sun|aaj|ary|geo|hum|ptc|cnbc)\b", re.I)
 SERVERS = ("server_1", "server_2", "server_3")
 MOVED = (301, 302, 303, 307, 308)
 # Ports that no browser opens (the "bad ports" of the Fetch standard, the ones above 1000).
@@ -61,6 +64,7 @@ class Hidden:
 
 
 HIDDEN = Hidden()
+LIVE = "live" in sys.argv[1:]
 
 
 class Failed(Exception):
@@ -74,7 +78,7 @@ def certificate(sock) -> dict:
     return {"by": issuer.get("organizationName", "?"), "days left": days, "tls": sock.version()}
 
 
-def ask(url: str, *, limit: int = 65536, part: str | None = None, page: bool = True, wait: float = 20) -> dict:
+def ask(url: str, *, limit: int = 65536, part: str | None = None, page: bool = True, wait: float = 20, player: str = "Safari") -> dict:
     """One request without following a redirect."""
     at = urlsplit(url)
     secure = at.scheme == "https"
@@ -82,8 +86,10 @@ def ask(url: str, *, limit: int = 65536, part: str | None = None, page: bool = T
         connection = http.client.HTTPSConnection(at.hostname, at.port, timeout=wait, context=ssl.create_default_context())
     else:
         connection = http.client.HTTPConnection(at.hostname, at.port, timeout=wait)
-    headers = {"User-Agent": SAFARI, "Accept": "*/*", "Accept-Language": "en-US,en;q=0.9", "Referer": PAGE + "/"}
-    if page:
+    headers = {"User-Agent": PLAYERS[player], "Accept": "*/*"}
+    if player == "Safari":
+        headers.update({"Accept-Language": "en-US,en;q=0.9", "Referer": PAGE + "/"})
+    if page and player == "Safari":
         headers["Origin"] = PAGE
     if part:
         headers["Range"] = "bytes=" + part
@@ -251,6 +257,30 @@ def mp4_index(url: str, home: str) -> tuple[bytes, str, dict]:
     raise Failed("no index")
 
 
+def looks_like(data: bytes) -> str:
+    """What a file is by its first bytes, not by its name."""
+    if data[:4] == b"\x1a\x45\xdf\xa3":
+        return "mkv"
+    if data[4:8] in (b"ftyp", b"moov", b"mdat", b"free", b"skip", b"wide"):
+        return "mp4"
+    if data[:1] == b"G" and data[188:189] == b"G":
+        return "ts"
+    return "avi" if data[:4] == b"RIFF" else "empty" if not data else "a web page or text" if data[:1] in b"<{" else "something else"
+
+
+REFUSALS = ("not allowed", "disallow", "proxy", "authentication", "format", "banned", "blocked", "limit", "vpn", "user agent", "token", "expired",
+            "country", "forbidden", "method", "offline", "not found", "unavailable", "invalid")
+
+
+def refusal(answer: dict | None) -> dict:
+    """Which of the usual words a refusal holds. Its text stays here, because it can name the service."""
+    if not answer:
+        return {}
+    text = answer["body"][:4000].decode("utf-8", "replace").casefold()
+    return {"bytes": len(answer["body"]), "speaks of": [word for word in REFUSALS if word in text],
+            "headers": sorted(name for name in answer["headers"] if name not in ("date", "connection", "server", "content-length", "content-type"))[:14]}
+
+
 class Server:
     def __init__(self, server_id: str, address: str):
         number = server_id.rsplit("_", 1)[-1]
@@ -320,6 +350,8 @@ class Server:
         if not self.bases:
             return self.say("result", "nobody let us in")
         self.say("ways in", sorted(self.bases))
+        if LIVE:
+            return self.live(user)
         self.kinds()
         used, most = int(user.get("active_cons") or 0), int(user.get("max_connections") or 1)
         if used >= most:
@@ -384,6 +416,92 @@ class Server:
             for scheme, base in sorted(self.bases.items(), reverse=True) if count == 0 else [("", self.first_base())]:
                 self.channel(f"channel {count + 1}" + (" (named 4K, UHD or HEVC)" if count >= 5 else "") + (f" over {scheme}" if scheme else ""), base, row["stream_id"])
                 time.sleep(3)
+
+    def live(self, user: dict) -> None:
+        """Live channels as the plain stream (.ts), who may open the Apple form, and what files really are."""
+        used, most = int(user.get("active_cons") or 0), int(user.get("max_connections") or 1)
+        if used >= most:
+            return self.say("streams", "somebody uses the account, so nothing was opened")
+        rows, _way = self.json("get_live_streams", 60_000_000)
+        good = [row for row in rows if row.get("stream_id") and KNOWN.search(str(row.get("name"))) and not EVENTS.search(str(row.get("name"))) and str(row.get("is_adult", "0")) != "1"]
+        plain, large = [row for row in good if not LARGE.search(str(row.get("name")))], [row for row in good if LARGE.search(str(row.get("name")))]
+        self.random.shuffle(plain)
+        self.random.shuffle(large)
+        chosen = plain[:7] + large[:2]
+        for player in PLAYERS:
+            way = follow(self.path(self.bases["http"], "live", chosen[0]["stream_id"], "m3u8"), self.home, limit=4000, page=False, player=player)
+            self.say(f"Apple form asked by {player}", {"way": short(way["steps"]), **(refusal(way["answer"]) if player == "Safari" else {})})
+            time.sleep(1)
+        tally = Counter()
+        for count, row in enumerate(chosen):
+            label = f"plain stream {count + 1}" + (" (named 4K, UHD or HEVC)" if count >= len(plain[:7]) else "")
+            found = self.plain(label, self.bases["http"], row["stream_id"], "Safari")
+            if count == 0 and self.bases.get("https"):
+                time.sleep(4)
+                self.plain(label + " asked over https", self.bases["https"], row["stream_id"], "Safari")
+            if found is None and count < 2:
+                time.sleep(4)
+                self.plain(label + " asked like our Android app", self.bases["http"], row["stream_id"], "our Android app")
+            tally[found or "refused"] += 1
+            time.sleep(4)
+        self.say("live channels in short", dict(tally))
+        self.real_kinds()
+
+    def plain(self, label: str, base: str, number, player: str) -> str | None:
+        started = time.monotonic()
+        way = follow(self.path(base, "live", number, "ts"), self.home, limit=1_200_000, player=player)
+        answer, report = way["answer"], {"way": short(way["steps"])}
+        if not answer or answer["status"] != 200:
+            self.say(label, {**report, **refusal(answer)})
+            return None
+        found = probe(answer["body"])
+        report.update({"type": answer["headers"].get("content-type", "none")[:40], "MB": round(len(answer["body"]) / 1e6, 1), "seconds": round(time.monotonic() - started, 1),
+                       "is": looks_like(answer["body"]), "holds": {key: found.get(key) for key in ("video", "sound")}})
+        report["over https too"] = self.also_secure(way)
+        self.say(label, report)
+        return f"{(found.get('video') or {}).get('codec')} + {', '.join(name.split(' ')[0] for name in found.get('sound') or ())}"
+
+    def also_secure(self, way: dict) -> str:
+        """Whether the last host would take the same request over https, as Safari tries by itself."""
+        at = urlsplit(way["url"])
+        if at.scheme == "https":
+            return "is https"
+        if at.port not in (None, 80):
+            return "own port, so Safari can't try"
+        time.sleep(2)
+        try:
+            return str(ask(way["url"].replace("http://", "https://", 1), limit=2, part="0-1", page=False, wait=8)["status"])
+        except Failed as failure:
+            return str(failure)
+
+    def real_kinds(self) -> None:
+        """What files called .mp4 really are, how they arrive, and what is in them."""
+        chosen = published(self.id, self.random)
+        for kind, path, numbers in (("movies", "movie", chosen["movies"]["mp4"][:20]), ("episodes", "series", chosen["episodes"][:12])):
+            tally, ways, secure = Counter(), Counter(), Counter()
+            for count, number in enumerate(numbers):
+                try:
+                    way = follow(self.path(self.bases["http"], path, number, "mp4"), self.home, part="0-262143", limit=262144, page=False)
+                    answer = way["answer"]
+                    ways[" > ".join(f"{step['over']} {step.get('status', step.get('failed'))}" for step in way["steps"][1:]) + f", cors {way['steps'][-1].get('cors')}"] += 1
+                    if not answer or answer["status"] not in (200, 206):
+                        tally[f"refused {way['steps'][-1].get('status', '')}"] += 1
+                        continue
+                    if count < 3:
+                        secure[self.also_secure(way)] += 1
+                    real = looks_like(answer["body"])
+                    try:
+                        data = mp4_index(way["url"], self.home)[0] if real == "mp4" else answer["body"]
+                    except Failed as failure:
+                        tally[f"{real}, {failure}"] += 1
+                        continue
+                    found = probe(data)
+                    tally[f"{real}: {(found.get('video') or {}).get('codec')} {(found.get('video') or {}).get('tag') or ''} {(found.get('video') or {}).get('bits')} bit + {', '.join(name.split(' ')[0] for name in found.get('sound') or ())} = {verdict('mkv' if real == 'mkv' else 'mp4', found)}"] += 1
+                finally:
+                    time.sleep(1.5)
+            self.say(f"{kind} called .mp4", dict(tally.most_common(14)))
+            self.say(f"{kind} called .mp4 come by", dict(ways.most_common(8)))
+            self.say(f"{kind}: the last host over https", dict(secure))
 
     def channel(self, label: str, base: str, number) -> None:
         started = time.monotonic()
@@ -491,7 +609,7 @@ def published(server_id: str, chance: random.Random) -> dict:
 
 def main() -> int:
     listed = {row["id"]: row["baseUrl"].strip().rstrip("/") for row in json.loads(ask(ADDRESSES, page=False)["body"])["servers"]}
-    wanted = [server for server in (sys.argv[1:] or SERVERS) if server in listed]
+    wanted = [server for server in ([name for name in sys.argv[1:] if name in SERVERS] or SERVERS) if server in listed]
 
     def run(server_id):
         try:
