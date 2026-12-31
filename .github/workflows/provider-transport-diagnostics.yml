@@ -55,7 +55,9 @@ jobs:
           path: films
       - name: Prepare Safari
         run: |
-          curl -fsS https://registry.npmjs.org/mpegts.js/-/mpegts.js-1.8.2.tgz | tar xz package/dist/mpegts.js
+          mkdir helpers
+          curl -fsS https://registry.npmjs.org/mpegts.js/-/mpegts.js-1.8.2.tgz | tar xzO package/dist/mpegts.js > helpers/mpegts.js
+          curl -fsS https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz | tar xzO package/dist/bundles/mediabunny.min.cjs > helpers/mediabunny.js
           echo "127.0.0.1 webcheck.test" | sudo tee -a /etc/hosts >/dev/null
           sudo safaridriver --enable
           sw_vers -productVersion
@@ -68,7 +70,7 @@ jobs:
           SERVER_2_PASSWORD: ${{ secrets.SERVER_2_PASSWORD }}
           SERVER_3_USERNAME: ${{ secrets.SERVER_3_USERNAME }}
           SERVER_3_PASSWORD: ${{ secrets.SERVER_3_PASSWORD }}
-        run: python3 -u scripts/diagnose_safari.py mac films package/dist/mpegts.js server_1 server_2 server_3
+        run: python3 -u scripts/diagnose_safari.py mac films helpers server_1 server_2 server_3
       - name: Safari on a simulated iPhone
         if: ${{ !cancelled() }}
         timeout-minutes: 13
@@ -79,7 +81,7 @@ jobs:
           SERVER_2_PASSWORD: ${{ secrets.SERVER_2_PASSWORD }}
           SERVER_3_USERNAME: ${{ secrets.SERVER_3_USERNAME }}
           SERVER_3_PASSWORD: ${{ secrets.SERVER_3_PASSWORD }}
-        run: python3 -u scripts/diagnose_safari.py iphone films package/dist/mpegts.js server_1 server_2 server_3
+        run: python3 -u scripts/diagnose_safari.py iphone films helpers server_1 server_2 server_3
 
   home-screen:
     if: ${{ inputs.mode == 'home_screen' }}
@@ -113,6 +115,16 @@ jobs:
             -destination "platform=iOS Simulator,id=$id" -derivedDataPath /tmp/derived CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO > "$GITHUB_WORKSPACE/shots/test.log" 2>&1 || true
           grep -E "Test Case|error:|Executed" "$GITHUB_WORKSPACE/shots/test.log" | tail -20 || true
           cat "$GITHUB_WORKSPACE/said.txt"
+          cd "$GITHUB_WORKSPACE/shots"
+          for picture in *.png; do
+            [ -f "$picture" ] || continue
+            sips -Z 900 -s format jpeg -s formatOptions 40 "$picture" --out small.jpg >/dev/null
+            echo "picture $picture $(base64 -i small.jpg | tr -d '\n')"
+          done
+          for dump in *.txt; do
+            [ -f "$dump" ] || continue
+            echo "dump $dump"; grep -oE "(Button|Cell|StaticText|Icon|Alert|Sheet|TextField|Image|Other|WebView|Link)[^a-z].*(identifier|label): '[^']+'.*" "$dump" | sed -E 's/, 0x[0-9a-f]+//; s/^/  /' | cut -c1-190 | head -70
+          done
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ !cancelled() }}
         with:

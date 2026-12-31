@@ -43,9 +43,13 @@ final class HomeScreen: XCTestCase {
         continueAfterFailure = false
         XCUIDevice.shared.system.open(URL(string: "http://webcheck.test/app.html")!)
         XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 90))
-        sleep(12)
+        let page = safari.staticTexts["Made-up page"]
+        for turn in 0..<6 where !page.waitForExistence(timeout: 15) {
+            shot("waiting-\(turn)"); note("waiting-\(turn)", safari)
+            for name in ["Continue", "Not Now", "Close", "OK"] where named(safari, name)?.isHittable == true { named(safari, name)!.tap(); sleep(2) }
+        }
+        sleep(14)
         shot("in-safari"); note("in-safari", safari)
-        for name in ["Continue", "Not Now", "Close"] where named(safari, name)?.isHittable == true { named(safari, name)!.tap(); sleep(2) }
         if !tap(safari, "Share", "ShareButton", wait: 4) {
             XCTAssertTrue(tap(safari, "More", "MoreMenuButton", "PageFormatMenuButton", "Page Menu"), "no menu")
             sleep(2); shot("menu"); note("menu", safari)

@@ -11,6 +11,8 @@ make "${h264[@]}" "${aac[@]}" h264-aac-index-at-end.mp4 &
 make "${h264[@]}" -c:a ac3 -ac 2 -movflags +faststart h264-ac3.mp4 &
 make "${h264[@]}" -c:a eac3 -ac 2 -movflags +faststart h264-eac3.mp4 &
 make "${h264[@]}" "${aac[@]}" h264-aac.mkv &
+make "${h264[@]}" -c:a eac3 -ac 2 h264-eac3.mkv &
+make "${hevc10[@]}" "${aac[@]}" hevc10-aac.mkv &
 make "${hevc[@]}" "${aac[@]}" -tag:v hev1 -movflags +faststart hevc-hev1.mp4 &
 make "${hevc[@]}" "${aac[@]}" -tag:v hvc1 -movflags +faststart hevc-hvc1.mp4 &
 make "${hevc10[@]}" "${aac[@]}" -tag:v hev1 -movflags +faststart hevc10-hev1.mp4 &

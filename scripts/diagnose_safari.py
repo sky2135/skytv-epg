@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """What does real Safari sign in to and play? For a Mac, with the made-up films of diagnose_safari_media.sh.
 
-    python scripts/diagnose_safari.py mac films/ mpegts.js server_1 server_2 server_3
-    python scripts/diagnose_safari.py iphone films/ mpegts.js server_1
+    python scripts/diagnose_safari.py mac films/ helpers/ server_1 server_2 server_3
+    python scripts/diagnose_safari.py iphone films/ helpers/ server_1
+
+helpers/ holds mpegts.js (plays plain live streams) and mediabunny.js (repacks a film).
 
 Opens two pages in Safari, one that came over http (a page of our own on this Mac) and one that came over https (a
 neutral public one), and lets each of them ask a server and play from it, as a web app would. The log is public: it holds
@@ -22,6 +24,7 @@ from urllib.request import Request, urlopen
 
 import diagnose_browser_playback as look
 
+REPACK = Path(__file__).with_name("diagnose_safari_repack.js").read_text(encoding="utf-8")
 HERE, SECURE = "http://webcheck.test/", "https://example.com/"
 KINDS = {".mp4": "video/mp4", ".mkv": "video/x-matroska", ".ts": "video/mp2t", ".m3u8": "application/vnd.apple.mpegurl"}
 FILMS = (("h264-aac.mp4", "MP4, H.264 + AAC"), ("h264-aac-index-at-end.mp4", "the same with its index at the end"), ("h264-ac3.mp4", "MP4, H.264 + Dolby Digital"),
@@ -115,8 +118,9 @@ def simulator() -> str:
 
 
 class Safari:
-    def __init__(self, device: str, helper: str):
-        self.helper = helper
+    def __init__(self, device: str, helpers: Path):
+        self.helpers = [(helpers / "mpegts.js").read_text(encoding="utf-8"),
+                        "(function(){var module={exports:{}},exports=module.exports;" + (helpers / "mediabunny.js").read_text(encoding="utf-8") + ";window.Mediabunny=module.exports;})();"]
         wanted = {"browserName": "Safari"}
         if device == "iphone":
             wanted.update({"platformName": "iOS", "safari:useSimulator": True, "safari:deviceUDID": simulator()})
@@ -150,12 +154,13 @@ class Safari:
 
     def open(self, page: str) -> str:
         self.call("POST", self.path + "/url", {"url": page})
-        self.call("POST", self.path + "/execute/sync", {"script": "(0, eval)(arguments[0]);", "args": [self.helper]})
+        for helper in self.helpers if page == HERE else self.helpers[:1]:
+            self.call("POST", self.path + "/execute/sync", {"script": "(0, eval)(arguments[0]);", "args": [helper]})
         return self.call("POST", self.path + "/execute/sync", {"script": "return location.protocol + ' secure ' + isSecureContext + ', MSE ' + (typeof MediaSource) + ', managed ' + (typeof ManagedMediaSource) + ', subtle ' + (typeof (crypto.subtle));", "args": []}).replace("undefined", "no").replace("function", "yes").replace("object", "yes")
 
     def test(self, kind: str, url: str, wait: int = 25) -> dict:
         try:
-            return self.call("POST", self.path + "/execute/async", {"script": TEST, "args": [{"kind": kind, "url": url, "wait": wait}]})
+            return self.call("POST", self.path + "/execute/async", {"script": REPACK if kind == "repack" else TEST, "args": [{"kind": kind, "url": url, "wait": wait, "seconds": 20}]})
         except look.Failed as failure:
             return {"driver": str(failure)}
 
@@ -195,12 +200,12 @@ def channels(server: look.Server) -> list:
 
 
 def main() -> int:
-    device, folder, helper, *names = sys.argv[1:]
+    device, folder, helpers, *names = sys.argv[1:]
     Films.folder = Path(folder)
     server = ThreadingHTTPServer(("0.0.0.0", 80), Films)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     listed = {row["id"]: row["baseUrl"].strip().rstrip("/") for row in json.loads(look.ask(look.ADDRESSES, page=False)["body"])["servers"]}
-    safari = Safari(device, Path(helper).read_text(encoding="utf-8"))
+    safari = Safari(device, Path(helpers))
     say = lambda what, value, who=device: look.HIDDEN.say(who, what, value)  # noqa: E731
     try:
         say("Safari", safari.about)
@@ -211,6 +216,9 @@ def main() -> int:
             say(f"made-up film: {label}", safari.test("video", HERE + name, 12))
         for name in ("h264-aac.ts", "h264-ac3.ts", "h264-mp2.ts", "hevc-aac.ts"):
             say(f"made-up plain stream with the helper: {name}", safari.test("stream", HERE + name, 12))
+        for name, label in (("h264-aac.mkv", "MKV, H.264 + AAC"), ("h264-eac3.mkv", "MKV, H.264 + Dolby Digital Plus"), ("hevc10-aac.mkv", "MKV, HEVC 10 bit + AAC"),
+                            ("hevc10-hev1.mp4", "MP4, HEVC 10 bit marked hev1")):
+            say(f"made-up film that the page repacks: {label}", safari.test("repack", HERE + name, 15))
         safari.open(SECURE)
         say("made-up film over http on the https page", safari.test("video", HERE + "h264-aac.mp4", 10))
         for name in names:
@@ -258,8 +266,14 @@ def provider(safari: Safari, server: look.Server, say) -> None:
         else:
             if scheme == "http":
                 compare(server, base, live[0], say)
+        if playing and "m3u8" in (account["user_info"].get("allowed_output_formats") or ()):
+            say(f"{server.id} from the {scheme} page: the same channel in the Apple form, no helper", safari.test("video", server.path(base, "live", playing, "m3u8")))
+            time.sleep(6)
         for label, number in films.items():
             say(f"{server.id} from the {scheme} page: movie, {label}", safari.test("video", server.path(base, "movie", number, "mp4")))
+            time.sleep(6)
+        for number in look.published(server.id, server.random)["movies"]["mkv"][:3] if scheme == "http" else ():
+            say(f"{server.id} from the {scheme} page: MKV movie that the page repacks", safari.test("repack", server.path(base, "movie", number, "mkv"), 40))
             time.sleep(6)
         if films:
             again = look.follow(server.path(base, "movie", list(films.values())[-1], "mp4"), server.home, part="0-1", limit=2)
