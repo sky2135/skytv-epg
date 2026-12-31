@@ -273,6 +273,8 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
     /** Share, Add to Home Screen, Add, and the picture among the apps. Gives what it saw on the way. */
     async addToHomeScreen(name: string) {
       const press = async (names: string[], wait: number, app = SAFARI) => (await finger.press(names, app, wait)).name;
+      // A new Safari explains its buttons in a bubble, and nothing else can be pressed until a touch beside it.
+      await finger.touch(200, 170); await sleep(900);
       let shared = await press(['ShareButton', 'Share'], 1);
       for (let i = 0; i < 3 && !shared; i++) { await press(['MoreMenuButton', 'More'], 5); await sleep(800); shared = await press(['ShareButton', 'Share', 'Share…'], 4); }
       if (!shared) throw new Error('no Share');
