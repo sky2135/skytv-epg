@@ -42,7 +42,7 @@ final class Hand: XCTestCase {
         let gone = app.state != .runningForeground
         switch what {
         case "touch":
-            spot("x", "y").press(forDuration: number("seconds", 0.06))
+            if number("seconds") > 0.1 { spot("x", "y").press(forDuration: number("seconds")) } else { spot("x", "y").tap() }
         case "slide":
             spot("x", "y").press(forDuration: 0.03, thenDragTo: spot("toX", "toY"), withVelocity: XCUIGestureVelocity(rawValue: number("speed", 900)),
                                  thenHoldForDuration: number("rest"))
@@ -61,10 +61,12 @@ final class Hand: XCTestCase {
                 guard app.state == .runningForeground else { usleep(200_000); continue }
                 for name in names {
                     let called = NSPredicate(format: "label ==[c] %@ OR identifier ==[c] %@", name, name)
-                    var page: [CGRect]? = look ? [] : nil
+                    var page: [CGRect]?
                     for one in app.descendants(matching: .any).matching(called).allElementsBoundByIndex.prefix(8) where one.isHittable {
-                        if page == nil { page = app.webViews.descendants(matching: .any).matching(called).allElementsBoundByIndex.map { $0.frame } }
-                        if page!.contains(one.frame) { continue }
+                        if !look && one.elementType == .staticText {
+                            if page == nil { page = app.webViews.descendants(matching: .any).matching(called).allElementsBoundByIndex.map { $0.frame } }
+                            if page!.contains(one.frame) { continue }
+                        }
                         if !look { one.tap() }
                         return ["ok": true, "name": name]
                     }

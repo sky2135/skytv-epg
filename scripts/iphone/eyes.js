@@ -6,6 +6,7 @@
   addEventListener("unhandledrejection", (e) => errors.push(`rejection ${stack(e.reason)}`));
   // Where a finger came down, to learn where the page lies on the screen.
   addEventListener("pointerdown", (e) => (window.__finger = { x: e.clientX, y: e.clientY, kind: e.pointerType, at: Date.now() }), true);
+  addEventListener("click", () => (window.__clicks = (window.__clicks || 0) + 1), true);
   const me = `page=${Math.random().toString(36).slice(2)}&app=${navigator.standalone ? 1 : 0}`;
   const Work = (async () => {}).constructor;
   (async () => {

@@ -225,12 +225,20 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
         await sleep(200);
       }
     },
+    /** A slow Mac holds the finger down for so long that Safari takes no tap from it. Then once more. */
     async tap(name: string | RegExp, options: { nth?: number; css?: string; wait?: number; seconds?: number } = {}) {
-      const spot = await me.find(name, options);
-      if (Math.abs(spot.scale - 1) > 0.01) console.log(`  Safari has zoomed the page to ${spot.scale}`);
-      await me.point((spot.x - spot.left) * spot.scale, (spot.y - spot.up) * spot.scale, options.seconds);
-      await sleep(150);
-      return spot;
+      for (let turn = 1; ; turn++) {
+        const spot = await me.find(name, options), page = eyes.now()?.id;
+        if (Math.abs(spot.scale - 1) > 0.01) console.log(`  Safari has zoomed the page to ${spot.scale}`);
+        const before = await eyes.ask<number>('return window.__clicks || 0');
+        await me.point((spot.x - spot.left) * spot.scale, (spot.y - spot.up) * spot.scale, options.seconds);
+        for (let i = 0; i < 12; i++) {
+          await sleep(120);
+          if (options.seconds || eyes.now()?.id !== page || await eyes.ask<number>('return window.__clicks || 0').catch(() => before) > before) return spot;
+        }
+        console.log(`  no tap came of it: ${name || options.css}`);
+        if (turn === 3) throw new Error(`three touches and no tap: ${name || options.css}`);
+      }
     },
     /** Types into a box with the phone's keyboard. On a slow Mac the keyboard may not come, or letters get lost: then once more. */
     async type(css: string, text: string) {
