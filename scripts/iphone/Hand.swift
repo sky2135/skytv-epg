@@ -39,17 +39,19 @@ final class Hand: XCTestCase {
         case "type":
             // XCTest fails the whole test when nothing has the keyboard, so ask first.
             let field = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
-            guard field.waitForExistence(timeout: number("wait", 6)) else { return ["ok": false, "why": "no field has the keyboard", "state": app.state.rawValue] }
+            guard field.waitForExistence(timeout: number("wait", 6)) else {
+                return ["ok": false, "why": "no field has the keyboard", "state": app.state.rawValue, "keys": app.keyboards.firstMatch.exists]
+            }
             field.typeText(task["text"] as? String ?? "")
         case "press":
             // A button of the phone itself or of an app, by what it is called. The first name that is there counts.
             let names = task["names"] as? [String] ?? [], end = Date().addingTimeInterval(number("wait", 8))
             repeat {
                 for name in names {
-                    let by = NSPredicate(format: "label ==[c] %@ OR identifier ==[c] %@", name, name)
-                    for kind in [app.buttons, app.icons, app.cells, app.staticTexts, app.otherElements, app.images] {
-                        let found = kind.matching(by).firstMatch
-                        if found.exists && found.isHittable { found.tap(); return ["ok": true, "name": name] }
+                    let found = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@ OR identifier ==[c] %@", name, name))
+                    for one in found.allElementsBoundByIndex.prefix(6) where one.isHittable {
+                        if task["look"] as? Bool != true { one.tap() }
+                        return ["ok": true, "name": name]
                     }
                 }
                 usleep(300_000)

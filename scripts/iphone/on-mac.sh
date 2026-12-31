@@ -14,13 +14,14 @@ for runtime, devices in sorted(json.load(sys.stdin)['devices'].items(), reverse=
         if 'iOS' in runtime and d['name'].startswith('iPhone 1'): print(d['udid'], runtime.rsplit('.', 1)[-1], d['name']); sys.exit()")"
 id="${device%% *}"; say "device ${device#* }, node $(node --version)"
 xcrun simctl boot "$id" &
-( for chance in 1 2 3; do command -v xcodegen >/dev/null && break; HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen >/tmp/brew.txt 2>&1 || sleep 8; done
-  xcodegen generate -q && xcodebuild build-for-testing -project Hand.xcodeproj -scheme Hand -destination "platform=iOS Simulator,id=$id" -derivedDataPath $work/derived \
-    CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO >$work/build.log 2>&1; echo "built: $?" ) &
+xcodebuild build-for-testing -project Hand.xcodeproj -scheme Hand -destination "platform=iOS Simulator,id=$id" -derivedDataPath $work/derived \
+  CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO >$work/build.log 2>&1 &
 building=$!
 sudo node doors.mjs 127.0.0.2:80=8080 127.0.0.1:80=8080 127.0.0.1:443=8443 >$work/doors.txt 2>&1 &
 xcrun simctl bootstatus "$id" >/dev/null; say "started"
 xcrun simctl keychain "$id" add-root-cert $work/certs/cert.pem && say "certificate in"
+# The keyboard's own introduction would lie over it.
+xcrun simctl spawn "$id" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 wait $building; say "hand built"; grep -E "error:" $work/build.log | head
 TEST_RUNNER_HAND=$work/hand xcodebuild test-without-building -project Hand.xcodeproj -scheme Hand -destination "platform=iOS Simulator,id=$id" -derivedDataPath $work/derived \
   >$work/hand.log 2>&1 &
@@ -36,5 +37,4 @@ done
 for dump in *.txt; do
   echo "dump $dump $(wc -l <"$dump")"; grep -oE "(Button|Cell|StaticText|Icon|Alert|Sheet|TextField|SecureTextField|Image|WebView|Link|Key|Application|Window)[^a-z].*" "$dump" | sed -E 's/, 0x[0-9a-f]+//; s/^/  /' | cut -c1-170 | head -60
 done
-tar czf - -C "$OLDPWD" Hand.xcodeproj | base64 | tr -d '\n' | sed 's/^/project /'; echo
 say "end"

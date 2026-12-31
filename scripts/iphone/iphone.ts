@@ -23,13 +23,16 @@ type Answer = (url: URL, req: http.IncomingMessage, res: http.ServerResponse) =>
 export interface Finger {
   touch(x: number, y: number, seconds?: number): Promise<void>;
   slide(x: number, y: number, toX: number, toY: number, more?: { speed?: number; rest?: number }): Promise<void>;
-  type(text: string, app: string): Promise<void>;
-  /** A button of the phone or of an app that is no web page. The first of the names that is there. */
-  press(names: string[], app?: string, wait?: number): Promise<{ ok: boolean; name?: string; why?: string }>;
+  /** With the keyboard, into the box that has it. The first of the apps that has one. */
+  type(text: string, apps: string[]): Promise<void>;
+  /** A button of the phone or of an app that is no web page. The first of the names that is there. `look` only looks for it. */
+  press(names: string[], app?: string, wait?: number, look?: boolean): Promise<{ ok: boolean; name?: string; why?: string }>;
   read(app: string, file: string): Promise<void>;
   home(): Promise<void>;
   turn(to: 'left' | 'right' | 'up'): Promise<void>;
   picture(file: string): Promise<void>;
+  /** What runs on the phone. */
+  apps(): Promise<string[]>;
   open(url: string): Promise<void>;
   /** How far the page lies below the top of the screen, before the first touch has told it. */
   top: { safari: number; app: number };
@@ -58,8 +61,17 @@ export async function simulator(id: string, desk: string): Promise<Finger> {
   return {
     touch: async (x, y, seconds) => void await hand({ do: 'touch', x, y, seconds: seconds ?? 0.06 }),
     slide: async (x, y, toX, toY, { speed = 900, rest = 0 } = {}) => void await hand({ do: 'slide', x, y, toX, toY, speed, rest }),
-    type: async (text, app) => { const said = await hand({ do: 'type', text, app }); if (!said.ok) throw new Error(`typing: ${said.why} (state ${said.state})`); },
-    press: (names, app = SPRINGBOARD, wait = 8) => hand({ do: 'press', names, app, wait }, 90_000),
+    type: async (text, apps) => {
+      const why: string[] = [];
+      for (const app of apps) {
+        const said = await hand({ do: 'type', text, app, wait: why.length ? 1.5 : 5 });
+        if (said.ok) { if (why.length) console.log(`  typed in ${app}, after ${why.join(', ')}`); return; }
+        why.push(`${app}: ${said.why}, state ${said.state}, keyboard ${said.keys}`);
+      }
+      throw new Error(why.join('; '));
+    },
+    apps: async () => [...new Set((await run('xcrun', ['simctl', 'spawn', id, 'launchctl', 'list'])).stdout.match(/(?<=UIKitApplication:)[\w.-]+/g) ?? [])],
+    press: (names, app = SPRINGBOARD, wait = 8, look = false) => hand({ do: 'press', names, app, wait, look }, 90_000),
     read: async (app, file) => void await hand({ do: 'read', app, file }, 90_000),
     home: async () => void await hand({ do: 'home' }),
     turn: async to => void await hand({ do: 'turn', to }),
@@ -169,16 +181,25 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
       await finger.picture(file).catch(e => console.log('no picture:', String(e.message).slice(0, 120)));
       return file;
     },
-    /** Touches a point of the page, and learns from it where the page lies on the screen. */
+    /**
+     * Touches a point of the page. The page tells where the finger came down: so the walk learns where the page lies on the
+     * screen, and sees when something of the phone's own lay over it, such as one of Safari's tips. Then it touches again.
+     */
     async point(x: number, y: number, seconds?: number) {
-      const at = corner[app()];
-      await finger.touch(x + at.x, y + at.y, seconds);
-      const real = await eyes.ask<{ x: number; y: number; at: number } | undefined>(`const f = window.__finger; window.__finger = undefined; return f`).catch(() => undefined);
-      if (!real) return;
-      const wrong = { x: real.x - x, y: real.y - y };
-      if (Math.abs(wrong.x) > 1.5 || Math.abs(wrong.y) > 1.5) {
-        console.log(`  the page lies ${JSON.stringify(wrong)} away from where I thought`);
-        if (Math.abs(wrong.y) < 160 && Math.abs(wrong.x) < 160) { at.x -= wrong.x; at.y -= wrong.y; }
+      for (let turn = 1; ; turn++) {
+        const at = corner[app()];
+        await eyes.ask('window.__finger = undefined');
+        await finger.touch(x + at.x, y + at.y, seconds);
+        let real: { x: number; y: number } | null = null;
+        for (let i = 0; i < 6 && !real; i++) { if (i) await sleep(100); real = await eyes.ask('return window.__finger || null').catch(() => null); }
+        if (real) {
+          const wrong = { x: real.x - x, y: real.y - y };
+          if (Math.abs(wrong.x) < 160 && Math.abs(wrong.y) < 160) { at.x -= wrong.x; at.y -= wrong.y; }
+          if (Math.abs(wrong.x) < 12 && Math.abs(wrong.y) < 12) return;
+          return console.log(`  the finger came down ${Math.round(wrong.x)}, ${Math.round(wrong.y)} beside`);
+        }
+        if (turn === 3) throw new Error('the finger never reached the page');
+        await me.picture(`the finger missed the page ${turn}`);
       }
     },
     async find(name: string | RegExp, { nth = 0, css = '', wait = 8000 } = {}) {
@@ -201,7 +222,7 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
     async type(css: string, text: string) {
       await me.tap('', { css });
       for (let i = 0; i < 20 && !await eyes.ask(`return document.activeElement && document.activeElement.matches(__args[0])`, [css]); i++) await sleep(150);
-      await finger.type(text, app() === 'app' ? APP : SAFARI);
+      await finger.type(text, app() === 'app' ? [APP, SPRINGBOARD, SAFARI] : [SAFARI, SPRINGBOARD]);
       const long = await eyes.ask<number>(`return document.querySelector(__args[0]).value.length`, [css]);
       if (long !== text.length) throw new Error(`the box holds ${long} letters, not ${text.length}`);
     },
@@ -242,6 +263,34 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
       results.push({ what, ok, note });
       if (!ok) await me.picture(`WRONG-${what}`.slice(0, 60));
       return ok;
+    },
+    /** Share, Add to Home Screen, Add, and the picture among the apps. Gives what it saw on the way. */
+    async addToHomeScreen(name: string) {
+      const press = async (names: string[], wait: number, app = SAFARI) => (await finger.press(names, app, wait)).name;
+      let shared = await press(['ShareButton', 'Share'], 1);
+      for (let i = 0; i < 3 && !shared; i++) { await press(['MoreMenuButton', 'More'], 5); await sleep(800); shared = await press(['ShareButton', 'Share', 'Share…'], 4); }
+      if (!shared) throw new Error('no Share');
+      await sleep(1500); await me.picture('share');
+      let found = await press(['Add to Home Screen'], 1);
+      for (let i = 0; i < 5 && !found; i++) {
+        await press(['View More'], 0.5);
+        await finger.slide(200, 760, 200, 420, { speed: 700 }); await sleep(900);
+        await me.picture('share, further down');
+        found = await press(['Add to Home Screen'], 2);
+      }
+      if (!found) throw new Error('no Add to Home Screen');
+      await sleep(4000); await me.picture('add');
+      if (!await press(['Add'], 15)) throw new Error('no Add');
+      await sleep(5000); await me.picture('added');
+      if (await press(['Add'], 0.5)) await sleep(5000);
+      await finger.home(); await sleep(2000);
+      for (let i = 0; i < 3; i++) {
+        await me.picture('the home screen');
+        const said = await finger.press([name], SPRINGBOARD, 0.1 + i * 2, true);
+        if (said.ok) return;
+        await finger.slide(330, 450, 60, 450); await sleep(1500);
+      }
+      throw new Error(`no ${name} on the Home Screen`);
     },
     /** Opens a link the way a message does. A phone that has just started forgets the first one. */
     async open(url: string, wait = 120_000) {
