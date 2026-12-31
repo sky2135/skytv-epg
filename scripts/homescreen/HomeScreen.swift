@@ -39,6 +39,11 @@ final class HomeScreen: XCTestCase {
         return false
     }
 
+    /// Touches a point of the phone's screen (402 by 874 points), without asking the app what is there.
+    func at(_ app: XCUIApplication, _ x: Double, _ y: Double) {
+        app.coordinate(withNormalizedOffset: CGVector(dx: x / 402, dy: y / 874)).tap()
+    }
+
     /// Safari's own tips lie over the buttons of a phone that was never used.
     func closeTips() {
         for _ in 0..<3 {
@@ -61,14 +66,9 @@ final class HomeScreen: XCTestCase {
         sleep(14)
         shot("in-safari"); note("in-safari", safari)
         closeTips()
-        let word = safari.secureTextFields.firstMatch
-        if word.exists {
-            word.tap(); sleep(5); shot("password-in-safari"); note("password-in-safari", safari)
-            safari.staticTexts["Made-up page"].firstMatch.tap(); sleep(3)
-        }
         if !tap(safari, "Share", "ShareButton", wait: 4) {
             let more = tap(safari, "MoreMenuButton", "More", wait: 6)
-            if !more { safari.buttons["MoreMenuButton"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap() }
+            if !more { at(safari, 344, 816) }
             sleep(3); shot("menu"); note("menu", safari)
             XCTAssertTrue(tap(safari, "Share", "ShareButton", "Share…"), "no Share")
         }
@@ -96,9 +96,20 @@ final class HomeScreen: XCTestCase {
         sleep(3)
         icon.press(forDuration: 0.1)
         sleep(15); shot("opened-again")
-        let web = XCUIApplication(bundleIdentifier: "com.apple.webapp")
-        note("opened-again", web)
-        let box = web.secureTextFields.firstMatch
-        if box.waitForExistence(timeout: 10) { box.tap(); sleep(5); shot("password-in-the-web-app"); note("password-in-the-web-app", web) }
+        at(home, 120, 600)  // the password box of the page
+        sleep(8); shot("password-in-the-web-app")
+        note("password-in-the-web-app", XCUIApplication(bundleIdentifier: "com.apple.webapp"))
+    }
+
+    /// What does Safari say when somebody types a password into a page that came over plain http?
+    func testPasswordInSafari() throws {
+        number = 50
+        XCUIDevice.shared.system.open(URL(string: "http://webcheck.test/app.html")!)
+        _ = safari.wait(for: .runningForeground, timeout: 60)
+        sleep(20)
+        at(safari, 365, 620)  // closes Safari's tip, if it is there
+        sleep(3)
+        at(safari, 120, 600)
+        sleep(10); shot("password-in-safari")
     }
 }
