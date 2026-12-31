@@ -14,13 +14,34 @@ on:
           - vod_recent_samples
           - vod_detail_fields
           - cricket_mapping
+          - safari_pieces
         default: live
 
 permissions:
   contents: read
 
 jobs:
+  safari-pieces:
+    if: ${{ inputs.mode == 'safari_pieces' }}
+    runs-on: macos-26
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iphone, mac]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Safari
+        run: |
+          echo "127.0.0.1 webcheck.test" | sudo tee -a /etc/hosts >/dev/null
+          sudo safaridriver --enable
+          sw_vers -productVersion
+          python3 -u scripts/diagnose_safari_pieces.py ${{ matrix.device }} scripts/pieces
+
   diagnose:
+    if: ${{ inputs.mode != 'safari_pieces' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
