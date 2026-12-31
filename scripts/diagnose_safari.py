@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""What does real Safari sign in to and play? For a Mac, with the made-up films of diagnose_safari_media.sh.
+
+    python scripts/diagnose_safari.py mac films/ mpegts.js server_1 server_2 server_3
+    python scripts/diagnose_safari.py iphone films/ mpegts.js server_1
+
+Opens two pages in Safari, one that came over http (a page of our own on this Mac) and one that came over https (a
+neutral public one), and lets each of them ask a server and play from it, as a web app would. The log is public: it holds
+"plays" or "doesn't", never an address, a login or a title. One stream is open at a time.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+import diagnose_browser_playback as look
+
+HERE, SECURE = "http://webcheck.test/", "https://example.com/"
+KINDS = {".mp4": "video/mp4", ".mkv": "video/x-matroska", ".ts": "video/mp2t", ".m3u8": "application/vnd.apple.mpegurl"}
+FILMS = (("h264-aac.mp4", "MP4, H.264 + AAC"), ("h264-aac-index-at-end.mp4", "the same with its index at the end"), ("h264-ac3.mp4", "MP4, H.264 + Dolby Digital"),
+         ("h264-eac3.mp4", "MP4, H.264 + Dolby Digital Plus"), ("hevc-hvc1.mp4", "MP4, HEVC marked hvc1"), ("hevc-hev1.mp4", "MP4, HEVC marked hev1"),
+         ("hevc10-hvc1.mp4", "MP4, HEVC 10 bit marked hvc1"), ("hevc10-hev1.mp4", "MP4, HEVC 10 bit marked hev1"), ("h264-aac.mkv", "MKV, H.264 + AAC"),
+         ("h264-aac.ts", "plain .ts, H.264 + AAC"), ("h264-aac.m3u8", "HLS, H.264 + AAC"), ("h264-ac3.m3u8", "HLS, H.264 + Dolby Digital"),
+         ("h264-mp2.m3u8", "HLS, H.264 + MP2"), ("hevc-aac.m3u8", "HLS in .ts pieces, HEVC + AAC"))
+TEST = r"""
+var given = arguments[0], done = arguments[arguments.length - 1];
+(async function () {
+  if (given.kind === 'ask') {
+    try {
+      var answer = await fetch(given.url, {credentials: 'omit', cache: 'no-store'}), auth = null;
+      try { auth = (await answer.json()).user_info.auth; } catch (e) {}
+      return done({read: true, status: answer.status, auth: String(auth)});
+    } catch (e) { return done({read: false, why: e.name}); }
+  }
+  var video = document.createElement('video'), out = {plays: false}, trouble = null, player = null, first = null, began = performance.now();
+  video.muted = true; video.setAttribute('muted', ''); video.setAttribute('playsinline', ''); video.disableRemotePlayback = true;
+  document.body.appendChild(video);
+  video.addEventListener('error', function () { trouble = trouble || 'error ' + (video.error ? video.error.code : '?'); });
+  if (given.kind === 'video') { video.src = given.url; video.load(); video.play().catch(function (e) { out.start = e.name; }); }
+  else {
+    if (!window.mpegts || !mpegts.isSupported()) { video.remove(); return done({plays: false, why: 'the helper is not supported here'}); }
+    player = mpegts.createPlayer({type: 'mpegts', isLive: true, url: given.url, cors: true}, {enableWorker: false, lazyLoad: false});
+    player.on(mpegts.Events.ERROR, function (type, detail) { trouble = trouble || type + ' ' + detail; });
+    player.on(mpegts.Events.MEDIA_INFO, function (info) { out.codecs = [info.videoCodec, info.audioCodec].join(' + '); });
+    player.attachMediaElement(video); player.load(); Promise.resolve(player.play()).catch(function (e) { out.start = e.name; });
+  }
+  var timer = setInterval(function () {
+    var now = video.currentTime;
+    if (first === null && now > 0) { first = now; out.after = Math.round((performance.now() - began) / 100) / 10; }
+    var moved = first === null ? 0 : now - first;
+    if (moved > 2 || trouble || performance.now() - began > given.wait * 1000) {
+      clearInterval(timer);
+      out.plays = moved > 0.5; out.picture = video.videoWidth + 'x' + video.videoHeight;
+      out.sounds = video.audioTracks ? video.audioTracks.length : null; out.state = video.readyState; if (trouble) out.why = trouble;
+      try { if (player) player.destroy(); video.pause(); video.removeAttribute('src'); video.load(); video.remove(); } catch (e) {}
+      done(out);
+    }
+  }, 200);
+})();
+"""
+
+
+class Films(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    folder = Path(".")
+
+    def log_message(self, *_args):
+        pass
+
+    def do_GET(self):
+        name = self.path.split("?")[0].lstrip("/")
+        file = self.folder / name
+        if not name:
+            return self.give(200, b"<!doctype html><title>Check</title><body>Check</body>", "text/html")
+        if "/" in name or not file.is_file():
+            return self.give(404, b"", "text/plain")
+        data, part = file.read_bytes(), self.headers.get("Range", "").removeprefix("bytes=").split("-")
+        kind = KINDS.get(file.suffix, "application/octet-stream")
+        if len(part) == 2 and part[0].isdigit():
+            start, end = int(part[0]), min(int(part[1] or len(data) - 1), len(data) - 1)
+            return self.give(206, data[start:end + 1], kind, f"bytes {start}-{end}/{len(data)}")
+        return self.give(200, data, kind)
+
+    def give(self, status, body, kind, part=""):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        if part:
+            self.send_header("Content-Range", part)
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except OSError:
+            pass
+
+
+class Safari:
+    def __init__(self, device: str, helper: str):
+        self.helper = helper
+        self.process = subprocess.Popen(["safaridriver", "-p", "4444"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(3)
+        wanted = {"browserName": "Safari"}
+        if device == "iphone":
+            wanted.update({"platformName": "iOS", "safari:useSimulator": True, "safari:deviceType": "iPhone"})
+        found = self.call("POST", "/session", {"capabilities": {"alwaysMatch": wanted}}, wait=420)
+        self.path = f"/session/{found['sessionId']}"
+        self.about = {key: found["capabilities"].get(key) for key in ("browserVersion", "platformName", "safari:platformVersion", "safari:deviceName") if found["capabilities"].get(key)}
+        self.call("POST", self.path + "/timeouts", {"script": 70_000, "pageLoad": 60_000})
+
+    def call(self, method, path, body=None, wait=100):
+        data = None if body is None else json.dumps(body).encode()
+        try:
+            with urlopen(Request("http://127.0.0.1:4444" + path, data, {"Content-Type": "application/json"}, method=method), timeout=wait) as answer:
+                return json.loads(answer.read())["value"]
+        except HTTPError as failure:  # Its message could hold an address, so only its name goes on.
+            try:
+                name = json.loads(failure.read())["value"]["error"]
+            except (ValueError, KeyError, TypeError):
+                name = f"HTTP {failure.code}"
+            raise look.Failed(name) from None
+
+    def open(self, page: str) -> str:
+        self.call("POST", self.path + "/url", {"url": page})
+        self.call("POST", self.path + "/execute/sync", {"script": "(0, eval)(arguments[0]);", "args": [self.helper]})
+        return self.call("POST", self.path + "/execute/sync", {"script": "return location.protocol + ' secure ' + isSecureContext + ', MSE ' + (typeof MediaSource) + ', managed ' + (typeof ManagedMediaSource) + ', subtle ' + (typeof (crypto.subtle));", "args": []}).replace("undefined", "no").replace("function", "yes").replace("object", "yes")
+
+    def test(self, kind: str, url: str, wait: int = 25) -> dict:
+        try:
+            return self.call("POST", self.path + "/execute/async", {"script": TEST, "args": [{"kind": kind, "url": url, "wait": wait}]})
+        except look.Failed as failure:
+            return {"driver": str(failure)}
+
+    def close(self):
+        try:
+            self.call("DELETE", self.path)
+        except (look.Failed, OSError):
+            pass
+        self.process.terminate()
+
+
+def movies(server: look.Server) -> dict:
+    """One movie that Safari should play, and one with HEVC marked hev1, told by the index of the file."""
+    found = {}
+    for number in look.published(server.id, server.random)["movies"]["mp4"][:8]:
+        try:
+            data, _place, _answer = look.mp4_index(server.path(server.bases["http"], "movie", number, "mp4"), server.home)
+        except look.Failed:
+            continue
+        finally:
+            time.sleep(2)
+        if b"avc1" in data and b"mp4a" in data:
+            found.setdefault("H.264", number)
+        elif b"hev1" in data:
+            found.setdefault("HEVC marked hev1", number)
+        if len(found) == 2:
+            break
+    return found
+
+
+def channels(server: look.Server) -> list:
+    rows, _way = server.json("get_live_streams", 60_000_000)
+    good = [row for row in rows if row.get("stream_id") and look.KNOWN.search(str(row.get("name"))) and not look.EVENTS.search(str(row.get("name")))
+            and not look.LARGE.search(str(row.get("name"))) and str(row.get("is_adult", "0")) != "1"]
+    server.random.shuffle(good)
+    return [row["stream_id"] for row in good]
+
+
+def main() -> int:
+    device, folder, helper, *names = sys.argv[1:]
+    Films.folder = Path(folder)
+    server = ThreadingHTTPServer(("0.0.0.0", 80), Films)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    listed = {row["id"]: row["baseUrl"].strip().rstrip("/") for row in json.loads(look.ask(look.ADDRESSES, page=False)["body"])["servers"]}
+    safari = Safari(device, Path(helper).read_text(encoding="utf-8"))
+    say = lambda what, value, who=device: look.HIDDEN.say(who, what, value)  # noqa: E731
+    try:
+        say("Safari", safari.about)
+        for label, page in (("the http page", HERE), ("the https page", SECURE)):
+            say(label, safari.open(page))
+        safari.open(HERE)
+        for name, label in FILMS:
+            say(f"made-up film: {label}", safari.test("video", HERE + name, 12))
+        for name in ("h264-aac.ts", "h264-ac3.ts", "h264-mp2.ts", "hevc-aac.ts"):
+            say(f"made-up plain stream with the helper: {name}", safari.test("stream", HERE + name, 12))
+        safari.open(SECURE)
+        say("made-up film over http on the https page", safari.test("video", HERE + "h264-aac.mp4", 10))
+        for name in names:
+            try:
+                provider(safari, look.Server(name, listed[name]), say)
+            except Exception as failure:  # Never its text: it could hold an address.
+                say(f"{name} stopped", type(failure).__name__)
+    finally:
+        safari.close()
+    return 0
+
+
+def provider(safari: Safari, server: look.Server, say) -> None:
+    account = server.sign_in("http", server.address)
+    if not account:
+        return say(f"{server.id}", "didn't let us in")
+    server.bases["http"] = server.address
+    if server.sign_in("https", "https://" + server.home):
+        server.bases["https"] = "https://" + server.home
+    for _ in range(6):  # Somebody else may be watching. A server counts a stream for some minutes after its end, too.
+        user = account["user_info"]
+        used, most = int(user.get("active_cons") or 0), int(user.get("max_connections") or 1)
+        if used < most:
+            break
+        time.sleep(40)
+        account = json.loads(look.follow(server.api(server.address), server.home, limit=1_000_000)["answer"]["body"])
+    else:
+        return say(f"{server.id}", "somebody uses the account, so nothing was opened")
+    films, live = movies(server), channels(server)
+    playing = None
+    for scheme, page in (("http", HERE), ("https", SECURE)):
+        base = server.bases.get(scheme)
+        if not base:
+            say(f"{server.id} from the {scheme} page", "this server doesn't answer over https")
+            continue
+        safari.open(page)
+        say(f"{server.id} from the {scheme} page: sign-in", safari.test("ask", server.api(base)))
+        for label, number in films.items():
+            say(f"{server.id} from the {scheme} page: movie, {label}", safari.test("video", server.path(base, "movie", number, "mp4")))
+            time.sleep(6)
+        for number in ([playing] if playing else live[:3]):
+            found = safari.test("stream", server.path(base, "live", number, "ts"))
+            say(f"{server.id} from the {scheme} page: channel", found)
+            time.sleep(6)
+            if found.get("plays"):
+                playing = number
+                break
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except Exception as failure:  # The log is public: no message, it could hold an address.
+        print(f"Stopped: {type(failure).__name__} {failure if isinstance(failure, look.Failed) else ''}", file=sys.stderr)
+        raise SystemExit(1) from None

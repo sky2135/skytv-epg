@@ -14,6 +14,7 @@ on:
           - vod_recent_samples
           - vod_detail_fields
           - browser_playback
+          - safari_playback
           - cricket_mapping
         default: live
 
@@ -21,7 +22,66 @@ permissions:
   contents: read
 
 jobs:
+  films:
+    if: ${{ inputs.mode == 'safari_playback' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          { sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg; } >/dev/null 2>&1
+          mkdir films && bash scripts/diagnose_safari_media.sh films
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: made-up-films
+          path: films
+          retention-days: 1
+
+  safari:
+    if: ${{ inputs.mode == 'safari_playback' }}
+    needs: films
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: made-up-films
+          path: films
+      - name: Prepare Safari
+        run: |
+          curl -fsS https://registry.npmjs.org/mpegts.js/-/mpegts.js-1.8.2.tgz | tar xz package/dist/mpegts.js
+          echo "127.0.0.1 webcheck.test" | sudo tee -a /etc/hosts >/dev/null
+          sudo safaridriver --enable
+          sw_vers -productVersion
+      - name: Safari on the Mac
+        timeout-minutes: 13
+        env:
+          SERVER_1_USERNAME: ${{ secrets.SERVER_1_USERNAME }}
+          SERVER_1_PASSWORD: ${{ secrets.SERVER_1_PASSWORD }}
+          SERVER_2_USERNAME: ${{ secrets.SERVER_2_USERNAME }}
+          SERVER_2_PASSWORD: ${{ secrets.SERVER_2_PASSWORD }}
+          SERVER_3_USERNAME: ${{ secrets.SERVER_3_USERNAME }}
+          SERVER_3_PASSWORD: ${{ secrets.SERVER_3_PASSWORD }}
+        run: python3 -u scripts/diagnose_safari.py mac films package/dist/mpegts.js server_1 server_2 server_3
+      - name: Safari on a simulated iPhone
+        if: ${{ !cancelled() }}
+        timeout-minutes: 13
+        env:
+          SERVER_1_USERNAME: ${{ secrets.SERVER_1_USERNAME }}
+          SERVER_1_PASSWORD: ${{ secrets.SERVER_1_PASSWORD }}
+          SERVER_2_USERNAME: ${{ secrets.SERVER_2_USERNAME }}
+          SERVER_2_PASSWORD: ${{ secrets.SERVER_2_PASSWORD }}
+          SERVER_3_USERNAME: ${{ secrets.SERVER_3_USERNAME }}
+          SERVER_3_PASSWORD: ${{ secrets.SERVER_3_PASSWORD }}
+        run: python3 -u scripts/diagnose_safari.py iphone films package/dist/mpegts.js server_1 server_2 server_3
+
   diagnose:
+    if: ${{ inputs.mode != 'safari_playback' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
