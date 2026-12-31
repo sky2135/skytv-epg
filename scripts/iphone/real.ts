@@ -55,6 +55,9 @@ async function look(seconds: number, wait = 40_000) {
   try { const film = await w.plays(seconds, wait), words = await says(); return { ok: true, words: `${await title()}: ${await kind()}, ${short(film, seconds)}${words ? `. The page says: ${words}` : ''}` }; }
   catch (e) { return { ok: false, words: `${await title()}: ${String((e as Error).message)}. The page says: ${await says() || 'nothing'}` }; }
 }
+/** What the page asked the server for since the last time, and what it said. Safari's own player asks without telling. */
+const asked = async () => (await w.ask<Array<{ at: number; what: string; part: string; said: string | number; ms?: number; shut?: number }>>('return (window.__asked || []).splice(0)').catch(() => []))
+  .map(one => `${(one.at / 1000).toFixed(1)} s ${one.what}${one.part ? ` ${one.part}` : ''} = ${one.said}${one.ms === undefined ? '' : ` in ${one.ms} ms`}${one.shut === undefined ? '' : `, shut after ${(one.shut / 1000).toFixed(1)} s`}`).join('; ');
 const top = `return document.querySelector('${FRONT}')?.innerText.replace(/\\s+/g, ' ').slice(0, 240) ?? ''`;
 
 /** From here on the Mac passes the page on, so that the eyes can be put into it. Everything else is asked by the phone itself. */
@@ -103,7 +106,7 @@ if (!eyes.now()?.app) await past();
 
 for (const server of servers) {
   const name = `Server ${server.at(-1)}`, [username, password] = account(server), since = Date.now();
-  const step = async (what: string, work: () => Promise<unknown>) => Date.now() - since < 9 * 60_000 && (!only || what === 'signs in' || only.test(what)) && w.step(`${name}: ${what}`, work);
+  const step = async (what: string, work: () => Promise<unknown>) => Date.now() - since < 9 * 60_000 && (!only || what === 'signs in' || only.test(what)) && w.step(`${name}: ${what}`, work).then(async ok => { const said = await asked(); if (said) console.log(`  asked: ${said}`); return ok; });
   if (!await step('signs in', async () => {
     await w.tap(name); await w.type('input[name=username]', username!); await w.type('input[name=password]', password!); await w.tap('Sign in');
     const { ms } = await w.sees('Which languages do you watch?', 40_000); await w.tap('English'); await w.tap('Hindi', { wait: 800 }).catch(() => undefined); await w.picture('languages'); await w.tap('Continue');
@@ -114,7 +117,10 @@ for (const server of servers) {
   })) { console.log('it says:', await w.text(400).catch(() => '')); await w.fresh(() => w.ask('setTimeout(() => location.reload(), 50)')).catch(() => undefined); continue; }
 
   let playing = 0;
-  await step('channels', async () => { await w.tap('Live TV'); const { got, ms } = await w.until('channels', `return document.querySelectorAll('${FRONT} .channel').length`, [], 60_000); await sleep(1500); await w.picture('live tv'); return `${got} on the first page after ${ms} ms: ${await w.ask(top)}`; });
+  await step('channels', async () => { await w.tap('Live TV'); const { got, ms } = await w.until('channels', `return document.querySelectorAll('${FRONT} .channel').length`, [], 60_000); await sleep(1500); await w.picture('live tv');
+    const logos = await w.ask<string>(`const all = [...document.querySelectorAll('${FRONT} .channel .logo')], seen = all.filter(e => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }), img = seen.map(e => e.querySelector('img'));
+      return seen.length + ' logos in sight: ' + img.filter(e => e && e.complete && e.naturalWidth).length + ' loaded, ' + img.filter(e => e && !e.complete).length + ' on their way, ' + img.filter(e => !e).length + ' as names'`);
+    return `${got} on the first page after ${ms} ms, ${logos}: ${await w.ask(top)}`; });
   for (const nth of [0, 3, 7, 12]) {
     if (playing) break;
     await step(`channel ${nth + 1}`, async () => {
