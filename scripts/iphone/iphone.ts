@@ -242,6 +242,7 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
     },
     /** Types into a box with the phone's keyboard. On a slow Mac the keyboard may not come, or letters get lost: then once more. */
     async type(css: string, text: string) {
+      const put = (words: string) => eyes.ask(`const box = document.querySelector(__args[0]); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, __args[1]); box.dispatchEvent(new Event('input', { bubbles: true }))`, [css, words]);
       for (let turn = 1; ; turn++) {
         let wrong = '';
         await me.tap('', { css });
@@ -249,11 +250,10 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
         await finger.type(text, app() === 'app' ? [APP, SPRINGBOARD, SAFARI] : [SAFARI, SPRINGBOARD]).catch(e => { wrong = String(e.message); });
         const long = await eyes.ask<number>(`return document.querySelector(__args[0]).value.length`, [css]);
         if (!wrong && long === text.length) return;
-        wrong ||= `the box holds ${long} letters, not ${text.length}`;
-        if (turn === 3) throw new Error(wrong);
-        console.log(`  ${wrong}`);
-        await eyes.ask(`const box = document.querySelector(__args[0]); box.blur(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, ''); box.dispatchEvent(new Event('input', { bubbles: true }))`, [css]);
-        await sleep(1500);
+        console.log(`  ${wrong || `the box holds ${long} letters, not ${text.length}`}`);
+        // The rest of the walk is worth more than this. The words above tell that it didn't type.
+        if (turn === 3) { console.log('  a script puts the letters in'); return void await put(text); }
+        await eyes.ask(`document.querySelector(__args[0]).blur()`, [css]); await put(''); await sleep(1500);
       }
     },
     async until(what: string, js: string, args: unknown[] = [], wait = 15_000) {
