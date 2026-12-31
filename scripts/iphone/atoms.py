@@ -2,6 +2,7 @@
 import gzip
 import http.client
 import json
+import re
 import sys
 import time
 from datetime import date, timedelta
@@ -60,6 +61,79 @@ def kinds(data):
     return sorted({mark.decode() for mark in (b"avc1", b"avc3", b"hvc1", b"hev1", b"dvh1", b"dvhe", b"av01", b"mp4a", b"ac-3", b"ec-3", b"mvex", b"elst", b"tx3g") if mark in data})
 
 
+def picture(data):
+    """What the picture inside says about itself: profile, level, colours and depth."""
+    said = {}
+    at = data.find(b"avcC")
+    if at < 0:
+        mark = data.find(b"V_MPEG4/ISO/AVC")
+        at = data.find(b"\x63\xa2", max(0, mark - 400)) if mark >= 0 else -1
+        if at >= 0:
+            size = data[at + 2]
+            at = at + 2 + (1 if size & 0x80 else 2 if size & 0x40 else 4) - 4
+    if at >= 0:
+        box = data[at + 4:at + 604]
+        said["avc"] = box[:5].hex()
+        length = int.from_bytes(box[6:8], "big")
+        said["sps"] = box[8:8 + min(length, 60)].hex()
+        said["sps sets"] = box[5] & 31
+    at = data.find(b"hvcC")
+    if at >= 0:
+        said["hevc"] = data[at + 4:at + 17].hex()
+    names = sorted({found.decode() for found in re.findall(rb"[VAS]_[A-Z0-9]{2,6}(?:/[A-Z0-9_]+)*", data)})
+    if names:
+        said["tracks"] = names
+    return said
+
+
+def one(server, label, kind, number, ending):
+    """The head of one file, and its index when that stands at the end."""
+    url = server.path(server.address, kind, number, ending)
+    status, data, size, type_, first = part(url, 0, 200_000)
+    said = {"ending": ending, "answer": status, "after": first, "type": type_, "MB": round(size / 1e6)}
+    if data[:4] == b"\x1aE\xdf\xa3":
+        said["is"] = "mkv"
+    elif data[:1] == b"G" and data[188:189] == b"G":
+        said["is"] = "ts"
+    elif data:
+        top = atoms(data)
+        said["top"] = [f"{name} {length}" for name, length, _at in top][:9]
+        if top and "moov" not in [name for name, *_ in top]:
+            name, length, at = top[-1]
+            status, data, _size, _kind, first = part(url, at + length, 400_000)
+            said["then"] = {"answer": status, "after": first, "top": [f"{name} {length}" for name, length, _at in atoms(data)][:6]}
+        said["holds"] = kinds(data)
+    said.update(picture(data))
+    server.say(label, said)
+    time.sleep(1)
+
+
+def told(server, action, **fields):
+    try:
+        return json.loads(look.follow(server.api(server.address, action, **fields), server.home, limit=4_000_000)["answer"]["body"])
+    except (TypeError, KeyError, ValueError):
+        return {}
+
+
+def marks(info):
+    video, audio = info.get("video") if isinstance(info, dict) else None, info.get("audio") if isinstance(info, dict) else None
+    video, audio = video if isinstance(video, dict) else {}, audio if isinstance(audio, dict) else {}
+    return [str(video.get("codec_name"))[:12], str(video.get("codec_tag_string"))[:20], str(video.get("profile"))[:12], str(audio.get("codec_name"))[:12], str(audio.get("codec_tag_string"))[:20]]
+
+
+def shows(server, items, words):
+    for word in words:
+        for row in [row for row in items if ":series:" in str(row.get("contentId")) and word.lower() in str(row.get("title")).lower() and row.get("adult") is False][:2]:
+            seasons = told(server, "get_series_info", series_id=row["id"]).get("episodes")
+            rows = [episode for season in (seasons.values() if isinstance(seasons, dict) else seasons or []) for episode in (season if isinstance(season, list) else [])]
+            if not rows:
+                server.say(f"show {word}", "no episodes")
+                continue
+            episode = rows[0]
+            server.say(f"show {word} says", marks(episode.get("info")))
+            one(server, f"show {word}", "series", episode.get("id"), str(episode.get("container_extension") or "mp4"))
+
+
 def check(server_id, address):
     server = look.Server(server_id, address)
     base = look.CATALOGUE
@@ -75,24 +149,11 @@ def check(server_id, address):
             break
         time.sleep(15)
     server.say("new films, of them mp4, in use", [len(rows), sum(row.get("containerExtension") == "mp4" for row in rows), now and now[0]])
+    if words := sys.argv[3].split(",") if len(sys.argv) > 3 and sys.argv[3] else []:
+        return shows(server, list(items.values()) if isinstance(items, dict) else items, words)
     for number, row in enumerate(films, 1):
-        url = server.path(server.address, "movie", row["id"], "mp4")
-        status, data, size, kind, first = part(url, 0, 200_000)
-        said = {"answer": status, "after": first, "type": kind, "MB": round(size / 1e6)}
-        if data[:4] == b"\x1aE\xdf\xa3":
-            said["is"] = "really mkv"
-        elif data[:1] == b"G" and data[188:189] == b"G":
-            said["is"] = "really ts"
-        elif data:
-            top = atoms(data)
-            said["top"] = [f"{name} {length}" for name, length, _at in top][:9]
-            said["holds"] = kinds(data)
-            if top and "moov" not in [name for name, *_ in top]:
-                name, length, at = top[-1]
-                status, tail, _size, _kind, first = part(url, at + length, 400_000)
-                said["then"] = {"answer": status, "after": first, "top": [f"{name} {length}" for name, length, _at in atoms(tail)][:6], "holds": kinds(tail)}
-        server.say(f"film {number}", said)
-        time.sleep(1)
+        server.say(f"film {number} says", marks(told(server, "get_vod_info", vod_id=row["id"]).get("info")))
+        one(server, f"film {number}", "movie", row["id"], "mp4")
 
 
 if __name__ == "__main__":
