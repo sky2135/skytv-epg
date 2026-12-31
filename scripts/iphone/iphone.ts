@@ -225,17 +225,20 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
       await sleep(150);
       return spot;
     },
-    /** Types into a box with the phone's keyboard. A slow Mac swallows letters now and then: then once more. */
+    /** Types into a box with the phone's keyboard. On a slow Mac the keyboard may not come, or letters get lost: then once more. */
     async type(css: string, text: string) {
       for (let turn = 1; ; turn++) {
+        let wrong = '';
         await me.tap('', { css });
         for (let i = 0; i < 20 && !await eyes.ask(`return document.activeElement && document.activeElement.matches(__args[0])`, [css]); i++) await sleep(150);
-        await finger.type(text, app() === 'app' ? [APP, SPRINGBOARD, SAFARI] : [SAFARI, SPRINGBOARD]);
+        await finger.type(text, app() === 'app' ? [APP, SPRINGBOARD, SAFARI] : [SAFARI, SPRINGBOARD]).catch(e => { wrong = String(e.message); });
         const long = await eyes.ask<number>(`return document.querySelector(__args[0]).value.length`, [css]);
-        if (long === text.length) return;
-        if (turn === 3) throw new Error(`the box holds ${long} letters, not ${text.length}`);
-        console.log(`  the box holds ${long} letters, not ${text.length}`);
-        await eyes.ask(`const box = document.querySelector(__args[0]); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, ''); box.dispatchEvent(new Event('input', { bubbles: true }))`, [css]);
+        if (!wrong && long === text.length) return;
+        wrong ||= `the box holds ${long} letters, not ${text.length}`;
+        if (turn === 3) throw new Error(wrong);
+        console.log(`  ${wrong}`);
+        await eyes.ask(`const box = document.querySelector(__args[0]); box.blur(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, ''); box.dispatchEvent(new Event('input', { bubbles: true }))`, [css]);
+        await sleep(1500);
       }
     },
     async until(what: string, js: string, args: unknown[] = [], wait = 15_000) {
