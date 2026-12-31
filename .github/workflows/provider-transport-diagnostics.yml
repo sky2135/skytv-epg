@@ -13,6 +13,7 @@ on:
           - vod_identity_coverage
           - vod_recent_samples
           - vod_detail_fields
+          - iphone_hand
           - cricket_mapping
         default: live
 
@@ -20,7 +21,19 @@ permissions:
   contents: read
 
 jobs:
+  iphone-hand:
+    if: ${{ inputs.mode == 'iphone_hand' }}
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Use a made-up page on a simulated iPhone
+        run: bash scripts/iphone/on-mac.sh
+
   diagnose:
+    if: ${{ inputs.mode != 'iphone_hand' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
