@@ -24,6 +24,11 @@
   const stack = (it) => String((it && it.stack) || it).slice(0, 300);
   addEventListener("error", (e) => errors.push(`error ${e.message} ${e.error ? stack(e.error) : ""}`));
   addEventListener("unhandledrejection", (e) => errors.push(`rejection ${stack(e.reason)}`));
+  // What the video went through since the last tap, to see which part of a slow start is whose.
+  const film = (window.__film = []);
+  for (const what of ["loadstart", "loadedmetadata", "canplay", "playing", "waiting", "seeking", "seeked", "error", "emptied"])
+    addEventListener(what, (e) => e.target instanceof HTMLVideoElement && film.length < 60 && film.push([what, Math.round(performance.now())]), true);
+  addEventListener("click", () => film.push(["tap", Math.round(performance.now())]), true);
   // Where a finger came down, to learn where the page lies on the screen.
   addEventListener("pointerdown", (e) => (window.__finger = { x: e.clientX, y: e.clientY, kind: e.pointerType, at: Date.now() }), true);
   addEventListener("click", () => (window.__clicks = (window.__clicks || 0) + 1), true);

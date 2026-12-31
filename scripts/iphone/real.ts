@@ -67,6 +67,13 @@ const asked = async () => (await w.ask<Array<{ at: number; what: string; part: s
   .map(one => `${(one.at / 1000).toFixed(1)} s ${one.what}${one.part ? ` ${one.part}` : ''} = ${one.said}${one.ms === undefined ? '' : ` in ${one.ms} ms`}${one.shut === undefined ? '' : `, shut after ${(one.shut / 1000).toFixed(1)} s`}`).join('; ');
 const top = `return document.querySelector('${FRONT}')?.innerText.replace(/\\s+/g, ' ').slice(0, 240) ?? ''`;
 
+/** What the video went through, counted from the tap before. */
+const course = async () => {
+  const all = await w.ask<Array<[string, number]>>('return (window.__film || []).splice(0)').catch(() => []);
+  let from = all[0]?.[1] ?? 0; const said: string[] = [];
+  all.forEach(([what, at], i) => { if (what !== 'tap') said.push(`${what} ${((at - from) / 1000).toFixed(1)}`); else { from = at; if (all[i + 1] && all[i + 1]![0] !== 'tap') said.push('| tap'); } });
+  return said.join(' ');
+};
 /** The formats that this browser knows and doesn't know, of those the page asked about so far. */
 const formats = async () => JSON.stringify(await w.ask('return window.__formats || {}').catch(() => 'no page'));
 /** How far down the page and its tabs go, and whether something pushed the page away. */
@@ -117,7 +124,7 @@ if (!eyes.now()?.app) await past();
 
 for (const server of servers) {
   const name = `Server ${server.at(-1)}`, [username, password] = account(server), since = Date.now();
-  const step = async (what: string, work: () => Promise<unknown>) => Date.now() - since < 9 * 60_000 && (!only || what === 'signs in' || only.test(what)) && w.step(`${name}: ${what}`, work).then(async ok => { const said = await asked(); if (said) console.log(`  asked: ${said}`); if (!ok) console.log(`  the page asked about: ${await formats()}`); return ok; });
+  const step = async (what: string, work: () => Promise<unknown>) => Date.now() - since < 9 * 60_000 && (!only || what === 'signs in' || only.test(what)) && w.step(`${name}: ${what}`, work).then(async ok => { const said = await asked(); if (said) console.log(`  asked: ${said}`); const film = await course(); if (film) console.log(`  the film, seconds after a tap: ${film}`); if (!ok) console.log(`  the page asked about: ${await formats()}`); return ok; });
   if (!await step('signs in', async () => {
     await w.tap(name); await w.type('input[name=username]', username!); await w.type('input[name=password]', password!); await w.tap('Sign in');
     const { ms } = await w.sees('Which languages do you watch?', 40_000); await w.tap('English'); await w.tap('Hindi', { wait: 800 }).catch(() => undefined); await w.picture('languages'); await w.tap('Continue');
