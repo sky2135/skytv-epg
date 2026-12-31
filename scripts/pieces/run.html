@@ -1,11 +1,9 @@
 <!doctype html><html><head><meta charset="utf-8"><title>Check</title><meta name="viewport" content="width=device-width"></head><body>
 <script>
 // Hands recorded film pieces to the browser, the way a page would, and says what became of them.
-var NAMES = ['closed', 'open', 'open-in-place', 'hevc', 'hole', 'sounds', 'mp3', 'eac3', 'ac3', 'aac51', 'opus', 'flac'];
-var TYPES = ['audio/mp4; codecs="mp3"', 'audio/mp4; codecs="mp4a.6B"', 'audio/mp4; codecs="mp4a.69"', 'audio/mpeg', 'audio/mp4; codecs="opus"', 'audio/mp4; codecs="flac"',
-  'audio/mp4; codecs="fLaC"', 'audio/mp4; codecs="ac-3"', 'audio/mp4; codecs="ec-3"', 'audio/mp4; codecs="dtsc"', 'audio/mp4; codecs="mp4a.40.5"', 'video/mp4; codecs="avc1.64002a"',
-  'video/mp4; codecs="avc1.6e0028"', 'video/mp4; codecs="hvc1.1.6.L120.90"', 'video/mp4; codecs="hvc1.2.4.L150.90"', 'video/mp4; codecs="dvh1.05.06"', 'video/mp4; codecs="av01.0.08M.08"', 'video/mp4; codecs="vp09.00.40.08"'];
-var Kind = window.ManagedMediaSource || window.MediaSource;
+var NAMES = [];
+var TYPES = ['audio/mp4; codecs="fLaC"', 'audio/mp4; codecs="Opus"', 'audio/webm; codecs="opus"', 'video/webm; codecs="vp9"', 'audio/mp4; codecs="alac"', 'audio/aac', 'audio/ac3', 'video/mp2t; codecs="avc1.64001f,mp4a.40.34"', 'video/mp2t; codecs="avc1.64001f,mp3"', 'audio/mp4; codecs="mp4a.40.34"', 'audio/mp4; codecs=".mp3"', 'audio/mp4; codecs="mp4a.6b"'];
+var Kind = window.MediaSource || window.ManagedMediaSource;
 function wait(ms) { return new Promise(function (go) { setTimeout(go, ms); }); }
 function round(n) { return Math.round(n * 1000) / 1000; }
 function ranges(b) { var out = []; for (var i = 0; i < b.length; i++) out.push([round(b.start(i)), round(b.end(i))]); return out.length > 6 ? out.slice(0, 6).concat(['and ' + (out.length - 6) + ' more']) : out; }
@@ -30,12 +28,13 @@ async function play(name) {
         source.addEventListener('startstreaming', function () { streaming.push('+' + round(video.currentTime)); }); source.addEventListener('endstreaming', function () { streaming.push('-' + round(video.currentTime)); });
         video.src = URL.createObjectURL(source); video.play().catch(function (e) { say('play', e.name); }); await opened; began = performance.now();
       } else if (kind === 'add') {
-        var type = [op[2]].concat(/"mp3"/.test(op[2]) ? ['audio/mp4; codecs="mp4a.6B"', 'audio/mp4; codecs="mp4a.69"'] : []).filter(function (t) { say('takes', t, Kind.isTypeSupported(t)); return Kind.isTypeSupported(t); })[0];
+        var type = [op[2]].concat(/"flac"/.test(op[2]) ? ['audio/mp4; codecs="fLaC"'] : /"opus"/.test(op[2]) ? ['audio/mp4; codecs="Opus"'] : []).filter(function (t) { say('takes', t, Kind.isTypeSupported(t)); return Kind.isTypeSupported(t); })[0];
         lanes[op[1]] = source.addSourceBuffer(type || op[2]);
       }
       else if (kind === 'duration') source.duration = op[1];
       else if (kind === 'append') { await quiet(lane); if (video.error) { stop = 'error before piece ' + parts; break; } lane.appendBuffer(new Uint8Array(data, op[2], op[3])); parts++; await quiet(lane); }
       else if (kind === 'place') { began = performance.now(); video.currentTime = op[1]; say('to', round(op[1])); }
+      else if (kind === 'offset') { await quiet(lane); lane.timestampOffset = op[2]; say('mode', lane.mode, 'offset', lane.timestampOffset); }
       else if (kind === 'abort') { await quiet(lane); lane.abort(); }
       else if (kind === 'remove') { await quiet(lane); if (lane.buffered.length) lane.remove(op[2], op[3] < 0 ? Infinity : op[3]); await quiet(lane); }
       else if (kind === 'end') { await quiet(lanes.v); if (lanes.a) await quiet(lanes.a); source.endOfStream(); }

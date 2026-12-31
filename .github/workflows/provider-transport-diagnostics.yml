@@ -15,6 +15,7 @@ on:
           - vod_detail_fields
           - cricket_mapping
           - safari_pieces
+          - mkv_inside
         default: live
 
 permissions:
@@ -40,8 +41,27 @@ jobs:
           sw_vers -productVersion
           python3 -u scripts/diagnose_safari_pieces.py ${{ matrix.device }} scripts/pieces
 
+  mkv-inside:
+    if: ${{ inputs.mode == 'mkv_inside' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        server: [2, 3]  # Another account each. One file at a time.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          SERVER_2_USERNAME: ${{ secrets.SERVER_2_USERNAME }}
+          SERVER_2_PASSWORD: ${{ secrets.SERVER_2_PASSWORD }}
+          SERVER_3_USERNAME: ${{ secrets.SERVER_3_USERNAME }}
+          SERVER_3_PASSWORD: ${{ secrets.SERVER_3_PASSWORD }}
+        run: python3 -u scripts/diagnose_mkv_inside.py server_${{ matrix.server }} 36
+
   diagnose:
-    if: ${{ inputs.mode != 'safari_pieces' }}
+    if: ${{ inputs.mode != 'safari_pieces' && inputs.mode != 'mkv_inside' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

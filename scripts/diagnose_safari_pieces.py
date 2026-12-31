@@ -16,7 +16,8 @@ from urllib.request import Request, urlopen
 
 DEVICE, FOLDER = sys.argv[1], Path(sys.argv[2])
 PORT = int(sys.argv[3]) if len(sys.argv) > 3 else 80
-PAGE = "http://webcheck.test/" if PORT == 80 else f"http://127.0.0.1:{PORT}/"
+FILMS = {"mac": "hevc,hole,sounds,eac3,ac3,aac51,flac,opus,mp3-raw,open-in-place"}.get(DEVICE, "flac,opus,mp3-raw")
+PAGE = ("http://webcheck.test/" if PORT == 80 else f"http://127.0.0.1:{PORT}/") + "?only=" + FILMS
 hello, over = threading.Event(), threading.Event()
 
 
@@ -88,7 +89,7 @@ def main() -> int:
         time.sleep(3)
         session = driver("POST", "/session", {"capabilities": {"alwaysMatch": {"browserName": "Safari"}}})["sessionId"]
         driver("POST", f"/session/{session}/url", {"url": PAGE})
-    over.wait(420)
+    over.wait(300)
     print(DEVICE, "| finished" if over.is_set() else "| not finished in time", flush=True)
     return 0
 
