@@ -13,22 +13,22 @@ for runtime, devices in sorted(json.load(sys.stdin)['devices'].items(), reverse=
     for d in devices:
         if 'iOS' in runtime and d['name'].startswith('iPhone 1'): print(d['udid'], runtime.rsplit('.', 1)[-1], d['name']); sys.exit()")"
 id="${device%% *}"; say "device ${device#* }, node $(node --version)"
-xcrun simctl boot "$id" &
-xcodebuild build-for-testing -project Hand.xcodeproj -scheme Hand -destination "platform=iOS Simulator,id=$id" -derivedDataPath $work/derived \
-  CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO >$work/build.log 2>&1 &
-building=$!
 sudo node doors.mjs 127.0.0.2:80=8080 127.0.0.1:80=8080 127.0.0.1:443=8443 >$work/doors.txt 2>&1 &
-xcrun simctl bootstatus "$id" >/dev/null; say "started"
-xcrun simctl keychain "$id" add-root-cert $work/certs/cert.pem && say "certificate in"
-# The keyboard's own introduction would lie over it.
-xcrun simctl spawn "$id" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
-wait $building; say "hand built"; grep -E "error:" $work/build.log | head
-TEST_RUNNER_HAND=$work/hand xcodebuild test-without-building -project Hand.xcodeproj -scheme Hand -destination "platform=iOS Simulator,id=$id" -derivedDataPath $work/derived \
-  >$work/hand.log 2>&1 &
-KEY=$work/certs/key.pem CERT=$work/certs/cert.pem node --experimental-transform-types --no-warnings mechanics.ts mac "$id" $work/hand $work/out "$PWD/film.mp4"
+( xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" >/dev/null; say "the phone is on"
+  # The keyboard's own introduction would lie over it.
+  xcrun simctl spawn "$id" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+  xcrun simctl keychain "$id" add-root-cert $work/certs/cert.pem; touch $work/trusted; say "it trusts the certificate" ) &
+xcodebuild build-for-testing -project Hand.xcodeproj -scheme Hand -destination "generic/platform=iOS Simulator" -derivedDataPath $work/derived \
+  CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO >$work/build.log 2>&1 || grep "error:" $work/build.log
+say "the hand is built"
+# Apple's tools end a test when an app leaves at the wrong moment. Then the hand is started again and goes on.
+( for turn in 1 2 3 4 5 6; do
+    TEST_RUNNER_HAND=$work/hand xcodebuild test-without-building -project Hand.xcodeproj -scheme Hand -destination "platform=iOS Simulator,id=$id" \
+      -derivedDataPath $work/derived >$work/hand-$turn.log 2>&1 && break
+    say "the hand fell: $(grep -m1 "error:" $work/hand-$turn.log | cut -c1-300)"
+  done ) &
+KEY=$work/certs/key.pem CERT=$work/certs/cert.pem TRUSTED=$work/trusted node --experimental-transform-types --no-warnings mechanics.ts mac "$id" $work/hand $work/out "$PWD/film.mp4"
 say "walked"; sleep 3
-grep -E "error:|Executed|failed" $work/hand.log | head -20
-cat $work/doors.txt
 cd $work/out || exit 0
 for picture in *.png; do
   sips -Z 700 -s format jpeg -s formatOptions 45 "$picture" --out /tmp/small.jpg >/dev/null

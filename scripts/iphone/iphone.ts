@@ -40,10 +40,16 @@ export interface Finger {
 }
 export const SAFARI = 'com.apple.mobilesafari', APP = 'com.apple.webapp', SPRINGBOARD = 'com.apple.springboard';
 
+/** The phone needs a while after its first start until it trusts the certificate of the made-up names. */
+export async function trusted(): Promise<void> {
+  const file = process.env.TRUSTED;
+  for (let i = 0; file && !existsSync(file); i++) { if (i > 600) throw new Error('the phone never trusted the certificate'); await sleep(500); }
+}
+
 /** The simulated iPhone. Hand.swift must be running there, with the same folder. */
 export async function simulator(id: string, desk: string): Promise<Finger> {
   let turn = 0;
-  const hand = async (task: Record<string, unknown>, patience = 60_000): Promise<any> => {
+  const hand = async (task: Record<string, unknown>, patience = 90_000): Promise<any> => {
     const file = `${desk}/${turn}`, until = Date.now() + patience;
     turn++;
     writeFileSync(`${file}.part`, JSON.stringify(task));
@@ -66,13 +72,13 @@ export async function simulator(id: string, desk: string): Promise<Finger> {
       for (const app of apps) {
         const said = await hand({ do: 'type', text, app, wait: why.length ? 1.5 : 5 });
         if (said.ok) { if (why.length) console.log(`  typed in ${app}, after ${why.join(', ')}`); return; }
-        why.push(`${app}: ${said.why}, state ${said.state}, keyboard ${said.keys}`);
+        why.push(`${app}: ${said.why}, state ${said.state}`);
       }
       throw new Error(why.join('; '));
     },
     apps: async () => [...new Set((await run('xcrun', ['simctl', 'spawn', id, 'launchctl', 'list'])).stdout.match(/(?<=UIKitApplication:)[\w.-]+/g) ?? [])],
-    press: (names, app = SPRINGBOARD, wait = 8, look = false) => hand({ do: 'press', names, app, wait, look }, 90_000),
-    read: async (app, file) => void await hand({ do: 'read', app, file }, 90_000),
+    press: (names, app = SPRINGBOARD, wait = 8, look = false) => hand({ do: 'press', names, app, wait, look }),
+    read: async (app, file) => void await hand({ do: 'read', app, file }),
     home: async () => void await hand({ do: 'home' }),
     turn: async to => void await hand({ do: 'turn', to }),
     picture: async file => void await run('xcrun', ['simctl', 'io', id, 'screenshot', '--type=png', file]),
@@ -170,7 +176,7 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
   const corner = { safari: { x: 0, y: finger.top.safari }, app: { x: 0, y: finger.top.app } };
   const app = () => (eyes.now()?.app ? 'app' : 'safari') as 'app' | 'safari';
   let pictures = 0;
-  const results: Array<{ what: string; ok: boolean; note: string }> = [];
+  const results: Array<{ what: string; ok: boolean; note: string }> = [], born = Date.now();
   const me = {
     finger, eyes, corner, results, sleep,
     ask: eyes.ask,
@@ -258,7 +264,7 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
       const began = Date.now();
       let ok = true, note = '';
       try { note = String(await work() ?? ''); } catch (e) { ok = false; note = String((e as Error).message ?? e).slice(0, 400); }
-      const line = `${ok ? 'fine ' : 'WRONG'} ${what}, ${((Date.now() - began) / 1000).toFixed(1)} s${note ? `: ${note}` : ''}`;
+      const line = `${ok ? 'fine ' : 'WRONG'} ${what}, ${((Date.now() - began) / 1000).toFixed(1)} s of ${((Date.now() - born) / 1000).toFixed(0)}${note ? `: ${note}` : ''}`;
       console.log(line);
       results.push({ what, ok, note });
       if (!ok) await me.picture(`WRONG-${what}`.slice(0, 60));
@@ -279,17 +285,20 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
         found = await press(['Add to Home Screen'], 2);
       }
       if (!found) throw new Error('no Add to Home Screen');
-      await sleep(4000); await me.picture('add');
+      await sleep(3000); await me.picture('add');
       if (!await press(['Add'], 15)) throw new Error('no Add');
-      await sleep(5000); await me.picture('added');
-      if (await press(['Add'], 0.5)) await sleep(5000);
-      await finger.home(); await sleep(2000);
-      for (let i = 0; i < 3; i++) {
-        await me.picture('the home screen');
-        const said = await finger.press([name], SPRINGBOARD, 0.1 + i * 2, true);
-        if (said.ok) return;
-        await finger.slide(330, 450, 60, 450); await sleep(1500);
+      // The phone goes to its Home Screen by itself.
+      await sleep(4000);
+      if (!(await finger.press([name], SPRINGBOARD, 6, true)).ok) { await finger.home(); await sleep(1500); await me.icon(name, true); }
+      await me.picture('the home screen');
+    },
+    /** Touches the page's picture among the apps, on whatever side of the Home Screen it is. */
+    async icon(name: string, look = false) {
+      for (let i = 0; i < 4; i++) {
+        if ((await finger.press([name], SPRINGBOARD, 1.5, look)).ok) return;
+        await finger.slide(330, 450, 60, 450); await sleep(1200);
       }
+      await me.picture('no icon');
       throw new Error(`no ${name} on the Home Screen`);
     },
     /** Opens a link the way a message does. A phone that has just started forgets the first one. */

@@ -8,17 +8,25 @@ final class Hand: XCTestCase {
 
     func testHand() throws {
         continueAfterFailure = true
+        let there = { (name: String) in FileManager.default.fileExists(atPath: "\(self.desk)/\(name)") }
+        func write(_ name: String, _ answer: [String: Any]) throws {
+            try JSONSerialization.data(withJSONObject: answer).write(to: URL(fileURLWithPath: "\(desk)/\(name)"), options: .atomic)
+        }
+        // Apple's tools end the test when an app goes away at the wrong moment. The Mac then starts it again, and it goes on here.
         var turn = 0
-        try? Data("{}".utf8).write(to: URL(fileURLWithPath: "\(desk)/ready"))
+        while there("\(turn).done") { turn += 1 }
+        if there("\(turn).begun") { try write("\(turn).done", ["ok": false, "why": "the hand fell"]); turn += 1 }
+        try write("ready", [:])
         while true {
             guard let data = FileManager.default.contents(atPath: "\(desk)/\(turn).task"),
                   let task = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { usleep(20_000); continue }
             let what = task["do"] as? String ?? ""
             if what == "end" { return }
+            try write("\(turn).begun", [:])
             let began = Date()
             var answer = perform(what, task)
             answer["ms"] = Int(Date().timeIntervalSince(began) * 1000)
-            try JSONSerialization.data(withJSONObject: answer).write(to: URL(fileURLWithPath: "\(desk)/\(turn).done"), options: .atomic)
+            try write("\(turn).done", answer)
             turn += 1
         }
     }
@@ -30,6 +38,8 @@ final class Hand: XCTestCase {
             home.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: number(x), dy: number(y)))
         }
         let app = XCUIApplication(bundleIdentifier: task["app"] as? String ?? "com.apple.springboard")
+        // Whoever asks an app that has just left the screen brings the test down.
+        let gone = app.state != .runningForeground
         switch what {
         case "touch":
             spot("x", "y").press(forDuration: number("seconds", 0.06))
@@ -39,14 +49,15 @@ final class Hand: XCTestCase {
         case "type":
             // XCTest fails the whole test when nothing has the keyboard, so ask first.
             let field = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
-            guard field.waitForExistence(timeout: number("wait", 6)) else {
-                return ["ok": false, "why": "no field has the keyboard", "state": app.state.rawValue, "keys": app.keyboards.firstMatch.exists]
+            guard !gone, field.waitForExistence(timeout: number("wait", 6)) else {
+                return ["ok": false, "why": gone ? "not in front" : "no field has the keyboard", "state": app.state.rawValue]
             }
             field.typeText(task["text"] as? String ?? "")
         case "press":
             // A button of the phone itself or of an app, by what it is called. The first name that is there counts.
             let names = task["names"] as? [String] ?? [], end = Date().addingTimeInterval(number("wait", 8))
             repeat {
+                guard app.state == .runningForeground else { usleep(200_000); continue }
                 for name in names {
                     let found = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@ OR identifier ==[c] %@", name, name))
                     for one in found.allElementsBoundByIndex.prefix(6) where one.isHittable {
@@ -58,6 +69,7 @@ final class Hand: XCTestCase {
             } while Date() < end
             return ["ok": false, "why": "none of \(names.joined(separator: ", "))", "state": app.state.rawValue]
         case "read":
+            if gone { return ["ok": false, "why": "not in front", "state": app.state.rawValue] }
             try? app.debugDescription.write(toFile: task["file"] as? String ?? "\(desk)/read.txt", atomically: true, encoding: .utf8)
             return ["ok": true, "state": app.state.rawValue]
         case "home":

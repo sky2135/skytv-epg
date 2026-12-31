@@ -1,7 +1,7 @@
 /** Tries the tools of the walk with a made-up page: touches, typing, Share, the Home Screen, turning, leaving and coming back. */
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, statSync, openSync, readSync, closeSync } from 'node:fs';
-import { APP, SAFARI, SPRINGBOARD, serve, simulator, sleep, walker, type Finger } from './iphone.ts';
+import { APP, SAFARI, SPRINGBOARD, serve, simulator, sleep, trusted, walker, type Finger } from './iphone.ts';
 
 const [mode = 'mac', id = '', desk = '/tmp/hand', out = '/tmp/walk', film = ''] = process.argv.slice(2);
 const mac = mode === 'mac', PAGE = 'http://page.test/';
@@ -26,11 +26,10 @@ let finger: Finger;
 if (mac) finger = await simulator(id, desk);
 else finger = await (await import('./chrome.ts')).chrome({ 'page.test': '127.0.0.1:8080', 'data.test': '127.0.0.1:8080', 'guide.test': '127.0.0.1:8443' }, /\.test$/);
 const w = walker(finger, eyes, out), began = Date.now(), minute = () => console.log(`--- ${((Date.now() - began) / 1000).toFixed(0)} s`);
-const native = async (names: string[], app: string, wait?: number) => { const said = await finger.press(names, app, wait); if (!said.ok) throw new Error(said.why); return said.name; };
 const signIn = async () => {
   await w.type('input[name=username]', 'sample'); await w.picture('typing the username');
   await w.type('input[name=password]', 'made-up-password'); await w.picture('typing the password');
-  await w.tap('Sign in'); await w.sees('lines read over https'); await sleep(1000); await w.picture('signed in');
+  await trusted(); await w.tap('Sign in'); await w.sees('lines read over https'); await sleep(1000); await w.picture('signed in');
   return w.text(80);
 };
 const plays = async () => { await w.tap('Play film'); return JSON.stringify(await w.plays(2)); };
@@ -40,7 +39,7 @@ minute();
 const kept = await w.step('Share, Add to Home Screen', () => w.addToHomeScreen('Webwalk'));
 minute();
 if (kept) {
-  await w.step('the page opens from its picture', async () => { const ms = await w.fresh(async () => { await native(['Webwalk'], SPRINGBOARD); }); await sleep(1500); await w.picture('from the home screen'); return `${ms} ms, ${await w.text(60)}`; });
+  await w.step('the page opens from its picture', async () => { const ms = await w.fresh(async () => { await w.icon('Webwalk'); }); await sleep(1500); await w.picture('from the home screen'); return `${ms} ms, ${await w.text(60)}`; });
   console.log('running:', (await finger.apps()).join(' '));
   await w.step('typing and signing in there', signIn);
   await finger.read(APP, `${out}/app.txt`);
@@ -50,8 +49,8 @@ if (kept) {
   await w.step('where a touch lands then', async () => { const said: string[] = []; for (const [x, y] of [[200, 300], [120, 600]] as const) { await w.ask('window.__finger = undefined'); await finger.touch(x, y); await sleep(400); said.push(`${x},${y} at ${JSON.stringify(await w.ask('return window.__finger || null'))}`); } await w.picture('turned, touched'); return said.join(' '); });
   await w.step('and up again', async () => { await finger.turn('up'); await sleep(2500); await w.tap('Close').catch(() => undefined); return `${JSON.stringify(w.corner.app)} ${await w.text(60)}`; });
   minute();
-  await w.step('left and opened again', async () => { await plays(); await finger.home(); await sleep(4000); const pages = eyes.pages(); await native(['Webwalk'], SPRINGBOARD); await sleep(2500); await w.picture('opened again'); return `${eyes.pages() - pages} new pages, ${JSON.stringify(await w.video())}`; });
-  await w.step('closed and opened again', async () => { execFileSync('xcrun', ['simctl', 'terminate', id, APP], { stdio: 'pipe' }); await sleep(1500); return `${await w.fresh(async () => { await native(['Webwalk'], SPRINGBOARD); })} ms, ${await w.text(60)}`; });
+  await w.step('left and opened again', async () => { await plays(); await finger.home(); await sleep(4000); const pages = eyes.pages(); await w.icon('Webwalk'); await sleep(2500); await w.picture('opened again'); return `${eyes.pages() - pages} new pages, ${JSON.stringify(await w.video())}`; });
+  await w.step('closed and opened again', async () => { execFileSync('xcrun', ['simctl', 'terminate', id, APP], { stdio: 'pipe' }); await sleep(1500); return `${await w.fresh(async () => { await w.icon('Webwalk'); })} ms, ${await w.text(60)}`; });
   await w.picture('closed and opened again');
   await finger.home(); await sleep(1000);
 }
