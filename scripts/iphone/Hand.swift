@@ -62,7 +62,7 @@ final class Hand: XCTestCase {
                 for name in names {
                     let called = NSPredicate(format: "label ==[c] %@ OR identifier ==[c] %@", name, name)
                     var page: [CGRect]?
-                    for one in app.descendants(matching: .any).matching(called).allElementsBoundByIndex.prefix(8) where one.isHittable {
+                    for one in app.descendants(matching: .any).matching(called).allElementsBoundByIndex.prefix(8) where one.isHittable && one.isEnabled {
                         if !look && one.elementType == .staticText {
                             if page == nil { page = app.webViews.descendants(matching: .any).matching(called).allElementsBoundByIndex.map { $0.frame } }
                             if page!.contains(one.frame) { continue }

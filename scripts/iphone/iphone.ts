@@ -165,7 +165,8 @@ const FIND = `const [source, flags, nth, css] = __args, re = new RegExp(source, 
 const name = e => (e.getAttribute('aria-label') || e.innerText || e.value || '').replace(/\\s+/g, ' ').trim();
 const all = [...document.querySelectorAll(css || 'button,a,[role=button],[role=tab],[role=option],[role=slider],input,select')].filter(e => (css && !source) || re.test(name(e)));
 const middle = e => { const r = e.getBoundingClientRect(); return r.width && r.height ? { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height } : null; };
-const v = window.visualViewport, left = v ? v.offsetLeft : 0, up = v ? v.offsetTop : 0, wide = v ? v.width : innerWidth, high = v ? v.height : innerHeight;
+// With the keyboard open Safari counts from what is in sight, although offsetTop says how far the page has moved. Only a zoomed page is different.
+const v = window.visualViewport, zoomed = v && Math.abs(v.scale - 1) > 0.01, left = zoomed ? v.offsetLeft : 0, up = zoomed ? v.offsetTop : 0, wide = v ? v.width : innerWidth, high = v ? v.height : innerHeight;
 const shown = e => { const m = middle(e); if (!m || m.x < left || m.y < up || m.x > left + wide || m.y > up + high) return false; const at = document.elementFromPoint(m.x, m.y); return !!at && (e.contains(at) || at.contains(e)); };
 let found = all.filter(shown)[nth];
 if (!found) { const far = all.filter(e => middle(e) && !e.closest('.gone,[hidden],[inert]'))[nth]; if (far) { far.scrollIntoView({ block: 'center', inline: 'center' }); await new Promise(go => setTimeout(go, 350)); if (shown(far)) found = far; else { const m = middle(far); return { ...m, below: m.y > up + high, high }; } } }
