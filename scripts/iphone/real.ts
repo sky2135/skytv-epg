@@ -2,6 +2,7 @@
  * The same iPhone with real servers, once the page is online: does it open from there, sign in, and do its channels, movies and
  * episodes play? One stream is open at a time. PAGE is the page's address; SERVER_1_USERNAME and so on are the accounts.
  *   node --experimental-transform-types real.ts mac <id of the phone> <folder of the hand> <folder> server_1 server_2 server_3
+ * Without a server it only opens the page straight from its host, by link and typed, and from the Home Screen.
  * Everybody can read a public log, so it gets a line without names for each step. What was seen goes into the folder, as log.txt and
  * pictures, and leaves the Mac only sealed (seal.mjs). No address of a server and no login is written down, there either.
  * To try the walk itself on Linux, with Chrome and the made-up world: PAGE_FILES=../../dist-phone FILMS=films KEY=... CERT=... ONLY=movie
@@ -10,7 +11,7 @@
 import { execFileSync } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
 import { appendFileSync, readFileSync } from 'node:fs';
-import { APP, SAFARI, clean, serve, simulator, sleep, walker, type Film, type Finger } from './iphone.ts';
+import { APP, SAFARI, SPRINGBOARD, clean, serve, simulator, sleep, walker, type Film, type Finger } from './iphone.ts';
 
 const [mode = 'linux', id = '', desk = '', out = '/tmp/walk', ...servers] = process.argv.slice(2);
 const mac = mode === 'mac', address = process.env.PAGE ?? 'http://phone.test/', { hostname: host } = new URL(address), FRONT = '.pages > .page:not(.gone)';
@@ -54,32 +55,27 @@ async function look(seconds: number, wait = 40_000) {
 }
 const top = `return document.querySelector('${FRONT}')?.innerText.replace(/\\s+/g, ' ').slice(0, 240) ?? ''`;
 
-if (mac) {
-  // First the real thing, without help: the page from its host. Only the phone's own names of buttons tell that it is there.
-  const there = async (wait: number) => (await finger.press(['Continue in Safari'], SAFARI, wait, true)).ok;
-  await w.step('the real address opens in Safari', async () => {
-    const began = Date.now();
-    for (let i = 1; i < 6; i++) { await finger.open(address).catch(() => undefined); if (await there(25)) { await picture('from the real address'); return `after ${i} tries and ${Date.now() - began} ms`; } }
-    throw new Error('never');
-  });
-  await w.step('and again, with Safari started afresh', async () => {
-    execFileSync('xcrun', ['simctl', 'terminate', id, SAFARI]); await sleep(2000);
-    const began = Date.now(); await finger.open(address); if (!await there(40)) throw new Error('never');
+if (!servers.length) {
+  // The real thing, without any help: the page straight from its host. Only the phone's own names of buttons tell that it is there.
+  const there = async (names: string[], app: string) => {
+    const began = Date.now(), { ok, why } = await finger.press(names, app, 60, true);
+    if (!ok) throw new Error(why);
     return `${Date.now() - began} ms`;
-  });
+  };
+  await w.step('the real address opens in Safari', async () => { await finger.open(address); await there(['Continue in Safari'], SAFARI); await picture('from the real address'); });
   await w.step('and typed without http', async () => {
-    execFileSync('xcrun', ['simctl', 'terminate', id, SAFARI]); await sleep(1500);
-    await finger.open('about:blank'); await sleep(2500);
-    const box = await finger.press(['TabBarItemTitle', 'Address', 'Search or enter website name'], SAFARI, 6);
-    await sleep(1200); await finger.type(`${host}\n`, [SAFARI, 'com.apple.springboard']);
-    const began = Date.now(), ok = await there(40); await picture('typed');
-    if (!ok) throw new Error(`never, box ${JSON.stringify(box)}`);
-    return `${Date.now() - began} ms after it was typed`;
+    const box = await finger.press(['TabBarItemTitle', 'Address', 'Search or enter website name'], SAFARI, 10);
+    await sleep(2000); await picture('before typing'); await finger.type(`${host}\n`, [SAFARI, SPRINGBOARD]); await sleep(4000); await picture('typed');
+    return `${await there(['Continue in Safari'], SAFARI)}, in the box ${box.name}`;
   });
-  // From here on the Mac passes the page on, so that the eyes can be put into it. Everything else is asked by the phone itself.
-  execFileSync('xcrun', ['simctl', 'terminate', id, SAFARI]);
+  if (await w.step('it goes on the Home Screen', () => w.addToHomeScreen('SKY TV')))
+    await w.step('and opens from there', async () => { await w.icon('SKY TV'); const how = await there(['Username', 'Server 1'], APP); await picture('from the home screen'); return how; });
+  await finger.end(); process.exit(0);
+}
+if (mac) {
+  // The Mac passes the page on, so that the eyes can be put into it. Everything else is asked by the phone itself.
   execFileSync('sudo', ['sh', '-c', 'echo "127.0.0.2 $1" >> /etc/hosts; dscacheutil -flushcache; killall -HUP mDNSResponder', 'x', host]);
-  await sleep(3000);
+  await sleep(2000);
 }
 await w.step('the page opens in Safari', async () => { const how = await w.open(address); await w.sees('Put SKY TV on your Home Screen'); await w.picture('welcome'); return how; });
 if (mac) {

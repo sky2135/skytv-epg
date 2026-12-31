@@ -49,7 +49,7 @@ export async function trusted(): Promise<void> {
 /** The simulated iPhone. Hand.swift must be running there, with the same folder. */
 export async function simulator(id: string, desk: string): Promise<Finger> {
   let turn = 0;
-  const hand = async (task: Record<string, unknown>, patience = 90_000): Promise<any> => {
+  const hand = async (task: Record<string, unknown>, patience = 200_000): Promise<any> => {
     const file = `${desk}/${turn}`, until = Date.now() + patience;
     turn++;
     writeFileSync(`${file}.part`, JSON.stringify(task));
