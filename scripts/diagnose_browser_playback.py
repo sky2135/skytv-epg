@@ -352,6 +352,8 @@ class Server:
         self.say("ways in", sorted(self.bases))
         if LIVE:
             return self.live(user)
+        if "ends" in sys.argv[1:]:
+            return self.ends(user)
         self.kinds()
         used, most = int(user.get("active_cons") or 0), int(user.get("max_connections") or 1)
         if used >= most:
@@ -444,6 +446,52 @@ class Server:
                 self.plain(label + " asked like our Android app", self.bases["http"], row["stream_id"], "our Android app")
             tally[found or "refused"] += 1
             time.sleep(4)
+        self.say("live channels in short", dict(tally))
+        self.real_kinds()
+
+    def ends(self, user: dict) -> None:
+        """Both forms of the same channels, where files end when they are asked for over https, and how much data a movie takes."""
+        for _ in range(4):
+            if int(user.get("active_cons") or 0) < int(user.get("max_connections") or 1):
+                break
+            time.sleep(45)
+            user = json.loads(follow(self.api(self.first_base()), self.home, limit=1_000_000)["answer"]["body"])["user_info"]
+        else:
+            return self.say("streams", "somebody uses the account, so nothing was opened")
+        chosen, rates = published(self.id, self.random), []
+        for number in chosen["movies"]["mp4"][:25]:
+            try:
+                info = self.json("get_vod_info", 1_000_000, vod_id=number)[0].get("info") or {}
+                rates.append(int(info.get("bitrate") or 0))
+            except (Failed, ValueError, AttributeError, TypeError):
+                continue
+        rates = sorted(rate for rate in rates if 100 < rate < 60_000)
+        self.say("kbit a second of a movie", {"known": len(rates), "middle": rates[len(rates) // 2] if rates else None, "lowest": rates[:1], "highest": rates[-1:]})
+        if self.id != "server_3":
+            for kind, path, numbers in (("movies", "movie", chosen["movies"]["mp4"][:16]), ("episodes", "series", chosen["episodes"][:10])):
+                ways = Counter()
+                for number in numbers:
+                    way = follow(self.path(self.bases["https"], path, number, "mp4"), self.home, part="0-1", limit=2, page=False)
+                    ways[" > ".join(f"{step['over']} {step.get('status', step.get('failed'))}" for step in way["steps"]) + f", cors {way['steps'][-1].get('cors')}"] += 1
+                    time.sleep(1.5)
+                self.say(f"{kind} asked over https go by", dict(ways.most_common(6)))
+            return
+        rows, _way = self.json("get_live_streams", 60_000_000)
+        good = [row for row in rows if row.get("stream_id") and KNOWN.search(str(row.get("name"))) and not EVENTS.search(str(row.get("name"))) and str(row.get("is_adult", "0")) != "1"]
+        plain, large = [row for row in good if not LARGE.search(str(row.get("name")))], [row for row in good if LARGE.search(str(row.get("name")))]
+        self.random.shuffle(plain)
+        self.random.shuffle(large)
+        tally = Counter()
+        for count, row in enumerate(plain[:7] + large[:2]):
+            label = f"channel {count + 1}" + (" (named 4K, UHD or HEVC)" if count >= len(plain[:7]) else "")
+            if count < 3:
+                self.channel(label + " in the Apple form", self.bases["http"], row["stream_id"])
+                time.sleep(4)
+            tally[self.plain(label + " in the plain form", self.bases["http"], row["stream_id"], "Safari") or "refused"] += 1
+            time.sleep(5)
+            if count == 0:  # Again, now that the server has just sent this channel.
+                self.channel(label + " in the Apple form, after the plain one", self.bases["http"], row["stream_id"])
+                time.sleep(4)
         self.say("live channels in short", dict(tally))
         self.real_kinds()
 

@@ -1,0 +1,17 @@
+name: HomeScreen
+options:
+  deploymentTarget: { iOS: "17.0" }
+targets:
+  HomeScreen:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [HomeScreen.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: test.webcheck.homescreen
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+schemes:
+  HomeScreen:
+    build: { targets: { HomeScreen: [test] } }
+    test: { targets: [HomeScreen] }

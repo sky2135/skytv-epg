@@ -15,6 +15,7 @@ on:
           - vod_detail_fields
           - browser_playback
           - safari_playback
+          - home_screen
           - cricket_mapping
         default: live
 
@@ -23,7 +24,7 @@ permissions:
 
 jobs:
   films:
-    if: ${{ inputs.mode == 'safari_playback' }}
+    if: ${{ inputs.mode == 'safari_playback' || inputs.mode == 'home_screen' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -80,8 +81,47 @@ jobs:
           SERVER_3_PASSWORD: ${{ secrets.SERVER_3_PASSWORD }}
         run: python3 -u scripts/diagnose_safari.py iphone films package/dist/mpegts.js server_1 server_2 server_3
 
+  home-screen:
+    if: ${{ inputs.mode == 'home_screen' }}
+    needs: films
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: made-up-films
+          path: films
+      - name: Add a page to the Home Screen
+        run: |
+          echo "127.0.0.1 webcheck.test" | sudo tee -a /etc/hosts >/dev/null
+          python3 -u scripts/homescreen/serve.py films > said.txt 2>&1 &
+          cd scripts/homescreen
+          device="$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          for runtime, devices in sorted(json.load(sys.stdin)['devices'].items(), reverse=True):
+              for d in devices:
+                  if 'iOS' in runtime and d['name'].startswith('iPhone 1'): print(d['udid'], runtime.rsplit('.', 1)[-1], d['name']); sys.exit()")"
+          echo "Device: ${device#* }"; id="${device%% *}"
+          xcrun simctl boot "$id" &
+          command -v xcodegen >/dev/null || brew install -q xcodegen >/dev/null 2>&1
+          xcodegen generate -q
+          mkdir -p "$GITHUB_WORKSPACE/shots"
+          TEST_RUNNER_SHOTS="$GITHUB_WORKSPACE/shots" xcodebuild test -project HomeScreen.xcodeproj -scheme HomeScreen \
+            -destination "platform=iOS Simulator,id=$id" -derivedDataPath /tmp/derived CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO > "$GITHUB_WORKSPACE/shots/test.log" 2>&1 || true
+          grep -E "Test Case|error:|Executed" "$GITHUB_WORKSPACE/shots/test.log" | tail -20 || true
+          cat "$GITHUB_WORKSPACE/said.txt"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: home-screen
+          path: shots
+          retention-days: 1
+
   diagnose:
-    if: ${{ inputs.mode != 'safari_playback' }}
+    if: ${{ inputs.mode != 'safari_playback' && inputs.mode != 'home_screen' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -133,7 +173,7 @@ jobs:
               --per-kind 40 "${insecure[@]}"
           elif [[ "$DIAGNOSTIC_MODE" == "browser_playback" ]]; then
             { sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg; } >/dev/null 2>&1
-            timeout --signal=TERM --kill-after=10s 7m python -u scripts/diagnose_browser_playback.py live
+            timeout --signal=TERM --kill-after=10s 7m python -u scripts/diagnose_browser_playback.py ends
           elif [[ "$DIAGNOSTIC_MODE" == "live" ]]; then
             python -u scripts/diagnose_provider_transport.py
           elif [[ "$DIAGNOSTIC_MODE" == "native_epg" ]]; then
