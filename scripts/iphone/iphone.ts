@@ -286,16 +286,19 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
       if (!ok) await me.picture(`WRONG-${what}`.slice(0, 60));
       return ok;
     },
-    /** Share, Add to Home Screen, Add, and the picture among the apps. Gives what it saw on the way. */
-    async addToHomeScreen(name: string) {
-      const press = async (names: string[], wait: number, app = SAFARI) => (await finger.press(names, app, wait)).name;
-      // A new Safari explains its buttons in a bubble. Nothing else has a name until it is closed.
+    /** A new Safari explains its buttons in a bubble. Nothing else has a name until it is closed. */
+    async closeTip() {
       for (let i = 0; i < 4 && !(await finger.press(['MoreMenuButton', 'ShareButton'], SAFARI, 2, true)).ok; i++) {
-        const shut = await press(['Close', 'PopoverDismissRegion', 'dismiss popup'], 1.5);
+        const shut = (await finger.press(['Close', 'PopoverDismissRegion', 'dismiss popup'], SAFARI, 1.5)).name;
         console.log(`  something lies over Safari's buttons, pressed ${shut ?? 'beside it'}`);
         if (!shut) await finger.touch(60 + 90 * i, 300);
         await sleep(1200);
       }
+    },
+    /** Share, Add to Home Screen, Add, and the picture among the apps. Gives what it saw on the way. */
+    async addToHomeScreen(name: string) {
+      const press = async (names: string[], wait: number, app = SAFARI) => (await finger.press(names, app, wait)).name;
+      await me.closeTip();
       let shared = await press(['ShareButton', 'Share'], 1);
       for (let i = 0; i < 3 && !shared; i++) { await press(['MoreMenuButton', 'More'], 5); await sleep(800); shared = await press(['ShareButton', 'Share', 'Share…'], 4); }
       if (!shared) throw new Error('no Share');

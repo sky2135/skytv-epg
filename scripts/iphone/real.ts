@@ -70,6 +70,7 @@ if (!servers.length) {
   };
   await w.step('the real address opens in Safari', async () => { await finger.open(address); await there(['Continue in Safari'], SAFARI); await picture('from the real address'); });
   await w.step('and typed without http', async () => {
+    await w.closeTip();
     const box = await finger.press(['TabBarItemTitle', 'Address', 'Search or enter website name'], SAFARI, 10);
     await sleep(2000); await picture('before typing'); await finger.type(`${host}\n`, [SAFARI, SPRINGBOARD]); await sleep(4000); await picture('typed');
     return `${await there(['Continue in Safari'], SAFARI)}, in the box ${box.name}`;
