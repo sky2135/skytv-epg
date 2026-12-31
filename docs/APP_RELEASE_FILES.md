@@ -46,8 +46,9 @@ way. Such a refresh asks for the release itself, in the last job of `main.yml`.
 It also runs every four hours, makes up for a run that failed, reads the release
 as an app does, and fails when it stays more than three hours behind the website.
 
-Left out is only `EPG/server_N_epg_v2.json.gz`, which no app reads and which websites
-from before 27 December 2026 may still hold.
+Left out are `skytvplayer/title-lists/`, which only the web apps read (a browser
+may not fetch anything from a release), and `EPG/server_N_epg_v2.json.gz`, which
+no app reads and which websites from before 27 December 2026 may still hold.
 
 ## How an app reads a file
 

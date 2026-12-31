@@ -1303,6 +1303,58 @@ would keep the live guide from being published until the next movie and show bui
 The same goes for reviewed corrections: one that is newer than the lists comes with
 that build, which reads the last good lists by the same rule.
 
+## Short lists of all titles (`title-lists/`)
+
+To find a title by its name, and the other copies of it, an app has to know all
+titles of the server. The Android and Apple apps keep them on the device. The web
+apps (iPhone and Mac, Samsung, LG, Fire TV with Vega) can't, and the ordinary
+lists are 50 to 95 MB for a server. `skytvplayer/title-lists/` holds the same
+titles in about a tenth of that: 6.8 MB for the 136,011 titles of server 3 on
+30 December 2026.
+
+`index.json` in that folder names the files, for each server as `movies` and
+`series`:
+
+```json
+{"schemaVersion": 1, "generatedAt": "2026-12-30T17:30:36Z", "servers": [{
+  "serverId": "server_3",
+  "movies": {"catalogueSha256": "...", "recordCount": 110155, "files": [
+    {"file": "server_3_movies_0.2589e34bb42a2289.json.gz", "sha256": "...",
+     "compressedBytes": 1005607, "uncompressedBytes": 3702811, "recordCount": 20000}]},
+  "series": {"catalogueSha256": "...", "recordCount": 25856, "files": []}}]}
+```
+
+A file holds at most 20,000 titles, in the order of the ordinary lists, each one
+row of values. `fields` names them:
+
+```json
+{"schemaVersion": 1, "serverId": "server_3", "dataset": "vod-movies",
+ "fields": ["id", "title", "year", "category", "adult", "poster", "extension", "rating",
+            "popularity", "shard", "languages", "tmdbId", "addedAt", "originalLanguage"],
+ "categories": [["120", "INDIAN | 4K"]],
+ "items": [["471667", "Mr. & Mrs. Mahi (2024)", "2024", 0, 0, "https://image.tmdb.org/...", "mkv",
+            5.773, 0.821, 3, "hi", 901315, 1738678283, "hi"]]}
+```
+
+- `category` is a place in `categories`, which holds the ID and the name.
+- `adult` is 1, 0, or 2 where nobody knows. An app treats 2 as its own rules
+  treat a title without that mark.
+- `shard` is the place in the `shards` of the ordinary manifest, where the story,
+  the actors and the episodes are. It is a hint: after a new publish the title
+  can stand in the file beside it.
+- `languages` are joined by commas, `addedAt` counts seconds since 1970.
+  `popularity` has three digits and only decides the order. Every other value
+  that is not known is empty or 0.
+
+Find values by their name in `fields`, because more may follow. The files carry no
+time, so one that is on the device already need not be fetched again.
+
+`scripts/title_lists.py` writes them after the closures are retained (`vod.yml`),
+and `check_publication.sh` compares every row with the ordinary lists, or beside
+the live guide only that they are whole. The feed is optional: without it a web
+app reads the ordinary files. It isn't on the release page
+(docs/APP_RELEASE_FILES.md), from which a browser may not fetch anything.
+
 ## Android loading and cache rules
 
 1. Show the last verified local index and home data immediately. Home must have

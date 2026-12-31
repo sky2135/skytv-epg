@@ -319,6 +319,12 @@ jobs:
           python scripts/show_extras.py publish --app-dir public/skytvplayer \
             || { echo '::warning::The show extras were not published.'; rm -rf public/skytvplayer/show-extras public/skytvplayer/show-stories; }
 
+      - name: Publish a short list of all titles for the web apps
+        # Optional feed: without it a search in a web app fetches the ordinary list files.
+        run: |
+          python scripts/title_lists.py publish --app-dir public/skytvplayer \
+            || { echo '::warning::The short lists of titles were not published.'; rm -rf public/skytvplayer/title-lists; }
+
       - name: Restore English subtitle links
         continue-on-error: true
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0

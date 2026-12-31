@@ -39,8 +39,9 @@ POINTER = "app-files.json.gz"
 NEXT_POINTER = "next-app-files.json.gz"
 SCHEMA_VERSION = 1
 DIRECTORIES = ("EPG", "skytvplayer")
-# 69 MB that no app reads. A website from before 27 December 2026 may still hold them.
-LEFT_OUT = re.compile(r"EPG/server_[0-9]+_epg_v2\.json\.gz")
+# 69 MB that no app reads, which a website from before 27 December 2026 may still hold, and the short lists of titles:
+# only the web apps read those, and a browser may not fetch anything from a release.
+LEFT_OUT = re.compile(r"EPG/server_[0-9]+_epg_v2\.json\.gz|skytvplayer/title-lists/.+")
 OF_A_SERVER = re.compile(r"(EPG/|skytvplayer/(?:library/)?)(server_[0-9]+)_")
 NAMED_BY_CONTENT = re.compile(r"\.([0-9a-f]{16})\.json(?:\.gz)?$")
 PACK_NAME = re.compile(r"[a-z0-9_]+\.[0-9a-f]{16}\.pack")

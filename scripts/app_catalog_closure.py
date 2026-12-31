@@ -26,9 +26,9 @@ class ClosureError(ValueError):
 TRANSFER_MEMBER_LIMIT = 20_000
 RETENTION_RECORD = "app-closure-retention.json"
 MAX_RETENTION_RECORD_BYTES = 65_536
-# The small title files and the show extras, which later steps put beside the lists: 141 MiB on 26 December 2026. Where a
-# publish had to go without them, the next one still leaves them this much room.
-LEAST_BESIDE_BYTES = 160 * 1024 * 1024
+# The small title files, the show extras and the short lists of titles, which later steps put beside the lists: 163 MiB on
+# 31 December 2026. Where a publish had to go without them, the next one still leaves them this much room.
+LEAST_BESIDE_BYTES = 168 * 1024 * 1024
 
 
 def check_transfer_members(component_paths) -> dict:
