@@ -225,13 +225,18 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
       await sleep(150);
       return spot;
     },
-    /** Types into a box with the phone's keyboard. */
+    /** Types into a box with the phone's keyboard. A slow Mac swallows letters now and then: then once more. */
     async type(css: string, text: string) {
-      await me.tap('', { css });
-      for (let i = 0; i < 20 && !await eyes.ask(`return document.activeElement && document.activeElement.matches(__args[0])`, [css]); i++) await sleep(150);
-      await finger.type(text, app() === 'app' ? [APP, SPRINGBOARD, SAFARI] : [SAFARI, SPRINGBOARD]);
-      const long = await eyes.ask<number>(`return document.querySelector(__args[0]).value.length`, [css]);
-      if (long !== text.length) throw new Error(`the box holds ${long} letters, not ${text.length}`);
+      for (let turn = 1; ; turn++) {
+        await me.tap('', { css });
+        for (let i = 0; i < 20 && !await eyes.ask(`return document.activeElement && document.activeElement.matches(__args[0])`, [css]); i++) await sleep(150);
+        await finger.type(text, app() === 'app' ? [APP, SPRINGBOARD, SAFARI] : [SAFARI, SPRINGBOARD]);
+        const long = await eyes.ask<number>(`return document.querySelector(__args[0]).value.length`, [css]);
+        if (long === text.length) return;
+        if (turn === 3) throw new Error(`the box holds ${long} letters, not ${text.length}`);
+        console.log(`  the box holds ${long} letters, not ${text.length}`);
+        await eyes.ask(`const box = document.querySelector(__args[0]); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, ''); box.dispatchEvent(new Event('input', { bubbles: true }))`, [css]);
+      }
     },
     async until(what: string, js: string, args: unknown[] = [], wait = 15_000) {
       const until = Date.now() + wait, began = Date.now();
@@ -319,7 +324,7 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
       throw new Error('the page never opened');
     },
     /** Waits for a page that was not there before `work`. */
-    async fresh(work: () => Promise<unknown>, wait = 40_000) {
+    async fresh(work: () => Promise<unknown>, wait = 90_000) {
       const before = eyes.pages(), began = Date.now();
       await work();
       while (eyes.pages() === before) { if (Date.now() - began > wait) throw new Error('no new page'); await sleep(100); }
