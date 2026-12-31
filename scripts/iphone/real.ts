@@ -1,0 +1,156 @@
+/**
+ * The same iPhone with real servers, once the page is online: does it open from there, sign in, and do its channels, movies and
+ * episodes play? One stream is open at a time. PAGE is the page's address; SERVER_1_USERNAME and so on are the accounts.
+ *   node --experimental-transform-types real.ts mac <id of the phone> <folder of the hand> <folder> server_1 server_2 server_3
+ * Everybody can read a public log, so it gets a line without names for each step. What was seen goes into the folder, as log.txt and
+ * pictures, and leaves the Mac only sealed (seal.mjs). No address of a server and no login is written down, there either.
+ * To try the walk itself on Linux, with Chrome and the made-up world: PAGE_FILES=../../dist-phone FILMS=films KEY=... CERT=... ONLY=movie
+ *   node --experimental-transform-types real.ts linux - - <folder> server_2
+ */
+import { execFileSync } from 'node:child_process';
+import { lookup } from 'node:dns/promises';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { APP, SAFARI, clean, serve, simulator, sleep, walker, type Film, type Finger } from './iphone.ts';
+
+const [mode = 'linux', id = '', desk = '', out = '/tmp/walk', ...servers] = process.argv.slice(2);
+const mac = mode === 'mac', address = process.env.PAGE ?? 'http://phone.test/', { hostname: host } = new URL(address), FRONT = '.pages > .page:not(.gone)';
+clean(out);
+const internet = mac ? undefined : await (await import('./internet.ts')).madeUp(process.env.FILMS!), made = mac ? undefined : (await import('../browser/world.ts')).ACCOUNT;
+const account = (server: string) => made ? [made.username, made.password] : ['USERNAME', 'PASSWORD'].map(what => process.env[`${server.toUpperCase()}_${what}`]?.trim() ?? '');
+const secrets = servers.flatMap(account).filter(Boolean);
+const plain = (words: unknown) => secrets.reduce((text, secret) => text.replaceAll(secret, '<login>'), String(words)).replace(/\w+:\/\/\S+/g, '<address>');
+const say = console.log;
+const only = process.env.ONLY ? new RegExp(process.env.ONLY) : undefined;
+let steps = 0;
+console.log = (...words: unknown[]) => {
+  const line = plain(words.join(' '));
+  appendFileSync(`${out}/log.txt`, `${line}\n`);
+  if (/^(fine |WRONG) /.test(line)) say(`${++steps} ${line.slice(0, 5)}`);
+};
+
+const eyes = serve({
+  host, page: process.env.PAGE_FILES ?? address, at: process.env.PAGE_FILES ? undefined : (await lookup(host)).address, others: internet?.answer,
+  certificate: mac ? undefined : { key: readFileSync(process.env.KEY!), cert: readFileSync(process.env.CERT!) },
+});
+const finger: Finger = mac ? await simulator(id, desk) : await (await import('./chrome.ts')).chrome({
+  [host]: '127.0.0.1:8080', 'provider.test': '127.0.0.1:8080', 'sky2135.github.io': '127.0.0.1:8443', 'image.tmdb.org': '127.0.0.1:8443',
+}, /(\.test|^sky2135\.github\.io|^image\.tmdb\.org)$/);
+const w = walker(finger, eyes, out), picture = w.picture;
+// No picture while a login stands in the page.
+w.picture = async name => eyes.now() && await w.ask<boolean>(`return [...document.querySelectorAll('input')].some(e => e.value && e.type !== 'search')`).catch(() => true) ? '' : picture(name);
+const says = () => w.ask<string>(`const e = document.querySelector('.player .over, .player .notice'); return e ? e.innerText.replace(/\\s+/g, ' ').slice(0, 200) : ''`);
+const kind = () => w.ask<string>(`const v = document.querySelector('video'), s = v?.currentSrc || ''; return s.startsWith('blob:') || v?.srcObject ? 'in new pieces' : /\\.(\\w+)(\\?|$)/.exec(s)?.[1] ?? '?'`);
+const title = () => w.ask<string>(`return document.querySelector('.player .below, .player h1, .player h2')?.innerText.replace(/\\s+/g, ' ').slice(0, 70) ?? ''`);
+const short = (film: Film & { ms: number }, seconds: number) => `it began after ${(film.ms / 1000 - seconds).toFixed(1)} s, ${film.wide} by ${film.high}, ${film.muted || !film.loud ? 'SILENT' : 'sound on'}${film.sound ? `, ${film.sound} bytes of sound` : ''}, ${film.dropped} of ${film.frames} pictures dropped, ${film.ahead.toFixed(0)} s loaded`;
+/** The buttons lie on the picture for a few seconds. A touch brings them back. */
+async function buttons() {
+  if (await w.ask(`return !!document.querySelector('.controls.gone')`)) { const spot = await w.find('', { css: '.touch' }); await w.point(spot.x, spot.y - spot.h / 4); await sleep(300); }
+}
+const close = async () => { await buttons(); await w.tap('Close'); await sleep(2500); };
+/** Plays, or says in the page's own words why not. */
+async function look(seconds: number, wait = 40_000) {
+  try { const film = await w.plays(seconds, wait), words = await says(); return { ok: true, words: `${await title()}: ${await kind()}, ${short(film, seconds)}${words ? `. The page says: ${words}` : ''}` }; }
+  catch (e) { return { ok: false, words: `${await title()}: ${String((e as Error).message)}. The page says: ${await says() || 'nothing'}` }; }
+}
+const top = `return document.querySelector('${FRONT}')?.innerText.replace(/\\s+/g, ' ').slice(0, 240) ?? ''`;
+
+if (mac) {
+  // First the real thing, without help: the page from its host. Only the phone's own names of buttons tell that it is there.
+  const there = async (wait: number) => (await finger.press(['Continue in Safari'], SAFARI, wait, true)).ok;
+  await w.step('the real address opens in Safari', async () => {
+    const began = Date.now();
+    for (let i = 1; i < 6; i++) { await finger.open(address).catch(() => undefined); if (await there(25)) { await picture('from the real address'); return `after ${i} tries and ${Date.now() - began} ms`; } }
+    throw new Error('never');
+  });
+  await w.step('and again, with Safari started afresh', async () => {
+    execFileSync('xcrun', ['simctl', 'terminate', id, SAFARI]); await sleep(2000);
+    const began = Date.now(); await finger.open(address); if (!await there(40)) throw new Error('never');
+    return `${Date.now() - began} ms`;
+  });
+  await w.step('and typed without http', async () => {
+    execFileSync('xcrun', ['simctl', 'terminate', id, SAFARI]); await sleep(1500);
+    await finger.open('about:blank'); await sleep(2500);
+    const box = await finger.press(['TabBarItemTitle', 'Address', 'Search or enter website name'], SAFARI, 6);
+    await sleep(1200); await finger.type(`${host}\n`, [SAFARI, 'com.apple.springboard']);
+    const began = Date.now(), ok = await there(40); await picture('typed');
+    if (!ok) throw new Error(`never, box ${JSON.stringify(box)}`);
+    return `${Date.now() - began} ms after it was typed`;
+  });
+  // From here on the Mac passes the page on, so that the eyes can be put into it. Everything else is asked by the phone itself.
+  execFileSync('xcrun', ['simctl', 'terminate', id, SAFARI]);
+  execFileSync('sudo', ['sh', '-c', 'echo "127.0.0.2 $1" >> /etc/hosts; dscacheutil -flushcache; killall -HUP mDNSResponder', 'x', host]);
+  await sleep(3000);
+}
+await w.step('the page opens in Safari', async () => { const how = await w.open(address); await w.sees('Put SKY TV on your Home Screen'); await w.picture('welcome'); return how; });
+if (mac) {
+  if (await w.step('it is on the Home Screen', () => w.addToHomeScreen('SKY TV')))
+    await w.step('it opens from there', async () => { const ms = await w.fresh(() => w.icon('SKY TV')); await w.sees('Username'); await sleep(900); await w.picture('from the home screen'); return `${ms} ms, ${eyes.now()?.app ? 'as an app' : 'NOT as an app'}`; });
+  else await w.open(address);
+}
+if (!eyes.now()?.app) await w.tap('Continue in Safari').catch(() => undefined);
+
+for (const server of servers) {
+  const name = `Server ${server.at(-1)}`, [username, password] = account(server), since = Date.now();
+  const step = async (what: string, work: () => Promise<unknown>) => Date.now() - since < 9 * 60_000 && (!only || what === 'signs in' || only.test(what)) && w.step(`${name}: ${what}`, work);
+  if (!await step('signs in', async () => {
+    await w.tap(name); await w.type('input[name=username]', username!); await w.type('input[name=password]', password!); await w.tap('Sign in');
+    const { ms } = await w.sees('Which languages do you watch?', 40_000); await w.tap('English'); await w.tap('Hindi', { wait: 800 }).catch(() => undefined); await w.picture('languages'); await w.tap('Continue');
+    const rows = await w.until('rows', `return document.querySelectorAll('${FRONT} .track').length`, [], 60_000);
+    await sleep(3000); await w.picture('home');
+    const pictures = await w.ask<number[]>(`const all = [...document.querySelectorAll('${FRONT} img')].filter(e => e.complete); return [all.filter(e => e.naturalWidth).length, all.length]`);
+    return `after ${ms} ms, Home after ${rows.ms} ms with ${rows.got} rows, ${pictures[0]} of ${pictures[1]} pictures`;
+  })) { console.log('it says:', await w.text(400).catch(() => '')); await w.fresh(() => w.ask('setTimeout(() => location.reload(), 50)')).catch(() => undefined); continue; }
+
+  let playing = 0;
+  await step('channels', async () => { await w.tap('Live TV'); const { got, ms } = await w.until('channels', `return document.querySelectorAll('${FRONT} .channel').length`, [], 60_000); await sleep(1500); await w.picture('live tv'); return `${got} on the first page after ${ms} ms: ${await w.ask(top)}`; });
+  for (const nth of [0, 3, 7, 12]) {
+    if (playing) break;
+    await step(`channel ${nth + 1}`, async () => {
+      await w.tap('', { css: `${FRONT} .channel`, nth });
+      const { ok, words } = await look(4); await w.picture(`channel ${nth + 1}`);
+      if (!ok) { await close(); throw new Error(words); }
+      playing++;
+      return words;
+    });
+  }
+  if (playing) {
+    // The account allows one stream, so the old one has to be gone before the next one starts.
+    for (const nth of [1, 2]) await step(`the next channel, ${nth}`, async () => {
+      await buttons(); await w.tap('Next channel'); await sleep(800);
+      const { ok, words } = await look(4); await w.picture('next channel'); if (!ok) throw new Error(words); return words;
+    });
+    await step('45 seconds of it', async () => {
+      await w.ask(`window.__halts = 0; document.querySelector('video').addEventListener('waiting', () => window.__halts++)`);
+      const a = (await w.video())!, from = Date.now(); await sleep(45_000); const b = (await w.video())!;
+      return `${(b.at - a.at).toFixed(1)} s in ${((Date.now() - from) / 1000).toFixed(1)} s, ${await w.ask('return window.__halts')} halts, ${b.dropped - a.dropped} of ${b.frames - a.frames} pictures dropped`;
+    });
+    if (mac) await step('leave the app and come back', async () => { await finger.home(); await sleep(5000); const pages = eyes.pages(); await w.icon('SKY TV'); await sleep(1500); const { ok, words } = await look(3); if (!ok) throw new Error(words); return `${eyes.pages() - pages} new pages, ${words}`; });
+    await step('close the channel', close);
+  }
+  for (const [tab, what] of [['Movies', 'movie'], ['TV Shows', 'show']] as const) {
+    const ways = new Set<string>();
+    for (const nth of [0, 1, 2, 4]) {
+      if (ways.size === 2) break;
+      await step(`${what} ${nth + 1}`, async () => {
+        await w.tap(tab); await sleep(1500); if (!nth) await w.picture(tab);
+        await w.tap('', { css: `${FRONT} .poster`, nth }); await sleep(2500); await w.picture(`${what} ${nth + 1}`);
+        await w.tap(/^(Play|Resume|Watch)/, { wait: 20_000 }).catch(async e => { throw new Error(`${e.message}. The page: ${await w.ask(top)}`); });
+        const first = await look(3, 50_000); await w.picture(`${what} ${nth + 1} plays`);
+        if (!first.ok) { await close().catch(() => undefined); throw new Error(first.words); }
+        ways.add(await kind());
+        await buttons(); const line = await w.find('Place in the film'); await w.point(line.x, line.y); await sleep(500);
+        const jumped = await look(3, 40_000), at = await w.video(); await close();
+        if (!jumped.ok) throw new Error(`${first.words}. After a jump: ${jumped.words}`);
+        return `${first.words}. After a jump to ${at ? (at.at / at.long * 100).toFixed(0) : '?'} percent: ${jumped.words}`;
+      });
+    }
+  }
+  await step('Search', async () => { await w.tap('Search'); await w.type('input[type=search]', made ? 'harbour' : 'love'); const { ms, got } = await w.until('results', `return document.querySelectorAll('${FRONT} .poster').length`, [], 60_000); await sleep(1500); await w.picture('search'); return `${got} after ${ms} ms`; });
+  await w.step(`${name}: signs out`, async () => { await w.tap('Home'); await w.tap('Settings'); await sleep(600); await w.picture('settings'); await w.tap('Account'); await w.tap(/^Sign out/); await w.tap('Sign out', { css: '.sheet button' }); await w.sees('Username'); });
+  await sleep(4000);
+}
+console.log('running:', (await finger.apps()).join(' '));
+console.log('errors in the page:', JSON.stringify(await w.errors().catch(() => 'no page')));
+if (internet) console.log('the most streams at one time:', internet.streams.most);
+say(`${w.results.filter(r => r.ok).length} of ${w.results.length} fine, as an app: ${eyes.now()?.app}, ${APP}`);
+await finger.end(); eyes.close(); setTimeout(() => process.exit(0), 500).unref();

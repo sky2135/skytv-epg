@@ -15,8 +15,21 @@ on:
           - vod_detail_fields
           - iphone_hand
           - free_hosts
+          - iphone_real
           - cricket_mapping
         default: live
+      page:
+        description: For iphone_real, the web page
+        required: false
+        default: ''
+      servers:
+        description: For iphone_real, which servers
+        required: false
+        default: server_1 server_2 server_3
+      only:
+        description: For iphone_real, only these steps
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -33,6 +46,29 @@ jobs:
       - name: Use a made-up page on a simulated iPhone
         run: bash scripts/iphone/on-mac.sh
 
+  iphone-real:
+    if: ${{ inputs.mode == 'iphone_real' }}
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Use the web page on a simulated iPhone
+        env:
+          SERVER_1_USERNAME: ${{ secrets.SERVER_1_USERNAME }}
+          SERVER_1_PASSWORD: ${{ secrets.SERVER_1_PASSWORD }}
+          SERVER_2_USERNAME: ${{ secrets.SERVER_2_USERNAME }}
+          SERVER_2_PASSWORD: ${{ secrets.SERVER_2_PASSWORD }}
+          SERVER_3_USERNAME: ${{ secrets.SERVER_3_USERNAME }}
+          SERVER_3_PASSWORD: ${{ secrets.SERVER_3_PASSWORD }}
+        run: |
+          said() { node -p "JSON.parse(require('fs').readFileSync(process.env.GITHUB_EVENT_PATH)).inputs.$1 ?? ''"; }
+          PAGE="$(said page)"; host="${PAGE#http://}"; host="${host%/}"
+          echo "::add-mask::$PAGE"; echo "::add-mask::$host"
+          export PAGE ONLY="$(said only)"
+          bash scripts/iphone/on-mac-real.sh real $(said servers)
+
   free-hosts:
     if: ${{ inputs.mode == 'free_hosts' }}
     runs-on: ubuntu-latest
@@ -45,7 +81,7 @@ jobs:
         run: python3 scripts/iphone/hosts.py -v test.surge.sh demo.surge.sh docs.surge.sh app.test.surge.sh docs.demo.surge.sh app.surge.sh skyplay.surge.sh tv.skyplay.surge.sh skyweb.surge.sh skyplayer.surge.sh playsky.surge.sh flysky.surge.sh flytothesky.surge.sh skyapp.surge.sh skywatch.surge.sh watchsky.surge.sh skytvapp.surge.sh skyphone.surge.sh auth.surge.sh
 
   diagnose:
-    if: ${{ inputs.mode != 'iphone_hand' && inputs.mode != 'free_hosts' }}
+    if: ${{ inputs.mode != 'iphone_hand' && inputs.mode != 'free_hosts' && inputs.mode != 'iphone_real' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
