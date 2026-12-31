@@ -104,7 +104,10 @@ jobs:
                   if 'iOS' in runtime and d['name'].startswith('iPhone 1'): print(d['udid'], runtime.rsplit('.', 1)[-1], d['name']); sys.exit()")"
           echo "Device: ${device#* }"; id="${device%% *}"
           xcrun simctl boot "$id" &
-          command -v xcodegen >/dev/null || brew install -q xcodegen >/dev/null 2>&1
+          for chance in 1 2 3; do
+            command -v xcodegen >/dev/null && break
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen > /tmp/brew.txt 2>&1 || { tail -5 /tmp/brew.txt; sleep 10; }
+          done
           xcodegen generate -q
           mkdir -p "$GITHUB_WORKSPACE/shots"
           TEST_RUNNER_SHOTS="$GITHUB_WORKSPACE/shots" xcodebuild test -project HomeScreen.xcodeproj -scheme HomeScreen \
