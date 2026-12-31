@@ -98,7 +98,7 @@ final class HomeScreen: XCTestCase {
         sleep(15); shot("opened-again")
         let web = XCUIApplication(bundleIdentifier: "com.apple.webapp")
         note("opened-again", web)
-        let word = web.secureTextFields.firstMatch
-        if word.waitForExistence(timeout: 10) { word.tap(); sleep(5); shot("password-in-the-web-app"); note("password-in-the-web-app", web) }
+        let box = web.secureTextFields.firstMatch
+        if box.waitForExistence(timeout: 10) { box.tap(); sleep(5); shot("password-in-the-web-app"); note("password-in-the-web-app", web) }
     }
 }
