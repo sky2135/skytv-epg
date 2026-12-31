@@ -358,6 +358,8 @@ class Server:
             return self.live(user)
         if "ends" in sys.argv[1:]:
             return self.ends(user)
+        if "sounds" in sys.argv[1:]:
+            return self.sounds(user)
         self.kinds()
         used, most = int(user.get("active_cons") or 0), int(user.get("max_connections") or 1)
         if used >= most:
@@ -452,6 +454,37 @@ class Server:
             time.sleep(4)
         self.say("live channels in short", dict(tally))
         self.real_kinds()
+
+    def sounds(self, user: dict) -> None:
+        """What picture and sound 30 channels have, picked by chance from the whole list, without events and adult ones."""
+        for _ in range(4):
+            if int(user.get("active_cons") or 0) < int(user.get("max_connections") or 1):
+                break
+            time.sleep(45)
+            user = json.loads(follow(self.api(self.first_base()), self.home, limit=1_000_000)["answer"]["body"])["user_info"]
+        else:
+            return self.say("streams", "somebody uses the account, so nothing was opened")
+        rows, _way = self.json("get_live_streams", 60_000_000)
+        good = [row["stream_id"] for row in rows if row.get("stream_id") and not EVENTS.search(str(row.get("name"))) and str(row.get("is_adult", "0")) != "1"]
+        chance, held, fields, began = random.Random(f"{self.id} sounds"), Counter(), Counter(), time.monotonic()
+        for number in chance.sample(good, min(30, len(good))):
+            if time.monotonic() - began > 270:
+                break
+            for turn in range(2):
+                answer = follow(self.path(self.bases["http"], "live", number, "ts"), self.home, limit=400_000)["answer"]
+                if answer and answer["status"] == 200 and answer["body"]:
+                    break
+                time.sleep(6)  # The one before may still be counted.
+            if not answer or answer["status"] != 200 or not answer["body"]:
+                held["refused or silent"] += 1
+                continue
+            found = probe(answer["body"])
+            video = found.get("video") or {}
+            held[f"{video.get('codec')} + {', '.join(sorted({name.split(' ')[0] for name in found.get('sound') or ()})) or 'no sound told'}"] += 1
+            fields["interlaced" if video.get("field") in ("tt", "bb", "tb", "bt") else "whole pictures"] += 1
+            time.sleep(2)
+        self.say(f"{sum(held.values())} channels by chance out of {len(good)}", dict(held.most_common(14)))
+        self.say("their pictures", dict(fields))
 
     def ends(self, user: dict) -> None:
         """Both forms of the same channels, where files end when they are asked for over https, and how much data a movie takes."""
