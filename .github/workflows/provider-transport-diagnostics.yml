@@ -137,52 +137,33 @@ jobs:
   https-first:
     if: ${{ inputs.mode == 'https_first' }}
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Open links that say http
         run: |
-          curl -sS -m 40 -o /dev/null -w 'Amazon over https: status %{http_code} connect %{time_connect} total %{time_total}\n' https://example-bucket.s3-website-us-east-1.amazonaws.com/ 2>&1 || true
-          for n in 2 3 4 5 6; do sudo ifconfig lo0 alias 127.0.0.$n up; done
-          printf '127.0.0.2 refuse.skycheck.test\n127.0.0.3 silent.skycheck.test\n127.0.0.4 both.skycheck.test\n127.0.0.5 wrong.skycheck.test\n127.0.0.6 back.skycheck.test\n' | sudo tee -a /etc/hosts >/dev/null
-          mkdir -p certs shots
-          openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=Made-up CA" -keyout certs/ca.key -out certs/ca.pem 2>/dev/null
-          for kind in good wrong; do
-            [ $kind = good ] && names="DNS:both.skycheck.test,DNS:back.skycheck.test" || names="DNS:other.skycheck.test"
-            openssl req -newkey rsa:2048 -nodes -subj "/CN=made-up" -keyout certs/$kind.key -out certs/$kind.csr 2>/dev/null
-            printf "subjectAltName=$names\nextendedKeyUsage=serverAuth\n" > certs/$kind.ext
-            openssl x509 -req -in certs/$kind.csr -CA certs/ca.pem -CAkey certs/ca.key -CAcreateserial -days 30 -extfile certs/$kind.ext -out certs/$kind.pem 2>/dev/null
-          done
+          for n in 2 3 5; do sudo ifconfig lo0 alias 127.0.0.$n up; done
+          printf '127.0.0.2 refuse.skycheck.test\n127.0.0.3 silent.skycheck.test\n127.0.0.5 wrong.skycheck.test\n' | sudo tee -a /etc/hosts >/dev/null
+          mkdir -p certs
+          openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=other.skycheck.test" -keyout certs/wrong.key -out certs/wrong.pem 2>/dev/null
           sudo python3 -u scripts/homescreen/upgrade.py certs > said.txt 2>&1 &
-          sleep 2
-          curl -sS --cacert certs/ca.pem -o /dev/null -w 'both over https: %{http_code}\n' https://both.skycheck.test/check
-          curl -sS -o /dev/null -w 'refuse over http: %{http_code}\n' http://refuse.skycheck.test/check
-          cd scripts/homescreen
-          device="$(xcrun simctl list devices available -j | python3 -c "
-          import json, sys
-          for runtime, devices in sorted(json.load(sys.stdin)['devices'].items(), reverse=True):
-              for d in devices:
-                  if 'iOS' in runtime and d['name'].startswith('iPhone 1'): print(d['udid'], runtime.rsplit('.', 1)[-1], d['name']); sys.exit()")"
-          echo "Device: ${device#* }"; id="${device%% *}"
-          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" >/dev/null
-          xcrun simctl keychain "$id" add-root-cert "$GITHUB_WORKSPACE/certs/ca.pem"
-          for chance in 1 2 3; do
-            command -v xcodegen >/dev/null && break
-            HOMEBREW_NO_AUTO_UPDATE=1 brew install -q xcodegen > /tmp/brew.txt 2>&1 || { tail -5 /tmp/brew.txt; sleep 10; }
+          swiftc -parse-as-library -O scripts/homescreen/links.swift -o links
+          # Cloudflare's own way to show a page of this Mac to the web for a moment. The page holds nothing.
+          curl -sSL --retry 3 https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-arm64.tgz | tar xz
+          ./cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8090 > tunnel.txt 2>&1 &
+          for n in $(seq 40); do
+            name="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' tunnel.txt | head -1 | cut -c9-)"
+            [ -n "$name" ] && curl -sS -m 5 -o /dev/null "http://$name/ready" 2>/dev/null && break
+            sleep 2
           done
-          xcodegen generate -q
-          TEST_RUNNER_SHOTS="$GITHUB_WORKSPACE/shots" xcodebuild test -project HomeScreen.xcodeproj -scheme HomeScreen -only-testing:HomeScreen/Upgrade \
-            -destination "platform=iOS Simulator,id=$id" -derivedDataPath /tmp/derived CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO > "$GITHUB_WORKSPACE/shots/test.log" 2>&1 || true
-          grep -E "RESULT|Test Case|error:|Executed" "$GITHUB_WORKSPACE/shots/test.log" | tail -40 || true
-          cat "$GITHUB_WORKSPACE/said.txt"
-          cd "$GITHUB_WORKSPACE/shots"
-          for picture in *.png; do
-            [ -f "$picture" ] || continue
-            sips -Z 560 -s format jpeg -s formatOptions 30 "$picture" --out small.jpg >/dev/null
-            echo "picture $picture $(base64 -i small.jpg | tr -d '\n')"
+          for scheme in http https; do
+            curl -sS -m 15 -o /dev/null -w "Cloudflare over $scheme: %{http_code}, sends to %{redirect_url}\n" "$scheme://$name/check" 2>&1 | sed "s/$name/<name>/g" || true
           done
+          ./links http://refuse.skycheck.test http://wrong.skycheck.test "http://$name" http://example.com http://neverssl.com \
+            http://example-bucket.s3-website-us-east-1.amazonaws.com http://silent.skycheck.test || true
+          cat said.txt
 
   diagnose:
     if: ${{ !startsWith(inputs.mode, 'safari_') && inputs.mode != 'home_screen' && inputs.mode != 'https_first' }}
