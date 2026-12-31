@@ -321,7 +321,7 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
       }
       if (!found) throw new Error('no Add to Home Screen');
       await sleep(3000); await me.picture('add');
-      if (!await press(['Add'], 15)) throw new Error('no Add');
+      if (!await press(['Add'], 90)) throw new Error('no Add');
       // The phone goes to its Home Screen by itself.
       await sleep(4000);
       if (!(await finger.press([name], SPRINGBOARD, 6, true)).ok) { await finger.home(); await sleep(1500); await me.icon(name, true); }
