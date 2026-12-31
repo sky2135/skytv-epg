@@ -5,6 +5,7 @@
  * With `none` for the servers it only opens the page straight from its host, by link and typed, and from the Home Screen.
  * Everybody can read a public log, so it gets a line without names for each step. What was seen goes into the folder, as log.txt and
  * pictures, and leaves the Mac only sealed (seal.mjs). No address of a server and no login is written down, there either.
+ * `real.ts webkit - - <folder> server_1` does it with Safari's engine alone, which takes 4 minutes instead of 20 (webkit.ts).
  * To try the walk itself on Linux, with Chrome and the made-up world: PAGE_FILES=../../dist-phone FILMS=films KEY=... CERT=... ONLY=movie
  *   node --experimental-transform-types real.ts linux - - <folder> server_2
  */
@@ -17,7 +18,7 @@ import { APP, SAFARI, SPRINGBOARD, clean, serve, simulator, sleep, walker, type 
 const [mode = 'linux', id = '', desk = '', out = '/tmp/walk', ...rest] = process.argv.slice(2), servers = rest.filter(name => name.startsWith('server_'));
 const mac = mode === 'mac', address = process.env.PAGE ?? 'http://phone.test/', { hostname: host } = new URL(address), FRONT = '.pages > .page:not(.gone)';
 clean(out);
-const internet = mac ? undefined : await (await import('./internet.ts')).madeUp(process.env.FILMS!), made = mac ? undefined : (await import('../browser/world.ts')).ACCOUNT;
+const linux = mode === 'linux', internet = linux ? await (await import('./internet.ts')).madeUp(process.env.FILMS!) : undefined, made = linux ? (await import('../browser/world.ts')).ACCOUNT : undefined;
 const account = (server: string) => made ? [made.username, made.password] : ['USERNAME', 'PASSWORD'].map(what => process.env[`${server.toUpperCase()}_${what}`]?.trim() ?? '');
 const secrets = servers.flatMap(account).filter(Boolean);
 const plain = (words: unknown) => secrets.reduce((text, secret) => text.replaceAll(secret, '<login>'), String(words)).replace(/\w+:\/\/\S+/g, '<address>');
@@ -32,9 +33,9 @@ console.log = (...words: unknown[]) => {
 
 const eyes = serve({
   host, page: process.env.PAGE_FILES ?? address, at: process.env.PAGE_FILES ? undefined : (await lookup(host)).address, others: internet?.answer,
-  certificate: mac ? undefined : { key: readFileSync(process.env.KEY!), cert: readFileSync(process.env.CERT!) },
+  certificate: linux ? { key: readFileSync(process.env.KEY!), cert: readFileSync(process.env.CERT!) } : undefined,
 });
-const finger: Finger = mac ? await simulator(id, desk) : await (await import('./chrome.ts')).chrome({
+const finger: Finger = mac ? await simulator(id, desk) : !linux ? await (await import('./webkit.ts')).webkit(host) : await (await import('./chrome.ts')).chrome({
   [host]: '127.0.0.1:8080', 'provider.test': '127.0.0.1:8080', 'sky2135.github.io': '127.0.0.1:8443', 'image.tmdb.org': '127.0.0.1:8443',
 }, /(\.test|^sky2135\.github\.io|^image\.tmdb\.org)$/);
 const w = walker(finger, eyes, out), picture = w.picture;
