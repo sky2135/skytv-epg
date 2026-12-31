@@ -69,6 +69,8 @@ const top = `return document.querySelector('${FRONT}')?.innerText.replace(/\\s+/
 
 /** The formats that this browser knows and doesn't know, of those the page asked about so far. */
 const formats = async () => JSON.stringify(await w.ask('return window.__formats || {}').catch(() => 'no page'));
+/** How far down the page and its tabs go, and whether something pushed the page away. */
+const edge = () => w.ask<string>(`const end = e => Math.round(e?.getBoundingClientRect().bottom ?? 0); return 'the page ends at ' + end(document.getElementById('root')) + ', its tabs at ' + end(document.querySelector('nav')) + ' of ' + innerHeight + ', the screen has ' + screen.height + ', pushed by ' + Math.round(scrollY + visualViewport.offsetTop)`);
 /** From here on the Mac passes the page on, so that the eyes can be put into it. Everything else is asked by the phone itself. */
 const passOn = () => execFileSync('sudo', ['sh', '-c', 'echo "127.0.0.2 $1" >> /etc/hosts; dscacheutil -flushcache; killall -HUP mDNSResponder', 'x', host]);
 /** From the page that tells how to put it on the Home Screen to the sign-in. */
@@ -125,6 +127,7 @@ for (const server of servers) {
     return `after ${ms} ms, Home after ${rows.ms} ms with ${rows.got} rows, ${pictures[0]} of ${pictures[1]} pictures`;
   })) { console.log('it says:', await w.text(400).catch(() => '')); await w.fresh(() => w.ask('setTimeout(() => location.reload(), 50)')).catch(() => undefined); continue; }
 
+  await step('the page fills the screen', async () => { const before = await edge(); if (mac) for (const [y, to] of [[805, 400], [400, 750]] as const) { await finger.slide(200, y, 200, to); await sleep(700); } return `${before}. After a finger pushed: ${await edge()}`; });
   let playing = 0;
   await step('channels', async () => { await w.tap('Live TV'); const { got, ms } = await w.until('channels', `return document.querySelectorAll('${FRONT} .channel').length`, [], 60_000); await sleep(1500); await w.picture('live tv');
     const logos = await w.ask<string>(`const all = [...document.querySelectorAll('${FRONT} .channel .logo')], seen = all.filter(e => { const r = e.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; }), img = seen.map(e => e.querySelector('img'));
