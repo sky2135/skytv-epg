@@ -46,6 +46,7 @@ var given = arguments[0], done = arguments[arguments.length - 1];
   var video = document.createElement('video'), out = {plays: false}, trouble = null, player = null, first = null, began = performance.now();
   video.muted = true; video.setAttribute('muted', ''); video.setAttribute('playsinline', ''); video.disableRemotePlayback = true;
   document.body.appendChild(video);
+  video.addEventListener('waiting', function () { if (first !== null) out.halts = (out.halts || 0) + 1; });
   video.addEventListener('error', function () { trouble = trouble || 'error ' + (video.error ? video.error.code : '?'); });
   if (given.kind === 'video') { video.src = given.url; video.load(); video.play().catch(function (e) { out.start = e.name; }); }
   else {
@@ -59,9 +60,9 @@ var given = arguments[0], done = arguments[arguments.length - 1];
     var now = video.currentTime;
     if (first === null && now > 0) { first = now; out.after = Math.round((performance.now() - began) / 100) / 10; }
     var moved = first === null ? 0 : now - first;
-    if (moved > 2 || trouble || performance.now() - began > given.wait * 1000) {
+    if (moved > (given.length || 2) || trouble || performance.now() - began > given.wait * 1000) {
       clearInterval(timer);
-      out.plays = moved > 0.5; out.picture = video.videoWidth + 'x' + video.videoHeight;
+      out.plays = moved > 0.5; out.seconds = Math.round(moved); out.picture = video.videoWidth + 'x' + video.videoHeight;
       out.sounds = video.audioTracks ? video.audioTracks.length : null; out.state = video.readyState; if (trouble) out.why = trouble;
       try { if (player) player.destroy(); video.pause(); video.removeAttribute('src'); video.load(); video.remove(); } catch (e) {}
       done(out);
@@ -232,8 +233,8 @@ class Phone:
     def show(self):
         subprocess.run(["xcrun", "simctl", "openurl", self.id, HERE + "run.html"], capture_output=True, timeout=120)
 
-    def test(self, kind: str, url: str, wait: int = 25) -> dict:
-        self.tasks.put({"kind": kind, "url": url, "wait": wait, "seconds": 20})
+    def test(self, kind: str, url: str, wait: int = 25, length: int = 2) -> dict:
+        self.tasks.put({"kind": kind, "url": url, "wait": wait, "seconds": 20, "length": length})
         try:
             return json.loads(self.results.get(timeout=wait + 45))
         except queue.Empty:
@@ -272,6 +273,8 @@ def channels(server: look.Server) -> list:
 
 def main() -> int:
     device, folder, helpers, *names = sys.argv[1:]
+    minute = "minute" in names  # Only one channel of each server, but for a whole minute.
+    names = [name for name in names if name != "minute"]
     Films.folder = Path(folder)
     server = ThreadingHTTPServer(("0.0.0.0", 80), Films)
     server.handle_error = lambda *_: None  # A browser that hangs up early is no news.
@@ -284,6 +287,13 @@ def main() -> int:
         if device == "mac":
             say("the https page", safari.open(SECURE))
         say("the http page", safari.open(HERE))
+        if minute:
+            for name in names:
+                try:
+                    whole_minute(safari, look.Server(name, listed[name]), say)
+                except Exception as failure:  # Never its text: it could hold an address.
+                    say(f"{name} stopped", type(failure).__name__)
+            return 0
         for name, label in FILMS:
             say(f"made-up film: {label}", safari.test("video", HERE + name, 12))
         for name in ("h264-aac.ts", "h264-ac3.ts", "h264-mp2.ts", "hevc-aac.ts"):
@@ -304,22 +314,47 @@ def main() -> int:
     return 0
 
 
-def provider(safari: Safari, server: look.Server, say) -> None:
+def whole_minute(safari: Phone, server: look.Server, say) -> None:
+    account = free_account(server, say)
+    if not account:
+        return
+    for number in channels(server)[:3]:
+        found = safari.test("stream", server.path(server.address, "live", number, "ts"), 100, 60)
+        say(f"{server.id}: a channel for a minute", found)
+        time.sleep(6)
+        if found.get("plays"):
+            break
+    for number in look.published(server.id, server.random)["movies"]["mp4"][:2]:
+        found = safari.test("video", server.path(server.address, "movie", number, "mp4"), 60, 30)
+        say(f"{server.id}: a movie for half a minute", found)
+        time.sleep(6)
+        if found.get("plays"):
+            break
+
+
+def free_account(server: look.Server, say) -> dict | None:
+    """Signs in and waits until nobody uses the account's one stream."""
     account = server.sign_in("http", server.address)
     if not account:
         return say(f"{server.id}", "didn't let us in")
     server.bases["http"] = server.address
-    if server.sign_in("https", "https://" + server.home):
-        server.bases["https"] = "https://" + server.home
     for _ in range(6):  # Somebody else may be watching. A server counts a stream for some minutes after its end, too.
         user = account["user_info"]
         used, most = int(user.get("active_cons") or 0), int(user.get("max_connections") or 1)
         if used < most:
-            break
+            return account
         time.sleep(40)
         account = json.loads(look.follow(server.api(server.address), server.home, limit=1_000_000)["answer"]["body"])
-    else:
-        return say(f"{server.id}", "somebody uses the account, so nothing was opened")
+    say(f"{server.id}", "somebody uses the account, so nothing was opened")
+    return None
+
+
+def provider(safari: Safari, server: look.Server, say) -> None:
+    account = free_account(server, say)
+    if not account:
+        return
+    if server.sign_in("https", "https://" + server.home):
+        server.bases["https"] = "https://" + server.home
     films, live = movies(server), channels(server)
     playing = None
     for scheme, page in (("http", HERE), ("https", SECURE)) if isinstance(safari, Safari) else (("http", HERE),):

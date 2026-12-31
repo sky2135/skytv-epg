@@ -15,6 +15,7 @@ on:
           - vod_detail_fields
           - browser_playback
           - safari_playback
+          - safari_minute
           - home_screen
           - cricket_mapping
         default: live
@@ -24,7 +25,7 @@ permissions:
 
 jobs:
   films:
-    if: ${{ inputs.mode == 'safari_playback' || inputs.mode == 'home_screen' }}
+    if: ${{ inputs.mode == 'safari_playback' || inputs.mode == 'safari_minute' || inputs.mode == 'home_screen' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -41,7 +42,7 @@ jobs:
           retention-days: 1
 
   safari:
-    if: ${{ inputs.mode == 'safari_playback' }}
+    if: ${{ inputs.mode == 'safari_playback' || inputs.mode == 'safari_minute' }}
     needs: films
     runs-on: macos-26
     timeout-minutes: 30
@@ -49,9 +50,8 @@ jobs:
       max-parallel: 1  # Each account allows one stream.
       fail-fast: false
       matrix:
-        include:
-          - { device: iphone, servers: "server_1 server_2 server_3" }
-          - { device: mac, servers: "server_2 server_3" }  # Server 1 answers 401 to whoever says it is a Mac.
+        # Server 1 answers 401 to whoever says it is a Mac.
+        include: ${{ fromJSON(inputs.mode == 'safari_minute' && '[{"device":"iphone","servers":"minute server_1 server_2 server_3"}]' || '[{"device":"iphone","servers":"server_1 server_2 server_3"},{"device":"mac","servers":"server_2 server_3"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -129,7 +129,7 @@ jobs:
           retention-days: 1
 
   diagnose:
-    if: ${{ inputs.mode != 'safari_playback' && inputs.mode != 'home_screen' }}
+    if: ${{ inputs.mode != 'safari_playback' && inputs.mode != 'safari_minute' && inputs.mode != 'home_screen' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
