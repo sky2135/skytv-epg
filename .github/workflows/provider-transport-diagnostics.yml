@@ -17,6 +17,7 @@ on:
           - free_hosts
           - iphone_real
           - webkit_real
+          - linger
           - cricket_mapping
         default: live
       page:
@@ -99,6 +100,24 @@ jobs:
           for picture in /tmp/walk/out/*.png; do sips -Z 1000 -s format jpeg -s formatOptions 50 "$picture" --out "${picture%.png}.jpg" >/dev/null && rm "$picture"; done
           node seal.mjs seal.pem /tmp/walk/out
 
+  linger:
+    if: ${{ inputs.mode == 'linger' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: How long a closed channel is counted
+        env:
+          SERVER_1_USERNAME: ${{ secrets.SERVER_1_USERNAME }}
+          SERVER_1_PASSWORD: ${{ secrets.SERVER_1_PASSWORD }}
+          SERVER_2_USERNAME: ${{ secrets.SERVER_2_USERNAME }}
+          SERVER_2_PASSWORD: ${{ secrets.SERVER_2_PASSWORD }}
+          SERVER_3_USERNAME: ${{ secrets.SERVER_3_USERNAME }}
+          SERVER_3_PASSWORD: ${{ secrets.SERVER_3_PASSWORD }}
+        run: cd scripts/iphone && python3 -u linger.py server_1 server_2 server_3
+
   free-hosts:
     if: ${{ inputs.mode == 'free_hosts' }}
     runs-on: ubuntu-latest
@@ -114,7 +133,7 @@ jobs:
           python3 scripts/iphone/hosts.py -v "$name" "$name/version.json" "$name/manifest.webmanifest"
 
   diagnose:
-    if: ${{ inputs.mode != 'iphone_hand' && inputs.mode != 'free_hosts' && inputs.mode != 'iphone_real' && inputs.mode != 'webkit_real' }}
+    if: ${{ inputs.mode != 'iphone_hand' && inputs.mode != 'free_hosts' && inputs.mode != 'iphone_real' && inputs.mode != 'webkit_real' && inputs.mode != 'linger' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
