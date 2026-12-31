@@ -52,7 +52,18 @@ def plain(address, port=80):
 def secure(address, folder, certificate):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(f"{folder}/{certificate}.pem", f"{folder}/{certificate}.key")
-    server = ThreadingHTTPServer((address, 443), Secure)
+    class Told(ThreadingHTTPServer):
+        def finish_request(self, request, client_address):
+            begin = time.time()
+            try:
+                request.settimeout(20)
+                request.do_handshake()
+            except (OSError, ssl.SSLError) as error:
+                print(f"{time.time() - BEGIN:7.1f} s  {address} https tried, given up after {time.time() - begin:.1f} s: {type(error).__name__}", flush=True)
+                return
+            super().finish_request(request, client_address)
+
+    server = Told((address, 443), Secure)
     server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
     server.serve_forever()
 

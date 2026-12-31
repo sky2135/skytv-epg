@@ -178,9 +178,9 @@ jobs:
           grep -E "RESULT|Test Case|error:|Executed" "$GITHUB_WORKSPACE/shots/test.log" | tail -40 || true
           cat "$GITHUB_WORKSPACE/said.txt"
           cd "$GITHUB_WORKSPACE/shots"
-          for picture in *both.png *Link.png *silent.png *amazon-1.png; do
+          for picture in *.png; do
             [ -f "$picture" ] || continue
-            sips -Z 700 -s format jpeg -s formatOptions 35 "$picture" --out small.jpg >/dev/null
+            sips -Z 560 -s format jpeg -s formatOptions 30 "$picture" --out small.jpg >/dev/null
             echo "picture $picture $(base64 -i small.jpg | tr -d '\n')"
           done
 
