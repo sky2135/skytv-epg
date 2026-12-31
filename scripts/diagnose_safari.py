@@ -13,6 +13,7 @@ neutral public one), and lets each of them ask a server and play from it, as a w
 from __future__ import annotations
 
 import json
+import queue
 import subprocess
 import sys
 import threading
@@ -70,9 +71,29 @@ var given = arguments[0], done = arguments[arguments.length - 1];
 """
 
 
+# The page on the simulated iPhone: it asks this Mac for a test, does it, and tells the result.
+RUN = """<!doctype html><html><head><meta charset="utf-8"><title>Check</title><meta name="viewport" content="width=device-width"></head><body>
+<script src="/mpegts.js"></script><script>var module = {exports: {}}, exports = module.exports;</script><script src="/mediabunny.js"></script>
+<script>window.Mediabunny = module.exports; module = undefined;
+var TESTS = TESTS_HERE;
+(async function () {
+  function kind(it) { return typeof it === 'undefined' ? 'no' : 'yes'; }
+  await fetch('/hello', {method: 'POST', body: location.protocol + ' secure ' + isSecureContext + ', MSE ' + kind(window.MediaSource) + ', managed ' + kind(window.ManagedMediaSource) + ', ' + ((navigator.userAgent.match(/iPhone OS [0-9_]+|Version.[0-9.]+/g) || []).join(' '))});
+  for (;;) {
+    var task = {};
+    try { task = await (await fetch('/next', {cache: 'no-store'})).json(); } catch (e) {}
+    if (!task.kind) { await new Promise(function (go) { setTimeout(go, 300); }); continue; }
+    var result = await new Promise(function (go) { new Function(TESTS[task.kind === 'repack' ? 1 : 0])(task, go); });
+    await fetch('/result', {method: 'POST', body: JSON.stringify(result)});
+  }
+})();
+</script></body></html>"""
+
+
 class Films(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     folder = Path(".")
+    phone = None
 
     def log_message(self, *_args):
         pass
@@ -82,6 +103,15 @@ class Films(BaseHTTPRequestHandler):
         file = self.folder / name
         if not name:
             return self.give(200, b"<!doctype html><title>Check</title><body>Check</body>", "text/html")
+        if self.phone and name == "run.html":
+            return self.give(200, RUN.replace("TESTS_HERE", json.dumps([TEST, REPACK]).replace("</", "<\\/")).encode(), "text/html")
+        if self.phone and name in ("mpegts.js", "mediabunny.js"):
+            return self.give(200, (self.phone.helpers / name).read_bytes(), "text/javascript")
+        if self.phone and name == "next":
+            try:
+                return self.give(200, json.dumps(self.phone.tasks.get_nowait()).encode(), "application/json")
+            except queue.Empty:
+                return self.give(200, b"{}", "application/json")
         if "/" in name or not file.is_file():
             return self.give(404, b"", "text/plain")
         data, part = file.read_bytes(), self.headers.get("Range", "").removeprefix("bytes=").split("-")
@@ -90,6 +120,12 @@ class Films(BaseHTTPRequestHandler):
             start, end = int(part[0]), min(int(part[1] or len(data) - 1), len(data) - 1)
             return self.give(206, data[start:end + 1], kind, f"bytes {start}-{end}/{len(data)}")
         return self.give(200, data, kind)
+
+    def do_POST(self):
+        said = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode("utf-8", "replace")
+        if self.phone:
+            (self.phone.hellos if self.path == "/hello" else self.phone.results).put(said)
+        self.give(200, b"", "text/plain")
 
     def give(self, status, body, kind, part=""):
         self.send_response(status)
@@ -122,8 +158,6 @@ class Safari:
         self.helpers = [(helpers / "mpegts.js").read_text(encoding="utf-8"),
                         "(function(){var module={exports:{}},exports=module.exports;" + (helpers / "mediabunny.js").read_text(encoding="utf-8") + ";window.Mediabunny=module.exports;})();"]
         wanted = {"browserName": "Safari"}
-        if device == "iphone":
-            wanted.update({"platformName": "iOS", "safari:useSimulator": True, "safari:deviceUDID": simulator()})
         self.process = subprocess.Popen(["safaridriver", "-p", "4444"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(3)
         for chance in range(3):
@@ -172,6 +206,43 @@ class Safari:
         self.process.terminate()
 
 
+class Phone:
+    """The simulated iPhone, without a driver: its Safari opens a page of this Mac, and the page does the tests."""
+
+    def __init__(self, helpers: Path):
+        self.helpers, self.tasks, self.results, self.hellos = helpers, queue.Queue(), queue.Queue(), queue.Queue()
+        Films.phone = self
+        self.id = simulator()
+        self.about, self.greeting = "opened by the simulator itself", ""
+
+    def open(self, page: str) -> str:
+        if page != HERE:
+            raise look.Failed("only the Mac can put the test into a page of another site")
+        for _ in range(0 if self.greeting else 3):  # A page that is open goes on; a second one would take its tests.
+            self.show()
+            try:
+                self.greeting = self.hellos.get(timeout=100)
+                break
+            except queue.Empty:
+                continue
+        if not self.greeting:
+            raise look.Failed("the page never said hello")
+        return self.greeting
+
+    def show(self):
+        subprocess.run(["xcrun", "simctl", "openurl", self.id, HERE + "run.html"], capture_output=True, timeout=120)
+
+    def test(self, kind: str, url: str, wait: int = 25) -> dict:
+        self.tasks.put({"kind": kind, "url": url, "wait": wait, "seconds": 20})
+        try:
+            return json.loads(self.results.get(timeout=wait + 45))
+        except queue.Empty:
+            return {"plays": False, "why": "the page said nothing more"}
+
+    def close(self):
+        pass
+
+
 def movies(server: look.Server) -> dict:
     """One movie that Safari should play, and one with HEVC marked hev1, told by the index of the file."""
     found = {}
@@ -203,15 +274,16 @@ def main() -> int:
     device, folder, helpers, *names = sys.argv[1:]
     Films.folder = Path(folder)
     server = ThreadingHTTPServer(("0.0.0.0", 80), Films)
+    server.handle_error = lambda *_: None  # A browser that hangs up early is no news.
     threading.Thread(target=server.serve_forever, daemon=True).start()
     listed = {row["id"]: row["baseUrl"].strip().rstrip("/") for row in json.loads(look.ask(look.ADDRESSES, page=False)["body"])["servers"]}
-    safari = Safari(device, Path(helpers))
+    safari = Phone(Path(helpers)) if device == "iphone" else Safari(device, Path(helpers))
     say = lambda what, value, who=device: look.HIDDEN.say(who, what, value)  # noqa: E731
     try:
         say("Safari", safari.about)
-        for label, page in (("the http page", HERE), ("the https page", SECURE)):
-            say(label, safari.open(page))
-        safari.open(HERE)
+        if device == "mac":
+            say("the https page", safari.open(SECURE))
+        say("the http page", safari.open(HERE))
         for name, label in FILMS:
             say(f"made-up film: {label}", safari.test("video", HERE + name, 12))
         for name in ("h264-aac.ts", "h264-ac3.ts", "h264-mp2.ts", "hevc-aac.ts"):
@@ -219,8 +291,9 @@ def main() -> int:
         for name, label in (("h264-aac.mkv", "MKV, H.264 + AAC"), ("h264-eac3.mkv", "MKV, H.264 + Dolby Digital Plus"), ("hevc10-aac.mkv", "MKV, HEVC 10 bit + AAC"),
                             ("hevc10-hev1.mp4", "MP4, HEVC 10 bit marked hev1")):
             say(f"made-up film that the page repacks: {label}", safari.test("repack", HERE + name, 15))
-        safari.open(SECURE)
-        say("made-up film over http on the https page", safari.test("video", HERE + "h264-aac.mp4", 10))
+        if device == "mac":
+            safari.open(SECURE)
+            say("made-up film over http on the https page", safari.test("video", HERE + "h264-aac.mp4", 10))
         for name in names:
             try:
                 provider(safari, look.Server(name, listed[name]), say)
@@ -249,7 +322,7 @@ def provider(safari: Safari, server: look.Server, say) -> None:
         return say(f"{server.id}", "somebody uses the account, so nothing was opened")
     films, live = movies(server), channels(server)
     playing = None
-    for scheme, page in (("http", HERE), ("https", SECURE)):
+    for scheme, page in (("http", HERE), ("https", SECURE)) if isinstance(safari, Safari) else (("http", HERE),):
         base = server.bases.get(scheme)
         if not base:
             say(f"{server.id} from the {scheme} page", "this server doesn't answer over https")
@@ -266,8 +339,8 @@ def provider(safari: Safari, server: look.Server, say) -> None:
         else:
             if scheme == "http":
                 compare(server, base, live[0], say)
-        if playing and "m3u8" in (account["user_info"].get("allowed_output_formats") or ()):
-            say(f"{server.id} from the {scheme} page: the same channel in the Apple form, no helper", safari.test("video", server.path(base, "live", playing, "m3u8")))
+        if live and "m3u8" in (account["user_info"].get("allowed_output_formats") or ()):
+            say(f"{server.id} from the {scheme} page: the same channel in the Apple form, no helper", safari.test("video", server.path(base, "live", playing or live[0], "m3u8")))
             time.sleep(6)
         for label, number in films.items():
             say(f"{server.id} from the {scheme} page: movie, {label}", safari.test("video", server.path(base, "movie", number, "mp4")))

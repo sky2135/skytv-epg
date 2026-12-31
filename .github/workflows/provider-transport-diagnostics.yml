@@ -45,6 +45,13 @@ jobs:
     needs: films
     runs-on: macos-26
     timeout-minutes: 30
+    strategy:
+      max-parallel: 1  # Each account allows one stream.
+      fail-fast: false
+      matrix:
+        include:
+          - { device: iphone, servers: "server_1 server_2 server_3" }
+          - { device: mac, servers: "server_2 server_3" }  # Server 1 answers 401 to whoever says it is a Mac.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,8 +68,8 @@ jobs:
           echo "127.0.0.1 webcheck.test" | sudo tee -a /etc/hosts >/dev/null
           sudo safaridriver --enable
           sw_vers -productVersion
-      - name: Safari on the Mac
-        timeout-minutes: 13
+      - name: Safari
+        timeout-minutes: 15
         env:
           SERVER_1_USERNAME: ${{ secrets.SERVER_1_USERNAME }}
           SERVER_1_PASSWORD: ${{ secrets.SERVER_1_PASSWORD }}
@@ -70,18 +77,7 @@ jobs:
           SERVER_2_PASSWORD: ${{ secrets.SERVER_2_PASSWORD }}
           SERVER_3_USERNAME: ${{ secrets.SERVER_3_USERNAME }}
           SERVER_3_PASSWORD: ${{ secrets.SERVER_3_PASSWORD }}
-        run: python3 -u scripts/diagnose_safari.py mac films helpers server_1 server_2 server_3
-      - name: Safari on a simulated iPhone
-        if: ${{ !cancelled() }}
-        timeout-minutes: 13
-        env:
-          SERVER_1_USERNAME: ${{ secrets.SERVER_1_USERNAME }}
-          SERVER_1_PASSWORD: ${{ secrets.SERVER_1_PASSWORD }}
-          SERVER_2_USERNAME: ${{ secrets.SERVER_2_USERNAME }}
-          SERVER_2_PASSWORD: ${{ secrets.SERVER_2_PASSWORD }}
-          SERVER_3_USERNAME: ${{ secrets.SERVER_3_USERNAME }}
-          SERVER_3_PASSWORD: ${{ secrets.SERVER_3_PASSWORD }}
-        run: python3 -u scripts/diagnose_safari.py iphone films helpers server_1 server_2 server_3
+        run: python3 -u scripts/diagnose_safari.py ${{ matrix.device }} films helpers ${{ matrix.servers }}
 
   home-screen:
     if: ${{ inputs.mode == 'home_screen' }}
