@@ -5,7 +5,7 @@ targets:
   HomeScreen:
     type: bundle.ui-testing
     platform: iOS
-    sources: [HomeScreen.swift]
+    sources: [HomeScreen.swift, Upgrade.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: test.webcheck.homescreen
