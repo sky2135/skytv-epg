@@ -3,7 +3,7 @@ import concurrent.futures as cf
 import subprocess
 import sys
 
-NAMES = sys.argv[1:] or """
+NAMES = [name for name in sys.argv[1:] if name != "-v"] or """
 a.b.surge.sh www.surge.surge.sh surge.surge.sh
 test.atwebpages.com skyplayertest.atwebpages.com demo.atwebpages.com atwebpages.com
 test.myartsonline.com test.getenjoyment.net test.scienceontheweb.net test.onlinewebshop.net
@@ -45,6 +45,9 @@ def look(name):
                           "timeout 10 openssl s_client -connect \"$1:443\" -servername \"$1\" </dev/null 2>/dev/null"
                           " | openssl x509 -noout -subject -enddate -ext subjectAltName 2>/dev/null", "x", name])
     lines.append("  cert   " + (" ".join(out.split())[:260] or "none"))
+    if "-v" in sys.argv:
+        code, out, err = run(["curl", "-sI", "--compressed", "-m", "12", f"http://{name}/"])
+        lines += ["  head   " + line for line in out.split("\n")[:22] if line.strip() and "cookie" not in line.lower()]
     return "\n".join(lines)
 
 
