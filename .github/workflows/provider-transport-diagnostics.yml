@@ -137,7 +137,7 @@ jobs:
   https-first:
     if: ${{ inputs.mode == 'https_first' }}
     runs-on: macos-26
-    timeout-minutes: 10
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -145,25 +145,36 @@ jobs:
       - name: Open links that say http
         run: |
           for n in 2 3 5; do sudo ifconfig lo0 alias 127.0.0.$n up; done
-          printf '127.0.0.2 refuse.skycheck.test\n127.0.0.3 silent.skycheck.test\n127.0.0.5 wrong.skycheck.test\n' | sudo tee -a /etc/hosts >/dev/null
-          mkdir -p certs
+          # The last one is a name of nobody at GitHub Pages: its https has GitHub's own certificate, its http says that nothing is there.
+          printf '127.0.0.2 refuse.skycheck.test\n127.0.0.3 silent.skycheck.test\n127.0.0.5 wrong.skycheck.test\n185.199.108.153 pages.skycheck.test\n' | sudo tee -a /etc/hosts >/dev/null
+          mkdir -p certs shots
           openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=other.skycheck.test" -keyout certs/wrong.key -out certs/wrong.pem 2>/dev/null
           sudo python3 -u scripts/homescreen/upgrade.py certs > said.txt 2>&1 &
           swiftc -parse-as-library -O scripts/homescreen/links.swift -o links
-          # Cloudflare's own way to show a page of this Mac to the web for a moment. The page holds nothing.
-          curl -sSL --retry 3 https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-arm64.tgz | tar xz
-          ./cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8090 > tunnel.txt 2>&1 &
-          for n in $(seq 40); do
-            name="$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' tunnel.txt | head -1 | cut -c9-)"
-            [ -n "$name" ] && curl -sS -m 5 -o /dev/null "http://$name/ready" 2>/dev/null && break
-            sleep 2
+          ./links http://refuse.skycheck.test http://wrong.skycheck.test http://pages.skycheck.test || true
+          device="$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          for runtime, devices in sorted(json.load(sys.stdin)['devices'].items(), reverse=True):
+              for d in devices:
+                  if 'iOS' in runtime and d['name'].startswith('iPhone 1'): print(d['udid'], runtime.rsplit('.', 1)[-1], d['name']); sys.exit()")"
+          echo "Device: ${device#* }"; id="${device%% *}"
+          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" >/dev/null
+          # Safari itself, as when somebody taps a link in a message. The first ones wake it up.
+          number=0
+          for link in refuse.skycheck.test/start refuse.skycheck.test/again refuse.skycheck.test/3 wrong.skycheck.test/4 pages.skycheck.test/5 \
+                      example-bucket.s3-website-us-east-1.amazonaws.com/6 wrong.skycheck.test/7 pages.skycheck.test/8; do
+            number=$((number + 1))
+            echo "link $number: $link at $(date +%T)" | tee -a said.txt
+            xcrun simctl openurl "$id" "http://$link" || true
+            [ $number -lt 3 ] && sleep 25 || sleep 9
+            xcrun simctl io "$id" screenshot --type=png "shots/$number.png" >/dev/null 2>&1 || true
           done
-          for scheme in http https; do
-            curl -sS -m 15 -o /dev/null -w "Cloudflare over $scheme: %{http_code}, sends to %{redirect_url}\n" "$scheme://$name/check" 2>&1 | sed "s/$name/<name>/g" || true
-          done
-          ./links http://refuse.skycheck.test http://wrong.skycheck.test "http://$name" http://example.com http://neverssl.com \
-            http://example-bucket.s3-website-us-east-1.amazonaws.com http://silent.skycheck.test || true
           cat said.txt
+          cd shots
+          for picture in *.png; do
+            sips -Z 560 -s format jpeg -s formatOptions 40 "$picture" --out small.jpg >/dev/null
+            echo "picture $picture $(base64 -i small.jpg | tr -d '\n')"
+          done
 
   diagnose:
     if: ${{ !startsWith(inputs.mode, 'safari_') && inputs.mode != 'home_screen' && inputs.mode != 'https_first' }}
