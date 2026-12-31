@@ -27,7 +27,7 @@ say "the hand is built"
       -derivedDataPath $work/derived >$work/hand-$turn.log 2>&1 && break
     say "the hand fell: $(grep -m1 "error:" $work/hand-$turn.log | cut -c1-300)"
   done ) &
-KEY=$work/certs/key.pem CERT=$work/certs/cert.pem TRUSTED=$work/trusted node --experimental-transform-types --no-warnings mechanics.ts mac "$id" $work/hand $work/out "$PWD/film.mp4"
+KEY=$work/certs/key.pem CERT=$work/certs/cert.pem TRUSTED=$work/trusted node --experimental-transform-types --no-warnings "${WALK:-mechanics.ts}" mac "$id" $work/hand $work/out "$PWD/film.mp4"
 say "walked"; sleep 3
 cd $work/out || exit 0
 for picture in *.png; do

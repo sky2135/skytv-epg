@@ -45,6 +45,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Use a made-up page on a simulated iPhone
+        env:
+          WALK: ${{ inputs.only || 'mechanics.ts' }}
         run: bash scripts/iphone/on-mac.sh
 
   iphone-real:
