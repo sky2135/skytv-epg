@@ -44,6 +44,7 @@ if [[ "$component" != live ]]; then
   python scripts/opensubtitles_links.py validate --output-dir public/skytvplayer
   python scripts/library_files.py validate --app-dir public/skytvplayer "${made[@]}"
   python scripts/show_extras.py validate --app-dir public/skytvplayer
+  python scripts/title_lists.py validate --app-dir public/skytvplayer "${made[@]}"
 fi
 find public -type f -name '*.gz' -print0 | xargs -0 --no-run-if-empty -n 100 -P "$(nproc)" gzip -t --
 PUBLICATION_COMPONENT="$component" python - <<'PY'

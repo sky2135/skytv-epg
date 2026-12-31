@@ -40,6 +40,7 @@ def website(day=1, titles=1) -> dict[str, bytes]:
         ("EPG/index.json", b'{"servers": 2}'),
         named("skytvplayer/library/server_1_movies_ab_all", packed([titles, "small title file"])),
         ("EPG/server_1_epg_v2.json.gz", packed("a file no app reads")),
+        named("skytvplayer/title-lists/server_1_movies_0", packed([titles, "for the web apps"])),
     ])
     for server in ("server_1", "server_10"):
         files |= dict([
@@ -139,11 +140,11 @@ class AppReleaseTests(unittest.TestCase):
     def test_an_app_gets_every_file_as_the_website_has_it(self):
         github = FakeGitHub()
         message = self.publish(github)
+        left_out = [path for path in github.site if "_epg_v2" in path or "/title-lists/" in path]
+        self.assertEqual(2, len(left_out))
         for path, data in github.site.items():
-            if path != "EPG/server_1_epg_v2.json.gz":
-                self.assertEqual(self.as_an_app(github, path), data, path)
-        self.assertIsNone(self.as_an_app(github, "EPG/server_1_epg_v2.json.gz"))
-        self.assertIn(f"{len(github.site) - 1} files", message)
+            self.assertEqual(self.as_an_app(github, path), None if path in left_out else data, path)
+        self.assertIn(f"{len(github.site) - 2} files", message)
         names = sorted(re.sub(r"\.[0-9a-f]{16}\.", ".", name) for name in github.held)
         self.assertEqual(names, ["app-files.json.gz", "common.pack", "server_10_live.pack", "server_10_titles.pack",
                                  "server_1_live.pack", "server_1_titles.pack"])
