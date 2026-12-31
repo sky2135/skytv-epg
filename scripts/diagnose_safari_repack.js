@@ -36,7 +36,7 @@ var given = arguments[0], done = arguments[arguments.length - 1];
       if (track === picture) output.addVideoTrack(source); else output.addAudioTrack(source);
       tracks.push({source: source, config: await track.getDecoderConfig(), packets: new M.EncodedPacketSink(track).packets(), next: null, last: -1});
     }
-    var type = 'video/mp4; codecs="' + tracks.map(function (t) { return t.config.codec; }).join(',') + '"';
+    var type = 'video/mp4; codecs="' + tracks.map(function (t) { return t.config.codec.replace(/^hev1/, 'hvc1'); }).join(',') + '"';
     out.taken = Kind.isTypeSupported(type);
     var source = new Kind();
     source.addEventListener('sourceopen', function () {
