@@ -51,64 +51,93 @@ def opened(url, home, seconds, piece=65536):
     return {"steps": steps}
 
 
-def film(server, number):
-    began = time.monotonic()
-    way = look.follow(server.path(server.address, "movie", number, "mp4"), server.home, part="0-65535", limit=65536, page=False)
-    return {"steps": [step.get("status", step.get("failed")) for step in way["steps"]], "kilobytes": len((way["answer"] or {}).get("body", b"")) // 1024,
-            "seconds": round(time.monotonic() - began, 1), "good": bool(way["answer"]) and way["answer"]["status"] in (200, 206)}
+def film(server, number, seconds=0):
+    """The way the phone's player asks for a file: two bytes first, then all of it."""
+    url, said, began = server.path(server.address, "movie", number, "mp4"), [], time.monotonic()
+    way = look.follow(url, server.home, part="0-1", limit=2, page=False, player="Apple's player")
+    said.append([step.get("status", step.get("failed")) for step in way["steps"]])
+    good = bool(way["answer"]) and way["answer"]["status"] in (200, 206)
+    came = 0
+    if good:
+        steps = []
+        for _ in range(6):
+            at = urlsplit(url)
+            line = http.client.HTTPConnection(at.hostname, at.port, timeout=25)
+            try:
+                line.request("GET", (at.path or "/") + ("?" + at.query if at.query else ""), headers={"User-Agent": look.PLAYERS["Apple's player"], "Accept": "*/*", "Range": "bytes=0-"})
+                answer = line.getresponse()
+                steps.append(answer.status)
+                if answer.status in look.MOVED and answer.getheader("location"):
+                    url = urljoin(url, answer.getheader("location"))
+                    continue
+                good = answer.status in (200, 206)
+                until = time.monotonic() + seconds
+                while good and (came < 400_000 or time.monotonic() < until):
+                    data = answer.read1(65536)
+                    if not data:
+                        break
+                    came += len(data)
+                    if came > 40_000_000:
+                        time.sleep(0.2)
+                break
+            except (OSError, http.client.HTTPException) as failure:
+                steps.append(type(failure).__name__)
+                good = False
+                break
+            finally:
+                line.close()
+        said.append(steps)
+    return {"steps": said, "kilobytes": came // 1024, "seconds": round(time.monotonic() - began, 1), "good": good}
 
 
 def check(server_id, address):
     server = look.Server(server_id, address)
     say = lambda what, value: server.say(f"{time.monotonic() - BEGAN:.0f} s, {what}", value)
     server.bases["http"] = server.address
-    for _ in range(8):
-        now = account(server)
-        say("in use, allowed", now)
-        if now and now[0] < now[1]:
-            break
-        time.sleep(30)
-    else:
-        return say("result", "never free")
+
+    def free():
+        for _ in range(12):
+            now = account(server)
+            if now and now[0] < now[1]:
+                return True
+            time.sleep(20)
+        say("result", "never free")
+        return False
     rows, _way = server.json("get_live_streams", 60_000_000)
     good = [row["stream_id"] for row in rows if row.get("stream_id") and look.KNOWN.search(str(row.get("name"))) and not look.EVENTS.search(str(row.get("name")))
             and not look.LARGE.search(str(row.get("name"))) and str(row.get("is_adult", "0")) != "1"]
     server.random.shuffle(good)
-    channels, films = good[:6], look.published(server.id, server.random)["movies"]["mp4"][:8]
-    number = None
-    for one in films:
-        found = film(server, one)
-        say("a movie, nothing else on", found)
-        time.sleep(6)
-        if found["good"]:
-            number = one
+    films = look.published(server.id, server.random)["movies"]["mp4"][:30]
+    if not free():
+        return
+    channel = None
+    for one in good[:8]:
+        seen = opened(server.path(server.address, "live", one, "ts"), server.home, 40)
+        say("a channel for 40 s, nothing before", seen)
+        if seen.get("kilobytes", 0) > 1000:
+            channel = one
             break
-    if number is None:
-        return say("result", "no movie to try")
-    say("in use, allowed", account(server))
-    for turn, watched in enumerate((12, 60), 1):
-        for one in list(channels):
-            channels.remove(one)
-            seen = opened(server.path(server.address, "live", one, "ts"), server.home, watched)
-            say(f"round {turn}, a channel for {watched} s", seen)
-            if seen.get("kilobytes", 0) > 200:
-                break
-            time.sleep(8)
-        else:
-            return say("result", "no channel to try")
-        shut, fine = time.monotonic(), 0
-        while time.monotonic() - shut < 300 and fine < 2:
-            found, used = film(server, number), account(server)
-            fine = fine + 1 if found["good"] else 0
-            say(f"round {turn}, {time.monotonic() - shut:.0f} s after the channel", {"movie": found["steps"], "took": found["seconds"], "in use": used and used[0]})
-            time.sleep(10)
-    if channels:
-        found = film(server, number)
-        seen = opened(server.path(server.address, "live", channels[0], "ts"), server.home, 8)
-        say("a channel right after a movie", {"movie": found["steps"], "channel": seen})
-        if len(channels) > 1:
-            say("another channel right after it", opened(server.path(server.address, "live", channels[1], "ts"), server.home, 8))
-    time.sleep(3)
+        time.sleep(15)
+    if channel is None:
+        return say("result", "no channel")
+
+    def until_good(what, work, every, longest=260):
+        shut = time.monotonic()
+        while time.monotonic() - shut < longest:
+            after = time.monotonic() - shut
+            found = work()
+            say(f"{what}, {after:.0f} s after", found)
+            if found.get("good", found.get("kilobytes", 0) > 200):
+                return True
+            time.sleep(every)
+        return False
+    until_good("channel shut, a movie never asked for", lambda: film(server, films.pop(), 15), 8)
+    until_good("movie shut, the channel", lambda: opened(server.path(server.address, "live", channel, "ts"), server.home, 40), 8)
+    until_good("channel shut, another movie", lambda: film(server, films.pop(), 15), 20)
+    until_good("movie shut, another movie", lambda: film(server, films.pop(), 10), 5)
+    # Does asking keep the count alive? A long silence first.
+    time.sleep(45)
+    until_good("movie shut, 45 s of silence, the channel", lambda: opened(server.path(server.address, "live", channel, "ts"), server.home, 10), 10)
     say("in use, allowed", account(server))
 
 

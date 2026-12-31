@@ -116,7 +116,7 @@ jobs:
           SERVER_2_PASSWORD: ${{ secrets.SERVER_2_PASSWORD }}
           SERVER_3_USERNAME: ${{ secrets.SERVER_3_USERNAME }}
           SERVER_3_PASSWORD: ${{ secrets.SERVER_3_PASSWORD }}
-        run: cd scripts/iphone && python3 -u linger.py server_1 server_2 server_3
+        run: cd scripts/iphone && python3 -u linger.py server_2 server_3
 
   free-hosts:
     if: ${{ inputs.mode == 'free_hosts' }}
