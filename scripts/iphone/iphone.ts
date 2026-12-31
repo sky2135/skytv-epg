@@ -88,9 +88,9 @@ export async function simulator(id: string, desk: string): Promise<Finger> {
   };
 }
 
-/** The Mac's little internet. `page` is a folder of files, or an address whose files are passed on. */
-export function serve({ host, page, others, certificate, ports = [8080, 8443] }: {
-  host: string; page: string; others?: Answer; certificate?: { key: Buffer; cert: Buffer }; ports?: [number, number];
+/** The Mac's little internet. `page` is a folder of files, or an address whose files are passed on from the machine `at`. */
+export function serve({ host, page, at, others, certificate, ports = [8080, 8443] }: {
+  host: string; page: string; at?: string; others?: Answer; certificate?: { key: Buffer; cert: Buffer }; ports?: [number, number];
 }) {
   const eyes = readFileSync(here('eyes.js'), 'utf8');
   let last: { id: string; app: boolean } | undefined, number = 0;
@@ -120,10 +120,11 @@ export function serve({ host, page, others, certificate, ports = [8080, 8443] }:
     const name = url.pathname.endsWith('/') ? `${url.pathname}index.html` : url.pathname;
     let body: Buffer, type = TYPES[extname(name)] ?? 'application/octet-stream';
     if (/^https?:/.test(page)) {
-      const reply = await fetch(page.replace(/\/$/, '') + url.pathname, { redirect: 'manual' });
-      body = Buffer.from(await reply.arrayBuffer());
-      type = reply.headers.get('content-type') ?? type;
-      if (!reply.ok) return void res.writeHead(reply.status).end();
+      const reply = await new Promise<http.IncomingMessage>((done, no) => http.get({ host: at ?? host, path: url.pathname, headers: { host } }, done).on('error', no)), parts: Buffer[] = [];
+      for await (const part of reply) parts.push(part as Buffer);
+      body = Buffer.concat(parts);
+      type = reply.headers['content-type'] ?? type;
+      if (reply.statusCode !== 200) return void res.writeHead(reply.statusCode ?? 502).end();
     } else {
       const file = join(page, name);
       if (!existsSync(file)) return void res.writeHead(404).end();
@@ -273,8 +274,13 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
     /** Share, Add to Home Screen, Add, and the picture among the apps. Gives what it saw on the way. */
     async addToHomeScreen(name: string) {
       const press = async (names: string[], wait: number, app = SAFARI) => (await finger.press(names, app, wait)).name;
-      // A new Safari explains its buttons in a bubble, and nothing else can be pressed until a touch beside it.
-      await finger.touch(200, 170); await sleep(900);
+      // A new Safari explains its buttons in a bubble. Nothing else has a name until it is closed.
+      for (let i = 0; i < 4 && !(await finger.press(['MoreMenuButton', 'ShareButton'], SAFARI, 2, true)).ok; i++) {
+        const shut = await press(['Close', 'PopoverDismissRegion', 'dismiss popup'], 1.5);
+        console.log(`  something lies over Safari's buttons, pressed ${shut ?? 'beside it'}`);
+        if (!shut) await finger.touch(60 + 90 * i, 300);
+        await sleep(1200);
+      }
       let shared = await press(['ShareButton', 'Share'], 1);
       for (let i = 0; i < 3 && !shared; i++) { await press(['MoreMenuButton', 'More'], 5); await sleep(800); shared = await press(['ShareButton', 'Share', 'Share…'], 4); }
       if (!shared) throw new Error('no Share');

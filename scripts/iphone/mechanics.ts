@@ -35,6 +35,7 @@ const signIn = async () => {
 const plays = async () => { await w.tap('Play film'); return JSON.stringify(await w.plays(2)); };
 await w.step('the link opens', () => w.open(PAGE));
 await w.picture('safari');
+await sleep(2500); await finger.read(SAFARI, `${out}/bubble.txt`);
 minute();
 const kept = await w.step('Share, Add to Home Screen', () => w.addToHomeScreen('Webwalk'));
 minute();

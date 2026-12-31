@@ -35,6 +35,6 @@ for picture in *.png; do
   echo "picture $picture $(base64 -i /tmp/small.jpg | tr -d '\n')"
 done
 for dump in *.txt; do
-  echo "dump $dump $(wc -l <"$dump")"; grep -oE "(Button|Cell|StaticText|Icon|Alert|Sheet|TextField|SecureTextField|Image|WebView|Link|Key|Application|Window)[^a-z].*" "$dump" | sed -E 's/, 0x[0-9a-f]+//; s/^/  /' | cut -c1-170 | head -60
+  echo "dump $dump $(wc -l <"$dump")"; grep -oE "(Button|Cell|StaticText|Icon|Alert|Sheet|TextField|SecureTextField|Image|WebView|Link|Key|Application|Window)[^a-z].*" "$dump" | sed -E 's/, 0x[0-9a-f]+//; s/^/  /' | cut -c1-170 | head -75
 done
 say "end"
