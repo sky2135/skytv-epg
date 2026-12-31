@@ -78,7 +78,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Ask free web hosts what plain http and https answer
-        run: python3 scripts/iphone/hosts.py -v test.surge.sh demo.surge.sh docs.surge.sh app.test.surge.sh docs.demo.surge.sh app.surge.sh skyplay.surge.sh tv.skyplay.surge.sh skyweb.surge.sh skyplayer.surge.sh playsky.surge.sh flysky.surge.sh flytothesky.surge.sh skyapp.surge.sh skywatch.surge.sh watchsky.surge.sh skytvapp.surge.sh skyphone.surge.sh auth.surge.sh
+        run: |
+          name="$(node -p "JSON.parse(require('fs').readFileSync(process.env.GITHUB_EVENT_PATH)).inputs.page")"
+          echo "::add-mask::$name"
+          python3 scripts/iphone/hosts.py -v "$name" "$name/version.json" "$name/manifest.webmanifest"
 
   diagnose:
     if: ${{ inputs.mode != 'iphone_hand' && inputs.mode != 'free_hosts' && inputs.mode != 'iphone_real' }}

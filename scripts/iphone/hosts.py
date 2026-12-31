@@ -36,17 +36,17 @@ def run(cmd, timeout=20):
 def look(name):
     lines = [f"== {name}"]
     code, out, err = run(["curl", "-s", "-o", "/dev/null", "-m", "12", "-w",
-                          "%{http_code} to=%{redirect_url} type=%{content_type} ip=%{remote_ip} t=%{time_total}", f"http://{name}/"])
+                          "%{http_code} to=%{redirect_url} type=%{content_type} ip=%{remote_ip} t=%{time_total}", f"http://{name}"])
     lines.append(f"  http   exit={code} {out[:220]}")
     code, out, err = run(["curl", "-sS", "-o", "/dev/null", "-m", "12", "-w",
-                          "%{http_code} to=%{redirect_url} t=%{time_total}", f"https://{name}/"])
+                          "%{http_code} to=%{redirect_url} t=%{time_total}", f"https://{name}"])
     lines.append(f"  https  exit={code} {out[:160]} {err.strip()[:170]}")
     code, out, err = run(["bash", "-c",
                           "timeout 10 openssl s_client -connect \"$1:443\" -servername \"$1\" </dev/null 2>/dev/null"
-                          " | openssl x509 -noout -subject -enddate -ext subjectAltName 2>/dev/null", "x", name])
+                          " | openssl x509 -noout -subject -enddate -ext subjectAltName 2>/dev/null", "x", name.split("/")[0]])
     lines.append("  cert   " + (" ".join(out.split())[:260] or "none"))
     if "-v" in sys.argv:
-        code, out, err = run(["curl", "-sI", "--compressed", "-m", "12", f"http://{name}/"])
+        code, out, err = run(["curl", "-sI", "--compressed", "-m", "12", f"http://{name}"])
         lines += ["  head   " + line for line in out.split("\n")[:22] if line.strip() and "cookie" not in line.lower()]
     return "\n".join(lines)
 
