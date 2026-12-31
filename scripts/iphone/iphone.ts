@@ -165,11 +165,12 @@ const FIND = `const [source, flags, nth, css] = __args, re = new RegExp(source, 
 const name = e => (e.getAttribute('aria-label') || e.innerText || e.value || '').replace(/\\s+/g, ' ').trim();
 const all = [...document.querySelectorAll(css || 'button,a,[role=button],[role=tab],[role=option],[role=slider],input,select')].filter(e => (css && !source) || re.test(name(e)));
 const middle = e => { const r = e.getBoundingClientRect(); return r.width && r.height ? { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height } : null; };
-const shown = e => { const m = middle(e); if (!m || m.x < 0 || m.y < 0 || m.x > innerWidth || m.y > innerHeight) return false; const at = document.elementFromPoint(m.x, m.y); return !!at && (e.contains(at) || at.contains(e)); };
+const v = window.visualViewport, left = v ? v.offsetLeft : 0, up = v ? v.offsetTop : 0, wide = v ? v.width : innerWidth, high = v ? v.height : innerHeight;
+const shown = e => { const m = middle(e); if (!m || m.x < left || m.y < up || m.x > left + wide || m.y > up + high) return false; const at = document.elementFromPoint(m.x, m.y); return !!at && (e.contains(at) || at.contains(e)); };
 let found = all.filter(shown)[nth];
-if (!found) { const far = all.filter(e => middle(e) && !e.closest('.gone,[hidden],[inert]'))[nth]; if (far) { far.scrollIntoView({ block: 'center', inline: 'center' }); await new Promise(go => setTimeout(go, 350)); if (shown(far)) found = far; } }
+if (!found) { const far = all.filter(e => middle(e) && !e.closest('.gone,[hidden],[inert]'))[nth]; if (far) { far.scrollIntoView({ block: 'center', inline: 'center' }); await new Promise(go => setTimeout(go, 350)); if (shown(far)) found = far; else { const m = middle(far); return { ...m, below: m.y > up + high, high }; } } }
 if (!found) return null;
-const v = window.visualViewport; return { ...middle(found), name: name(found).slice(0, 60), scale: v ? v.scale : 1, left: v ? v.offsetLeft : 0, up: v ? v.offsetTop : 0 };`;
+return { ...middle(found), name: name(found).slice(0, 60), scale: v ? v.scale : 1, left, up };`;
 
 export function walker(finger: Finger, eyes: Eyes, out: string) {
   mkdirSync(out, { recursive: true });
@@ -212,9 +213,15 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
     async find(name: string | RegExp, { nth = 0, css = '', wait = 8000 } = {}) {
       const source = typeof name === 'string' ? (name ? `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$` : '') : name.source, until = Date.now() + wait;
       for (;;) {
-        const spot = await eyes.ask<{ x: number; y: number; w: number; h: number; name: string; scale: number; left: number; up: number } | null>(FIND, [source, typeof name === 'string' ? '' : name.flags, nth, css]);
-        if (spot) return spot;
-        if (Date.now() > until) throw new Error(`nothing to touch: ${name || css}`);
+        const spot = await eyes.ask<{ x: number; y: number; w: number; h: number; name: string; scale: number; left: number; up: number; below?: boolean; high?: number } | null>(FIND, [source, typeof name === 'string' ? '' : name.flags, nth, css]);
+        if (spot && !spot.high) return spot;
+        if (Date.now() > until) throw new Error(`${spot ? 'out of reach' : 'nothing to touch'}: ${name || css}`);
+        if (spot?.high) {
+          // The keyboard covers it. A finger moves the page.
+          const x = 200 + corner[app()].x, y = corner[app()].y + spot.high / 2, far = spot.high / 5 * (spot.below ? 1 : -1);
+          console.log(`  moves the page, ${name || css} lies ${spot.below ? 'below' : 'above'}`);
+          await finger.slide(x, y + far, x, y - far, { speed: 400, rest: 0.2 }); await sleep(700);
+        }
         await sleep(200);
       }
     },

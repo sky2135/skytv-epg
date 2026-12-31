@@ -8,9 +8,10 @@
  * To try the walk itself on Linux, with Chrome and the made-up world: PAGE_FILES=../../dist-phone FILMS=films KEY=... CERT=... ONLY=movie
  *   node --experimental-transform-types real.ts linux - - <folder> server_2
  */
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
 import { appendFileSync, readFileSync } from 'node:fs';
+import { promisify } from 'node:util';
 import { APP, SAFARI, SPRINGBOARD, clean, serve, simulator, sleep, walker, type Film, type Finger } from './iphone.ts';
 
 const [mode = 'linux', id = '', desk = '', out = '/tmp/walk', ...rest] = process.argv.slice(2), servers = rest.filter(name => name.startsWith('server_'));
@@ -20,7 +21,7 @@ const internet = mac ? undefined : await (await import('./internet.ts')).madeUp(
 const account = (server: string) => made ? [made.username, made.password] : ['USERNAME', 'PASSWORD'].map(what => process.env[`${server.toUpperCase()}_${what}`]?.trim() ?? '');
 const secrets = servers.flatMap(account).filter(Boolean);
 const plain = (words: unknown) => secrets.reduce((text, secret) => text.replaceAll(secret, '<login>'), String(words)).replace(/\w+:\/\/\S+/g, '<address>');
-const say = console.log;
+const say = console.log, run = promisify(execFile);
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : undefined;
 let steps = 0;
 console.log = (...words: unknown[]) => {
@@ -55,6 +56,11 @@ async function look(seconds: number, wait = 40_000) {
 }
 const top = `return document.querySelector('${FRONT}')?.innerText.replace(/\\s+/g, ' ').slice(0, 240) ?? ''`;
 
+/** From here on the Mac passes the page on, so that the eyes can be put into it. Everything else is asked by the phone itself. */
+const passOn = () => execFileSync('sudo', ['sh', '-c', 'echo "127.0.0.2 $1" >> /etc/hosts; dscacheutil -flushcache; killall -HUP mDNSResponder', 'x', host]);
+/** From the page that tells how to put it on the Home Screen to the sign-in. */
+const past = async () => { for (let i = 0; i < 3 && !await w.sees('Username', 3000).then(() => true, () => false); i++) await w.tap('Continue in Safari').catch(e => console.log('not past the welcome:', String(e.message))); };
+
 if (!servers.length) {
   // The real thing, without any help: the page straight from its host. Only the phone's own names of buttons tell that it is there.
   const there = async (names: string[], app: string) => {
@@ -68,22 +74,30 @@ if (!servers.length) {
     await sleep(2000); await picture('before typing'); await finger.type(`${host}\n`, [SAFARI, SPRINGBOARD]); await sleep(4000); await picture('typed');
     return `${await there(['Continue in Safari'], SAFARI)}, in the box ${box.name}`;
   });
-  if (await w.step('it goes on the Home Screen', () => w.addToHomeScreen('SKY TV')))
-    await w.step('and opens from there', async () => { await w.icon('SKY TV'); const how = await there(['Username', 'Server 1'], APP); await picture('from the home screen'); return how; });
+  const home = await w.step('it goes on the Home Screen', () => w.addToHomeScreen('SKY TV'));
+  if (home) await w.step('and opens from there', async () => { await w.icon('SKY TV'); const how = await there(['Username', 'Server 1'], APP); await picture('from the home screen'); return how; });
+  // How the sign-in looks with the keyboard, with made-up letters.
+  passOn(); await sleep(6000);
+  const letters = async () => {
+    await w.sees('Username'); await w.tap('Server 2'); await w.type('input[name=username]', 'sample'); await sleep(800); await picture('the username');
+    await w.type('input[name=password]', 'made-up-password'); await sleep(800); await picture('the password');
+    return w.ask(`return JSON.stringify([innerHeight, visualViewport.height, visualViewport.offsetTop, ...[...document.querySelectorAll('input, [type=submit]')].map(e => Math.round(e.getBoundingClientRect().y))])`);
+  };
+  if (home) await w.step('typing in the page from the Home Screen', async () => {
+    await run('xcrun', ['simctl', 'terminate', id, APP]).catch(() => undefined); await sleep(2000);
+    await w.fresh(() => w.icon('SKY TV')); return letters();
+  });
+  await w.step('typing in Safari', async () => { await w.open(address); await past(); return letters(); });
   await finger.end(); process.exit(0);
 }
-if (mac) {
-  // The Mac passes the page on, so that the eyes can be put into it. Everything else is asked by the phone itself.
-  execFileSync('sudo', ['sh', '-c', 'echo "127.0.0.2 $1" >> /etc/hosts; dscacheutil -flushcache; killall -HUP mDNSResponder', 'x', host]);
-  await sleep(2000);
-}
+if (mac) { passOn(); await sleep(2000); }
 await w.step('the page opens in Safari', async () => { const how = await w.open(address); await w.sees('Put SKY TV on your Home Screen'); await w.picture('welcome'); return how; });
 if (mac) {
   if (await w.step('it is on the Home Screen', () => w.addToHomeScreen('SKY TV')))
     await w.step('it opens from there', async () => { const ms = await w.fresh(() => w.icon('SKY TV')); await w.sees('Username'); await sleep(900); await w.picture('from the home screen'); return `${ms} ms, ${eyes.now()?.app ? 'as an app' : 'NOT as an app'}`; });
   else await w.open(address);
 }
-for (let i = 0; i < 3 && !eyes.now()?.app && !await w.sees('Username', 3000).then(() => true, () => false); i++) await w.tap('Continue in Safari').catch(e => console.log('not past the welcome:', String(e.message)));
+if (!eyes.now()?.app) await past();
 
 for (const server of servers) {
   const name = `Server ${server.at(-1)}`, [username, password] = account(server), since = Date.now();
