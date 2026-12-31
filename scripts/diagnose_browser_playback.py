@@ -30,7 +30,8 @@ CATALOGUE = "https://sky2135.github.io/skytv-epg/skytvplayer/"
 PAGE = "https://example.com"
 SAFARI = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) "
           "Version/26.0 Mobile/15E148 Safari/604.1")
-PLAYERS = {"Safari": SAFARI, "Apple's player": "AppleCoreMedia/1.0.0.22H20 (iPhone; U; CPU OS 18_7 like Mac OS X; en_us)",
+MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+PLAYERS = {"Safari": SAFARI, "Safari on a Mac": MAC, "Apple's player": "AppleCoreMedia/1.0.0.22H20 (iPhone; U; CPU OS 18_7 like Mac OS X; en_us)",
            "our Android app": "Dalvik/2.1.0 (Linux; U; Android 14; Android TV Build/UTT1)", "VLC": "VLC/3.0.21 LibVLC/3.0.21"}
 KNOWN = re.compile(r"\b(?:cnn|espn|bbc|fox|nbc|abc|cbs|tsn|sportsnet|ctv|cbc|zee|star|sony|colors|sky|hbo|discovery|sun|aaj|ary|geo|hum|ptc|cnbc)\b", re.I)
 SERVERS = ("server_1", "server_2", "server_3")
@@ -78,7 +79,8 @@ def certificate(sock) -> dict:
     return {"by": issuer.get("organizationName", "?"), "days left": days, "tls": sock.version()}
 
 
-def ask(url: str, *, limit: int = 65536, part: str | None = None, page: bool = True, wait: float = 20, player: str = "Safari") -> dict:
+def ask(url: str, *, limit: int = 65536, part: str | None = None, page: bool = True, wait: float = 20, player: str = "Safari",
+        origin: str | None = PAGE) -> dict:
     """One request without following a redirect."""
     at = urlsplit(url)
     secure = at.scheme == "https"
@@ -87,10 +89,12 @@ def ask(url: str, *, limit: int = 65536, part: str | None = None, page: bool = T
     else:
         connection = http.client.HTTPConnection(at.hostname, at.port, timeout=wait)
     headers = {"User-Agent": PLAYERS[player], "Accept": "*/*"}
-    if player == "Safari":
-        headers.update({"Accept-Language": "en-US,en;q=0.9", "Referer": PAGE + "/"})
-    if page and player == "Safari":
-        headers["Origin"] = PAGE
+    if player.startswith("Safari"):
+        headers["Accept-Language"] = "en-US,en;q=0.9"
+        if origin and origin != "null":
+            headers["Referer"] = origin + "/"
+        if origin and page:
+            headers["Origin"] = origin
     if part:
         headers["Range"] = "bytes=" + part
     try:

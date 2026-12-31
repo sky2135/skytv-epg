@@ -47,7 +47,7 @@ var given = arguments[0], done = arguments[arguments.length - 1];
   else {
     if (!window.mpegts || !mpegts.isSupported()) { video.remove(); return done({plays: false, why: 'the helper is not supported here'}); }
     player = mpegts.createPlayer({type: 'mpegts', isLive: true, url: given.url, cors: true}, {enableWorker: false, lazyLoad: false});
-    player.on(mpegts.Events.ERROR, function (type, detail) { trouble = trouble || type + ' ' + detail; });
+    player.on(mpegts.Events.ERROR, function (type, detail, info) { trouble = trouble || type + ' ' + detail + (info && info.code > 0 ? ' ' + Number(info.code) : ''); });
     player.on(mpegts.Events.MEDIA_INFO, function (info) { out.codecs = [info.videoCodec, info.audioCodec].join(' + '); });
     player.attachMediaElement(video); player.load(); Promise.resolve(player.play()).catch(function (e) { out.start = e.name; });
   }
@@ -103,27 +103,47 @@ class Films(BaseHTTPRequestHandler):
             pass
 
 
+def simulator() -> str:
+    """Starts the newest simulated iPhone and waits until it is up."""
+    listed = json.loads(subprocess.run(["xcrun", "simctl", "list", "devices", "available", "-j"], capture_output=True, check=True).stdout)["devices"]
+    phones = [(runtime.rsplit(".", 1)[-1], row) for runtime, rows in sorted(listed.items(), reverse=True) if "iOS" in runtime for row in rows if row["name"].startswith("iPhone 1")]
+    runtime, phone = phones[0]
+    subprocess.run(["xcrun", "simctl", "boot", phone["udid"]], capture_output=True)
+    subprocess.run(["xcrun", "simctl", "bootstatus", phone["udid"], "-b"], capture_output=True, timeout=300)
+    print(f"iphone | simulated: {phone['name']}, {runtime}", flush=True)
+    return phone["udid"]
+
+
 class Safari:
     def __init__(self, device: str, helper: str):
         self.helper = helper
-        self.process = subprocess.Popen(["safaridriver", "-p", "4444"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        time.sleep(3)
         wanted = {"browserName": "Safari"}
         if device == "iphone":
-            wanted.update({"platformName": "iOS", "safari:useSimulator": True, "safari:deviceType": "iPhone"})
-        found = self.call("POST", "/session", {"capabilities": {"alwaysMatch": wanted}}, wait=420)
+            wanted.update({"platformName": "iOS", "safari:useSimulator": True, "safari:deviceUDID": simulator()})
+        self.process = subprocess.Popen(["safaridriver", "-p", "4444"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(3)
+        for chance in range(3):
+            try:
+                found = self.call("POST", "/session", {"capabilities": {"alwaysMatch": wanted}}, wait=420, open_words=True)
+                break
+            except look.Failed as failure:  # Nothing was asked of a server yet, so the driver's words hold no address.
+                print(f"{device} | the driver, try {chance + 1}: {failure}", flush=True)
+                time.sleep(20)
+        else:
+            raise look.Failed("no session")
         self.path = f"/session/{found['sessionId']}"
         self.about = {key: found["capabilities"].get(key) for key in ("browserVersion", "platformName", "safari:platformVersion", "safari:deviceName") if found["capabilities"].get(key)}
         self.call("POST", self.path + "/timeouts", {"script": 70_000, "pageLoad": 60_000})
 
-    def call(self, method, path, body=None, wait=100):
+    def call(self, method, path, body=None, wait=100, open_words=False):
         data = None if body is None else json.dumps(body).encode()
         try:
             with urlopen(Request("http://127.0.0.1:4444" + path, data, {"Content-Type": "application/json"}, method=method), timeout=wait) as answer:
                 return json.loads(answer.read())["value"]
         except HTTPError as failure:  # Its message could hold an address, so only its name goes on.
             try:
-                name = json.loads(failure.read())["value"]["error"]
+                value = json.loads(failure.read())["value"]
+                name = value["error"] + (": " + " ".join(str(value.get("message")).split())[:900] if open_words else "")
             except (ValueError, KeyError, TypeError):
                 name = f"HTTP {failure.code}"
             raise look.Failed(name) from None
@@ -228,9 +248,6 @@ def provider(safari: Safari, server: look.Server, say) -> None:
             continue
         safari.open(page)
         say(f"{server.id} from the {scheme} page: sign-in", safari.test("ask", server.api(base)))
-        for label, number in films.items():
-            say(f"{server.id} from the {scheme} page: movie, {label}", safari.test("video", server.path(base, "movie", number, "mp4")))
-            time.sleep(6)
         for number in ([playing] if playing else live[:3]):
             found = safari.test("stream", server.path(base, "live", number, "ts"))
             say(f"{server.id} from the {scheme} page: channel", found)
@@ -238,6 +255,28 @@ def provider(safari: Safari, server: look.Server, say) -> None:
             if found.get("plays"):
                 playing = number
                 break
+        else:
+            if scheme == "http":
+                compare(server, base, live[0], say)
+        for label, number in films.items():
+            say(f"{server.id} from the {scheme} page: movie, {label}", safari.test("video", server.path(base, "movie", number, "mp4")))
+            time.sleep(6)
+        if films:
+            again = look.follow(server.path(base, "movie", list(films.values())[-1], "mp4"), server.home, part="0-1", limit=2)
+            say(f"{server.id}: the last movie asked again without Safari", look.short(again["steps"]))
+            time.sleep(6)
+
+
+def compare(server: look.Server, base: str, number, say) -> None:
+    """What in Safari's request does a server refuse? The same channel, asked from this Mac in other ways."""
+    ways = (("as an iPhone, from our page", {"player": "Safari"}), ("as a Mac, from our page", {"player": "Safari on a Mac"}),
+            ("as a Mac, from the http page", {"player": "Safari on a Mac", "origin": HERE.rstrip("/")}),
+            ("as a Mac, from no page", {"player": "Safari on a Mac", "origin": None}), ("as our Android app", {"player": "our Android app", "page": False}))
+    for label, options in ways:
+        way = look.follow(server.path(base, "live", number, "ts"), server.home, limit=60_000, **options)
+        user = json.loads(look.follow(server.api(server.address), server.home, limit=1_000_000)["answer"]["body"]).get("user_info") or {}
+        say(f"{server.id}: the same channel {label}", {"way": look.short(way["steps"]), "bytes": len((way["answer"] or {}).get("body") or b""), "in use after it": user.get("active_cons")})
+        time.sleep(6)
 
 
 if __name__ == "__main__":
