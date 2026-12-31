@@ -16,8 +16,8 @@ nav { position: absolute; inset: auto 0 0; height: 86px; background: #7a2e0e; bo
 .size { position: absolute; left: 0; top: 0; width: 1px; visibility: hidden }
 pre { font: 11px/1.4 ui-monospace, monospace; white-space: pre-wrap; margin: 6px 0 }
 </style>
-<style id="fix" media="not all">html, body { height: 100vh; height: 100lvh }</style>
-<script>if (localStorage.fix) document.getElementById('fix').media = '(display-mode: standalone)';</script></head>
+<style>html.app, html.app body { height: 100vh; height: 100lvh }</style>
+<script>if (localStorage.fix) document.documentElement.classList.toggle('app', navigator.standalone === true);</script></head>
 <body>
 <div id="room"><div id="page"><button onclick="document.activeElement.blur()">Done</button><input name="words" autocomplete="off" autocapitalize="none" autocorrect="off" placeholder="Words"><pre id="said"></pre></div><nav></nav></div>
 <div class="mark" style="left:2%;bottom:0;background:#f66">bottom 0</div>
@@ -29,7 +29,7 @@ pre { font: 11px/1.4 ui-monospace, monospace; white-space: pre-wrap; margin: 6px
 <div class="size" id="full" style="position:fixed;top:0;bottom:0"></div>
 <script>
 function numbers() {
-  var v = window.visualViewport || {}, all = { inner: innerHeight, outer: outerHeight, screen: screen.height, screenTop: window.screenTop, client: document.documentElement.clientHeight, seen: v.height, seenTop: v.offsetTop, pageTop: v.pageTop, scroll: scrollY, app: matchMedia('(display-mode: standalone)').matches ? 1 : 0, high: document.documentElement.scrollHeight };
+  var v = window.visualViewport || {}, all = { inner: innerHeight, outer: outerHeight, screen: screen.height, screenTop: window.screenTop, client: document.documentElement.clientHeight, seen: v.height, seenTop: v.offsetTop, pageTop: v.pageTop, scroll: scrollY, app: navigator.standalone ? 1 : 0, mode: matchMedia('(display-mode: standalone)').matches ? 1 : 0, high: document.documentElement.scrollHeight };
   ['vh', 'dvh', 'svh', 'lvh', 'top', 'foot', 'full'].forEach(function (id) { all[id] = document.getElementById(id).getBoundingClientRect().height; });
   document.getElementById('said').textContent = JSON.stringify(all).replace(/[{}"]/g, '').replace(/,/g, '\n');
   return JSON.stringify(all).replace(/"/g, '');

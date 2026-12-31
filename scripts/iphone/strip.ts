@@ -23,11 +23,8 @@ await say('safari');
 if (!await w.step('Share, Add to Home Screen', () => w.addToHomeScreen('Webwalk'))) { await finger.end(); process.exit(1); }
 await w.step('opens from its picture', async () => { await w.fresh(async () => { await w.icon('Webwalk'); }); await sleep(1500); return say('first opening'); });
 await w.step('after the keyboard', async () => { await keyboard(); return say('after the keyboard'); });
-const css = (name: string, rule: string): [string, string] => [name, `document.getElementById('try')?.remove(); const s = document.createElement('style'); s.id = 'try'; s.textContent = ${JSON.stringify(rule)}; document.head.append(s);`];
 const TRIES: Array<[string, string]> = [
-  css('html 100lvh', 'html { height: 100lvh }'), css('nothing', ''), css('body 100lvh', 'body { height: 100lvh }'), css('nothing again', ''),
-  css('html min 100lvh', 'html { min-height: 100lvh }'), css('nothing a third time', ''),
-  ['the rule of the page', `localStorage.fix = 1; document.getElementById('fix').media = '(display-mode: standalone)';`],
+  ['the rule of the page', `localStorage.fix = 1; document.documentElement.classList.toggle('app', navigator.standalone === true);`],
 ];
 for (const [name, js] of TRIES) await w.step(name, async () => { await w.ask(js); return say(name); });
 await w.step('a finger cannot push it', async () => {

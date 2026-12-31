@@ -14,6 +14,13 @@
       (error) => { one.said = error.name; one.ms = Math.round(performance.now() - began); throw error; },
     );
   };
+  // Which formats the page asked the browser about, and what it said.
+  const formats = (window.__formats = {});
+  for (const Kind of [window.MediaSource, window.ManagedMediaSource]) {
+    if (!Kind) continue;
+    const knows = Kind.isTypeSupported.bind(Kind);
+    Kind.isTypeSupported = (type) => (formats[type] = knows(type));
+  }
   const stack = (it) => String((it && it.stack) || it).slice(0, 300);
   addEventListener("error", (e) => errors.push(`error ${e.message} ${e.error ? stack(e.error) : ""}`));
   addEventListener("unhandledrejection", (e) => errors.push(`rejection ${stack(e.reason)}`));

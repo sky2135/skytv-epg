@@ -49,7 +49,14 @@ const short = (film: Film & { ms: number }, seconds: number) => `it began after 
 async function buttons() {
   if (await w.ask(`return !!document.querySelector('.controls.gone')`)) { const spot = await w.find('', { css: '.touch' }); await w.point(spot.x, spot.y - spot.h / 4); await sleep(300); }
 }
-const close = async () => { await buttons(); await w.tap('Close'); await sleep(2500); };
+const close = async () => {
+  for (let turn = 1; turn < 4; turn++) {
+    await buttons(); await w.tap('Close'); await sleep(2500);
+    if (!await w.ask(`return !!document.querySelector('.player')`)) return;
+    console.log('  the player is still open');
+  }
+  throw new Error("the player doesn't close");
+};
 /** Plays, or says in the page's own words why not. */
 async function look(seconds: number, wait = 40_000) {
   try { const film = await w.plays(seconds, wait), words = await says(); return { ok: true, words: `${await title()}: ${await kind()}, ${short(film, seconds)}${words ? `. The page says: ${words}` : ''}` }; }
@@ -60,6 +67,8 @@ const asked = async () => (await w.ask<Array<{ at: number; what: string; part: s
   .map(one => `${(one.at / 1000).toFixed(1)} s ${one.what}${one.part ? ` ${one.part}` : ''} = ${one.said}${one.ms === undefined ? '' : ` in ${one.ms} ms`}${one.shut === undefined ? '' : `, shut after ${(one.shut / 1000).toFixed(1)} s`}`).join('; ');
 const top = `return document.querySelector('${FRONT}')?.innerText.replace(/\\s+/g, ' ').slice(0, 240) ?? ''`;
 
+/** The formats that this browser knows and doesn't know, of those the page asked about so far. */
+const formats = async () => JSON.stringify(await w.ask('return window.__formats || {}').catch(() => 'no page'));
 /** From here on the Mac passes the page on, so that the eyes can be put into it. Everything else is asked by the phone itself. */
 const passOn = () => execFileSync('sudo', ['sh', '-c', 'echo "127.0.0.2 $1" >> /etc/hosts; dscacheutil -flushcache; killall -HUP mDNSResponder', 'x', host]);
 /** From the page that tells how to put it on the Home Screen to the sign-in. */
@@ -106,7 +115,7 @@ if (!eyes.now()?.app) await past();
 
 for (const server of servers) {
   const name = `Server ${server.at(-1)}`, [username, password] = account(server), since = Date.now();
-  const step = async (what: string, work: () => Promise<unknown>) => Date.now() - since < 9 * 60_000 && (!only || what === 'signs in' || only.test(what)) && w.step(`${name}: ${what}`, work).then(async ok => { const said = await asked(); if (said) console.log(`  asked: ${said}`); return ok; });
+  const step = async (what: string, work: () => Promise<unknown>) => Date.now() - since < 9 * 60_000 && (!only || what === 'signs in' || only.test(what)) && w.step(`${name}: ${what}`, work).then(async ok => { const said = await asked(); if (said) console.log(`  asked: ${said}`); if (!ok) console.log(`  the page asked about: ${await formats()}`); return ok; });
   if (!await step('signs in', async () => {
     await w.tap(name); await w.type('input[name=username]', username!); await w.type('input[name=password]', password!); await w.tap('Sign in');
     const { ms } = await w.sees('Which languages do you watch?', 40_000); await w.tap('English'); await w.tap('Hindi', { wait: 800 }).catch(() => undefined); await w.picture('languages'); await w.tap('Continue');
