@@ -44,7 +44,7 @@ w.picture = async name => eyes.now() && await w.ask<boolean>(`return [...documen
 const says = () => w.ask<string>(`const e = document.querySelector('.player .over, .player .notice'); return e ? e.innerText.replace(/\\s+/g, ' ').slice(0, 200) : ''`);
 const kind = () => w.ask<string>(`const v = document.querySelector('video'), s = v?.currentSrc || ''; return s.startsWith('blob:') || v?.srcObject ? 'in new pieces' : /\\.(\\w+)(\\?|$)/.exec(s)?.[1] ?? '?'`);
 const title = () => w.ask<string>(`return document.querySelector('.player .below, .player h1, .player h2')?.innerText.replace(/\\s+/g, ' ').slice(0, 70) ?? ''`);
-const short = (film: Film & { ms: number }, seconds: number) => `it began after ${(film.ms / 1000 - seconds).toFixed(1)} s, ${film.wide} by ${film.high}, ${film.muted || !film.loud ? 'SILENT' : 'sound on'}${film.sound ? `, ${film.sound} bytes of sound` : ''}, ${film.dropped} of ${film.frames} pictures dropped, ${film.ahead.toFixed(0)} s loaded`;
+const short = (film: Film & { ms: number; drawn: number }, seconds: number) => `it began after ${(film.ms / 1000 - seconds).toFixed(1)} s, ${film.wide} by ${film.high}${film.drawn ? ` decoded by the page, ${film.drawn} a second` : ''}, ${film.muted || !film.loud ? 'SILENT' : 'sound on'}${film.sound ? `, ${film.sound} bytes of sound` : ''}, ${film.dropped} of ${film.frames} pictures dropped, ${film.ahead.toFixed(0)} s loaded`;
 /** The buttons lie on the picture for a few seconds. A touch brings them back. */
 async function buttons() {
   if (await w.ask(`return !!document.querySelector('.controls.gone')`)) { const spot = await w.find('', { css: '.touch' }); await w.point(spot.x, spot.y - spot.h / 4); await sleep(300); }
@@ -131,8 +131,7 @@ for (const server of servers) {
     const rows = await w.until('rows', `return document.querySelectorAll('${FRONT} .track').length`, [], 60_000);
     await sleep(3000); await w.picture('home');
     const pictures = await w.ask<number[]>(`const all = [...document.querySelectorAll('${FRONT} img')].filter(e => e.complete); return [all.filter(e => e.naturalWidth).length, all.length]`);
-    const sight = await w.ask<boolean | undefined>(`return JSON.parse(localStorage.getItem('skytv.sight') || '{}').halves`);
-    return `after ${ms} ms, Home after ${rows.ms} ms with ${rows.got} rows, ${pictures[0]} of ${pictures[1]} pictures. Pictures in halves: ${sight === undefined ? 'NOT KNOWN' : sight ? 'it shows them' : 'it refuses them'}`;
+    return `after ${ms} ms, Home after ${rows.ms} ms with ${rows.got} rows, ${pictures[0]} of ${pictures[1]} pictures`;
   })) { console.log('it says:', await w.text(400).catch(() => '')); await w.fresh(() => w.ask('setTimeout(() => location.reload(), 50)')).catch(() => undefined); continue; }
 
   await step('the page fills the screen', async () => { const before = await edge(); if (mac) for (const [y, to] of [[805, 400], [400, 750]] as const) { await finger.slide(200, y, 200, to); await sleep(700); } return `${before}. After a finger pushed: ${await edge()}`; });
@@ -175,9 +174,9 @@ for (const server of servers) {
       try { await w.tap('', { css: chips, nth }); await sleep(1500); await w.tap('', { css: `${FRONT} .channel`, nth: 1 }); } catch (e) { console.log(`  ${kind}: ${String((e as Error).message).slice(0, 80)}`); continue; }
       const { ok, words } = await look(3, 25_000); tried++; if (ok) plays++;
       const why = await w.ask<string>(`const why = window.__why ?? ''; window.__why = ''; return why`); await w.picture(kind);
-      // The picture as it was decoded: TV from India comes in halves, and the phone has to join them.
+      // TV from India comes in halves, and somebody has to join them.
       if (ok && kind.startsWith('India')) {
-        const frame = await w.ask<string>(`const v = document.querySelector('video'), c = Object.assign(document.createElement('canvas'), { width: v.videoWidth, height: v.videoHeight }); c.getContext('2d').drawImage(v, 0, 0); return c.toDataURL('image/jpeg', 0.85).split(',')[1]`).catch(() => '');
+        const frame = await w.frame().catch(() => '');
         if (frame) writeFileSync(`${out}/frame-${kind.replace(/\W+/g, '-')}.jpg`, Buffer.from(frame, 'base64'));
       }
       console.log(`  ${ok ? 'plays' : 'DOES NOT PLAY'}: ${kind}: ${words.slice(0, 420)}${why && `. The browser says: ${why.slice(0, 200)}`}`); const way = await asked(); if (way) console.log(`    ${way}`);
@@ -186,9 +185,7 @@ for (const server of servers) {
     return `${plays} of ${tried}`;
   });
   // Also only when asked for: the first channels of each kind of India's, and what the player was up to where one doesn't begin.
-  // The second time as on a phone whose decoder refuses pictures in halves. What is left then?
-  for (const [title, blind] of [['India again', false], ['India without halves', true]] as const) if (only?.test(title)) await step(title, async () => {
-    if (blind) await w.ask(`localStorage.setItem('skytv.sight', JSON.stringify({ agent: navigator.userAgent, halves: false, refused: [] })); return 1`);
+  if (only?.test('India again')) await step('India again', async () => {
     await w.tap('Live TV'); await w.until('channels', `return document.querySelectorAll('${FRONT} .channel').length`, [], 60_000);
     await w.ask(`for (const Kind of [window.MediaSource, window.ManagedMediaSource]) { if (!Kind) continue; const add = Kind.prototype.addSourceBuffer; Kind.prototype.addSourceBuffer = function (type) { const buffer = add.call(this, type), parts = []; (window.__buffers ||= []).push([type, buffer, parts]); const append = buffer.appendBuffer; buffer.appendBuffer = function (data) { if (parts.length < 14) try { parts.push(window.__told(data)); } catch (e) { parts.push('unread ' + e.message); } return append.call(this, data); }; return buffer; }; }
       window.__told = data => { const b = new DataView(data.buffer || data), name = at => String.fromCharCode(b.getUint8(at + 4), b.getUint8(at + 5), b.getUint8(at + 6), b.getUint8(at + 7)), out = []; let from = 0, base = 0, size = 0; const walk = (at, end) => { while (at + 8 <= end) { const long = b.getUint32(at), kind = name(at); if (long < 8) break; if (kind === 'moof' || kind === 'traf') walk(at + 8, at + long); else if (kind === 'moov') out.push('head'); else if (kind === 'tfdt') base = b.getUint8(at + 8) ? Number(b.getBigUint64(at + 12)) : b.getUint32(at + 12); else if (kind === 'trun') { const flags = b.getUint32(at + 8) & 0xffffff, many = b.getUint32(at + 12); let p = at + 16 + (flags & 1 ? 4 : 0) + (flags & 4 ? 4 : 0), t = base; for (let i = 0; i < many; i++) { const long = flags & 0x100 ? b.getUint32(p) : -1; if (flags & 0x100) p += 4; const bytes = flags & 0x200 ? b.getUint32(p) : -1; if (flags & 0x200) p += 4; const mark = flags & 0x400 ? b.getUint32(p) : 0; if (flags & 0x400) p += 4; const later = flags & 0x800 ? b.getInt32(p) : 0; if (flags & 0x800) p += 4; if (i < 14 || i > many - 3) out.push((mark & 0x10000 ? '' : 'K') + t + '+' + long + '@' + (t + later)); else if (i === 14) out.push('(' + (many - 16) + ')'); t += long; } } at += long; } }; walk(from, b.byteLength); return out.join(' '); }; return 1`);
@@ -203,13 +200,13 @@ for (const server of servers) {
         try { await w.tap('', { css: `${FRONT} .channel`, nth: row }); } catch (e) { console.log(`  ${kind} ${row}: ${String((e as Error).message).slice(0, 80)}`); continue; }
         const { ok, words } = await look(2, 22_000), late = Number(/began after ([\d.]+)/.exec(words)?.[1] ?? 99) > 6; tried++; if (ok && !late) plays++;
         console.log(`  ${ok ? late ? 'LATE' : 'plays' : 'DOES NOT PLAY'}: ${kind} ${row}: ${ok ? '' : `<${named}> `}${words.slice(0, 260)}`); const way = await asked(); if (way) console.log(`    ${way}`);
+        if (ok && row < 2) { await w.picture(`${kind} ${row}`); const frame = await w.frame().catch(() => ''); if (frame) writeFileSync(`${out}/frame-${kind.replace(/\W+/g, '-')}-${row}.jpg`, Buffer.from(frame, 'base64')); }
         if (!ok || late) { console.log(`    ${await course()}`); for (const line of await w.ask<string[]>('return window.__states')) console.log(`    ${line}`); }
         if (!ok || late || row < 2) for (const [n, line] of (await w.ask<string[]>("const first = (window.__buffers || []).find(([type]) => /avc1|hvc1/.test(type)); return first ? first[2] : []")).entries()) if (n < 9) console.log(`      ${n}: ${line.slice(0, 420)}`);
         await close().catch(() => undefined);
       }
     }
-    const refused = blind ? await w.ask<number>(`const seen = JSON.parse(localStorage.getItem('skytv.sight') || '{}'); localStorage.removeItem('skytv.sight'); return seen.refused?.length ?? -1`) : 0;
-    return `${plays} of ${tried}${blind ? `, ${refused} streams came in halves` : ''}`;
+    return `${plays} of ${tried}`;
   });
   for (const [tab, what] of [['Movies', 'movie'], ['TV Shows', 'show']] as const) {
     const ways = new Set<string>();

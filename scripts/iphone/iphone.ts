@@ -267,8 +267,8 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
       }
     },
     sees: (words: string, wait = 15_000) => me.until(`"${words}"`, `return document.body.innerText.includes(__args[0])`, [words], wait),
-    video: () => eyes.ask<Film | null>(`const v = document.querySelector('video'); if (!v) return null; const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
-      return { at: v.currentTime, long: Number.isFinite(v.duration) ? v.duration : -1, paused: v.paused, ready: v.readyState, wide: v.videoWidth, high: v.videoHeight, muted: v.muted, loud: v.volume, wrong: v.error ? v.error.code : 0,
+    video: () => eyes.ask<Film | null>(`const v = document.querySelector('video'); if (!v) return null; const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {}, own = document.querySelector('.surface canvas');
+      return { at: v.currentTime, long: Number.isFinite(v.duration) ? v.duration : -1, paused: v.paused, ready: v.readyState, wide: own ? own.width : v.videoWidth, high: own ? own.height : v.videoHeight, own: own ? window.__drawn : -1, muted: v.muted, loud: v.volume, wrong: v.error ? v.error.code : 0,
         frames: q.totalVideoFrames || 0, dropped: q.droppedVideoFrames || 0, ahead: v.buffered.length ? v.buffered.end(v.buffered.length - 1) - v.currentTime : 0, sound: v.webkitAudioDecodedByteCount || 0, picture: v.webkitVideoDecodedByteCount || 0 }`),
     /** Waits until the film has moved on by so many seconds. */
     async plays(seconds = 2, wait = 25_000) {
@@ -278,12 +278,18 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
         now = await me.video();
         if (now && !now.paused && now.ready > 1) {
           if (first && now.at >= first.at) moved = now.at - first.at; else first = now;
-          if (moved >= seconds) return { ms: Date.now() - began, ...now };
+          // What the page draws itself has to move, too: 50 halves a second, and never fewer than 10.
+          const drawn = now.own < 0 ? 0 : Math.round((now.own - first.own) / moved);
+          if (moved >= seconds && (now.own < 0 || drawn >= 10)) return { ms: Date.now() - began, drawn, ...now };
         }
         await sleep(250);
       }
       throw new Error(`doesn't play: ${JSON.stringify(now)}`);
     },
+    /** The picture as it was decoded, as JPEG in base64. */
+    frame: () => eyes.ask<string>(`const v = document.querySelector('video'), own = document.querySelector('.surface canvas');
+      if (own) return (await Promise.race([new Promise(done => (window.__want = done)), new Promise((_, no) => setTimeout(() => no(Error('nothing is drawn')), 2000))])).split(',')[1];
+      const c = Object.assign(document.createElement('canvas'), { width: v.videoWidth, height: v.videoHeight }); c.getContext('2d').drawImage(v, 0, 0); return c.toDataURL('image/jpeg', 0.85).split(',')[1]`),
     /** One thing to see. What goes wrong is written down and the walk goes on. */
     async step(what: string, work: () => Promise<unknown>) {
       const began = Date.now();
@@ -356,6 +362,6 @@ export function walker(finger: Finger, eyes: Eyes, out: string) {
   };
   return me;
 }
-export interface Film { at: number; long: number; paused: boolean; ready: number; wide: number; high: number; muted: boolean; loud: number; wrong: number; frames: number; dropped: number; ahead: number; sound: number; picture: number }
+export interface Film { at: number; long: number; paused: boolean; ready: number; wide: number; high: number; own: number; muted: boolean; loud: number; wrong: number; frames: number; dropped: number; ahead: number; sound: number; picture: number }
 export type Walker = ReturnType<typeof walker>;
 export const clean = (folder: string) => { rmSync(folder, { recursive: true, force: true }); mkdirSync(folder, { recursive: true }); };

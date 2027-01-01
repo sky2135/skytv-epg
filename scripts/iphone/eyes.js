@@ -21,6 +21,19 @@
     const knows = Kind.isTypeSupported.bind(Kind);
     Kind.isTypeSupported = (type) => (formats[type] = knows(type));
   }
+  // Channels whose pictures come in halves are drawn by the page itself: how often, and the next one for whoever wants it.
+  window.__drawn = 0;
+  const Chip = window.WebGL2RenderingContext && window.WebGL2RenderingContext.prototype;
+  if (Chip) {
+    const draw = Chip.drawArrays;
+    Chip.drawArrays = function (...how) {
+      draw.apply(this, how);
+      window.__drawn++;
+      const want = window.__want;
+      window.__want = undefined;
+      if (want) want(this.canvas.toDataURL("image/jpeg", 0.85));
+    };
+  }
   const stack = (it) => String((it && it.stack) || it).slice(0, 300);
   addEventListener("error", (e) => errors.push(`error ${e.message} ${e.error ? stack(e.error) : ""}`));
   addEventListener("unhandledrejection", (e) => errors.push(`rejection ${stack(e.reason)}`));
