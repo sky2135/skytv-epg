@@ -194,12 +194,12 @@ for (const server of servers) {
     let plays = 0, tried = 0;
     for (const [nth, kind] of kinds.entries()) if (/India/.test(kind) && !/24\/7|Sport/.test(kind)) {
       await w.tap('', { css: chips, nth }); await sleep(1500); const many = Math.min(5, await w.ask<number>(`return document.querySelectorAll('${FRONT} .channel').length`));
-      for (let row = 0; row < many && tried < 22; row++) {
-        await course();
+      for (let row = 0; row < many && tried < 26; row++) {
+        await course(); const named = await w.ask<string>(`return (document.querySelectorAll('${FRONT} .channel')[${row}]?.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 60)`);
         await w.ask(`window.__states = []; window.__buffers = []; for (const ms of [1500, 4000, 9000, 15000]) setTimeout(() => window.__states.push('after ' + ms / 1000 + ' s ' + (() => { ${state} })()), ms); return 1`);
         try { await w.tap('', { css: `${FRONT} .channel`, nth: row }); } catch (e) { console.log(`  ${kind} ${row}: ${String((e as Error).message).slice(0, 80)}`); continue; }
         const { ok, words } = await look(2, 22_000), late = Number(/began after ([\d.]+)/.exec(words)?.[1] ?? 99) > 6; tried++; if (ok && !late) plays++;
-        console.log(`  ${ok ? late ? 'LATE' : 'plays' : 'DOES NOT PLAY'}: ${kind} ${row}: ${words.slice(0, 260)}`); const way = await asked(); if (way) console.log(`    ${way}`);
+        console.log(`  ${ok ? late ? 'LATE' : 'plays' : 'DOES NOT PLAY'}: ${kind} ${row}: ${ok ? '' : `<${named}> `}${words.slice(0, 260)}`); const way = await asked(); if (way) console.log(`    ${way}`);
         if (!ok || late) { console.log(`    ${await course()}`); for (const line of await w.ask<string[]>('return window.__states')) console.log(`    ${line}`); }
         if (!ok || late || row < 2) for (const [n, line] of (await w.ask<string[]>("const first = (window.__first || window.__buffers || []).find(([type]) => /avc1|hvc1/.test(type)); return first ? first[2] : []")).entries()) if (n < 9) console.log(`      ${n}: ${line.slice(0, 420)}`);
         await close().catch(() => undefined);
