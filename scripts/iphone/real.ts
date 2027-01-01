@@ -184,6 +184,27 @@ for (const server of servers) {
     }
     return `${plays} of ${tried}`;
   });
+  // Also only when asked for: the first channels of each kind of India's, and what the player was up to where one doesn't begin.
+  if (only?.test('India again')) await step('India again', async () => {
+    await w.tap('Live TV'); await w.until('channels', `return document.querySelectorAll('${FRONT} .channel').length`, [], 60_000);
+    await w.ask(`for (const Kind of [window.MediaSource, window.ManagedMediaSource]) { if (!Kind) continue; const add = Kind.prototype.addSourceBuffer; Kind.prototype.addSourceBuffer = function (type) { const buffer = add.call(this, type); (window.__buffers ||= []).push([type, buffer]); return buffer; }; } return 1`);
+    const chips = `${FRONT} .chip-row button`, kinds = await w.ask<string[]>(`return [...document.querySelectorAll('${chips}')].map(e => e.innerText.trim())`);
+    const state = `const v = document.querySelector('video'), q = v && v.getVideoPlaybackQuality(), r = b => { const o = []; for (let i = 0; i < b.length; i++) o.push(b.start(i).toFixed(3) + ' to ' + b.end(i).toFixed(3)); return o.join(', ') || 'nothing'; }; return !v ? 'no video' : 'at ' + v.currentTime.toFixed(3) + ', ready ' + v.readyState + (v.seeking ? ', seeking' : '') + (v.paused ? ', paused' : '') + ', holds ' + r(v.buffered) + (window.__buffers || []).map(([type, b]) => { let has; try { has = r(b.buffered); } catch { has = 'gone'; } return '; ' + /codecs="?([^"]*)/.exec(type)[1] + ' ' + has; }).join('') + '; decoded ' + q.totalVideoFrames + ', dropped ' + q.droppedVideoFrames`;
+    let plays = 0, tried = 0;
+    for (const [nth, kind] of kinds.entries()) if (/India/.test(kind) && !/24\/7|Sport/.test(kind)) {
+      await w.tap('', { css: chips, nth }); await sleep(1500); const many = Math.min(5, await w.ask<number>(`return document.querySelectorAll('${FRONT} .channel').length`));
+      for (let row = 0; row < many && tried < 22; row++) {
+        await course();
+        await w.ask(`window.__states = []; window.__buffers = []; for (const ms of [1500, 4000, 9000, 15000]) setTimeout(() => window.__states.push('after ' + ms / 1000 + ' s ' + (() => { ${state} })()), ms); return 1`);
+        try { await w.tap('', { css: `${FRONT} .channel`, nth: row }); } catch (e) { console.log(`  ${kind} ${row}: ${String((e as Error).message).slice(0, 80)}`); continue; }
+        const { ok, words } = await look(2, 22_000), late = Number(/began after ([\d.]+)/.exec(words)?.[1] ?? 99) > 6; tried++; if (ok && !late) plays++;
+        console.log(`  ${ok ? late ? 'LATE' : 'plays' : 'DOES NOT PLAY'}: ${kind} ${row}: ${words.slice(0, 260)}`); const way = await asked(); if (way) console.log(`    ${way}`);
+        if (!ok || late) { console.log(`    ${await course()}`); for (const line of await w.ask<string[]>('return window.__states')) console.log(`    ${line}`); }
+        await close().catch(() => undefined);
+      }
+    }
+    return `${plays} of ${tried}`;
+  });
   for (const [tab, what] of [['Movies', 'movie'], ['TV Shows', 'show']] as const) {
     const ways = new Set<string>();
     for (const nth of [0, 1, 2, 4]) {
