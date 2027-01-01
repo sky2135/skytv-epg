@@ -97,3 +97,22 @@ can't be cancelled, nothing is lost: this one goes on.
 A cancelled **Live EPG refresh** a minute or two long, followed by another one,
 is this move. The step's log names each server and the status it answered with,
 never its address.
+
+## A provider that stays away for days
+
+The movie and show build keeps each server's last good list, encrypted
+(`scripts/private_vod_fallback.py`). A server that doesn't answer is published
+from that list, and the others go on as usual. The list may be 14 days old:
+`--fallback-max-age-hours` in `vod.yml`, the most that the script allows.
+
+It was three days until January 1, 2027. Server 2 had then turned away every
+GitHub machine since the evening before. After three days the whole build would
+have stopped, also for the two servers that answered, while server 2's old list
+stayed online anyway.
+
+The limit is the same for every server. At least one of them still has to
+answer, and a list is only used for the account it came from. A build that
+reuses one says so in its summary, with the age. It doesn't fail before the 14
+days are over, so a red run no longer tells after three days that somebody has
+to look at a provider: the summary does, and `unavailableServers` in
+`health.json`.

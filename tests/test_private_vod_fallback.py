@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -68,14 +69,14 @@ class FetchWithFallbackTests(unittest.TestCase):
     def setUp(self):
         self.directory = Path(tempfile.mkdtemp())
 
-    def run_fetch(self, failing):
+    def run_fetch(self, failing, hours=72):
         def fetch(_session, cfg, fetch_details):
             if cfg.server_id in failing:
                 raise vod.CatalogBuildError(f"{cfg.server_id}: provider credentials were rejected.")
             return dict(SOURCE, marker=cfg.server_id)
         with mock.patch.object(vod, "fetch_live_inputs", side_effect=fetch):
             return vod._fetch_with_fallback(None, [config("server_1"), config("server_2")], self.directory,
-                                            fetch_details=False, max_age_hours=72)
+                                            fetch_details=False, max_age_hours=hours)
 
     def test_a_failed_server_reuses_its_last_good_inventory(self):
         self.run_fetch(set())
@@ -99,6 +100,24 @@ class FetchWithFallbackTests(unittest.TestCase):
         self.run_fetch({"server_2"})
         after = json.loads((self.directory / "server_2.fallback.json").read_text())["capturedAt"]
         self.assertEqual(before, after)
+
+    def age_saved_list(self, server_id, days):
+        path = self.directory / f"{server_id}.fallback.json"
+        meta = json.loads(path.read_text())
+        path.write_text(json.dumps(dict(meta, capturedAt=meta["capturedAt"] - days * 86400)))
+
+    def test_a_server_that_stays_away_for_days_does_not_stop_the_others(self):
+        workflow = (ROOT / ".github/workflows/vod.yml").read_text(encoding="utf-8")
+        hours = float(re.search(r"--fallback-max-age-hours (\d+)", workflow)[1])
+        self.run_fetch(set())
+        self.age_saved_list("server_2", 13)
+        sources, reused = self.run_fetch({"server_2"}, hours)
+        self.assertEqual([server for server, _source, _cfg in sources], ["server_1", "server_2"])
+        self.assertEqual([server for server, _age in reused], ["server_2"])
+        # Not for ever: two weeks old is too old.
+        self.age_saved_list("server_2", 2)
+        with self.assertRaisesRegex(vod.CatalogBuildError, "rejected"):
+            self.run_fetch({"server_2"}, hours)
 
     def test_workflow_wires_the_encrypted_fallback(self):
         text = (ROOT / ".github/workflows/vod.yml").read_text(encoding="utf-8")

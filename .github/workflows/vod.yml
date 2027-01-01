@@ -121,7 +121,7 @@ jobs:
               --output-dir .build/vod-catalogs/public/VOD
               --snapshot-dir .build/vod-inputs
               --fallback-dir "${RUNNER_TEMP}/skytv-vod-fallback"
-              --fallback-max-age-hours 72
+              --fallback-max-age-hours 336
           )
           if [[ "${ALLOW_INSECURE_PANEL_HTTP,,}" == "true" ]]; then
             vod_command+=(--allow-insecure-http)
