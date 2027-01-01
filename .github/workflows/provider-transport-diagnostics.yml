@@ -118,7 +118,9 @@ jobs:
           SERVER_3_PASSWORD: ${{ secrets.SERVER_3_PASSWORD }}
           WANTED: ${{ inputs.servers }}
           SHOWS: ${{ inputs.only }}
-        run: cd scripts/iphone && python3 -u atoms.py "$WANTED" 14 "$SHOWS"
+        run: |
+          cd scripts/iphone
+          if [ "$SHOWS" = marks ]; then python3 -u marks.py "$WANTED"; else python3 -u atoms.py "$WANTED" 14 "$SHOWS"; fi
 
   free-hosts:
     if: ${{ inputs.mode == 'free_hosts' }}
