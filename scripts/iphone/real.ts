@@ -164,6 +164,19 @@ for (const server of servers) {
     if (mac) await step('leave the app and come back', async () => { await finger.home(); await sleep(5000); const pages = eyes.pages(); await w.icon('SKY TV'); await sleep(1500); const { ok, words } = await look(3); if (!ok) throw new Error(words); return `${eyes.pages() - pages} new pages, ${words}`; });
     await step('close the channel', close);
   }
+  // Only when ONLY asks for it: more streams than a walk needs.
+  if (only?.test('a channel of each kind')) await step('a channel of each kind', async () => {
+    await w.tap('Live TV'); await w.until('channels', `return document.querySelectorAll('${FRONT} .channel').length`, [], 60_000);
+    const chips = `${FRONT} .chip-row button`, kinds = await w.ask<string[]>(`return [...document.querySelectorAll('${chips}')].map(e => e.innerText.trim())`);
+    let plays = 0, tried = 0;
+    for (const [nth, kind] of kinds.slice(0, 18).entries()) {
+      try { await w.tap('', { css: chips, nth }); await sleep(1500); await w.tap('', { css: `${FRONT} .channel`, nth: 1 }); } catch (e) { console.log(`  ${kind}: ${String((e as Error).message).slice(0, 80)}`); continue; }
+      const { ok, words } = await look(3, 25_000); tried++; if (ok) plays++;
+      console.log(`  ${ok ? 'plays' : 'DOES NOT PLAY'}: ${kind}: ${words.slice(0, 420)}`); const way = await asked(); if (way) console.log(`    ${way}`);
+      await close().catch(() => undefined);
+    }
+    return `${plays} of ${tried}`;
+  });
   for (const [tab, what] of [['Movies', 'movie'], ['TV Shows', 'show']] as const) {
     const ways = new Set<string>();
     for (const nth of [0, 1, 2, 4]) {
