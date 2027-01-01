@@ -89,7 +89,7 @@
   "componentArtifactsSha256": "6363807ce396ac6981fa56bb7bfe9edd47df3587e3eace6ada60c3d3c8c03b34",
   "publicSecretScannerSha256": "916e8e500b792514343c5c94235b7f92f1295cf4852da7464aa3b434501b34d8",
   "publicationChecksSha256": "65977ee257b479703ba449af3221961aab433f851a036d6866c591194fc233f2",
-  "vodWorkflowSha256": "ae85f129567e58a77b67ddcd71dc8a689baec933451607212b4b7a72071004ae",
+  "vodWorkflowSha256": "99cd1fb452ca43d746a0b5bfb56b7b2e03e71316d051ce54928bebd54cb53f03",
   "componentPublisherWorkflowSha256": "ec6990d2833e33cc9a7b94991ea5721d8cb4f24eac32c95d34b8a3aee2174c82",
   "vodPosterIndexSha256": "ff83ee6219a1683422027f385f39e0985af6ebc4a6806c11861b308bb7c54040",
   "vodIdentityCoverageAuditSha256": "d858304d8d83256153abe49a3b9cbbb7708e3dffc1752c3c40e54e54a57ad825",
