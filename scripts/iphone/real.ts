@@ -164,6 +164,7 @@ for (const server of servers) {
     if (mac) await step('leave the app and come back', async () => { await finger.home(); await sleep(5000); const pages = eyes.pages(); await w.icon('SKY TV'); await sleep(1500); const { ok, words } = await look(3); if (!ok) throw new Error(words); return `${eyes.pages() - pages} new pages, ${words}`; });
     await step('close the channel', close);
   }
+  if (only?.test('every film is repacked')) await step('every film is repacked', async () => w.ask('window.__mkv = true; return "from now on"'));
   // Only when ONLY asks for it: more streams than a walk needs.
   if (only?.test('a channel of each kind')) await step('a channel of each kind', async () => {
     await w.tap('Live TV'); await w.until('channels', `return document.querySelectorAll('${FRONT} .channel').length`, [], 60_000);
