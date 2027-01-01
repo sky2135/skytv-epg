@@ -3,7 +3,6 @@ import collections
 import gzip
 import json
 import random
-import re
 import sys
 import time
 
@@ -17,22 +16,12 @@ WORDS = ("Just a moment", "Attention Required", "you have been blocked", "Access
 
 def check(server_id, address, most=70):
     server = look.Server(server_id, address)
-    began = time.monotonic()
-    found = server.sign_in("http", server.address)
-    user = (found or {}).get("user_info") or {}
-    server.say("signed in", {"yes": bool(found), "after": f"{time.monotonic() - began:.1f} s", "status": str(user.get("status"))[:12], "days left": round((int(user.get("exp_date") or 0) - time.time()) / 86400) if found and user.get("exp_date") else None})
-    name, server.name = server.name, "nobody-of-this-name"
-    server.sign_in("http with a made-up name", server.address)
-    server.name = name
-    server.say("its front page", look.short(look.follow(server.address + "/", server.home)["steps"]))
-    for player in look.PLAYERS:
-        answer = look.follow(server.api(server.address), server.home, player=player, limit=60_000)["answer"]
-        text = (answer or {}).get("body", b"").decode("utf-8", "replace")
-        code = re.search(r"(?:error code:\s*|Error\s+|cf-error-code\">\s*)(1\d{3})", text)
-        server.say(f"to {player}", {"status": (answer or {}).get("status"), "bytes": len(text), "code": code and code[1], "mitigated": ((answer or {}).get("headers") or {}).get("cf-mitigated", "no")[:12],
-                                    "ray": bool(((answer or {}).get("headers") or {}).get("cf-ray")), "words": [word for word in WORDS if word.lower() in text.lower()]})
-        time.sleep(1)
-    if not found:
+    if not server.sign_in("http", server.address):
+        for player in look.PLAYERS:
+            answer = look.follow(server.api(server.address), server.home, player=player, limit=60_000)["answer"]
+            text = (answer or {}).get("body", b"").decode("utf-8", "replace")
+            server.say(f"to {player}", {"status": (answer or {}).get("status"), "bytes": len(text), "words": [word for word in WORDS if word.lower() in text.lower()]})
+            time.sleep(1)
         return
     base = look.CATALOGUE
     index = json.loads(look.ask(base + "index.json", limit=4_000_000, page=False)["body"])
