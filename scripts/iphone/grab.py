@@ -41,16 +41,19 @@ def main(server_id, words, folder):
     server = look.Server(server_id, listed[server_id])
     rows = json.loads(look.follow(server.api(server.address, "get_live_streams"), server.home, limit=90_000_000, wait=60)["answer"]["body"])
     os.makedirs(folder, exist_ok=True)
-    for number, word in enumerate(words.split("|"), 1):
-        found = [row for row in rows if re.search(word, str(row.get("name")), re.I)][:1]
-        if not found:
-            server.say(f"channel {number}", "not listed")
-            continue
-        status, data = piece(server.path(server.address, "live", found[0]["stream_id"], "ts"), 5, 1_600_000)
-        server.say(f"channel {number}", {"answer": status, "KB": len(data) // 1024})
-        if data:
-            open(f"{folder}/{number}.ts", "wb").write(data)
-        time.sleep(2)
+    names, number, notes = set(), 0, []
+    for word in words.split("|"):
+        found = [row for row in rows if re.search(word, str(row.get("name")), re.I) and row["name"] not in names][:2]
+        for row in found:
+            number += 1
+            names.add(row["name"])
+            status, data = piece(server.path(server.address, "live", row["stream_id"], "ts"), 5, 1_200_000)
+            server.say(f"channel {number}", {"answer": status, "KB": len(data) // 1024})
+            notes.append(f"{number} {row['name']} {status} {len(data)}")
+            if data:
+                open(f"{folder}/{number}.ts", "wb").write(data)
+            time.sleep(1)
+    open(f"{folder}/names.txt", "w").write("\n".join(notes))
 
 
 if __name__ == "__main__":
