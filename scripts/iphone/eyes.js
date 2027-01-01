@@ -10,7 +10,21 @@
     if (/^(live|movie|series|timeshift)$/.test(one.what)) asked.push(one);
     if (signal) signal.addEventListener("abort", () => (one.shut = Math.round(performance.now() - began)));
     return ask(what, how).then(
-      (answer) => ((one.said = answer.status), (one.ms = Math.round(performance.now() - began)), answer),
+      (answer) => {
+        one.said = answer.status; one.ms = Math.round(performance.now() - began);
+        // Who ended a channel, and after how much of it.
+        if (one.what === "live" && answer.body) {
+          const get = answer.body.getReader.bind(answer.body);
+          answer.body.getReader = (...as) => {
+            const reader = get(...as), read = reader.read.bind(reader);
+            let bytes = 0;
+            const ended = (by) => { one.over = `${by} after ${((performance.now() - began) / 1000).toFixed(1)} s and ${Math.round(bytes / 1000)} kB`; went(`[stream over ${one.over}]`); };
+            reader.read = () => read().then((part) => { if (part.done) ended("by the server"); else bytes += part.value.length; return part; }, (error) => { ended(error.name); throw error; });
+            return reader;
+          };
+        }
+        return answer;
+      },
       (error) => { one.said = error.name; one.ms = Math.round(performance.now() - began); throw error; },
     );
   };
@@ -22,9 +36,21 @@
     Kind.isTypeSupported = (type) => (formats[type] = knows(type));
   }
   // What the video went through since the last tap, to see which part of a slow start is whose.
-  const film = (window.__film = []), went = (what) => film.length < 60 && film.push([what, Math.round(performance.now())]);
+  const film = (window.__film = []), went = (what) => film.length < 120 && film.push([what, Math.round(performance.now())]);
   for (const what of ["loadstart", "loadedmetadata", "canplay", "playing", "waiting", "seeking", "seeked", "error", "emptied"])
     addEventListener(what, (e) => e.target instanceof HTMLVideoElement && went(what), true);
+  addEventListener("webglcontextlost", () => went("chip-lost"), true);
+  // What the page writes down about a try that failed. It holds no address (engine.ts, describe).
+  const join = Array.prototype.join;
+  Array.prototype.join = function (between) {
+    const said = join.call(this, between);
+    if (/^(ts|m3u8|file|repack)$/.test(this[0])) went(`<${said}>`);
+    return said;
+  };
+  // How smoothly the page runs: its frames, and the longest time without one.
+  const runs = (window.__runs = { since: performance.now(), frames: 0, gap: 0, last: performance.now() });
+  const frame = () => { const now = performance.now(); runs.gap = Math.max(runs.gap, now - runs.last); runs.last = now; runs.frames++; requestAnimationFrame(frame); };
+  requestAnimationFrame(frame);
   addEventListener("click", () => went("tap"), true);
   // Channels whose pictures come in halves are drawn by the page itself: how often, and the next one for whoever wants it.
   window.__drawn = 0;

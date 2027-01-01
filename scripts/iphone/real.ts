@@ -63,8 +63,8 @@ async function look(seconds: number, wait = 40_000) {
   catch (e) { return { ok: false, words: `${await title()}: ${String((e as Error).message)}. The page says: ${await says() || 'nothing'}` }; }
 }
 /** What the page asked the server for since the last time, and what it said. Safari's own player asks without telling. */
-const asked = async () => (await w.ask<Array<{ at: number; what: string; part: string; said: string | number; ms?: number; shut?: number }>>('return (window.__asked || []).splice(0)').catch(() => []))
-  .map(one => `${(one.at / 1000).toFixed(1)} s ${one.what}${one.part ? ` ${one.part}` : ''} = ${one.said}${one.ms === undefined ? '' : ` in ${one.ms} ms`}${one.shut === undefined ? '' : `, shut after ${(one.shut / 1000).toFixed(1)} s`}`).join('; ');
+const asked = async () => (await w.ask<Array<{ at: number; what: string; part: string; said: string | number; ms?: number; shut?: number; over?: string }>>('return (window.__asked || []).splice(0)').catch(() => []))
+  .map(one => `${(one.at / 1000).toFixed(1)} s ${one.what}${one.part ? ` ${one.part}` : ''} = ${one.said}${one.ms === undefined ? '' : ` in ${one.ms} ms`}${one.shut === undefined ? '' : `, shut after ${(one.shut / 1000).toFixed(1)} s`}${one.over ? `, over ${one.over}` : ''}`).join('; ');
 const top = `return document.querySelector('${FRONT}')?.innerText.replace(/\\s+/g, ' ').slice(0, 240) ?? ''`;
 
 /** What the video went through, counted from the tap before. */
@@ -193,14 +193,18 @@ for (const server of servers) {
     const state = `const v = document.querySelector('video'), q = v && v.getVideoPlaybackQuality(), r = b => { const o = []; for (let i = 0; i < b.length; i++) o.push(b.start(i).toFixed(3) + ' to ' + b.end(i).toFixed(3)); return o.join(', ') || 'nothing'; }; return !v ? 'no video' : 'at ' + v.currentTime.toFixed(3) + ', ready ' + v.readyState + (v.seeking ? ', seeking' : '') + (v.paused ? ', paused' : '') + ', holds ' + r(v.buffered) + (window.__buffers || []).map(([type, b]) => { let has; try { has = r(b.buffered); } catch { has = 'gone'; } return '; ' + /codecs="?([^"]*)/.exec(type)[1] + ' ' + has; }).join('') + '; decoded ' + q.totalVideoFrames + ', dropped ' + q.droppedVideoFrames`;
     let plays = 0, tried = 0;
     for (const [nth, kind] of kinds.entries()) if (/India/.test(kind) && !/24\/7|Sport/.test(kind)) {
-      await w.tap('', { css: chips, nth }); await sleep(1500); const many = Math.min(5, await w.ask<number>(`return document.querySelectorAll('${FRONT} .channel').length`));
+      await w.tap('', { css: chips, nth }); await sleep(1500); const many = Math.min(only.source.includes('short') ? 2 : 5, await w.ask<number>(`return document.querySelectorAll('${FRONT} .channel').length`));
       for (let row = 0; row < many && tried < 26; row++) {
-        await course(); const named = await w.ask<string>(`return (document.querySelectorAll('${FRONT} .channel')[${row}]?.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 60)`);
+        const before = await course(); if (/[[<]|chip-lost|error/.test(before)) console.log(`    since then: ${before.slice(-900)}`);
+        const named = await w.ask<string>(`return (document.querySelectorAll('${FRONT} .channel')[${row}]?.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 60)`);
         await w.ask(`window.__states = []; window.__buffers = []; for (const ms of [1500, 4000, 9000, 15000]) setTimeout(() => window.__states.push('after ' + ms / 1000 + ' s ' + (() => { ${state} })()), ms); return 1`);
         try { await w.tap('', { css: `${FRONT} .channel`, nth: row }); } catch (e) { console.log(`  ${kind} ${row}: ${String((e as Error).message).slice(0, 80)}`); continue; }
         const { ok, words } = await look(2, 22_000), late = Number(/began after ([\d.]+)/.exec(words)?.[1] ?? 99) > 6; tried++; if (ok && !late) plays++;
         console.log(`  ${ok ? late ? 'LATE' : 'plays' : 'DOES NOT PLAY'}: ${kind} ${row}: ${ok ? '' : `<${named}> `}${words.slice(0, 260)}`); const way = await asked(); if (way) console.log(`    ${way}`);
         if (ok && row < 2) { await w.picture(`${kind} ${row}`); const frame = await w.frame().catch(() => ''); if (frame) writeFileSync(`${out}/frame-${kind.replace(/\W+/g, '-')}-${row}.jpg`, Buffer.from(frame, 'base64')); }
+        // The first of each kind a while longer: does it go on, and does the page stay quick?
+        const long = !row && ok ? 25 : 0, smooth = `const r = window.__runs, now = performance.now(), s = (now - r.since) / 1000, n = window.__drawn - (r.drawn || 0), said = s.toFixed(0) + ' s: ' + Math.round(r.frames / s) + ' frames a second, longest gap ' + Math.round(r.gap) + ' ms, ' + Math.round(n / s) + ' own pictures a second, at ' + (document.querySelector('video')?.currentTime.toFixed(1) ?? 'none'); r.since = now; r.frames = 0; r.gap = 0; r.drawn = window.__drawn; return said`;
+        console.log(`    ${await w.ask<string>(smooth).catch(() => 'no answer')}`); if (long) { await sleep(long * 1000); console.log(`    then ${await w.ask<string>(smooth).catch(() => 'no answer')}`); const then = await asked(); if (then) console.log(`    then ${then}`); }
         if (!ok || late || words.includes('decoded by the page')) console.log(`    ${await course()}`);
         if (!ok || late) { for (const line of await w.ask<string[]>('return window.__states')) console.log(`    ${line}`); }
         if (!ok || late || row < 2) for (const [n, line] of (await w.ask<string[]>("const first = (window.__buffers || []).find(([type]) => /avc1|hvc1/.test(type)); return first ? first[2] : []")).entries()) if (n < 9) console.log(`      ${n}: ${line.slice(0, 420)}`);
