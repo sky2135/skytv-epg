@@ -3,6 +3,7 @@ import collections
 import gzip
 import json
 import random
+import re
 import sys
 import time
 
@@ -10,6 +11,8 @@ import look
 from atoms import marks, told
 
 KIND = {"avc1": "MP4 h264", "avc3": "MP4 h264", "hvc1": "MP4 hvc1", "hev1": "MP4 hev1", "[0][0][0][0]": "MKV", "[27][0][0][0]": "TS", "[36][0][0][0]": "TS hevc"}
+
+WORDS = ("Just a moment", "Attention Required", "you have been blocked", "Access denied", "country or region", "rate limited", "suspended", "prohibited", "autonomous system", "browser's signature", "Forbidden", "nginx")
 
 
 def check(server_id, address, most=70):
@@ -22,6 +25,13 @@ def check(server_id, address, most=70):
     server.sign_in("http with a made-up name", server.address)
     server.name = name
     server.say("its front page", look.short(look.follow(server.address + "/", server.home)["steps"]))
+    for player in look.PLAYERS:
+        answer = look.follow(server.api(server.address), server.home, player=player, limit=60_000)["answer"]
+        text = (answer or {}).get("body", b"").decode("utf-8", "replace")
+        code = re.search(r"(?:error code:\s*|Error\s+|cf-error-code\">\s*)(1\d{3})", text)
+        server.say(f"to {player}", {"status": (answer or {}).get("status"), "bytes": len(text), "code": code and code[1], "mitigated": ((answer or {}).get("headers") or {}).get("cf-mitigated", "no")[:12],
+                                    "ray": bool(((answer or {}).get("headers") or {}).get("cf-ray")), "words": [word for word in WORDS if word.lower() in text.lower()]})
+        time.sleep(1)
     if not found:
         return
     base = look.CATALOGUE
