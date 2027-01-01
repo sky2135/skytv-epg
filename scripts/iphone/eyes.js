@@ -21,13 +21,29 @@
     const knows = Kind.isTypeSupported.bind(Kind);
     Kind.isTypeSupported = (type) => (formats[type] = knows(type));
   }
+  // What the video went through since the last tap, to see which part of a slow start is whose.
+  const film = (window.__film = []), went = (what) => film.length < 60 && film.push([what, Math.round(performance.now())]);
+  for (const what of ["loadstart", "loadedmetadata", "canplay", "playing", "waiting", "seeking", "seeked", "error", "emptied"])
+    addEventListener(what, (e) => e.target instanceof HTMLVideoElement && went(what), true);
+  addEventListener("click", () => went("tap"), true);
   // Channels whose pictures come in halves are drawn by the page itself: how often, and the next one for whoever wants it.
   window.__drawn = 0;
   const Chip = window.WebGL2RenderingContext && window.WebGL2RenderingContext.prototype;
   if (Chip) {
-    const draw = Chip.drawArrays;
+    const draw = Chip.drawArrays, program = Chip.getProgramParameter, after = Element.prototype.after;
+    let first = false;
+    Element.prototype.after = function (...those) {
+      if (those[0] instanceof HTMLCanvasElement) went("taken-over"), (first = true);
+      return after.apply(this, those);
+    };
+    Chip.getProgramParameter = function (...how) {
+      const began = performance.now(), said = program.apply(this, how);
+      went(`chip-took-${Math.round(performance.now() - began)}-ms`);
+      return said;
+    };
     Chip.drawArrays = function (...how) {
       draw.apply(this, how);
+      if (first) went("own-picture"), (first = false);
       window.__drawn++;
       const want = window.__want;
       window.__want = undefined;
@@ -37,11 +53,6 @@
   const stack = (it) => String((it && it.stack) || it).slice(0, 300);
   addEventListener("error", (e) => errors.push(`error ${e.message} ${e.error ? stack(e.error) : ""}`));
   addEventListener("unhandledrejection", (e) => errors.push(`rejection ${stack(e.reason)}`));
-  // What the video went through since the last tap, to see which part of a slow start is whose.
-  const film = (window.__film = []);
-  for (const what of ["loadstart", "loadedmetadata", "canplay", "playing", "waiting", "seeking", "seeked", "error", "emptied"])
-    addEventListener(what, (e) => e.target instanceof HTMLVideoElement && film.length < 60 && film.push([what, Math.round(performance.now())]), true);
-  addEventListener("click", () => film.push(["tap", Math.round(performance.now())]), true);
   // Where a finger came down, to learn where the page lies on the screen.
   addEventListener("pointerdown", (e) => (window.__finger = { x: e.clientX, y: e.clientY, kind: e.pointerType, at: Date.now() }), true);
   addEventListener("click", () => (window.__clicks = (window.__clicks || 0) + 1), true);

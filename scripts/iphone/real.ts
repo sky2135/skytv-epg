@@ -201,7 +201,8 @@ for (const server of servers) {
         const { ok, words } = await look(2, 22_000), late = Number(/began after ([\d.]+)/.exec(words)?.[1] ?? 99) > 6; tried++; if (ok && !late) plays++;
         console.log(`  ${ok ? late ? 'LATE' : 'plays' : 'DOES NOT PLAY'}: ${kind} ${row}: ${ok ? '' : `<${named}> `}${words.slice(0, 260)}`); const way = await asked(); if (way) console.log(`    ${way}`);
         if (ok && row < 2) { await w.picture(`${kind} ${row}`); const frame = await w.frame().catch(() => ''); if (frame) writeFileSync(`${out}/frame-${kind.replace(/\W+/g, '-')}-${row}.jpg`, Buffer.from(frame, 'base64')); }
-        if (!ok || late) { console.log(`    ${await course()}`); for (const line of await w.ask<string[]>('return window.__states')) console.log(`    ${line}`); }
+        if (!ok || late || words.includes('decoded by the page')) console.log(`    ${await course()}`);
+        if (!ok || late) { for (const line of await w.ask<string[]>('return window.__states')) console.log(`    ${line}`); }
         if (!ok || late || row < 2) for (const [n, line] of (await w.ask<string[]>("const first = (window.__buffers || []).find(([type]) => /avc1|hvc1/.test(type)); return first ? first[2] : []")).entries()) if (n < 9) console.log(`      ${n}: ${line.slice(0, 420)}`);
         await close().catch(() => undefined);
       }
