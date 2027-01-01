@@ -8,16 +8,22 @@ import time
 
 import look
 from atoms import marks, told
-from linger import account
 
 KIND = {"avc1": "MP4 h264", "avc3": "MP4 h264", "hvc1": "MP4 hvc1", "hev1": "MP4 hev1", "[0][0][0][0]": "MKV", "[27][0][0][0]": "TS", "[36][0][0][0]": "TS hevc"}
 
 
 def check(server_id, address, most=70):
     server = look.Server(server_id, address)
-    for _ in range(3):
-        began = time.monotonic()
-        server.say("in use, allowed", [*(account(server) or ["no answer"]), f"after {time.monotonic() - began:.1f} s"])
+    began = time.monotonic()
+    found = server.sign_in("http", server.address)
+    user = (found or {}).get("user_info") or {}
+    server.say("signed in", {"yes": bool(found), "after": f"{time.monotonic() - began:.1f} s", "status": str(user.get("status"))[:12], "days left": round((int(user.get("exp_date") or 0) - time.time()) / 86400) if found and user.get("exp_date") else None})
+    name, server.name = server.name, "nobody-of-this-name"
+    server.sign_in("http with a made-up name", server.address)
+    server.name = name
+    server.say("its front page", look.short(look.follow(server.address + "/", server.home)["steps"]))
+    if not found:
+        return
     base = look.CATALOGUE
     index = json.loads(look.ask(base + "index.json", limit=4_000_000, page=False)["body"])
     body = look.ask(base + next(row for row in index["servers"] if row["serverId"] == server_id)["home"]["file"], limit=40_000_000, page=False)["body"]
