@@ -120,7 +120,11 @@ jobs:
           SHOWS: ${{ inputs.only }}
         run: |
           cd scripts/iphone
-          if [ "$SHOWS" = marks ]; then python3 -u marks.py "$WANTED"; else python3 -u atoms.py "$WANTED" 14 "$SHOWS"; fi
+          case "$SHOWS" in
+            marks) python3 -u marks.py "$WANTED" ;;
+            grab:*) python3 -u grab.py "$WANTED" "${SHOWS#grab:}" /tmp/walk/out && node seal.mjs seal.pem /tmp/walk/out ;;
+            *) python3 -u atoms.py "$WANTED" 14 "$SHOWS" ;;
+          esac
 
   free-hosts:
     if: ${{ inputs.mode == 'free_hosts' }}
