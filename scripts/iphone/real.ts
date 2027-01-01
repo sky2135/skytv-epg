@@ -11,7 +11,7 @@
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { APP, SAFARI, SPRINGBOARD, clean, serve, simulator, sleep, walker, type Film, type Finger } from './iphone.ts';
 
@@ -174,6 +174,11 @@ for (const server of servers) {
       try { await w.tap('', { css: chips, nth }); await sleep(1500); await w.tap('', { css: `${FRONT} .channel`, nth: 1 }); } catch (e) { console.log(`  ${kind}: ${String((e as Error).message).slice(0, 80)}`); continue; }
       const { ok, words } = await look(3, 25_000); tried++; if (ok) plays++;
       const why = await w.ask<string>(`const why = window.__why ?? ''; window.__why = ''; return why`); await w.picture(kind);
+      // The picture as it was decoded: TV from India comes in halves, and the phone has to join them.
+      if (ok && kind.startsWith('India')) {
+        const frame = await w.ask<string>(`const v = document.querySelector('video'), c = Object.assign(document.createElement('canvas'), { width: v.videoWidth, height: v.videoHeight }); c.getContext('2d').drawImage(v, 0, 0); return c.toDataURL('image/jpeg', 0.85).split(',')[1]`).catch(() => '');
+        if (frame) writeFileSync(`${out}/frame-${kind.replace(/\W+/g, '-')}.jpg`, Buffer.from(frame, 'base64'));
+      }
       console.log(`  ${ok ? 'plays' : 'DOES NOT PLAY'}: ${kind}: ${words.slice(0, 420)}${why && `. The browser says: ${why.slice(0, 200)}`}`); const way = await asked(); if (way) console.log(`    ${way}`);
       await close().catch(() => undefined);
     }
