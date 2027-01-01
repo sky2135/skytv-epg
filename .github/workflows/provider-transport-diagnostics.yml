@@ -122,6 +122,7 @@ jobs:
           cd scripts/iphone
           case "$SHOWS" in
             marks) python3 -u marks.py "$WANTED" ;;
+            orders) python3 -u orders.py "$WANTED" ;;
             grab:*) python3 -u grab.py "$WANTED" "${SHOWS#grab:}" /tmp/walk/out && node seal.mjs seal.pem /tmp/walk/out ;;
             *) python3 -u atoms.py "$WANTED" 14 "$SHOWS" ;;
           esac
