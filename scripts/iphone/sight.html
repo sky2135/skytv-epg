@@ -1,0 +1,40 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Halves</title>
+<style>body{font:16px system-ui;background:#111;color:#eee;padding:20px} video{position:fixed;bottom:0;left:0;width:2px;height:2px;opacity:.01;pointer-events:none} video.big{width:320px;height:180px;opacity:1;bottom:40px;left:20px} pre{white-space:pre-wrap;font-size:12px}</style></head>
+<body><h1>Halves</h1><pre id="said"></pre>
+<script>
+let films;
+const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0)), sleep = ms => new Promise(done => setTimeout(done, ms));
+/** Gives one tiny film to the browser. When is there a picture, and is it orange: standing still, then playing? */
+window.tryFilm = async (index, { big = false, end = true, still = 4000, moving = 4000, type = 'video/mp4; codecs="avc1.4D0028"' } = {}) => {
+  films ??= await (await fetch('films.json')).json();
+  const { name, head, body } = films[index], Kind = window.MediaSource ?? window.ManagedMediaSource, source = new Kind(), video = document.createElement('video');
+  video.muted = true; video.disableRemotePlayback = true; video.setAttribute('playsinline', ''); if (big) video.className = 'big';
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 4;
+  const paint = canvas.getContext('2d', { willReadFrequently: true }), said = { name, kind: window.MediaSource ? 'MediaSource' : 'ManagedMediaSource', big, end }, began = performance.now(), at = () => Math.round(performance.now() - began);
+  source.addEventListener('sourceopen', async () => {
+    try {
+      const buffer = source.addSourceBuffer(type);
+      for (const piece of [head, body]) { const taken = new Promise(done => buffer.addEventListener('updateend', done, { once: true })); buffer.appendBuffer(bytes(piece)); await taken; }
+      if (end) source.endOfStream();
+      said.given = at(); said.holds = buffer.buffered.length ? [buffer.buffered.start(0), buffer.buffered.end(0)] : [];
+    } catch (e) { said.threw = String(e); }
+  }, { once: true });
+  const look = () => {
+    if (video.readyState < 2) return;
+    said.ready ??= at();
+    paint.drawImage(video, 0, 0, 4, 4);
+    const [r, g, b] = paint.getImageData(1, 1, 1, 1).data; said.colour = [r, g, b].join(' ');
+    return r > 150 && g > 90 && g < 210 && b < 90;
+  };
+  for (const word of ['loadeddata', 'playing', 'waiting', 'stalled', 'ended', 'error', 'suspend']) video.addEventListener(word, () => (said.events ??= []).push(`${word} ${at()}`));
+  video.requestVideoFrameCallback?.(() => { said.firstFrame = at(); });
+  document.body.append(video); video.src = URL.createObjectURL(source);
+  const wait = async (ms, key) => { for (const until = performance.now() + ms; performance.now() < until && !video.error;) { await sleep(50); if (look()) { said[key] = at(); return true; } } };
+  if (!await wait(still, 'orangeStill')) { said.ranFrom = at(); video.play().catch(e => { said.playThrew = String(e); }); await wait(moving, 'orangeMoving'); }
+  const q = video.getVideoPlaybackQuality?.() ?? {};
+  Object.assign(said, { state: video.readyState, now: video.currentTime, error: video.error && `${video.error.code} ${video.error.message}`, wide: video.videoWidth, high: video.videoHeight, frames: q.totalVideoFrames, dropped: q.droppedVideoFrames, corrupted: q.corruptedVideoFrames, decoded: video.webkitDecodedFrameCount, bytes: video.webkitVideoDecodedByteCount });
+  video.removeAttribute('src'); video.load(); video.remove();
+  document.getElementById('said').textContent += JSON.stringify(said) + '\n';
+  return said;
+};
+</script></body></html>
