@@ -50,9 +50,11 @@ async function buttons() {
   if (await w.ask(`return !!document.querySelector('.controls.gone')`)) { const spot = await w.find('', { css: '.touch' }); await w.point(spot.x, spot.y - spot.h / 4); await sleep(300); }
 }
 const close = async () => {
-  // On a slow Mac the buttons can be gone again before the finger comes down.
+  // On a slow Mac the buttons can be gone again before the finger comes down. After two tries the page presses it by itself.
   for (let turn = 1; turn < 8; turn++) {
-    await buttons(); await w.tap('Close'); await sleep(2500);
+    if (turn < 3) await buttons().then(() => w.tap('Close')).catch(e => console.log(`  the finger can't close it: ${String(e.message).slice(0, 80)}`));
+    else await w.ask(`document.querySelector('.player button[aria-label="Close"]')?.click()`);
+    await sleep(2500);
     if (!await w.ask(`return !!document.querySelector('.player')`)) return;
     console.log('  the player is still open');
   }
