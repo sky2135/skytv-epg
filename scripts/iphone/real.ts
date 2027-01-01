@@ -164,16 +164,17 @@ for (const server of servers) {
     if (mac) await step('leave the app and come back', async () => { await finger.home(); await sleep(5000); const pages = eyes.pages(); await w.icon('SKY TV'); await sleep(1500); const { ok, words } = await look(3); if (!ok) throw new Error(words); return `${eyes.pages() - pages} new pages, ${words}`; });
     await step('close the channel', close);
   }
-  if (only?.test('every film is repacked')) await step('every film is repacked', async () => w.ask('window.__mkv = true; return "from now on"'));
   // Only when ONLY asks for it: more streams than a walk needs.
   if (only?.test('a channel of each kind')) await step('a channel of each kind', async () => {
     await w.tap('Live TV'); await w.until('channels', `return document.querySelectorAll('${FRONT} .channel').length`, [], 60_000);
     const chips = `${FRONT} .chip-row button`, kinds = await w.ask<string[]>(`return [...document.querySelectorAll('${chips}')].map(e => e.innerText.trim())`);
+    await w.ask(`document.addEventListener('error', e => { if (e.target?.error) window.__why = e.target.error.code + ' ' + e.target.error.message; }, true); return 1`);
     let plays = 0, tried = 0;
     for (const [nth, kind] of kinds.slice(0, 18).entries()) {
       try { await w.tap('', { css: chips, nth }); await sleep(1500); await w.tap('', { css: `${FRONT} .channel`, nth: 1 }); } catch (e) { console.log(`  ${kind}: ${String((e as Error).message).slice(0, 80)}`); continue; }
       const { ok, words } = await look(3, 25_000); tried++; if (ok) plays++;
-      console.log(`  ${ok ? 'plays' : 'DOES NOT PLAY'}: ${kind}: ${words.slice(0, 420)}`); const way = await asked(); if (way) console.log(`    ${way}`);
+      const why = await w.ask<string>(`const why = window.__why ?? ''; window.__why = ''; return why`); await w.picture(kind);
+      console.log(`  ${ok ? 'plays' : 'DOES NOT PLAY'}: ${kind}: ${words.slice(0, 420)}${why && `. The browser says: ${why.slice(0, 200)}`}`); const way = await asked(); if (way) console.log(`    ${way}`);
       await close().catch(() => undefined);
     }
     return `${plays} of ${tried}`;

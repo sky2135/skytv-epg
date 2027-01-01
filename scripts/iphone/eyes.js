@@ -2,18 +2,15 @@
 (() => {
   const ask = window.fetch.bind(window), errors = (window.__errors = []);
   // What the page asks other machines for, without an address: the kind of thing, the part of it, the answer and how long it took.
-  const asked = (window.__asked = []), peeked = new Set();
+  const asked = (window.__asked = []);
   window.fetch = (what, how) => {
     const url = new URL(what.url || what, location.href), headers = new Headers((how && how.headers) || what.headers), signal = (how && how.signal) || what.signal;
     if (url.hostname === location.hostname) return ask(what, how);
     const began = performance.now(), one = { at: Math.round(began), what: (/^\/(live|movie|series|timeshift|player_api|[\w-]+)/.exec(url.pathname) || [])[1] || "?", part: headers.get("range") || "", said: "nothing yet" };
     if (/^(live|movie|series|timeshift)$/.test(one.what)) asked.push(one);
     if (signal) signal.addEventListener("abort", () => (one.shut = Math.round(performance.now() - began)));
-    // For one measurement: the page believes that every MP4 is an MKV, and repacks it.
-    const first = window.__mkv && one.part === "bytes=0-" && /^(movie|series)$/.test(one.what) && !peeked.has(url.pathname);
-    peeked.add(url.pathname);
     return ask(what, how).then(
-      (answer) => ((one.said = answer.status), (one.ms = Math.round(performance.now() - began)), first && answer.ok ? { ok: true, status: answer.status, body: { getReader: () => ({ read: async () => ({ value: Uint8Array.of(26, 69, 223, 163, 0, 0, 0, 0) }) }) } } : answer),
+      (answer) => ((one.said = answer.status), (one.ms = Math.round(performance.now() - began)), answer),
       (error) => { one.said = error.name; one.ms = Math.round(performance.now() - began); throw error; },
     );
   };
