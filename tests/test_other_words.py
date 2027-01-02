@@ -24,6 +24,9 @@ class OtherWordsTests(unittest.TestCase):
         self.assertEqual(self.variants("us", "axn adria"), [])
         self.assertEqual(self.variants("tr", "kanal d eu"), [])  # Euro D
         self.assertEqual(self.variants("de", "mtv europe"), [])
+        self.assertIn("axn", self.variants("hk", "axn asia"))
+        self.assertIn("trace", self.variants("ng", "trace africa"))
+        self.assertIn("tv3", self.variants("ee", "tv3 baltics"))
 
     def test_the_word_for_channel_in_front(self):
         self.assertIn("decasa", self.variants("es", "canal decasa"))

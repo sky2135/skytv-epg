@@ -65,6 +65,11 @@ class TypingMistakeTests(unittest.TestCase):
         for one, other in (("mexicana", "mexicanal"), ("cinema", "minema"), ("jazeera", "jazeera"), ("prvaah", "pravha"),
                            ("music", "magic")):
             self.assertFalse(shortened_names.typing_mistake(one, other), (one, other))
+        # Where nothing else proves the channel, only a vowel may be another.
+        self.assertTrue(shortened_names.another_vowel("masr", "maser"))
+        self.assertTrue(shortened_names.another_vowel("noticas", "noticias"))
+        self.assertFalse(shortened_names.another_vowel("hayah", "hawyah"))
+        self.assertFalse(shortened_names.another_vowel("sun", "sin"))
 
 
 class CatalogueTests(unittest.TestCase):

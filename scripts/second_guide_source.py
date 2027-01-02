@@ -102,6 +102,9 @@ TWINS = 12
 # When so many listings of a file, and this share of them, show another channel's
 # programmes, the others are used only if EPGShare has the same under their name.
 WRONG_LISTINGS, WRONG_SHARE = 5, 0.05
+# A website that doesn't have tomorrow's programmes yet gives today's again, for any day. News, music and prayer
+# channels have days that are alike, a quarter of India's listings and fewer elsewhere. So half of a file has to.
+SAME_PROGRAMMES, SAME_DAYS_SHARE = 5, 0.5
 MAX_LIST_BYTES, MAX_FILE_BYTES = 8 << 20, 256 << 20
 # So many listings of a file that is not proven are printed.
 SHOWN_LISTINGS = 4
@@ -115,7 +118,8 @@ COUNTRY_WORDS: Mapping[str, str] = {
     "pr": "puerto-rico", "si": "si slo svn slovenia slovenija", "tw": "tw twn taiwan", "tt": "tt tto trinidad",
     "uz": "uz uzbekistan", "ve": "ve ven venezuela", "py": "py pry paraguay", "hn": "hn honduras",
     "gt": "gt guatemala", "bo": "bo bol bolivia", "cn": "cn chn china chinese", "me": "mne montenegro crna-gora",
-    "md": "moldova", "re": "reunion",
+    "md": "moldova", "re": "reunion", "by": "by blr belarus belarusian беларусь",
+    "kz": "kz kaz kazakhstan kazakh казахстан", "kg": "kg kgz kyrgyzstan",
 }
 MARKET_ALIASES: Mapping[str, str] = dict.fromkeys(("eg", "qa", "ma", "ps"), "ae")
 AREAS: Mapping[str, tuple[str, ...]] = {
@@ -147,6 +151,7 @@ _CALL_SIGN = re.compile(
     r"(?:[KW][A-Z]{2,3}|[KW]\d\d[A-Z]{2})-(?:DT|LD|CD|TV|LP|CA|D)\d?|C[A-Z]{3,4}(?:-DT)?(?=\.ca2?$)"
     r"|^C(?:B[A-Z]{2,3}|[FHIJK][A-Z]{2})(?:-DT)?(?=\..*\.ca2?$)")  # Canada's may name the city: "CHLT.Sherbrooke.ca2"
 _ALSO_NAMED = re.compile(r"\(([^()]{3,})\)")  # "Canal.37.de.República.Dominicana.(CDN).sv"
+_LOST_LETTERS = re.compile(r"\?[^\W\d_]|[^\W\d_]\?\?|\ufffd")
 _WRITTEN_DATE = re.compile(r"\b(\d\d?)[-./](\d\d?)[-./](20\d\d)\b")
 _ALWAYS_THE_SAME = re.compile(r"24/7|24-7|\b24 ?7\b|event|ppv|#####|═|━|▬|☰|◉.*◉", re.I)  # "2M MAROC ◉" can be recorded
 _LISTED = re.compile(rb"\bmerged/([a-z]+)\.xml\.txt")
@@ -522,9 +527,33 @@ def is_old(programmes: Iterable[Sequence[Any]]) -> bool:
     return len(ages) > 1 and min(ages) > 30 * DAY
 
 
+def one_day_again(programmes: Sequence[Sequence[Any]]) -> bool | None:
+    """Whether a listing has the same programmes at the same time every day, None when it is too short to tell."""
+    printed = {(start, title) for start, _, title, *_ in programmes}
+    last = max((start for start, _ in printed), default=0)
+    again = [(start + DAY, title) in printed for start, title in printed if start + DAY <= last]
+    return sum(again) >= 0.95 * len(again) if len(again) >= SAME_PROGRAMMES else None
+
+
+def copied_days(listings: Mapping[str, Sequence[Sequence[Any]]]) -> frozenset[str]:
+    """The listings of a file that print one day again and again, when that is no habit of these channels but a fault
+    of the file: 84 of Qatar's 143 had the programmes of the day before, beIN's films among them."""
+    days = {epg_id: one_day_again(programmes) for epg_id, programmes in listings.items() if can_compare(programmes)}
+    again = frozenset(epg_id for epg_id, same in days.items() if same)
+    told = sum(same is not None for same in days.values())
+    return again if len(again) >= max(WRONG_LISTINGS, SAME_DAYS_SHARE * told) else frozenset()
+
+
 def tells_something(programmes: Iterable[Sequence[Any]], now: int) -> bool:
     """Whether a listing shows more than one thing: not "No EVENT Today", or "RTV 21 21:00 25-12-2026", all day."""
     return len({"".join(filter(str.isalpha, title)).casefold() for _, stop, title, *_ in programmes if stop > now} - {""}) > 1
+
+
+def lost_its_letters(programmes: Iterable[Sequence[Any]]) -> bool:
+    """Whether nobody can read a listing: "吏?援ъ??" was Korean before the site read it as something else."""
+    titles = {title for _, _, title, *_ in programmes}
+    lost = sum(bool(_LOST_LETTERS.search(title)) for title in titles)
+    return lost > 2 and 3 * lost >= len(titles)
 
 
 def can_compare(programmes: Sequence[Sequence[Any]]) -> bool:
@@ -570,6 +599,31 @@ def named_listings(
 
     asking = list(asking)
     return {row: found for row, found in zip(asking, for_each(named, asking)) if found}
+
+
+def behind_empty_ones(
+    rows: Iterable[Row], asking: Iterable[Row], named: Mapping[Row, Sequence[str]], listings: Mapping[str, bool],
+    shared_ids: Iterable[str], catalog: provider_list_profile.GuideCatalog,
+    names: provider_list_profile.TodaysNames = provider_list_profile.NO_NAMES,
+) -> dict[Row, tuple[str, ...]]:
+    """What ``named_listings`` leaves out: the same name in another spelling, where the listings it found are all empty."""
+    profiles = provider_list_profile.profiles_by_server(rows, catalog)
+
+    def empty_ones(row: Row) -> tuple[str, ...]:
+        profile = profiles[row[0]]
+        reading = profile.read(*row[1:])
+        if reading.preferred or any(listings[epg_id] for epg_id in named.get(row, ())):
+            return ()
+        epg_ids = tuple(dict.fromkeys((*profile.candidates(reading), *profile.renamed(reading, names))))
+        return () if any(map(listings.get, epg_ids)) else epg_ids
+
+    asking = list(asking)
+    found = provider_list_profile.behind_empty_ones(
+        {row: (profiles[row[0]], profiles[row[0]].read(*row[1:]), epg_ids)
+         for row, epg_ids in zip(asking, for_each(empty_ones, asking)) if epg_ids},
+        dict.fromkeys((*shared_ids, *listings)), names)
+    return {row: own for row, epg_ids in found.items()  # what only EPGShare has, the build found before
+            if (own := tuple(epg_id for epg_id in epg_ids if epg_id in listings))}
 
 
 def listed_in_the_area(
@@ -775,7 +829,8 @@ def right_listings(
         print("  not proven:", epg_id, " | ".join(
             f"{time.strftime('%a %H:%M', time.gmtime(start))} {title[:40]}" for start, _, title, _ in found[epg_id][:12]))
     right = {epg_id: programmes for epg_id, clock in seconds.items() if clock is not None
-             and tells_something(programmes := moved(found[epg_id], clock), now) and not is_old(programmes)}
+             and tells_something(programmes := moved(found[epg_id], clock), now) and not is_old(programmes)
+             and not lost_its_letters(programmes)}
     return right, {**clocks.counts, "movedSeconds": clocks.of_file, "clocks": dict(Counter(
         str(seconds[epg_id]) for epg_id in right).most_common())}
 
@@ -835,6 +890,9 @@ def build(
             with opened(content) as stream:
                 raw = read_listings(stream, {listing.own_id for listing in named.values()})
             found = {epg_id: rows for epg_id, listing in sorted(named.items()) if (rows := raw.get(listing.own_id))}
+            if copied := copied_days(found):  # they prove no hours either
+                print(f"  one day again and again: {len(copied)} of {len(found)} listings, like {min(copied)}")
+                found = {epg_id: rows for epg_id, rows in found.items() if epg_id not in copied}
             judge(country, found, about := {"kB": len(content) >> 10, "ofListings": len(named)})
         except (OSError, EOFError, ValueError, zlib.error) as error:
             print(f"{country}: {error}", flush=True)
@@ -940,9 +998,11 @@ def choose(
         return {}, {}
     shared_ids = dict.fromkeys(shared_ids)
     with with_its_countries():
-        catalog = read_catalog(listings, shared_ids)
-        chosen = {row: listing_id(own) for row, epg_ids in named_listings(rows, asking, listings, catalog, names).items()
-                  if (own := next((epg_id for epg_id in epg_ids if listings[epg_id]), None))}
+        catalog, chosen = read_catalog(listings, shared_ids), {}
+        named = named_listings(rows, asking, listings, catalog, names)
+        for row, epg_ids in (*named.items(), *behind_empty_ones(rows, asking, named, listings, shared_ids, catalog, names).items()):
+            if own := next((epg_id for epg_id in epg_ids if listings[epg_id]), None):
+                chosen[row] = listing_id(own)
         return chosen, listed_in_the_area(
             rows, [row for row in asking if row not in chosen], listings, shared_ids, catalog, names)
 

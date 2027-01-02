@@ -46,7 +46,7 @@ class CountryNameTests(unittest.TestCase):
             key = profile.label_key(place.name)
             with self.subTest(name=place.name), second_guide_source.with_its_countries():
                 self.assertEqual(place.code, channel_countries._Folder(f"{place.name} | Sports").country)
-                market = {"GB": "uk", "XK": "al", "BY": "cis", "KZ": "cis"}.get(
+                market = {"GB": "uk", "XK": "al"}.get(
                     place.code, "ae" if place.code in channel_countries.ARAB else place.code.casefold())
                 self.assertIn(profile.known_markets(key), ((), (market,), second_guide_source.AREAS.get(key)))  # Mali has Senegal's guide
 

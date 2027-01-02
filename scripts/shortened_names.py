@@ -90,6 +90,12 @@ def typing_mistake(word: str, other: str) -> bool:
         or rest[:2] == own[:2][::-1] and rest[2:] == own[2:])
 
 
+def another_vowel(word: str, other: str) -> bool:
+    """Whether two words of at least four letters differ by one vowel only: "masr" and "maser", not "hayah" and "hawyah"."""
+    return min(len(word), len(other)) >= 4 and typing_mistake(word, other) and (
+        [letter for letter in word if letter not in _VOWELS] == [letter for letter in other if letter not in _VOWELS])
+
+
 def numbers(name: Sequence[str]) -> tuple[str, ...]:
     return tuple(token for token in name if token.isdigit())
 

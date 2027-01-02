@@ -47,9 +47,9 @@ _TRANSLATED = {"channel": "kanal", "football": "futbol", "russia": "rossia", "ru
 # What lists write, and what the guides call the channel.
 _CALLED_TODAY = (
     # Viasat's channels in Russia were TV1000, ViP and Viasat; all are viju since March 2023.
-    (r"(?:viasat )?tv ?1000", "viju tv1000"),
-    (r"(?:viasat )?tv ?1000 action", "viju tv1000 action"),
-    (r"(?:viasat )?tv ?1000 (?:russkoe|russkoje|russkoye|русское) ?(?:kino|кино)", "viju tv1000 русское"),
+    (r"(?:viasat )?(?:tv|тв) ?1000", "viju tv1000"),
+    (r"(?:viasat )?(?:tv|тв) ?1000 (?:action|экшн)", "viju tv1000 action"),
+    (r"(?:viasat )?(?:tv|тв) ?1000 (?:russkoe|russkoje|russkoye|русское)(?: ?(?:kino|кино))?", "viju tv1000 русское"),
     (r"viasat (explore|history|nature)", r"viju \1"),
     (r"viasat sport", "viju plus sport"),
     (r"(?:tv ?1000|vip|viju) (comedy|megahit|serial)", r"viju plus \1"),
@@ -60,10 +60,34 @@ _CALLED_TODAY = (
     (r"tvci", "тв центр международный"),
     (r"russian music ?box", "music box russia"),
     (r"channel one", "первый канал"),
+    (r"(?:channel one|первый канал) (?:eurasia|evraziya|евразия)", "первый канал евразия"),
     (r"rt", "russia today"),
     (r"rt doc", "rt д"),
     (r"da ?vinci", "da vinci learning"),
 )
+
+
+# Behind the name of what Ukraine gets from elsewhere: "FX.Украина,.Литва,.СНГ.[EU].ua", "HGTV.Pan.Regional.[EU].ua".
+_MADE_FOR = frozenset(
+    "европа europe восточная cee украина ukraine литва снг балтия и pan regional global north".split())
+_LATER = re.compile(r"\([+-]\d+\)")  # "TLC.Pan.Regional.(-2).[EU].ua"
+_IN_UKRAINIAN = re.compile(r"\((?:на\.укр\.|для\.Украины)\)")
+
+
+def without_region(words: Sequence[str]) -> tuple[str, ...]:
+    """"Discovery Восточная Европа" without whom it is made for."""
+    kept = len(words)
+    while kept > 1 and words[kept - 1] in _MADE_FOR:
+        kept -= 1
+    return tuple(words[:kept])
+
+
+def comes_later(epg_id: str) -> bool:
+    return bool(_LATER.search(epg_id))
+
+
+def says_ukrainian(epg_id: str) -> bool:
+    return bool(_IN_UKRAINIAN.search(epg_id))
 
 
 def in_cyrillic(text: str) -> bool:

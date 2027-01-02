@@ -117,15 +117,25 @@ the programmes are an unrelated channel's, the listing is left out all the same.
 To add one, read its programmes in the site's file, and search the web for a
 title that doesn't explain itself.
 
+The names in Qatar's file are off by one. beIN's own website names its pictures after
+another channel than the one they stand beside, and the site took those names:
+`Star.Movies.2024-200x200-1.Arabic.qa` has Star World's programmes. 61 of its listings
+stand in the same table since 2 January 2027, and 16 plain ones of beIN's sports channels
+as right (`beIN.SPORTS.1.qa`).
+
+`copied_days` leaves out listings that print one day again and again. In Qatar's file
+84 of 143 did: the page that they come from had no programmes for tomorrow, so beIN's film
+and series channels got the same day for every day, three hours late. News, music and prayer
+channels do have days that are alike, 22 % of India's listings and fewer elsewhere. So it
+counts only where at least half of a file's listings do it, and then for those alone.
+
 A station's call sign ("WYDN-DT", "CHLT.Sherbrooke.ca2") says nothing about its
 programmes, and `RENAMED` holds channels with two names, such as Boomerang and
 Cartoonito. A name in brackets counts too: "Canal.37.de.República.Dominicana.(CDN)"
 is CDN.
 
-Qatar's file has two kinds of listings. Those named after beIN's logos show one
-another's programmes, three hours late, and the sports channels' own are right. The
-83 of the first kind were recorded in the table on 2 January 2027 with the channel that
-they really show.
+`lost_its_letters` leaves out a listing that nobody can read. Korea's file has 231 whose
+titles were read with the wrong table on the way, `吏?援ъ??`.
 
 `is_old` leaves out a listing that was written for other days: PTV Sports has
 titles such as "Game On Hai (21-11-2025)".

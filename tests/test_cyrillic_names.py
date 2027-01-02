@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import build_epg_streaming as builder
 import cyrillic_names
 import provider_list_profile as profile
+import second_guide_source
 from tests import test_kept_listings
 from tests.test_build_epg_streaming import _mapping_bytes, _mapping_row
 
@@ -156,6 +157,29 @@ class GuideTests(unittest.TestCase):
         self.assertEqual(guide("RUS - NOVIY KANAL"), "")
         self.assertEqual(guide("RUS - KULTURA"), "Культура.(Россия-К).[RU].ua")
         self.assertEqual(guide("UA - SUSPILNE KULTURA", "|EU| UKRAINE"), "Суспільне.Культура.ua")
+
+
+class UkraineTests(unittest.TestCase):
+    """What Ukraine gets from elsewhere stands in its file with the part of the world that it is made for."""
+
+    def found(self, ids, name, category):
+        with second_guide_source.with_its_countries():
+            learned = profile.ListProfile([(name, category)], profile.GuideCatalog.from_ids(ids))
+            return learned.candidates(learned.read(name, category))
+
+    def test_an_edition_for_several_countries(self):
+        ids = ("Discovery.Восточная.Европа.[EU].ua", "TLC.Pan.Regional.(-2).[EU].ua", "HGTV.Pan.Regional.[EU].ua", "FX.Украина,.Литва,.СНГ.[EU].ua")
+        for name, guide_id in (("UA: DISCOVERY", ids[0]), ("UA: HGTV HD", ids[2]), ("UA: FX", ids[3])):
+            with self.subTest(name=name):
+                self.assertEqual(self.found(ids, name, "UKRAINE"), (guide_id,))
+        self.assertEqual(self.found(ids, "UA: TLC", "UKRAINE"), ())  # that listing is for two hours later
+        self.assertEqual(self.found(("Discovery.ua", *ids), "UA: DISCOVERY", "UKRAINE"), ("Discovery.ua",))
+
+    def test_belarus_kazakhstan_and_kyrgyzstan_have_channels_of_their_own(self):
+        ids = ("8.канал.(Беларусь).[CIS].ua", "ОНТ.[CIS].ua", "ОНТ.by", "Хабар.kz")
+        self.assertEqual(self.found(ids, "BY: ONT", "BELARUS"), ("ОНТ.by",))
+        self.assertEqual(self.found(ids, "KZ: KHABAR", "KAZAKHSTAN"), ("Хабар.kz",))
+        self.assertEqual(self.found(ids, "BY: 8 KANAL", "BELARUS"), ("8.канал.(Беларусь).[CIS].ua",))
 
 
 class BuildTests(unittest.TestCase):

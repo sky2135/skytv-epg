@@ -11,6 +11,7 @@ import auto_match_inventory as automatch
 import build_epg_streaming as builder
 import provider_list_profile as profile
 import read_provider_list as reader
+import register_names
 import second_guide_source
 from playlist import Channel
 from tests.test_build_epg_streaming import _mapping_bytes, _mapping_row
@@ -175,6 +176,17 @@ class BuilderLaneTests(unittest.TestCase):
 
     def connect(self, rows, catalog=CATALOG):
         return builder.apply_learned_guide_connections(rows, self.db, catalog_ids=catalog, now_epoch=NOW)
+
+    def test_an_empty_listing_hides_no_full_one_of_the_same_channel(self):
+        """EPGShare has "Nat.Geo.Wild.tr" without programmes, and "NATIONAL.GEOGRAPHIC.WILD.tr" with them."""
+        listed = ("Nat.Geo.Wild.tr", "NATIONAL.GEOGRAPHIC.WILD.tr", "Star.Channel.tr", "Stars.TV.tr", "Kanal.A.tr", "Kanal.A.Avrupa.tr")
+        self.schedule("NATIONAL.GEOGRAPHIC.WILD.tr", "Stars.TV.tr", "Kanal.A.Avrupa.tr")
+        rows = self.rows(*((name, "TURKEY", "AUTO_DUMMY", "Variety.Dummy.us")
+                           for name in ("TR: NAT GEO WILD HD", "TR: STAR CHANNEL", "TR: KANAL A")))
+        output, stats = self.connect(rows, (*CATALOG, *listed))
+        self.assertEqual(output[0].epg_id, "NATIONAL.GEOGRAPHIC.WILD.tr")
+        self.assertEqual([row.uses_local_synthetic for row in output], [False, True, True])
+        self.assertEqual((stats["connectedRows"], stats["noCurrentScheduleRows"]), (1, 2))
 
     def test_wrong_country_guide_is_replaced_only_when_machine_chosen(self):
         self.schedule("DISNEY.CHANNEL.tr")
@@ -859,6 +871,13 @@ class ReadingOfNamesTests(unittest.TestCase):
             ("US: SPECTRUM NEWS 1 DAYTON", "USA", "Spectrum.News.1.-.Dayton.-.STVA.us2"),
             ("US: SPECTRUM NEWS", "USA", ""), ("US: SPECTRUM NEWS DEPORTES", "USA", "")))
 
+    def test_a_network_in_a_city_is_its_station(self):
+        sports = tuple(f"NBC.Sports.{place}.HD.us2" for place in (
+            "Bay.Area", "Boston", "California", "Chicago", "Northwest", "Philadelphia", "Washington", "Bay.Area.Plus"))
+        self.assertGuides(sports, (
+            ("US: NBC SPORTS BOSTON", "USA", "NBC.Sports.Boston.HD.us2"), ("US: NBC BOSTON", "USA", ""),
+            ("US: NBC PHILADELPHIA", "USA", "")))
+
     def test_south_africas_service_is_sold_next_door(self):
         self.assertGuides(("NatGeo.Wild.za", "Citizen.TV.ke"), (
             ("DSTV: National Geographic WILD", "DSTV | DOCUMENTARY", "NatGeo.Wild.za"),
@@ -975,6 +994,66 @@ class ReadingOfNamesTests(unittest.TestCase):
         # Without the word this one would be no name at all.
         self.assertGuides((*catalog, "Latin.TV.ACTION.us2"), [
             ("US: Latin Action HD", "US | Entertainment", "Latin.TV.ACTION.us2")], others=rows)
+
+    def test_the_country_behind_a_channels_name(self):
+        """Lists write "Mnet Japan" and "TV3 Ghana"; "CNN Philippines" is a channel of its own."""
+        with second_guide_source.with_its_countries():
+            self.assertGuides((
+                "Mnet.jp", "TV3.gh", "CNN.ph", "CNBC.id", "Comedy.Central.my", "Comedy.Central.HD.my", "i24.News.Israel.il"), (
+                ("JP: MNET JAPAN", "JAPAN", "Mnet.jp"), ("GH: TV3 GHANA", "GHANA", "TV3.gh"),
+                ("PH: CNN PHILIPPINES", "PHILIPPINES", ""), ("ID: CNBC INDONESIA", "INDONESIA", ""),
+                ("MY: COMEDY CENTRAL MALAYSIA HD", "MALAYSIA", "Comedy.Central.HD.my")))
+
+    def test_the_coast_and_the_picture(self):
+        """Sportsnet West and Sportsnet Pacific are two channels, and a 4K feed may show something else."""
+        self.assertGuides((
+            "Sportsnet.West.ca2", "Sportsnet.Pacific.ca2", "Sportsnet.East.ca2", "Now.Sports.4K.1.hk", "Now.Sports.1.hk"), (
+            ("CA: SPORTSNET WEST HD", "CANADA", "Sportsnet.West.ca2"), ("CA: SPORTSNET PACIFIC", "CANADA", "Sportsnet.Pacific.ca2"),
+            ("HK: NOW SPORTS 1 HD", "HONG KONG", "Now.Sports.1.hk"), ("HK: NOW SPORTS 1 4K", "HONG KONG", "Now.Sports.4K.1.hk")))
+
+    def test_the_second_channel_in_4k_is_not_the_second_channel(self):
+        """"NOW SPORTS 4K 2" has programmes of its own, while "4K" behind a name or without such a listing is a picture."""
+        for name, guides in (
+                ("HK: NOW SPORTS 4K 2", ("Now.Sports.4K.2.hk",)),
+                ("HK: NOW SPORTS 2 4K", ("Now.Sports.4K.2.hk", "Now.Sports.2.hk")), ("HK: NOW GOLF 4K 2", ("Now.Golf.2.hk",))):
+            with self.subTest(name=name):
+                learned = profile.ListProfile([(name, "HONG KONG")], profile.GuideCatalog.from_ids(
+                    ("Now.Sports.4K.2.hk", "Now.Sports.2.hk", "Now.Golf.2.hk")))
+                self.assertEqual(learned.candidates(learned.read(name, "HONG KONG")), guides)
+
+    def test_which_full_listing_stands_in_for_an_empty_one(self):
+        """The same whole name in another spelling. One that only begins alike is another channel."""
+        for name, category, empty, full, same in (
+                ("CA: CTV COMEDY", "CANADA", "CTV.COMEDY.ca", "CTV.COMEDY.CHANNEL.ca2", True),
+                ("AR: MBC MASER", "ARABIC", "MBC.Maser.ae", "MBC.Masr.ae", True),
+                ("RU: KUHNYA TV", "RUSSIA", "Кухня.ТВ.[RU].ua", "Кухня.ru", True),
+                ("RU: TV 3", "RUSSIA", "ТВ-3.Россия.[RU].ua", "ТВ3.ru", True),
+                ("AR: AL HAWYAH", "ARABIC", "Al.Hawyah.ae", "Al.Hayah.ae", False),
+                ("IN: ZEE CINEMA HD", "INDIA", "ZEE.CINEMA.in", "ZEE.CINEMALU.in", False),
+                ("BR: BAND SP", "BRASIL", "Band.SP.br", "Band.Sports.br", False),
+                ("US: TENNIS TV", "USA", "Tennis.TV.us", "Tennis.Channel.us", False),
+                ("US: CBS SPORTS HQ", "USA", "CBS.Sports.HQ.us", "CBS.Sports.Network.us", False),
+                ("HK: NOW SPORTS 2 4K", "HONG KONG", "Now.Sports.4K.2.hk", "Now.Sports.2.hk", False),
+                ("HK: NOW SPORTS 2 4K", "HONG KONG", "Now.Sports.2.hk", "NowSports.2.hk", True)):
+            with self.subTest(name=name, full=full):
+                learned = profile.ListProfile([(name, category)], profile.GuideCatalog.from_ids((empty, full)))
+                self.assertEqual(profile.behind_empty_ones(
+                    {name: (learned, learned.read(name, category), (empty,))}, (empty, full)), {name: (full,)} if same else {})
+
+    def test_initials_in_brackets_are_no_country(self):
+        """"Investigation.Discovery.(ID).ng" isn't Indonesia's."""
+        with second_guide_source.with_its_countries():
+            self.assertGuides(("Investigation.Discovery.(ID).ng", "Discovery.(ID).ng"), (
+                ("NG: INVESTIGATION DISCOVERY", "NIGERIA", "Investigation.Discovery.(ID).ng"), ("NG: DISCOVERY", "NIGERIA", "")))
+
+    def test_one_written_name_for_a_service_of_several_countries(self):
+        """South Africa's "SS Football" is the sports channel that the same service sells in Nigeria."""
+        names = register_names.with_written_down(register_names.today([]), [
+            {"country": country, "name": "SuperSport *", "listed_as": "SS *"} for country in ("za", "ng")])
+        with second_guide_source.with_its_countries():
+            self.assertGuides(("SS.Football.Plus.za", "SS.Football.Plus.ng", "SS.Extra.ng"), (
+                ("DSTV: SuperSport Football Plus", "DSTV | SPORTS", "SS.Football.Plus.za"),
+                ("NG: SUPERSPORT EXTRA", "NIGERIA", "SS.Extra.ng")), names)
 
     def test_a_province_behind_a_city(self):
         self.assertGuides(("CTV.Calgary.ca2",), (
@@ -1204,6 +1283,11 @@ class SyncTests(unittest.TestCase):
              "epg_id": "Show.in"},
         ], CATALOG)
         self.assertEqual(reserved, {"Kanal.D.HD.tr", "NTV.HD.tr"})
+
+    def test_reserves_the_name_in_another_spelling_for_when_the_listing_is_empty(self):
+        self.assertEqual(automatch.learned_list_connection_ids([{
+            "server_id": "server_2", "enabled": "TRUE", "channel_name": "IN: Aadinath TV", "category_name": "INDIA",
+            "action": "AUTO_DUMMY"}], ("Aadinath.TV.in", "AADINATH.in", "AASTHA.in")), {"Aadinath.TV.in", "AADINATH.in"})
 
     def test_only_a_wholly_new_server_skips_the_batch_limit(self):
         new = {("server_1", "9"), ("server_3", "1"), ("server_3", "2")}
