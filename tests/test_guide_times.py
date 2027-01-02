@@ -184,6 +184,29 @@ class ListingClockTests(unittest.TestCase):
         self.assertEqual(self.errors(twins=1, late=0, proven={"late.rs"})[0], 0)  # repaired since then
         self.assertEqual(self.errors(twins=1, proven={"other.rs"})[0], 0)
 
+    def test_a_channel_of_another_wrong_listing_is_no_witness(self):
+        """On 1 January 2027 Luxembourg's listing was not moved: its only witnesses stood in Serbia's, an hour late as well."""
+        schedules = {f"Channel.{n}.{land}": guide(late=1) for n in range(3) for land in ("rs", "lu")}
+        schedules |= {f"Channel.{n}.(RS).rs": guide() for n in range(3)}
+        found = listing_clocks.clock_errors(
+            dict.fromkeys(schedules, "https://pictures.example/logo.png"),
+            lambda epg_id: [epg_id.replace(".lu", ".rs") if epg_id.endswith(".lu") else epg_id.replace(".rs", ".(RS).rs")],
+            lambda epg_id: schedules.get(epg_id, ()),
+            (self.LISTING, listing_clocks.Listing("late.lu", ".lu", ("pictures.example",), -HOUR)), {"late.lu"})
+        self.assertEqual({"late.rs": (-HOUR, 3), "late.lu": (-HOUR, 0)}, {
+            name: (seconds, counts["comparedChannels"]) for name, (seconds, _, counts) in found.items()})
+
+    def test_programmes_that_come_three_times_in_a_row_show_the_error_too(self):
+        """Most of Cartoon Network's hours were the same an hour later, and yet all of them stood an hour late."""
+        blocks = [title for title in SHOWS for _ in range(3)]
+        own, other = guide(count=72, late=1, titles=blocks), guide(count=72, titles=blocks)
+        self.assertTrue(guide_lengthening.compare(own, other).same_clock)
+        for programmes, moved in ((own, -HOUR), (other, 0)):
+            self.assertEqual(moved, listing_clocks.clock_errors(
+                dict.fromkeys(("A.rs", "B.rs", "A.(RS).rs", "B.(RS).rs"), "https://pictures.example/logo.png"),
+                lambda epg_id: [epg_id.replace(".rs", ".(RS).rs")],
+                lambda epg_id: other if "(RS)" in epg_id else programmes, (self.LISTING,))["late.rs"][0])
+
     def test_what_the_daily_job_found_is_checked_too(self):
         *known, found = listing_clocks.to_check({
             "zee5.com": {"seconds": -HOUR}, ".lu pictures.example": {"seconds": HOUR, "right": ["Man-X.lu"]}})
@@ -194,6 +217,24 @@ class ListingClockTests(unittest.TestCase):
         self.assertTrue(found.holds("Man-X.Plus.lu", "https://pictures.example/logo.png"))
         for epg_id, host in (("Man-X.lu", "pictures.example"), ("RTL.lu", "elsewhere.example"), ("RTL.de", "pictures.example")):
             self.assertFalse(found.holds(epg_id, f"https://{host}/logo.png"))
+
+    def test_a_single_channel_that_the_daily_job_found_is_checked_alone(self):
+        *_, turkish, austrian = listing_clocks.to_check({
+            "TRT.WORLD.HD.tr pictures.example": {"seconds": 3 * HOUR}, "CNN.at": {"seconds": HOUR}})
+        self.assertEqual((3 * HOUR, HOUR), (turkish.error, austrian.error))
+        self.assertTrue(turkish.holds("TRT.WORLD.HD.tr", "https://pictures.example/logo.png"))
+        self.assertTrue(austrian.holds("CNN.at", ""))
+        for listing, epg_id, picture in (
+            (turkish, "TRT.WORLD.HD.tr", ""), (turkish, "My.TRT.WORLD.HD.tr", "https://pictures.example/logo.png"),
+            (austrian, "My.CNN.at", ""), (austrian, "CNN.at", "https://pictures.example/logo.png")):
+            self.assertFalse(listing.holds(epg_id, picture))
+
+    def test_such_a_channel_does_not_move_with_its_listing_as_well(self):
+        picture = "https://pictures.example/logo.png"
+        listings = listing_clocks.to_check({
+            ".lu pictures.example": {"seconds": -HOUR}, "RTL.lu pictures.example": {"seconds": HOUR}, "Kanal.3.rs": {"seconds": HOUR}})
+        for epg_id, host in (("RTL.lu", picture), ("Kanal.3.rs", ""), ("My.RTL.lu", picture), ("Kanal.33.rs", "")):
+            self.assertEqual(1, sum(listing.holds(epg_id, host) for listing in listings), epg_id)
 
     def test_vietnams_own_titles_prove_its_hour(self):
         """No other listing has its channels, but "Bản tin 9h" is the news of 9 AM there."""
@@ -335,6 +376,84 @@ class WrongHoursTests(unittest.TestCase):
         """13 hours late is 11 hours early there. The channels with other days tell."""
         self.assertEqual({"id": (-13, 6, 6, ())}, self.wrong(
             {"id": dict.fromkeys(range(6), 13), **dict.fromkeys(("de", "fr", "be"), self.RIGHT)}, daily=(0, 1, 2)))
+
+
+class WrongChannelTests(unittest.TestCase):
+    """Single channels at another hour than everywhere else, mostly in listings that are right."""
+
+    WORLD, EUROPE = ("de", "us2", "sg", "fr", "it", "be", "ch", "at"), ("de", "fr", "it", "be", "ch", "at", "nl", "es")
+    OTHERS = [title if number % 6 == 0 else f"Something else {number}" for number, title in enumerate(SHOWS)]
+    EARLY = ("TRT.World.HD.tr", "pictures.example", "world", -3, SHOWS)
+
+    def wrong(self, *channels, moved=None):
+        """``channels`` are (ID, host of its picture, name or None, hours by which it is late, what it shows)."""
+        return {name: (error.seconds // HOUR, error.confirming, error.compared) for name, error in listing_clocks.wrong_channels(
+            {epg_id: listing_clocks.telling_titles((start, title) for start, _, title in guide(count=72, late=late, titles=titles))
+             for epg_id, _, _, late, titles in channels},
+            {epg_id: name for epg_id, _, name, *_ in channels if name},
+            {epg_id: listing_clocks.listing_of(epg_id, f"https://{host}/logo.png" if host else "") for epg_id, host, *_ in channels},
+            moved).items()}
+
+    def abroad(self, *late, name="world", countries=WORLD, titles=SHOWS):
+        """The same channel in so many countries."""
+        return [(f"World.{country}", "", name, hours, titles) for country, hours in zip(countries, late)]
+
+    def test_five_websites_all_over_the_world_tell_that_a_channel_is_wrong(self):
+        self.assertEqual({"TRT.World.HD.tr": (3, 5, 5)}, self.wrong(self.EARLY, *self.abroad(*[0] * 5)))
+        self.assertEqual({}, self.wrong(self.EARLY, *self.abroad(*[0] * 4)))
+        self.assertEqual({}, self.wrong(self.EARLY, *self.abroad(*[0] * 6, 5, 7)))       # everybody says something else
+        self.assertEqual({}, self.wrong(self.EARLY, *self.abroad(*[0] * 6, -3)))         # one has the same hours
+
+    def test_a_country_can_have_other_hours_than_its_neighbours(self):
+        """All of Europe had FashionBox three hours earlier than Poland, and both were right."""
+        self.assertEqual({}, self.wrong(("FashionBox.HD.pl", "", "world", 3, SHOWS), *self.abroad(*[0] * 8, countries=self.EUROPE)))
+
+    def test_in_its_own_country_two_websites_are_enough(self):
+        other = ("Eurosport.1.rs", "elsewhere.example", "world", -3, SHOWS)
+        channel = ("Eurosport.1.HD.rs", "", "world", -2, SHOWS)
+        for titles in (SHOWS, self.OTHERS):
+            self.assertEqual({"Eurosport.1.HD.rs": (-1, 2, 2)}, self.wrong(channel, other, *self.abroad(-3, titles=titles)))
+        self.assertEqual({}, self.wrong(channel, other))
+        self.assertEqual({}, self.wrong(channel, *self.abroad(-3, -3)))
+
+    def test_they_must_show_much_of_it(self):
+        few = ("World.za", "", "world", 0, self.OTHERS)
+        self.assertEqual({"TRT.World.HD.tr": (3, 5, 5)}, self.wrong(self.EARLY, *self.abroad(*[0] * 5), few))
+        self.assertEqual({}, self.wrong(self.EARLY, *self.abroad(*[0] * 4), few))
+        self.assertEqual({}, self.wrong(
+            self.EARLY, ("TRT.World.tr", "", "world", 0, self.OTHERS), *self.abroad(0)))
+
+    def test_the_same_again_and_again_fits_many_hours(self):
+        early = (*self.EARLY[:4], SHOWS[:12])
+        self.assertEqual({}, self.wrong(early, *self.abroad(*[0] * 6, titles=SHOWS[:12])))
+
+    def test_some_minutes_are_no_wrong_hour(self):
+        self.assertEqual({}, self.wrong(("World.vn", "", "world", 0.25, SHOWS), *self.abroad(*[0] * 6)))
+
+    def test_a_channel_can_have_other_hours_at_home(self):
+        """Seven countries showed Daystar's evening four hours later, and America's stations what its own listing says."""
+        channel = ("Daystar.us", "", "world", -4, SHOWS)
+        self.assertEqual({"Daystar.us": (4, 7, 7)}, self.wrong(channel, *self.abroad(*[0] * 7)))
+        for epg_id, name in (("WYDN-DT.us_locals1", None), ("Daystar.Television.Network.us2", "daystartelevisionnetwork")):
+            self.assertEqual({}, self.wrong(channel, *self.abroad(*[0] * 7), (epg_id, "", name, -4, SHOWS)))
+            self.assertEqual(1, len(self.wrong(channel, *self.abroad(*[0] * 7), (epg_id, "", name, -3, SHOWS))))
+
+    def test_two_wrong_channels_are_no_proof_for_each_other(self):
+        """The BBC's news stood an hour early in Turkey and in Poland, under two names."""
+        self.assertEqual({"BBC.News.tr": (1, 6, 6), "BBC.World.News.pl": (1, 6, 6)}, self.wrong(
+            ("BBC.News.tr", "", "news", -1, SHOWS), ("BBC.World.News.pl", "", "worldnews", -1, SHOWS),
+            *self.abroad(*[0] * 6, name="news"),
+            *((f"B.{epg_id}", host, "worldnews", late, titles) for epg_id, host, _, late, titles in self.abroad(*[0] * 6))))
+
+    def test_a_channel_of_a_wrong_listing_can_have_another_error(self):
+        """Indonesia's was moved back 13 hours. TRT World came a day early then. Another one could have been right before."""
+        moved = {"TRT.World.id": -13 * HOUR}
+        for late, error in ((-24, 11), (-13, 0)):
+            channel = ("TRT.World.id", "pictures.example", "world", late, SHOWS)
+            self.assertEqual({"TRT.World.id": (error, 3, 3)}, self.wrong(channel, *self.abroad(0, 0, 0), moved=moved))
+            self.assertEqual({}, self.wrong(channel, *self.abroad(0, 0), moved=moved))
+            self.assertEqual({}, self.wrong(channel, *self.abroad(0, 0, 0)))
+            self.assertEqual({}, self.wrong((*channel[:3], 0, SHOWS), *self.abroad(0, 0, 0), moved=moved))
 
 
 class BuilderTests(unittest.TestCase):
@@ -531,13 +650,19 @@ class BuilderTests(unittest.TestCase):
         picture = "https://tvmetafiles.example/logo.png"
         self.schedule("Club.RTL.lu", guide(late=1), picture=picture)
         self.schedule("Man-X.lu", guide(), picture=picture)
-        self.schedule("RTL.lu", guide(late=1), picture="https://elsewhere.example/logo.png")
+        for name in ("RTL.lu", "My.RTL.lu"):
+            self.schedule(name, guide(late=2), picture="https://elsewhere.example/logo.png")
+        self.schedule("RTL.Zwee.lu", guide(late=-3), picture=picture)
         counts = builder.correct_listing_clocks(self.db, self.CATALOG, {
             ".lu tvmetafiles.example": {"seconds": -HOUR, "confirming": 125, "compared": 128, "right": ["Man-X.lu"]},
-            "zee5.com": {"seconds": 11 * HOUR // 2, "confirming": 4, "compared": 4}})
-        self.assertEqual({"channels": 1, "comparedChannels": 0, "confirmingChannels": 0, "movedSeconds": -HOUR},
-                         counts[".lu tvmetafiles.example"])
-        self.assertEqual([guide(), guide(), guide(late=1)], [self.published(name) for name in ("Club.RTL.lu", "Man-X.lu", "RTL.lu")])
+            "RTL.Zwee.lu tvmetafiles.example": {"seconds": 3 * HOUR, "confirming": 3, "compared": 3},
+            "zee5.com": {"seconds": 11 * HOUR // 2, "confirming": 4, "compared": 4},
+            "RTL.lu elsewhere.example": {"seconds": -2 * HOUR, "confirming": 6, "compared": 6}})
+        for name, seconds in ((".lu tvmetafiles.example", -HOUR), ("RTL.lu elsewhere.example", -2 * HOUR),
+                              ("RTL.Zwee.lu tvmetafiles.example", 3 * HOUR)):
+            self.assertEqual({"channels": 1, "comparedChannels": 0, "confirmingChannels": 0, "movedSeconds": seconds}, counts[name])
+        self.assertEqual([guide(), guide(), guide(), guide(), guide(late=2)], [
+            self.published(name) for name in ("Club.RTL.lu", "Man-X.lu", "RTL.Zwee.lu", "RTL.lu", "My.RTL.lu")])
 
     def test_an_evening_printed_twice_goes_and_the_rest_moves_back_a_day(self):
         real = guide(first=-20, count=65)

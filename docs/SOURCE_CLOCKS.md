@@ -133,13 +133,44 @@ it that agree with the others as they are stay where they are. That day it found
 
 | Listing | Error | Confirmed by |
 | --- | --- | --- |
-| tvmetafiles.alteox.lu (Luxembourg) | 1 hour late | 151 of 160 channels |
-| `.lt` (Lithuania) | 2 hours early | 18 of 19 |
+| tvmetafiles.alteox.lu (Luxembourg) | 1 hour late | 156 of 162 channels |
+| `.lt` (Lithuania) | 2 hours early | 19 of 19 |
+| dens.tv (Indonesia) | 13 hours late | 5 of 6 |
 
 It writes these and the four known ones into `wrongHours` of its `channels.json`.
 For 36 hours the builds go by it where their own channels are too few to tell. One
 channel that contradicts is enough to leave a listing alone, because the website
-may have been repaired since then.
+may have been repaired since then. A channel of another listing in question can't
+contradict: Luxembourg's had its only witnesses in Serbia's, late by the same hour.
+
+### A single channel in a listing that is right
+
+Some websites have the right hours, apart from one or two channels. On the same day
+Serbia's Eurosport 1 and 2 stood an hour late, TRT World three hours early in one of
+Turkey's listings, and Al Jazeera eight hours early in the Philippines'.
+`wrong_channels` compares each channel by itself with the same name in other
+listings. Many channels have other hours in some countries, so it asks for more:
+
+- At least five websites from three parts of the world agree on the other hour, and
+  80 % of all that can tell. Each has a third of its programmes at that hour. Such a
+  channel has one schedule everywhere. Poland had FashionBox three hours later than
+  the rest of Europe, and rightly: only Europe's websites said something else.
+- Two websites are enough if one of them lists the channel for the same country.
+- No website shows it as it is, and no other hour fits half as many of them. What
+  comes again every few hours fits at several.
+- No other listing shows half as much of it at the hours as they are, whatever it
+  calls the channel. Seven countries have Daystar's evening four hours later than
+  America. There 79 stations say the same as Daystar's own listing, and it stays.
+
+A channel of a listing that was moved as a whole can have an error of its own. TRT
+World stood 11 hours early in Indonesia's and not 13 hours late, so it came a day too
+early once moved. There three websites are enough.
+
+It found 14 such channels in the file of 12:40 PM that day, and the same and one more
+in the one of 6:38 PM. They go into `wrongHours` under their ID, followed by the host
+of their picture. Somebody who knew nothing of these rules looked 34 channels up that
+were moved, single ones and whole listings', on the websites of broadcasters and TV
+guides: 33 were right, none was wrong, and one was nowhere to be found.
 
 The second source's own listings are no witnesses here. It copies some of the same
 websites, with the same errors.

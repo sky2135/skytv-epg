@@ -438,37 +438,44 @@ class Shared:
     errors: dict[str, dict[str, Any]]  # the same by listing, for the builds
 
 
-def telling_ids(shared_ids: Iterable[str], catalog: provider_list_profile.GuideCatalog) -> set[str]:
-    """EPGShare's listings whose hours others of the same channel can prove, and those that were wrong before."""
-    endings = tuple(listing.ending for listing in listing_clocks.WRONG_LISTINGS)
-    names = {epg_id: "".join(catalog.ids[epg_id][1]) for epg_id in shared_ids if epg_id in catalog.ids}
-    often = Counter(names.values())
-    return {epg_id for epg_id in shared_ids if epg_id.endswith(endings) or often[names.get(epg_id, "")] > 1}
-
-
 def at_right_hours(
     programmes: Mapping[str, Sequence[Programme]], pictures: Mapping[str, str], shared_ids: Sequence[str],
     catalog: provider_list_profile.GuideCatalog,
 ) -> Shared:
     """EPGShare's ``programmes`` moved to the right hours. ``pictures`` has the address of a picture of each listing.
 
-    ``listing_clocks`` says how: first the listings that were wrong before, and then any other.
+    ``listing_clocks`` says how: first the listings that were wrong before, then any other, and then single channels.
     """
     names = {epg_id: "".join(catalog.ids[epg_id][1]) for epg_id in shared_ids if epg_id in catalog.ids}
+    listings = {epg_id: listing_clocks.listing_of(epg_id, pictures.get(epg_id, "")) for epg_id in shared_ids}
+    titles = {epg_id: listing_clocks.telling_titles((start, title) for start, _, title in rows)
+              for epg_id, rows in programmes.items()}
+    hours: Counter[str] = Counter()
+    errors: dict[str, dict[str, Any]] = {}
+
+    def move(name: str, epg_ids: Iterable[str], seconds: int, confirming: int, compared: int, **more: Any) -> None:
+        for epg_id in epg_ids:
+            hours[epg_id] += seconds
+            titles[epg_id] = {title: tuple(start + seconds for start in starts)
+                              for title, starts in titles.get(epg_id, {}).items()}
+        errors[name] = {"seconds": seconds + errors.get(name, {}).get("seconds", 0),
+                        "confirming": confirming, "compared": compared, **more}
+
     known = listing_clocks.clock_errors({epg_id: pictures.get(epg_id, "") for epg_id in shared_ids},
                                         catalog.same_name, lambda epg_id: programmes.get(epg_id, ()))
-    hours = Counter({epg_id: seconds for seconds, epg_ids, _ in known.values() if seconds for epg_id in epg_ids})
-    errors: dict[str, dict[str, Any]] = {
-        name: {"seconds": seconds, "confirming": counts["confirmingChannels"], "compared": counts["comparedChannels"]}
-        for name, (seconds, _, counts) in known.items() if seconds}
-    found = listing_clocks.wrong_hours(
-        {epg_id: listing_clocks.telling_titles((start + hours[epg_id], title) for start, _, title in rows)
-         for epg_id, rows in programmes.items() if epg_id in names},
-        names, {epg_id: listing_clocks.listing_of(epg_id, pictures.get(epg_id, "")) for epg_id in shared_ids})
-    for name, error in found.items():
-        hours.update(dict.fromkeys(error.channels, error.seconds))
-        errors[name] = {"seconds": error.seconds + errors.get(name, {}).get("seconds", 0), "confirming": error.confirming,
-                        "compared": error.compared, "right": list(error.right)}
+    for name, (seconds, epg_ids, counts) in known.items():
+        if seconds:
+            move(name, epg_ids, seconds, counts["confirmingChannels"], counts["comparedChannels"])
+    for name, error in listing_clocks.wrong_hours(titles, names, listings).items():
+        move(name, error.channels, error.seconds, error.confirming, error.compared, right=list(error.right))
+    along = {epg_id: seconds for epg_id, seconds in hours.items() if seconds}
+    for epg_id, error in listing_clocks.wrong_channels(titles, names, listings, along).items():
+        hours[epg_id] = error.seconds
+        if error.seconds:
+            errors[listing_clocks.channel_name(epg_id, pictures.get(epg_id, ""))] = {
+                "seconds": error.seconds, "confirming": error.confirming, "compared": error.compared}
+        else:
+            errors[listings[epg_id]].setdefault("right", []).append(epg_id)
     return Shared({epg_id: moved(rows, hours[epg_id]) for epg_id, rows in programmes.items()}, hours, errors)
 
 
@@ -715,10 +722,9 @@ def build(
     listings = read_site(get)
     catalog = read_catalog(listings, shared_ids)
     known = known_channels(listings, channels, catalog, shared_ids)
-    needed = telling_ids(shared_ids, catalog).union(*(channels_there.shared_ids for channels_there in known.values()))
     with source() as stream:
         file = same_programmes.Source(stream)
-        programmes = read_hours(file, needed, now)  # comes before the pictures
+        programmes = read_hours(file, shared_ids, now)  # comes before the pictures
         shared = at_right_hours(programmes, file.pictures(), shared_ids, catalog)
     print("EPGShare's listings at a wrong hour: " + json.dumps(shared.errors), flush=True)
 
