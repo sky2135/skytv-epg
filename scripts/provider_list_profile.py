@@ -262,6 +262,7 @@ _SHARED_BROADCAST: Mapping[str, str] = {"uk": "ie", "ie": "uk"}
 
 # --- Words -----------------------------------------------------------------
 _HIGH_QUALITY = frozenset({"hd", "fhd", "uhd", "4k", "8k", "hdr", "1080p", "2160p", "720p", "1080i"})
+_COASTS = frozenset({"east", "west"})
 _HEIGHTS = frozenset({"480", "576", "720", "1080", "2160"})  # behind the channel's number: "BEIN SPORTS 4 480"
 _SPELLED_OUT = frozenset({("full", "hd"), ("full", "uhd"), ("ultra", "fhd")})  # but "V Sport Ultra HD" is a channel
 _QUALITY = _HIGH_QUALITY | {
@@ -2057,7 +2058,7 @@ class ListProfile:
         unsigned = _QUALITY_PLUS.sub(r"\1", _plain(name))
         without_plus = (
             self._labels_and_words(split_name(unsigned))[1] if unsigned != _plain(name) else ())
-        quality = frozenset(_words(_plain(name))) & (_HIGH_QUALITY | {"east"})
+        quality = frozenset(_words(_plain(name))) & (_HIGH_QUALITY | _COASTS)
         preferred = ()
         if len(markets) > 1:  # "LAT - CARACOL" in "|AM| COLOMBIA"
             preferred = tuple(m for m in self._category_markets(category) if m in markets)
@@ -2866,8 +2867,11 @@ def _only_a_number_in_common(words: Sequence[str], guide: Sequence[str]) -> bool
 
 
 def _variant_order(epg_id: str, reading: ChannelReading) -> tuple[bool | int | str, ...]:
-    """The whole country's first, then the same coast, then no separate 4K feed for an ordinary channel, then HD."""
-    guide = frozenset(_words(epg_id.replace(".", " "))) & (_HIGH_QUALITY | {"east"})
+    """The whole country's first, then no separate 4K feed for an ordinary channel, then the same coast, then HD.
+
+    Canada's Sportsnet West and Sportsnet Pacific are two channels, so the word that the row uses counts.
+    """
+    guide = frozenset(_words(epg_id.replace(".", " "))) & (_HIGH_QUALITY | _COASTS)
     return (
         bool(_IN_ONE_CITY.match(epg_id)),
         edition_names.from_a_neighbour(epg_id),
@@ -2875,8 +2879,9 @@ def _variant_order(epg_id: str, reading: ChannelReading) -> tuple[bool | int | s
         reading.markets == ("ua",) and not cyrillic_names.says_ukrainian(epg_id),
         epg_id.casefold().endswith("[ua-ru].ua"),  # Ukraine's own channel with Russian titles
         hebrew_names.rank(epg_id),
-        ("east" in guide) != ("east" in reading.quality),
         bool(guide & {"4k", "uhd"}) and not reading.quality & {"4k", "uhd"},
-        bool(guide - {"east"}) != bool(reading.quality - {"east"}),
+        ("east" in guide) != ("east" in reading.quality),
+        ("west" in guide) != ("west" in reading.quality),
+        bool(guide - _COASTS) != bool(reading.quality - _COASTS),
         len(epg_id), epg_id,
     )

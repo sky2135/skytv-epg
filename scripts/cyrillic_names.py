@@ -47,9 +47,9 @@ _TRANSLATED = {"channel": "kanal", "football": "futbol", "russia": "rossia", "ru
 # What lists write, and what the guides call the channel.
 _CALLED_TODAY = (
     # Viasat's channels in Russia were TV1000, ViP and Viasat; all are viju since March 2023.
-    (r"(?:viasat )?tv ?1000", "viju tv1000"),
-    (r"(?:viasat )?tv ?1000 action", "viju tv1000 action"),
-    (r"(?:viasat )?tv ?1000 (?:russkoe|russkoje|russkoye|русское) ?(?:kino|кино)", "viju tv1000 русское"),
+    (r"(?:viasat )?(?:tv|тв) ?1000", "viju tv1000"),
+    (r"(?:viasat )?(?:tv|тв) ?1000 (?:action|экшн)", "viju tv1000 action"),
+    (r"(?:viasat )?(?:tv|тв) ?1000 (?:russkoe|russkoje|russkoye|русское)(?: ?(?:kino|кино))?", "viju tv1000 русское"),
     (r"viasat (explore|history|nature)", r"viju \1"),
     (r"viasat sport", "viju plus sport"),
     (r"(?:tv ?1000|vip|viju) (comedy|megahit|serial)", r"viju plus \1"),
@@ -60,6 +60,7 @@ _CALLED_TODAY = (
     (r"tvci", "тв центр международный"),
     (r"russian music ?box", "music box russia"),
     (r"channel one", "первый канал"),
+    (r"(?:channel one|первый канал) (?:eurasia|evraziya|евразия)", "первый канал евразия"),
     (r"rt", "russia today"),
     (r"rt doc", "rt д"),
     (r"da ?vinci", "da vinci learning"),

@@ -33,6 +33,11 @@ import re
 from collections.abc import Mapping, Sequence
 from itertools import product
 
+try:
+    from scripts import everyday_names
+except ImportError:  # run as a script
+    import everyday_names
+
 _NEIGHBOUR = re.compile(r"(C[B-KYZ][A-Z]{2,3}|X[EH][A-Z]{1,4})(?:-T?DT)?\.us_locals1$")
 _IN_A_CITY = re.compile(r",\.[A-Z]{2}\.us$")
 
@@ -404,6 +409,7 @@ _MISLEADING: Mapping[str, frozenset[str]] = {
     "ca": frozenset({"icitele"}), "ae": frozenset({"cnninternational", "skynews"}), "uk": frozenset({"hummasala"}),
     "il": frozenset({"ערוץ24בשידורחי"}),  # Spain's TVE
     "bg": frozenset({"евроком"}),  # Evrokom once more, with rounded hours; the one called НКТВ has them to the minute
+    "jp": frozenset({"tbs1"}),  # the network TBS, not the pay channel "TBS Channel 1"
 }
 
 
@@ -426,6 +432,9 @@ def _names_by_id() -> dict[str, dict[str, tuple[tuple[str, ...], ...]]]:
     for market, stations in _CHANNELS.items():
         for listed, names in stations.items():
             found.setdefault(market, {}).setdefault(listed, []).extend(names.split("|"))
+    for market, channels in everyday_names.by_listing().items():
+        for listed, names in channels.items():
+            found.setdefault(market, {}).setdefault(listed, []).extend(names)
     for market, networks, regions in _REGIONS:
         for listed, names in networks.items():
             stations = found.setdefault(market, {})
