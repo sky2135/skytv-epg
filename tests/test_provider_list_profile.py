@@ -437,6 +437,23 @@ class NewProviderTests(unittest.TestCase):
         self.assertEqual(self.guide("###### BAHRAIN TV ######", "AR| BAHRAIN"), ())
         self.assertIsNone(profile.parse_guide_id("24.7.Dummy.us"))
 
+    def test_radio_stations_that_do_not_say_so(self):
+        """The rest of their group does: two in five are called radio or FM, and none has a picture."""
+        catalog = profile.GuideCatalog.from_ids((
+            "BBC.Two.HD.uk", "BBC.R2.uk", "BBC.Radio.Ulster.uk", "RTE.Two.HD.ie", "RTÉ2.ie", "RTÉ.2FM.uk", "U.and.GOLD.HD.uk",
+            "Classic.FM.uk", "Heart.uk"))
+        stations = [f".UK = {name}" for name in ("BBC 2", "Classic FM", "Gold", "Heart")]
+        stations += [f".IRE = {name}" for name in ("RTE 2", "BBC Ulster", *(f"Radio {city}" for city in (
+            "Kerry", "Cork", "Sligo", "Mayo", "Derry", "Omagh", "Belfast")), *(f"{name} FM" for name in (
+                "Nova", "Ocean", "Tipp", "Spin", "Beat", "Iradio", "Galway Bay")))]
+        television = ["UK: BBC 2", "IE: RTE 2"]
+        listed = profile.ListProfile([(name, "") for name in (*stations, *television)], catalog)
+        self.assertEqual([listed.candidates(listed.read(name, "")) for name in (*stations[:6], *television)], [
+            ("BBC.R2.uk",), ("Classic.FM.uk",), (), ("Heart.uk",), ("RTÉ.2FM.uk",), ("BBC.Radio.Ulster.uk",),
+            ("BBC.Two.HD.uk",), ("RTÉ2.ie",)])
+        few = profile.ListProfile([(name, "") for name in stations[:12]], catalog)
+        self.assertEqual(few.candidates(few.read(".UK = BBC 2", "")), ("BBC.Two.HD.uk",))
+
     def test_shared_initials_do_not_pick_one_country(self):
         rows = [(f"AF - {name}", "|AF| C+ AFRIQUE") for name in self.AFRICA if name not in {"RTG", "ORTM"}]
         rows += [(f"{code} - {name}", f"|AF| {country}") for name in ("Uno", "Dos", "Tres", "Quatro", "Cinco")

@@ -1,4 +1,13 @@
 listing,shows,looked_at
+2023.Alkass.1.qa,another channel of Al Kass,2027-01-02
+2023.Alkass.2.qa,another channel of Al Kass,2027-01-02
+2023.Alkass.3.qa,Al Kass One,2027-01-02
+2023.Alkass.5.Arabic.qa,Al Kass One,2027-01-02
+2023.Alkass.5.English.qa,Al Kass One,2027-01-02
+2023.Alkass.6.Arabic.qa,another channel of Al Kass,2027-01-02
+2023.Alkass.6.English.qa,another channel of Al Kass,2027-01-02
+2023.Alkass.7.Arabic.qa,another channel of Al Kass,2027-01-02
+2023.Alkass.7.English.qa,another channel of Al Kass,2027-01-02
 Abu.Dhabi.ae,its own,2027-01-01
 Abu.Dhabi.Sports.2.ae,its own,2027-01-01
 Abu.Dhabi.Sports.2.Arabic.ae,its own,2027-01-01
@@ -40,15 +49,33 @@ Asianet.News.Arabic.ae,its own,2027-01-01
 Asianet.Plus.Arabic.ae,its own,2027-01-01
 Baynounah.TV.Arabic.ae,its own,2027-01-01
 BBC.Arabic.ae,its own,2027-01-01
+beIN.qa,its own,2027-01-02
+beIN.SPORTS.1.qa,its own,2027-01-02
+beIN.SPORTS.2.qa,its own,2027-01-02
+beIN.SPORTS.3.qa,its own,2027-01-02
+beIN.SPORTS.4.qa,its own,2027-01-02
+beIN.SPORTS.5.qa,its own,2027-01-02
+beIN.SPORTS.6.qa,its own,2027-01-02
+beIN.SPORTS.7.qa,its own,2027-01-02
+beIN.SPORTS.8.qa,its own,2027-01-02
+beIN.SPORTS.9.qa,its own,2027-01-02
+beIN.SPORTS.EN.1.qa,its own,2027-01-02
+beIN.SPORTS.EN.2.qa,its own,2027-01-02
+beIN.SPORTS.FR.1.qa,its own,2027-01-02
+beIN.SPORTS.FR.2.qa,its own,2027-01-02
 beIN.Sports.News.ae,On Time Sports,2027-01-01
+beIN.SPORTS.NEWS.qa,its own,2027-01-02
+beIN.SPORTS.qa,its own,2027-01-02
 Bloom.ae,its own,2027-01-01
 Bloom.Arabic.ae,its own,2027-01-01
 CBC.ae,its own,2027-01-01
 CBC.Drama.ae,its own,2027-01-01
 CBC.Sofra.ae,its own,2027-01-01
+CBS.MIAMI.WFOR.jm,sermons and paid programmes,2027-01-02
 CGTN.Arabic.ae,its own,2027-01-01
 Cima.ae,unsure,2027-01-02
 CNBC.Arabiya.Arabic.ae,its own,2027-01-01
+CNN.jm,HLN,2027-01-02
 Colors.Arabic.ae,its own,2027-01-01
 Colors.Bangla.Arabic.ae,its own,2027-01-01
 Colors.Kannada.Arabic.ae,its own,2027-01-01
@@ -56,6 +83,8 @@ Cricbuzz.1.Arabic.ae,its own,2027-01-01
 Cricbuzz.2.Arabic.ae,its own,2027-01-01
 DMC.ae,its own,2027-01-01
 DMC.Drama.ae,its own,2027-01-01
+Drama.Stacked.nov.2024.200x200.Arabic.qa,a cooking channel,2027-01-02
+Drama.Stacked.nov.2024.200x200.English.qa,a cooking channel,2027-01-02
 Dubai.ae,its own,2027-01-01
 Dubai.Racing.1.ae,its own,2027-01-01
 Dubai.Racing.2.ae,its own,2027-01-01
@@ -116,7 +145,9 @@ Mix.bel.Araby.TV.ae,Cima,2027-01-02
 Mix.One.ae,unsure,2027-01-01
 Movies.Action.ae,its own,2027-01-01
 MTV.India.Arabic.ae,its own,2027-01-01
+MY9.NJ.WWOR.tt,sermons and paid programmes,2027-01-02
 Nat.Geo.Abu.Dhabi.ae,its own,2027-01-01
+NBA.DIGITAL.qa,Al Kass One,2027-01-02
 Nile.Cinema.ae,its own,2027-01-01
 Nile.Comedy.ae,unsure,2027-01-01
 Nile.Drama.ae,unsure,2027-01-01
@@ -169,6 +200,7 @@ Sharjah.TV.Arabic.ae,its own,2027-01-01
 Sharqiya.from.Kalba.Arabic.ae,its own,2027-01-01
 Sky.News.Arabic.ae,Sky News,2027-01-01
 Sony.TV.Arabic.ae,its own,2027-01-01
+Sony.us,ATN Sony of Canada,2027-01-02
 Spacetoon.Arabic.ae,its own,2027-01-01
 Sports.First.ae,its own,2027-01-01
 Star.Gold.Arabic.ae,its own,2027-01-01
@@ -181,6 +213,7 @@ TiJi.Arabic.ae,its own,2027-01-01
 TV5.Monde.ae,its own,2027-01-01
 W9.Arabic.ae,its own,2027-01-01
 Wion.ae,TV5 Monde,2027-01-01
+WTV.eg,Al Wasat of Libya,2027-01-02
 Yalla.Mosar3a.ae,Alkass,2027-01-01
 Yas.TV.ae,its own,2027-01-01
 Zamalek.TV.ae,Alkass,2027-01-01

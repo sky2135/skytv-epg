@@ -290,6 +290,41 @@ class JobTests(unittest.TestCase):
         shared = {epg_id: rows for epg_id, rows in shared.items() if epg_id.startswith(("Geo", "Aplus", "Sindh"))}
         self.assertEqual({}, self.build(channels, files, (), shared)[0]["chosen"])
 
+    @staticmethod
+    def shown_on(name):
+        """Programmes that no other channel has: "CrimeGarden", "CrimeQuiz Night"."""
+        return guide(count=60, titles=[name.split()[-1] + show for show in SHOWS])
+
+    def test_a_file_that_only_the_sites_other_files_can_judge(self):
+        """Nobody else lists Egypt's channels by these names. Saudi Arabia's file has three of them, and is right."""
+        films = {name: self.shown_on(name) for name in ("Rotana Cinema", "OSN Crime", "Al Hayat")}
+        files = {"saudiarabia": ("sa", {**{name: self.own(name) for name in self.KNOWN}, **films}),
+                 "egypt": ("eg", {**films, "DMC": self.shown_on("DMC")})}
+        shared = {f"{name}.sa": self.own(name) for name in self.KNOWN}
+        channels = [("EG - DMC", "|AR| EGYPT")]
+        about, listings = self.build(channels, files, ("egypt",), shared)
+        self.assertEqual((0, -HOUR), tuple(about["files"][country]["movedSeconds"] for country in ("saudiarabia", "egypt")))
+        self.assertEqual({0: "DMC.eg"}, about["chosen"])
+        self.assertEqual({(stamp(start), title) for start, stop, title in self.shown_on("DMC") if stop > NOW}, {
+            (row.get("start"), row.findtext("title")) for row in listings.iter("programme")
+            if row.get("channel") == "DMC.eg.openepg"})
+        # A listing that was looked at and is another channel's is no witness, and two are not enough.
+        with mock.patch.object(second, "read_reviewed", return_value={"OSN.Crime.sa": "another one's"}):
+            about, _ = self.build(channels, files, ("egypt",), shared)
+        self.assertEqual((None, {}), (about["files"]["egypt"]["movedSeconds"], about["chosen"]))
+
+    def test_a_file_with_mixed_up_names_is_not_proven_by_the_sites_others(self):
+        """Qatar's "HGTV" has a children's channel's programmes, and its "TLC" has HGTV's."""
+        names = ("HGTV", "TLC", "Star Life", "Baraem", "Jeem", "Fox Movies")
+        right = {name: self.shown_on(name) for name in names}
+        for shuffled, moved in ((1, 0), (2, None)):  # of six names so many stand beside one another's programmes
+            mixed = dict(zip(names, [*(right[name] for name in names[1:shuffled + 1]), right[names[0]],
+                                     *(right[name] for name in names[shuffled + 1:])]))
+            about, _ = self.build([("QA - AL RAYYAN", "|AR| QATAR")], {
+                "saudiarabia": ("sa", {**{name: self.own(name) for name in self.KNOWN}, **right}),
+                "qatar": ("qa", {**mixed, "Al Rayyan": self.shown_on("Al Rayyan")})}, shared={f"{name}.sa": self.own(name) for name in self.KNOWN})
+            self.assertEqual(moved, about["files"]["qatar"]["movedSeconds"])
+
     def test_a_listing_with_another_channels_programmes_is_left_out(self):
         known = {name: self.own(name) for name in self.KNOWN}
         channels = [(f"CA - {name}", "|AM| CANADA") for name in (
@@ -586,6 +621,14 @@ class GuideTests(unittest.TestCase):
         self.keep({"CW.KTVL-DT2.Medford.OR.us": other(), "CBS.KTVL.Medford.OR.us": other(1)})
         rows = self.rows(("1", "US CW 10 (KTVL) Medford", ""), category="US | Locals")
         self.assertEqual(["OPEN_EPG::CW.KTVL-DT2.Medford.OR.us.openepg"], [row.schedule_key for row in self.take(rows)[0]])
+
+    def test_an_american_station_in_its_neighbours_package(self):
+        """Nogales and the islands receive Tucson's and Miami's stations."""
+        self.keep({"ABC.9.KGUN.Tucson.AZ.us": other(), "My.33.WBFS.Miami.FL.us": other(1), "Azteca.7.mx": other(2)})
+        rows = [*self.rows(("1", "(MX) ABC Channel 9 KGUN Tucson (Nogales)", ""), ("2", "(MX) Azteca 7", ""), category="Latin"),
+                *self.rows(("3", "Carib MY 33 (WBFS) Miami", ""), category="CARIBBEAN")]
+        self.assertEqual({"1": "ABC.9.KGUN.Tucson.AZ.us", "2": "Azteca.7.mx", "3": "My.33.WBFS.Miami.FL.us"}, {
+            row.stream_id: row.schedule_key.removeprefix("OPEN_EPG::").removesuffix(".openepg") for row in self.take(rows)[0]})
 
     def test_any_listing_of_a_country_can_confirm_another_countrys(self):
         """EPGShare's Serbian and Bosnian listings of Pink's channels write the titles in two ways: "Džo Kid", "Joe Kidd"."""

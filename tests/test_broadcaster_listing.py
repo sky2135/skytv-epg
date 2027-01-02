@@ -16,6 +16,10 @@ LISTING = (
     "logos-_beINSPORTSXTRA3_AR.bein", "NEWS_DIGITAL_Mono_AR.bein", "4k_DIGITAL_Mono_AR.bein",
     "bein_SPORTS_FTA_DIGITAL_Mono_AR.bein", "Alkass_1_AR.bein", "Alkass_1_EN.bein",
 )
+ENTERTAINMENT = (
+    "BEIN.MOVIES.PREMIERE.eg", "BEIN.MOVIES.ACTION.eg", "BEIN.MOVIES.DRAMA.eg", "BEIN.MOVIES.FAMILY.eg",
+    "BeIn.Series.HD.1.eg", "beIN.Series.HD.2.eg", "beIN.Drama.eg", "beIN.Drama.Arabic.eg",
+)
 ELSEWHERE = (
     "beIN.SPORTS.1.fr", "beIN.SPORTS.MAX.4.fr", "Beinsports.tr", "Beinsports.2.tr", "beIN.Sports.USA.HD.us2",
     "beIN.SPORTS.1.my",
@@ -44,8 +48,8 @@ class ListingTests(unittest.TestCase):
 class ProviderNameTests(unittest.TestCase):
     ROWS = [(f"FR: {name}", "FRANCE") for name in ("TF1", "M6", "W9", "Arte", "TMC", "Gulli")]
 
-    def guide(self, name, category="SPORTS | BEIN"):
-        catalog = profile.GuideCatalog.from_ids([*LISTING, *ELSEWHERE])
+    def guide(self, name, category="SPORTS | BEIN", more=()):
+        catalog = profile.GuideCatalog.from_ids([*LISTING, *ELSEWHERE, *more])
         learned = profile.ListProfile([*self.ROWS, (name, category)], catalog)
         return next(iter(learned.candidates(learned.read(name, category))), "")
 
@@ -86,6 +90,27 @@ class ProviderNameTests(unittest.TestCase):
     def test_uk_is_the_language_where_bein_has_no_channels(self):
         self.assertEqual(self.guide("UK | beIN Sports 1 English"), "beIN_SPORTS1_ENGLISH_Digital_Mono_AR.bein")
         self.assertEqual(self.guide("UK - BEIN SPORTS 1 HD"), "")
+
+    def test_film_series_and_drama_channels_by_name_and_by_number(self):
+        for (name, category), epg_id in {
+            ("beIN MOVIES 4K 1", "BEIN MOVIES"): "BEIN.MOVIES.PREMIERE.eg",
+            ("Bein Movies HD2", "BEIN MOVIES"): "BEIN.MOVIES.ACTION.eg",
+            ("BeIN Movies 3 HD", "AR | beIN Entertainment"): "BEIN.MOVIES.DRAMA.eg",
+            ("BEIN MOVIES FAMILY 4 HD", "|AR| BEIN ENTERTAINMENT"): "BEIN.MOVIES.FAMILY.eg",
+            ("KSA | beIN Movies Action HD", "SAUDI ARABIA"): "BEIN.MOVIES.ACTION.eg",
+            ("Bein Series HD1", "BEIN MOVIES"): "BeIn.Series.HD.1.eg",
+            ("BEIN SERIES 2 HD", "|AR| BEIN ENTERTAINMENT"): "beIN.Series.HD.2.eg",
+            ("beIN DRAMA 4K", "BEIN MOVIES"): "beIN.Drama.eg",
+            ("Bein Drama HD1", "BEIN MOVIES"): "beIN.Drama.eg",
+            # Turkey's beIN has film channels of the same names and series channels with the same numbers.
+            ("beIN Movies Action HD", "MOVIES"): "",
+            ("AR: BEIN MOVIES ACTION 3", "|AR| BEIN ENTERTAINMENT"): "",
+            ("TRK | beIN Movies Premiere 2", "TURKEY"): "",
+            ("TRK | beIN Series 1", "TURKEY"): "",
+            ("beIN Series 3", "|AR| BEIN ENTERTAINMENT"): "",
+        }.items():
+            with self.subTest(name=name):
+                self.assertEqual(self.guide(name, category, ENTERTAINMENT), epg_id)
 
 
 if __name__ == "__main__":

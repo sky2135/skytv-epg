@@ -216,6 +216,19 @@ class RenamedChannelTests(unittest.TestCase):
         called = {name: names.of("ae", tuple(name.split())).only_here for name in ("saudia sbc", "sbc")}
         self.assertEqual(called, {"saudia sbc": True, "sbc": False})
 
+    def test_a_written_name_in_a_row_without_a_country(self):
+        """Nobody but the Arab world has "Shahid Aflam". "Sport Klub 5" is Serbia's and Croatia's, with other programmes."""
+        names = register_names.with_written_down(register_names.today([]), [
+            {"country": country, "name": name, "listed_as": listed_as} for country, name, listed_as in (
+                ("ae", "Shahid Aflam", "Aflam"), ("us", "Keeping Up", "Keeping Up TV"),
+                ("hr", "Sport Klub 5", "SK 5 HR"), ("rs", "Sport Klub 5", "SK 5"))])
+        catalog = profile.GuideCatalog.from_ids(("Aflam.ae", "Keeping.Up.TV.us2", "SK.5.HR.hr"))
+        rows = [("SHAHID AFLAM", "SHAHED BOX"), ("KEEPING UP", "TV SHOWS"), ("SPORT KLUB 5", "SPORTS"),
+                ("KEEPING UP", "24/7 CINEMANIA")]  # the show that the provider repeats there is no channel
+        listed = profile.ListProfile(rows, catalog)
+        self.assertEqual([listed.renamed(listed.read(*row), names) for row in rows], [
+            ("Aflam.ae",), ("Keeping.Up.TV.us2",), (), ()])
+
     def test_a_written_name_for_one_coast(self):
         """Canada's "ABC East" is Boston's station. A row that is only called "ABC" can be Buffalo's or Seattle's."""
         names = register_names.with_written_down(

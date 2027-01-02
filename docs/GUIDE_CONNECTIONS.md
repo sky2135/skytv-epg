@@ -103,6 +103,10 @@ A name of the table that no other country has (`Saudia SBC`) is believed even wh
 the row names a whole area. One that ends with `East` is only for a row that says so:
 Canada's `ABC EAST` is Boston's station, plain `ABC` can be Buffalo's.
 
+Where two countries use a name for two channels, both stand in the table, even if
+only one of them is listed: then a row without a country gets neither. `Sport Klub 5`
+is Croatia's `SK 5 HR` or a Serbian channel that nobody lists.
+
 ## Everyday names
 
 `scripts/everyday_names.py` holds the names that lists use for 498 listings of 31
@@ -126,8 +130,11 @@ Often the channel's own name tells where it is at home
 * several countries have it, but most of the folder's known channels are of one
   of them: `TNT SPORT 2` among British channels isn't Brazil's or Chile's.
 * several countries list it with the same programmes (see [below](#a-channel-of-a-whole-area)).
+* it is [written down](#names-that-are-written-down) for one country only: `SHAHID AFLAM`
+  in `SHAHED BOX`.
 
-It needs a real name: `Golf TV` and `4K 1` are none. A label that isn't about what
+It needs a real name: `Golf TV` and `4K 1` are none, and in a folder `24/7 CineMania`
+it is a show that the provider repeats, not the channel that is called like it. A label that isn't about what
 is shown could be a country that nobody knows, and then the row gets nothing:
 `NPL | Mega TV` is Nepal's. Neither does a channel for adults, because its name is
 often an ordinary word. A network's 4K channel had its own programmes, so an old
@@ -249,6 +256,8 @@ Tijuana gets Azteca Uno's feed "-2 Horas", and Canal Once from its own station
 (`XHTJB`), an hour after Mexico City. Ciudad Juárez, Nogales, Cancún, Hermosillo
 and Chihuahua get none. The source lists some of their stations at Mexico City's
 hours, but it does the same for Azteca 7 in Tijuana, which comes two hours later.
+Chihuahua has had Mexico City's clock since October 2022, but two stations of Azteca
+Uno, one an hour after the other, and nothing says which one a list means.
 
 A list that puts its city behind every channel (`Golden (Tijuana)`) is read without
 it, but not for a network of this table: `Las Estrellas (Tijuana)` takes the feed
@@ -513,6 +522,16 @@ Two more connections prove nothing and are taken off:
   in several countries, behind a word that nobody can read: `CRI: Star 4K` on
   Canada's Star.
 
+## Radio stations
+
+A row with the label `radio` gets nothing. Some lists don't say it: server 2 has 130
+rows like `.UK = BBC 2` and `.IRE = Nova FM` without a folder, and until 2 January 2027
+BBC 1 to 4 had the television channels' programmes. So a group of rows with the same
+folder and the same signs around their code counts as radio when it has 20 rows or more,
+two in five of them say "radio" or "FM", and none says "TV" or names a picture quality.
+Such a row takes a listing with `Radio`, `R2` or `2FM` in its name (`BBC.R2.uk`,
+`RTÉ.2FM.uk`), a plain one only if the name has no number (`Heart.uk`), and never one in HD.
+
 ## American channels in the lists of Latin America and the Caribbean
 
 Folders for all of Latin America or the Caribbean also hold channels that only the
@@ -527,6 +546,9 @@ of its name (Canada's may), and where the name says enough: `COMEDY TV` doesn't.
 coast says it too, for the Spanish networks: `LAT - TELEMUNDO EAST` is America's,
 `LAT - TELEMUNDO` Latin America's. A row that also names one country, as in `LAT -
 MXC| CINEMA DINAMITA`, stays that country's.
+
+An American station is known by its network, number and city in those folders too:
+`(MX) ABC Channel 9 Tucson (Nogales)`, `Carib MY 33 (WBFS) Miami`.
 
 ## Indian and Pakistani channels for Europe
 

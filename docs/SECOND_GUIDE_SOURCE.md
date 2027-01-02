@@ -61,6 +61,12 @@ something (`Clocks`):
    be another edition with the same name, or have translated titles. With fewer
    than ten to compare, names in other countries count too, and four of five are
    enough. Cartoon Network's feed for Africa helps to prove Zambia's file.
+5. **The site's other files**, for a file that nothing of ours proves (`Proven`). We know
+   nothing of Egypt's, but 14 of its channels stand in proven files too, most of them in
+   the Saudi one, and 12 show the same programmes there two hours later. So 106 more
+   listings can be used since 2 January 2027. The same three listings and shares are
+   needed. If more than half as many show what those files have under another channel's
+   name, the file's own names can't be trusted, and it stays unused.
 
 In two scripts there are no titles to compare. Then the starts must be the same,
 and they must tell something: Egypt's drama channels begin a programme on every
@@ -113,8 +119,9 @@ title that doesn't explain itself.
 
 The names in Qatar's file are off by one. beIN's own website names its pictures after
 another channel than the one they stand beside, and the site took those names:
-`Star.Movies.2024-200x200-1.Arabic.qa` has Star World's programmes. 49 of its listings
-stand in the same table since 2 January 2027.
+`Star.Movies.2024-200x200-1.Arabic.qa` has Star World's programmes. 61 of its listings
+stand in the same table since 2 January 2027, and 16 plain ones of beIN's sports channels
+as right (`beIN.SPORTS.1.qa`).
 
 `copied_days` leaves out listings that print one day again and again. In Qatar's file
 84 of 143 did: the page that they come from had no programmes for tomorrow, so beIN's film
