@@ -214,6 +214,13 @@ _NEAR_INDIA = frozenset("pk pak pakistan pakistani bd bangladesh lk lanka np nep
 _SOUTH_ASIAN = _NEAR_INDIA | frozenset(
     "in ind india indian asian desi hindi urdu punjabi tamil telugu malayalam kannada marathi gujarati bengali bangla "
     "odia oriya assamese sinhala bangladeshi lankan".split())
+ARAB = "ae"  # the one feed of the Arab countries
+# Which of them a label names: "MOR" is Morocco. "ARABIC" says nothing of a country.
+_ARAB_COUNTRIES: Mapping[str, str] = {word: code for code, words in {
+    "ae": "ae uae emirates", "eg": "eg egypt", "sa": "sa ksa saudi", "qa": "qa qatar", "kw": "kw kuwait", "iq": "iq iraq", "sy": "sy syria",
+    "lb": "lb lebanon", "jo": "jo jordan", "ma": "ma mor morocco maroc", "dz": "dz algeria", "tn": "tn tunisia", "ly": "ly libya",
+    "om": "om oman", "bh": "bh bahrain", "ye": "ye yemen", "ps": "ps palestine", "sd": "sudan", "mr": "mauritania",
+}.items() for word in words.split()}
 # Morocco's first channel and Egypt's have one name, which the Arab guides write in two ways: "Al.Aoula.ae" is Morocco's.
 _MOROCCO = frozenset("ma mar mor maroc marocain morocco moroccan".split())
 # Besides its own stations (``named_language.bangladeshi``) a list for Bangladesh has India's channels.
@@ -340,15 +347,19 @@ _AMERICAN_STATES = frozenset(
     "al ak az ar ca co ct dc de fl ga hi ia id il in ks ky la ma md me mi mn mo ms mt nc nd ne nh nj nm nv ny oh ok "
     "or pa pr ri sc sd tn tx ut va vt wa wi wv wy".split())
 _TV_WORDS = frozenset("tv тв channel kanal канал telekanal телеканал".split())
+# "Channel", "television", "TV" and "satellite channel" in Arabic, as ``_plain`` leaves them. The first two stand in front of a
+# name and are no part of it: "قناة النهار" is Al Nahar. "القناة 9" is Channel 9.
+_ARABIC_TV_FIRST = re.compile(r"(?<![^\W_])(?:قناة|(?:ال)?تلي?فزيون)\s+(?=[^\W\d_])")
+_ARABIC_TV = re.compile(r"(?<![^\W_])(?:(?:ال)?(?:قناة|تلي?فزيون|فضايية)|تي ?في)(?![^\W_])")
 _ONE_SPELLING = {"sports": "sport", "тв": "tv", **dict.fromkeys("kanal канал telekanal телеканал".split(), "channel")}
 _GENERAL_CYRILLIC = frozenset("кино kino музыка muzyka muzika спорт новости novosti детский detskiy фильм сериал serial".split())
 # Free streaming services: "PLUTO TV | MTV" is a loop of old shows, not the channel.
 FREE_SERVICES = frozenset("rakuten tubi pluto plex roku xumo stirr distro freevee vizio".split())
 _SUBTITLES = re.compile(r"(?:multi )?(?:subs?|subtitles?|subtitled)(?: [a-z]{2,3})*")  # "[SUB NO]", "[SUB FI - SE]"
 _SMALL_LETTERS = "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ"
-# "❷", "⓶" and the Ethiopian "፪" as "2". They are digits that no number can be made of.
-_DIGITS = {code: str(unicodedata.digit(chr(code))) for code in range(0x1369, 0x2794)
-           if chr(code).isdigit() and not chr(code).isdecimal() and not unicodedata.decomposition(chr(code))}
+# "❷", "⓶", the Ethiopian "፪", the Arabic "٢" and the Hindi "२" as "2".
+_DIGITS = {code: str(unicodedata.digit(chr(code))) for code in range(0x0660, 0x2794)
+           if chr(code).isdigit() and not unicodedata.decomposition(chr(code))}
 _SMALL_CAPS = str.maketrans(
     dict(zip(_SMALL_LETTERS, "ABCDEFGHIJKLMNOPRSTUVWYZ"))
     | {"ı": "i", "ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "đ": "d", "Đ": "D", "ß": "ss", "æ": "ae",
@@ -473,6 +484,7 @@ def _words(text: str) -> list[str]:
     text = re.sub(r"['\"]", "", text)
     if not text.isascii():
         text = east_asian_names.with_picture_words(text)  # "湖南卫视高清"
+        text = _ARABIC_TV.sub(" tv ", _ARABIC_TV_FIRST.sub("", text))
     text = re.sub(r"(?<=\d)(?=(?:[uf]?hd|sd)\b)|(?<=[^\W\x00-\x7f])(?=(?:[uf]?hd|sd|[48]k)\b)", " ", text)  # "Nova Sport 4HD", "翡翠台HD"
     text = re.sub(r"\b([hx])[ .]?(26[45])\b", r"\1\2", text)  # "''hevc h.265''"
     text = re.sub(r"\bbein ?sports?\b", "bein sports", text)  # one brand, written in four ways
@@ -1685,8 +1697,15 @@ class TodaysNames(dict[tuple[str, tuple[str, ...]], TodaysName]):
                 found[market, letters].add(today)
         return {key: next(iter(names)) for key, names in found.items() if len(names) == 1}
 
-    def of(self, market: str, words: Sequence[str]) -> TodaysName | None:
-        """What else the country's channel of this name is called. "GOLD +1" is "U and GOLD+1" when "GOLD" is "U and GOLD"."""
+    def of(self, market: str, words: Sequence[str], own: str = "") -> TodaysName | None:
+        """What else the country's channel of this name is called. "GOLD +1" is "U and GOLD+1" when "GOLD" is "U and GOLD".
+
+        ``own`` is the channel's own country when it shares ``market`` with others. What that says comes first.
+        """
+        if own and (mine := self.of(own, words)):
+            shared = self.of(market, words)
+            return mine._replace(further=tuple(filter(None, dict.fromkeys(
+                (*mine.further, shared.words, *shared.further))))) if shared else mine
         name = shortened_names.tokens(words)
         found = self.get((market, name)) or self._by_letters.get((market, "".join(name)))
         if not found and name[-2:] == _AN_HOUR_LATER and (main := self.of(market, name[:-2])):
@@ -2573,8 +2592,9 @@ class ListProfile:
             return ()
         if only := self._its_only_listing(reading, names):
             return only
+        own = self._arab_country(reading) if markets == (ARAB,) else ""
         found = {(market, name) for market in markets for words in {reading.words, reading.joined, reading.carried}
-                 if words and (name := names.of(market, words))}
+                 if words and (name := names.of(market, words, own))}
         if not found and reading.named and len(markets) == 1 and self._says_only(reading, markets[0]):
             return self._without_its_kind(reading, markets[0], names)
         area = len(markets) == 1 or markets in map(known_markets, (*reading.labels, *reading.folder))  # "DSTV"
@@ -2586,6 +2606,14 @@ class ListProfile:
                 if listed := self.listed_as(reading, market, name):
                     return listed
         return ()
+
+    @staticmethod
+    def _arab_country(reading: ChannelReading) -> str:
+        """Whose channel a row of the Arab feed is, "eg" in "EG: AL OULA" and in "Egypt | News", or ""."""
+        for words in ([word for label in reading.labels for word in label.split()], reading.folder):
+            if said := {_ARAB_COUNTRIES[word] for word in words if word in _ARAB_COUNTRIES}:
+                return said.pop() if len(said) == 1 else ""
+        return ""
 
     def _without_its_kind(self, reading: ChannelReading, market: str, names: TodaysNames) -> tuple[str, ...]:
         """"POGO" for "Pogo Kids", and "Ishwar TV" for "Ishwar TV Devotional".

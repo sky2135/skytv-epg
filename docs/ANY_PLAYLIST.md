@@ -173,8 +173,15 @@ On 2 January 2027 with lists that the engine had never seen:
   | `Main Event` in `UK \| Sky Sports`, where the name has such words | 1,810 | 2,478 |
   | six ways mixed in one list | 2,160 | 2,612 |
 
-* **Two public playlists without their guide IDs.** Sorted by country, 3,468 of 12,662
-  channels had a guide (2,951 before), and by kind 2,484 of 11,740 (2,084).
+* **Two public playlists without their guide IDs.** Sorted by country, 3,535 of 12,662
+  channels had a guide (2,951 before), and by kind 2,550 of 11,740 (2,084).
+* **Names in other scripts.** 851 channels of 42 countries under 1,004 names in Arabic,
+  Cyrillic, Greek, Hebrew, Chinese, Japanese, Korean, Thai and Georgian letters: 712 names
+  have a guide, and 555 had one with the engine of the same morning. Under the channels'
+  Latin names it is 709 and 632. For 642 names both ways lead to the same guide. Of 88
+  changed rows, judged in two rounds by someone who knew nothing of the changes, 85 were
+  right, one was wrong (since repaired), one leads from a closed channel to the one in its
+  place on purpose, and one couldn't be told (its name is no longer in the table).
 * **American stations by their cities.** Of 308 channels of 48 cities 298 have a guide with
   their whole name, "US: ABC 7 Chicago". As "ABC 7" in "US | Chicago" all 298 get the same
   one, and as "ABC" in "Chicago" 292. Before, none did.

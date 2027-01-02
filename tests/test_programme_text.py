@@ -64,6 +64,12 @@ class TitleTests(unittest.TestCase):
         self.assertTrue(found.description.startswith("Със завръщането"))
         self.assertEqual(words(STORY, "", "Own story.").title, STORY)
 
+    def test_an_age_that_the_source_does_not_know_is_no_part_of_the_title(self):
+        """Australia's listings write the age limit behind a title, and "(?)" where they have none."""
+        self.assertEqual(words("News Live (?)", "", "x"), Words("News Live", "", "x", ""))
+        for title in ("(?)", "Who Am I?", "What Is It (?) Really"):
+            self.assertEqual(words(title).title, title)
+
     def test_other_titles_stay_as_they_are(self):
         for title in ("Feral - S2 Ep08 - Deer", "Sunīte Blūija S01E06", "S Club 7", "S4C Newyddion", "24",
                       "...And Justice for All", "The Jeffersons S8 E13 - Blazing Jeffersons"):

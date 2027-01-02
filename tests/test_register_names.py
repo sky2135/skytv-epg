@@ -253,6 +253,59 @@ class RenamedChannelTests(unittest.TestCase):
         self.assertEqual(self.guides("fox life", "ru", named=True), ("Сапфир.[RU].ua",))
         self.assertEqual(self.guides("shanson tv", "ru", named=True), ())  # "Шансон.ТВ.International" isn't it
 
+    def test_the_arab_countries_share_one_feed(self):
+        """Egypt's CBC is "CBC.ae" in the guide, and its names count there. Canada's has nothing to do with it."""
+        names = register_names.today([
+            channel("CBC.eg", "CBC", "Cairo Broadcasting"), channel("CBC.ca", "CBC Television", "CBC"),
+            channel("OmanSports.om", "Oman Sports", "Oman Riyadiya"), channel("KTVSports.kw", "KTV Sports", "Kuwait Riyadiya")])
+        called = {market: " ".join(now.words) for market in ("ae", "eg", "sa", "ca") if (
+            now := names.get((market, ("cairo", "broadcasting"))))}
+        self.assertEqual(called, {"ae": "cbc", "eg": "cbc"})
+        self.assertEqual(names["ae", ("oman", "riyadiya")].words, ("oman", "sports"))
+        self.assertNotIn(("sports",), names.countries)  # not without "Oman", which tells it from Kuwait's
+        self.assertEqual(names.countries_of(("cairo", "broadcasting")), {"ae"})
+        catalog = profile.GuideCatalog.from_ids(("CBC.ae", "CBC.ca2", "Oman.Sports.ae"))
+        for name, category, guide in (("EG: CAIRO BROADCASTING", "EGYPT", "CBC.ae"), ("OM: OMAN RIYADIYA", "OMAN", "Oman.Sports.ae")):
+            with self.subTest(name=name), second_guide_source.with_its_countries():
+                listed = profile.ListProfile([(name, category)], catalog)
+                self.assertEqual(listed.renamed(listed.read(name, category), names), (guide,))
+
+    def test_a_row_of_the_arab_feed_gets_the_channel_of_its_own_country(self):
+        """"النهار" is Egypt's Al Nahar and Algeria's Ennahar, and "الأولى" ("the first") any country's."""
+        names = register_names.today([
+            channel("AlNahar.eg", "Al-Nahar", "النهار"), channel("EnnaharTV.dz", "Ennahar TV", "النهار تي في"),
+            channel("AlAoula.ma", "Al Aoula", "الأولى المغربية", "الأولى"), channel("MBC1.ae", "MBC 1", "إم بي سي ١")])
+        catalog = profile.GuideCatalog.from_ids(("Al.Nahar.TV.ae", "Ennahar.TV.ae", "Al.Aoula.ae", "MBC.1.ae"))
+        for name, category, guide in (
+                ("EG: النهار", "EGYPT", ("Al.Nahar.TV.ae",)), ("DZ: النهار", "ALGERIA", ("Ennahar.TV.ae",)),
+                ("قناة النهار", "Egypt | News", ("Al.Nahar.TV.ae",)), ("AR: النهار", "ARABIC", ()), ("JO: النهار", "JORDAN", ()),
+                ("MA: الأولى", "MAROC", ("Al.Aoula.ae",)), ("EG: الأولى", "EGYPT", ()), ("AR: الأولى", "ARABIC", ()),
+                ("EG: إم بي سي 1", "EGYPT", ("MBC.1.ae",)), ("AR: إم بي سي ١ HD", "ARABIC", ("MBC.1.ae",))):
+            with self.subTest(name=name, category=category):
+                listed = profile.ListProfile([(name, category)], catalog)
+                self.assertEqual(listed.renamed(listed.read(name, category), names), guide)
+
+    def test_what_is_written_down_for_the_arab_feed_counts_beside_the_countrys_own_names(self):
+        """"KTV 1" is the register's name of the channel, and "Kuwait TV 1" the guides'."""
+        names = register_names.with_written_down(register_names.today([channel("KTV1.kw", "KTV 1", "القناة الأولى الكويتية")]),
+                                                 [{"country": "ae", "name": "KTV 1", "listed_as": "Kuwait TV 1"}])
+        catalog = profile.GuideCatalog.from_ids(("Kuwait.TV.1.ae", "MBC.1.ae"))
+        for name, category in (("KW: KTV 1", "KUWAIT"), ("AR: KTV 1", "ARABIC"), ("القناة الأولى الكويتية", "KUWAIT")):
+            with self.subTest(name=name):
+                listed = profile.ListProfile([(name, category)], catalog)
+                self.assertEqual(listed.renamed(listed.read(name, category), names), ("Kuwait.TV.1.ae",))
+
+    def test_a_written_down_name_of_another_edition_says_nothing(self):
+        """The register's Atreseries Internacional was called "A3Series". In Spain's lists that is Atreseries."""
+        names = register_names.with_written_down(
+            register_names.today([channel("Atreseries.es", "Atreseries"), channel("AtreseriesInternacional.es", "Atreseries Internacional", "A3Series")]),
+            [{"country": "es", "name": "A3 Series", "listed_as": "Atreseries"}])
+        catalog = profile.GuideCatalog.from_ids(("Atreseries.es", "La.Sexta.es"))
+        for name, guide in (("ES: A3 SERIES", ("Atreseries.es",)), ("ES: ATRESERIES INTERNACIONAL", ())):
+            with self.subTest(name=name):
+                listed = profile.ListProfile([(name, "SPAIN")], catalog)
+                self.assertEqual(listed.renamed(listed.read(name, "SPAIN"), names), guide)
+
     def test_rows_without_a_guide_of_their_own(self):
         for mark in ("no_guide", "unique_only", "shared_initials", "resold"):
             with self.subTest(mark=mark):

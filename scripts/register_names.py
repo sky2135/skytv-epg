@@ -21,13 +21,17 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from . import channel_metadata_enrichment, provider_list_profile as profile, shortened_names
+    from . import channel_metadata_enrichment, native_names, provider_list_profile as profile, shortened_names
 else:
     import channel_metadata_enrichment
+    import native_names
     import provider_list_profile as profile
     import shortened_names
 
 _MARKETS = {"GB": "uk"}
+_ARAB = frozenset("ae sa eg qa kw bh om jo lb sy iq ye ps ma dz tn ly sd mr".split())  # they share one feed
+# "A3 Series" is Spain's Atreseries where it is written down, and the register's former name of Atreseries Internacional.
+_ABROAD = frozenset("international internacional internationale internazionale int europe europa america americas usa africa asia world".split())
 # What neither the register nor a rule tells: "Bay News 9" is listed as
 # "Spectrum Bay News 9 Tampa". Each name was looked up in the source by hand.
 WRITTEN_DOWN = Path(__file__).resolve().parents[1] / "config" / "channel_names.csv"
@@ -65,6 +69,12 @@ def with_written_down(names: profile.TodaysNames, table: Iterable[Mapping[str, s
         known = names.get(key, profile.TodaysName((), alone))
         result[key] = known._replace(words=first, further=tuple(filter(None, (*more, known.words, *known.further))),
                                      eastern=key in eastern)
+    for key, now in names.items():  # "الأولى الكويتية" is the register's "KTV 1", and that the guides' "Kuwait TV 1"
+        present = now.words or key[1]
+        guides = [name for said in (now.words, *now.further) if _ABROAD.intersection(said) == _ABROAD.intersection(present)
+                  for name in listed.get((_feed(key[0]), _tokens(" ".join(said))), ())]
+        if guides:
+            result[key] = result[key]._replace(further=tuple(dict.fromkeys((*result[key].further, *guides))))
     return profile.TodaysNames(
         result, countries=names.countries, brands=brands, kinds=names.kinds, plus_one=names.plus_one)
 
@@ -96,31 +106,35 @@ def today(channels: Iterable[Mapping[str, Any]], feeds: Iterable[Mapping[str, An
     further: dict[str, list[str]] = defaultdict(list)
     kinds: dict[tuple[str, tuple[str, ...]], set[str]] = defaultdict(set)
     for channel_id, channel in by_id.items():
-        market = _MARKETS.get(channel["country"], channel["country"].casefold())
+        home = _MARKETS.get(channel["country"], channel["country"].casefold())
+        feed = _feed(home)
         names = [name for name in (channel["name"], *(channel.get("alt_names") or ())) if _tokens(name)]
         for name in map(_tokens, names):
-            for form in {name, _bare(name, market), _short(name, market)}:
-                markets[form].add(market)
-                kinds[market, form].update(channel.get("categories") or ())
+            for form in {name, _bare(name, home), _short(name, home)}:
+                markets[form].add(feed)
+                kinds[feed, form].update(channel.get("categories") or ())
         now = present(channel_id)
         if now == channel_id:
             for name in map(_tokens, names[:1]):
-                for form in {name, _bare(name, market)}:
-                    own[market, form].add(now)
+                for form in {name, _bare(name, home)}:
+                    for market in {home, feed}:
+                        own[market, form].add(now)
             names = names[1:]
         elif not now or by_id[now]["country"] != channel["country"]:
             now = ""  # closed for good; whoever else has the name isn't told apart from it
         for name in names:
-            for form in {_tokens(name), _short(_tokens(name), market)}:
-                other[market, form].add(now)
+            for form in {_tokens(name), _short(_tokens(name), home)}:
+                other[home, form].add(now)
+                if not native_names.says_little(form):
+                    other[feed, form].add(now)
         # Its own further names come before those of a channel whose place it took.
         further[now] = names + further[now] if now == channel_id else further[now] + names
 
     def further_names(channel_id: str, market: str) -> tuple[tuple[str, ...], ...]:
         """Those that no other channel of the country has."""
         return tuple(dict.fromkeys(
-            _words(name) for name in further[channel_id] if {channel_id} == other[market, _tokens(name)].union(
-                own.get((market, _tokens(name)), ()))))
+            _words(name) for name in further[channel_id] if {channel_id} == {
+                *other.get((market, _tokens(name)), ()), *own.get((market, _tokens(name)), ())}))
 
     result = {}
     for (market, name), found in other.items():
@@ -131,9 +145,17 @@ def today(channels: Iterable[Mapping[str, Any]], feeds: Iterable[Mapping[str, An
         if len(found) == 1 and _says_something(name) and (more := further_names(next(iter(found)), market)):
             result[market, name] = profile.TodaysName((), len(markets[name]) == 1, more)
     return profile.TodaysNames(result, countries=markets, kinds=kinds, plus_one=frozenset(
-        (_MARKETS.get(channel["country"], channel["country"].casefold()), _tokens(name))
+        (_feed(_MARKETS.get(channel["country"], channel["country"].casefold())), _tokens(name))
         for channel_id, channel in by_id.items() if channel_id in again
         for name in (channel["name"], *(channel.get("alt_names") or ()))))
+
+
+def _feed(country: str) -> str:
+    """Where the guide sources list a country's channels. The Arab ones share one feed: Egypt's CBC is "CBC.ae".
+
+    A name counts there and in its own country, where "الأولى" ("the first") says which channel is meant.
+    """
+    return profile.ARAB if country in _ARAB else country
 
 
 def _bare(name: tuple[str, ...], market: str) -> tuple[str, ...]:

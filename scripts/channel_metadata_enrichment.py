@@ -29,6 +29,11 @@ from urllib.parse import urlparse
 
 import requests
 
+if __package__:
+    from . import native_names
+else:
+    import native_names
+
 
 API_BASE = "https://iptv-org.github.io/api/"
 REGISTRY_FILES = ("channels.json", "feeds.json", "countries.json")
@@ -350,7 +355,8 @@ def _read_catalog(directory: Path, filename: str) -> list[dict[str, Any]]:
     path = directory / filename
     if path.stat().st_size > MAX_CATALOG_BYTES:
         raise RegistryError(f"{filename}: exceeds size limit")
-    return _validate_catalog(filename, json.loads(path.read_text(encoding="utf-8-sig")))
+    rows = _validate_catalog(filename, json.loads(path.read_text(encoding="utf-8-sig")))
+    return native_names.with_them(rows) if filename == "channels.json" else rows
 
 
 @dataclass(frozen=True)

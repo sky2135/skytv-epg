@@ -36,6 +36,7 @@ applies to every list; a provider's private code never stands in a table.
 | A word stands before nearly every name | `Punjabi` is `ATN.Punjabi.ca`, `HISTORIA` is `Canal.HISTORIA.es` | learned |
 | A station is listed by its number and its country | `TELETICA` and `CANAL 7` in Costa Rica are `Canal.7.de.Costa.Rica.(Teletica).cr` | `_behind_its_number` in `scripts/provider_list_profile.py` |
 | One side leaves out "canal" or an article | `CANAL RCN` is `RCN.co`, `TRECE` is `El.Trece.py`; in countries with a Romance language, when nothing else fits | `_ROMANCE` there |
+| The list or the guide has the name in the channel's own script | `BS ASAHI` is `ＢＳ朝日１.jp`, `إم بي سي 3` is `MBC.3.ae` | [see below](#names-in-a-channels-own-script) |
 | The names are written in Chinese, Japanese or Korean letters | `HUNAN TV` is `湖南卫视.cn`, `TVBS NEWS` is `TVBS新聞台.tw` | [see below](#names-in-chinese-japanese-and-korean-letters) |
 | The guide writes Cyrillic letters, the list Latin ones | `MK: NASHA TV` is `Наша.ТВ.mk` | [see below](#names-in-cyrillic-letters) |
 | The first of several has no number | `Super Écran 1` is `Super.Écran.ca2`, beside `Super.Écran.2` | learned |
@@ -88,6 +89,44 @@ they count only where the channel is told beyond doubt:
 
 A further name also counts without the country at its end, as lists write it:
 `TNT` for TNT Romania, which is Warner TV today. `UK History` isn't History.
+
+Arab countries share one feed, so the names of channels of Egypt, Morocco and the others
+count for that feed too: `CAIRO BROADCASTING` would be `CBC.ae`. Until 2 January 2027
+only those of the Emirates did. A row's own country comes first, because two of them can
+use one name: `النهار` is Egypt's Al Nahar and Algeria's Ennahar. A row that says only
+"Arabic" gets neither.
+
+## Names in a channel's own script
+
+The register has only Latin names. Guides and lists also write a channel in its own
+letters, and no rule can tell that BS Asahi is `ＢＳ朝日１.jp`, or `إم بي سي 3` the
+channel `MBC.3.ae`. But the register says which channel stands behind the names of some
+300 guide sites. `config/native_names.csv` has those that are in another script, 936 names
+of 880 channels, and `scripts/native_names.py` adds them to the register's further names.
+So they lead to the guide in both directions, under the conditions above, and give a
+channel its genre too.
+
+Left out are
+
+- the name of a feed for another region, because a site may list Al Jazeera English
+  under the Arabic channel, and that of a channel that has closed,
+- 12 names that the register has under the wrong channel (`_ANOTHER_CHANNEL`). All of
+  them were read on 2 January 2027: Bulgaria's `Канал 4` isn't Nova News,
+- the sites' Latin names. They are often a neighbour's (`DUST` for "Alien Nation by DUST")
+  and gave wrong guides in a trial.
+
+An Arabic name of general words only, such as `الأولى` ("the first") or `الرياضية`
+("sports"), counts just for rows of the channel's own country. The words for "channel" and
+"television" in front of a name are no part of it (`قناة ليبيا` is Libya TV), and digits
+of other scripts are read as ours (`القاهرة والناس ٢`).
+
+A listing that [is written down](#names-that-are-written-down) for one name of a channel
+counts for all its names: `الأولى الكويتية` is the register's `KTV 1`, and that stands in
+the table as `Kuwait TV 1`. A name that only says "international" on one side is another
+edition and brings nothing.
+
+To renew the table, download the register's `channels.json`, `feeds.json` and
+`guides.json` into a folder and run `python3 scripts/native_names.py <folder>`.
 
 ## Names that are written down
 
