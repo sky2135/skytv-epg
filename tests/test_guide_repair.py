@@ -296,6 +296,15 @@ class WrittenDownStationTests(unittest.TestCase):
             ("US: ABC 7 BOISE", "USA"), ("UK: ABC NEW YORK", "UK | General"))),
             ["WABC-DT", "KABC-DT", "WNBC-DT", "", ""])
 
+    def test_a_city_in_mexico_that_receives_an_american_station(self):
+        """"Aereo" is over the air. Victoria is in Texas, too, and its stations are not meant."""
+        self.locals(KGTV=(), KGUN=(), KFOX=(), KYMA=(), KAVU=())
+        self.assertEqual(self.guides(rows=(
+            ("(MX) (IZ) ABC Aereo (Tijuana)", "Mexico"), ("(MX) (IZ) ABC Channel 9 Tucson (Nogales)", "Mexico"),
+            ("(MX) (IZ) Fox Aire HD (Ciudad Juarez)", "Mexico"), ("(MX) (IZ) NBC Aereo (Mexicali)", "Mexico"),
+            ("(MX) (IZ) ABC (Victoria)", "Mexico"), ("(MX) (IZ) Azteca Uno (Tijuana)", "Mexico"))),
+            ["KGTV-DT", "KGUN-DT", "KFOX-DT", "KYMA-DT", "", ""])
+
     def test_public_television_under_the_name_of_its_state(self):
         self.locals(KETS=(), WDSE=(), WUNC=(), WNPT=(), WBRA=(), KUSD=(), WETA=())
         self.assertEqual(self.guides(rows=(

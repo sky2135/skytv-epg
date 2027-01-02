@@ -79,6 +79,10 @@ _SUBURBS: Mapping[str, tuple[str, ...]] = {
     "washington": ("leesburg",), "sanfrancisco": ("sanjose", "concord"), "miami": ("doral", "fortlauderdale"),
     "denver": ("parker",), "tampa": ("pinellaspark",), "tucson": ("marana",), "lasvegas": ("northlasvegas",),
 }
+# Mexico's cities at the border, and the American one whose stations they receive: "ABC Aereo (Ciudad Juarez)" is El Paso's.
+_RECEIVE: Mapping[str, str] = {
+    "ciudadjuarez": "paso", "tijuana": "sandiego", "ensenada": "sandiego", "mexicali": "yuma", "nogales": "tucson"}
+_RECEIVED = re.compile(r"(\w+)(?: a[eé]reo| aire)?(?: u?hd)?\s*\(([^()]+)\)$")
 
 
 def _joined_city(words: Iterable[str]) -> str:
@@ -157,12 +161,22 @@ def _city(name: str) -> tuple[str, str, str] | None:
     for index, word in enumerate(words):
         if network := channel_groups._network(word):
             behind = words[index + 1:]
+            if behind[:1] == ["channel"] and "".join(behind[1:2]).isdigit():
+                del behind[0]  # "ABC Channel 9 Tucson"
             number = word[len(word.rstrip("0123456789")):] or (
                 behind.pop(0) if behind and behind[0].isdigit() else "")
             city = _joined_city(behind)
             plain = number or network != "pbs" and channel_groups._STATION_SERVICES.isdisjoint(behind)
             return (network, number, city) if plain and city.isalpha() else None
     return None
+
+
+def _received(name: str) -> tuple[str, str, str] | None:
+    """("fox", "", "sandiego") for "(MX) (IZ) Fox Aire HD (Tijuana)"."""
+    said = _RECEIVED.search(provider_list_profile._plain(name).casefold().strip())
+    network = channel_groups._network(said[1]) if said else ""
+    place = _RECEIVE.get(_joined_city(provider_list_profile._words(said[2]))) if network else None
+    return (network, "", place) if place else None
 
 
 def station_cities(names: Iterable[str], signs: Collection[str]) -> dict[tuple[str, str, str], str]:
@@ -317,7 +331,7 @@ class GuideFinder:
         return channel_groups.NamedStation(sign, "", city[0], channel_groups._STATION_SERVICES & {*words})
 
     def _place(self, name: str, words: Sequence[str]) -> tuple[str, str, str] | None:
-        return (_city(name) or self._public_television(words)) if self.cities else None
+        return (_received(name) or _city(name) or self._public_television(words)) if self.cities else None
 
     def named_by_lists(self, name: str) -> bool:
         """Whether a list itself says which station this is: by a call sign, here or in another name for the same place."""

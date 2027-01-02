@@ -99,9 +99,13 @@ belongs in it only when the channel really is the same one, which the
 programmes of both or the broadcaster's own announcement prove. A name that some
 list made up, or a provider's private code, doesn't.
 
+A name of the table that no other country has (`Saudia SBC`) is believed even where
+the row names a whole area. One that ends with `East` is only for a row that says so:
+Canada's `ABC EAST` is Boston's station, plain `ABC` can be Buffalo's.
+
 ## Everyday names
 
-`scripts/everyday_names.py` holds the names that lists use for 507 listings of 31
+`scripts/everyday_names.py` holds the names that lists use for 506 listings of 31
 countries, where the listing's own name says something else: Russia's `5 KANAL` is
 `Пятый.канал.ru`, and Norway's `MAX` is called REX since March 2024. They were found by
 writing down the main channels of these countries as lists write them, and looking up
@@ -157,7 +161,16 @@ can also tell it by its guide IDs, or as a whole.
 * Letters in brackets that only repeat the name: `NBA (ATL) Atlanta Hawks`.
 * Lost letters: `TVN Fabu?a` is TVN Fabuła, when only one word of the country's
   guide has letters in place of the lost ones.
-* The country's own name: `Sat 1 Austria` is `SAT.1.at`.
+* The country's own name, in front or behind: `Sat 1 Austria` is `SAT.1.at`, `ARGENTINA
+  PAKAPAKA` is `Pakapaka.ar`. In Portugal and the Arab countries the language says as
+  little (`Nickelodeon Português [PT]`). It counts where the rest is a channel for the
+  whole world: `CNN PHILIPPINES` and `BBC NEWS ARABIC` are others.
+* A code in brackets that only the channels explain. One list writes `DSTV: SABC 1 FHD
+  [AZ]` for South Africa. It is learned like a label in front, and a row that names its
+  country already doesn't need it.
+* A service in brackets that no listing has: `US (RK) Grit Xtra`, `Carib Rush Sports (APP)`.
+  These are two capital letters that are no state of America, or the name of a service. The
+  whole name is tried first.
 * A country behind a channel of a whole area: `EX-YU: EUROSPORT 1 | RS` is
   Serbia's Eurosport.
 
@@ -214,6 +227,17 @@ have no guide.
 
 A general word names no channel, `EX-YU: FILM`, but it does behind a brand in the
 label: `EX-YU PINK: FILM` is Pink Film.
+
+In Africa one company serves many countries, and a guide lists its neighbours' channels:
+Tanzania's Wasafi TV stands in Kenya's. Such a listing is taken when only Africa has the
+name and no second country there has a channel of its own called that. Kenya and Uganda
+have an NTV each, so Uganda's gets nothing from Kenya. Canal+ sells one offer to all
+of French-speaking Africa. Its guides for the Ivory Coast and Senegal serve `C+ AFRIQUE`,
+Mali, Cameroon and the others.
+
+A country of an area may have a channel that nobody lists, and another country one of the
+same name: `Carib LOVE TV` is Jamaica's and not America's LOVE. The public register tells
+that, and the row stays empty.
 
 ## Stations of a network
 
@@ -337,7 +361,19 @@ countries listed each of them, and all of them the same titles at the same minut
 `TH: AXN` takes Singapore's listing when Thailand's is empty. Each channel has the
 countries where that is true: Taiwan's Cartoon Network and Indonesia's TLC show
 something else. HBO, Cinemax and Warner TV aren't in the table, because they differ.
-Vietnam's listings stand at a wrong hour, so its neighbours don't get them.
+Vietnam's listings have many channels of both tables at a wrong hour: Discovery an hour
+late, ABC Australia two and a quarter, DW seven. So they are left out, and its viewers
+get another country's.
+
+On 2 January 2027 the names that the three lists use where no listing of the country
+has them were looked up in all other countries and in both sources. Where several list
+one, their programmes were compared again. TSC, Travelxp, Hungama, Zee News and Peace TV
+have two feeds and are left out, or only count outside the countries of the other one.
+About 150 more have a listing in one or two countries only, which proves nothing. They
+stand in a table of their own (`_WITH_ONE_FEED`), looked up one by one, because there is
+just one such channel: a country's channel for its people abroad (`RTS SAT`, `CANAL
+ALGERIE`), or a small one with one signal (`AREWA 24`). A name there must mean that
+channel in whatever country it stands.
 
 ## Free streaming channels
 
@@ -364,7 +400,15 @@ They are not used. On 25 December 2026 more than half of those that could be
 compared stood exactly two hours early (GB News, POP, Gambero Rosso), the others
 were right, and nothing in the list tells which is which. They tell one thing: a
 country with an edition of its own doesn't get another country's. `Vevo Pop` in
-`UK | Music` stays without a guide.
+`UK | Music` stays without a guide. A row with Rakuten's name is one of these streams:
+`US Real Wild (Rakuten)` had none of the 85 programmes of Plex's Real Wild on 2 January
+2027. It only gets the guide of a channel that is the same everywhere.
+
+Many of these channels are named with their network, and one side leaves it out:
+`Modern Marvels by History`, `Torque Presented by History`, `Deal or No Deal: Powered by
+Banijay`. `scripts/network_names.py` lets such a listing answer to its name alone, and a
+row without a listing ask for it, unless two networks have a channel of that name or it
+only names a kind (`Horror by ALTER`). `Touched by an Angel` is a whole name.
 
 The words in front of a name count here. `US Music Choice: Smooth Jazz` is a
 channel of Music Choice, and `24/7: Dr Phil` the provider's own loop. Neither is
@@ -498,6 +542,9 @@ Britain's listing of the name. Britain may give a short or general name to a cha
 of its own, so `KTV EU` and `TV ONE EU` get nothing: its KTV is Kent's, and its TV
 One isn't Pakistan's. Neither does a name that more than twelve countries have, such
 as Discovery.
+
+Another edition goes to North America: `PAK - ARY DIGITAL (NA)`, `GEO TV USA`. Those get
+America's listing, or else Canada's.
 
 ## A channel sold in another country
 

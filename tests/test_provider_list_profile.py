@@ -1019,6 +1019,71 @@ class ReadingOfNamesTests(unittest.TestCase):
         self.assertGuides(("CTV.Calgary.ca2",), (
             ("CA: CTV Calgary Alberta", "CANADA", "CTV.Calgary.ca2"), ("CA: CTV Calgary Ontario", "CANADA", "")))
 
+    def test_a_code_in_brackets_that_only_the_channels_explain(self):
+        """One list writes "[AZ]" behind South Africa's channels. Elsewhere that is Arizona."""
+        african = ("SABC 1", "SABC 2", "Kyknet", "Mzansi Magic", "Moja Love", "Newzroom Afrika", "Via", "Soweto TV")
+        listed = ("M-Net.za", "SuperSport.1.my", "KNXV-DT.us_locals1",
+                  *(f"{name.replace(' ', '.')}.za" for name in african))
+        others = [(f"DSTV: {name} FHD [AZ]", "DSTV | ENTERTAINMENT") for name in african]
+        self.assertGuides(listed, (
+            ("DSTV: M-Net [AZ]", "DSTV | ENTERTAINMENT", "M-Net.za"),
+            ("MY - M-NET [AZ]", "|AS| MALAYSIA", ""),  # the row names its country already
+            ("US: ABC 15 (AZ)", "USA", "")), others=others)
+
+    def test_the_country_written_into_the_name(self):
+        with second_guide_source.with_its_countries():
+            self.assertGuides((
+                "ESPN.pe", "ESPN.mx", "Pakapaka.ar", "Cable.Noticias.co", "Nickelodeon.pt", "Hodhod.ae", "CNN.HD.uk", "BBC.NEWS.HD.uk",
+                "Teleamazonas.ec"), (
+                ("LAT - ESPN PERU UHD", "|AM| PERU", "ESPN.pe"), ("LAT - ARGENTINA PAKAPAKA", "|AM| ARGENTINA", "Pakapaka.ar"),
+                ("LAT - CABLE NOTICIAS COLOMBIA", "|AM| COLOMBIA", "Cable.Noticias.co"),
+                ("PT: Nickelodeon Português [PT]", "PORTUGAL", "Nickelodeon.pt"), ("AE: HODHOD ARABIC", "ARABIC", "Hodhod.ae"),
+                # What is left is a channel for the whole world, and these are others.
+                ("PH - CNN PHILIPPINES", "|AS| PHILIPPINES", ""), ("AE: BBC NEWS ARABIC", "ARABIC", "")))
+
+    def test_the_second_source_writes_a_country_before_some_names(self):
+        with second_guide_source.with_its_countries():
+            self.assertGuides(("CA.-.Gusto.ca", "BH.-.Arena.Sport.Premium.1.ba", "CY.-.Sigma.TV.gr", "AB.-.Groupe.fr"), (
+                ("CA: GUSTO", "CANADA", "CA.-.Gusto.ca"), ("BA - ARENA SPORT PREMIUM 1", "BOSNIA", "BH.-.Arena.Sport.Premium.1.ba"),
+                ("CY - SIGMA TV", "|EU| CYPRUS", "CY.-.Sigma.TV.gr"), ("GR - SIGMA TV", "|GR| GREECE", ""),
+                ("FR - GROUPE", "|EU| FRANCE", "")))
+
+    def test_a_service_named_in_brackets(self):
+        self.assertGuides(("plex.tv.Grit.Xtra.plex", "ABC.News.Live.us2"), (
+            ("US (RK) Grit Xtra", "US | Entertainment", "plex.tv.Grit.Xtra.plex"),
+            ("US: ABC News Live (NYC)", "USA", "")))  # a city tells which one it is
+
+    def test_sport_with_a_number_right_behind_it(self):
+        self.assertGuides(("Abu.Dhabi.Sports.1.ae", "Abu.Dhabi.Sports.2.ae"), (
+            ("AR: ABU DHABI SPORT1 HD", "ARABIC", "Abu.Dhabi.Sports.1.ae"), ("AR: ABU DHABI SPORT 2", "ARABIC", "Abu.Dhabi.Sports.2.ae")))
+
+    def test_a_name_that_begins_with_a_code_of_the_list(self):
+        """"CA" is Canada there, and Cà Mau a province of Vietnam."""
+        canadian = ("CTV", "Citytv", "Global", "TSN 1", "YTV", "Slice", "Showcase", "W Network")
+        others = [(f"CA - {name}", "|NA| CANADA") for name in canadian]
+        self.assertGuides(("Cà.Mau.vn", "Mau.ca2", *(f"{name.replace(' ', '.')}.ca2" for name in canadian)), (
+            ("VN - CA MAU HD", "|AS| VIETNAM", "Cà.Mau.vn"), ("CA - MAU", "|NA| CANADA", "Mau.ca2")), others=others)
+
+    def test_africas_countries_list_each_others_channels(self):
+        """Wasafi TV is Tanzania's and stands in Kenya's guide. Kenya and Uganda have an NTV each."""
+        names = profile.TodaysNames(countries={
+            ("wasafi",): {"tz"}, ("ntv",): {"ke", "ug"}, ("africa", "magic", "epic"): {"za"}, ("metro",): {"gh", "se"}})
+        rows = (("TZ: Wasafi TV", "AFRICA | TANZANIA", (("Wasafi.TV.ke",),)), ("UG: NTV", "AFRICA | UGANDA", ()),
+                ("DSTV: Africa Magic Epic [NG]", "AFRICA | DSTV", (("Africa.Magic.Epic.za",),)), ("GH: METRO TV", "AFRICA | GHANA", ()))
+        with second_guide_source.with_its_countries():
+            catalog = profile.GuideCatalog.from_ids(("Wasafi.TV.ke", "NTV.ke", "Africa.Magic.Epic.za", "Metro.TV.se"))
+            listed = profile.ListProfile([row[:2] for row in rows], catalog)
+            for name, category, guides in rows:
+                with self.subTest(name=name):
+                    self.assertEqual(listed.alike(listed.read(name, category), names), guides)
+
+    def test_a_service_named_by_the_folder(self):
+        """"AZ" in front is Azerbaijan, but Azam in the folder "|AF| AZAM NETWORK"."""
+        azam = ("Citizen TV", "KTN News", "K24", "Inooro TV", "Kameme TV", "TV47")
+        others = [(f"AZ - {name.upper()}", "|AF| AZAM NETWORK") for name in azam]
+        self.assertGuides(("Nat.Geo.Wild.ke", *(f"{name.replace(' ', '.')}.ke" for name in azam)), (
+            ("AZ - NATGEO WILD", "|AF| AZAM NETWORK", "Nat.Geo.Wild.ke"),), others=others)
+
 
 class EuropeanEditionTests(unittest.TestCase):
     """Channels of India and Pakistan as they are sent to Britain and the rest of Europe."""
@@ -1051,6 +1116,16 @@ class EuropeanEditionTests(unittest.TestCase):
         })
         self.assertGuides("PAKISTAN | TV", {"PK : HUM TV EUROPE": "HUM.EUROPE.uk", **dict.fromkeys((
             "PK : PTV HOME", "PK : ARY ZINDAGI", "PK : EXPRESS TV", "PK : GREEN TV", "PK : AAN TV"), "")})
+
+    def test_the_edition_for_north_america(self):
+        catalog = profile.GuideCatalog.from_ids(("ARY.Digital.us2", "GEO.TV.ca2", "Geo.News.us2", "ARY.News.uk", "TV.One.us2"))
+        rows = {"PAK - ARY DIGITAL (NA)": "ARY.Digital.us2", "PAK - GEO TV USA": "GEO.TV.ca2", "PAK - ARY NEWS USA": "",
+                "PAK - GEO NEWS": ""}
+        others = [f"PAK - {name}" for name in ("PTV HOME", "ARY ZINDAGI", "EXPRESS TV", "GREEN TV", "AAN TV")]
+        learned = profile.ListProfile([(name, "|AS| PAKISTAN") for name in (*rows, *others)], catalog)
+        for name, guide in rows.items():
+            with self.subTest(name=name):
+                self.assertEqual(next(iter(learned.candidates(learned.read(name, "|AS| PAKISTAN"))), ""), guide)
 
     def test_a_name_that_britain_gives_to_a_channel_of_its_own(self):
         self.assertGuides("|AS| INDIA - EU", {

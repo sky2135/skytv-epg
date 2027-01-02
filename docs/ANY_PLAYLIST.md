@@ -35,7 +35,8 @@ begins and gives the pieces to several processes.
 (`get_live_streams`, with `--categories` for `get_live_categories`) and tables. It
 takes what real lists look like: names with commas and quotes, attributes without
 quotes, folders on a line of their own, other encodings, and broken lines, which
-cost only themselves. Movies and shows are left out.
+cost only themselves. Movies and shows are left out, because
+[another command](ANY_PLAYLIST_TITLES.md) makes theirs.
 
 Only a stream's number is taken from its address. The address itself, which can
 hold a password, is never kept, and no output or message has it.

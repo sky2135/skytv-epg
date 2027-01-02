@@ -12,6 +12,7 @@ import auto_match_inventory as automatch
 import guide_repair
 import provider_list_profile as profile
 import register_names
+import second_guide_source
 import shortened_names
 
 
@@ -160,12 +161,15 @@ class WrittenDownTests(unittest.TestCase):
             rows = list(csv.DictReader(table))
         keys = [(row["country"], row["name"], row["listed_as"]) for row in rows]
         self.assertEqual(len(keys), len(set(keys)))
+        with second_guide_source.with_its_countries():
+            known = {*profile._COUNTRY_WORDS}
         for country, name, listed_as in keys:
             with self.subTest(name=name):
-                self.assertIn(country, profile._COUNTRY_WORDS)
+                self.assertTrue(country in known, country)
                 self.assertEqual(name.endswith("*"), listed_as.endswith("*"))
                 self.assertTrue(register_names._words(listed_as.removesuffix("*")))
-                self.assertNotEqual(register_names._tokens(name), register_names._tokens(listed_as))
+                # A name as short as "TN", or as general as "Šport TV 1", is believed because it stands here.
+                self.assertTrue(name != listed_as or len(name) < 3 or name.endswith("*"))
 
 
 class RenamedChannelTests(unittest.TestCase):
@@ -204,6 +208,33 @@ class RenamedChannelTests(unittest.TestCase):
 
     def test_a_mark_for_the_language_is_no_other_country(self):
         self.assertEqual(self.guides("moi et cie", "ca", named=True, labels=("ca", "fr")), ("TÉMOIN.ca2",))
+
+    def test_a_written_name_that_nobody_else_has(self):
+        """"AR: SAUDIA SBC" names the whole Arab world. Only one channel is called that, and SBC alone is Peru's as well."""
+        names = register_names.with_written_down(register_names.today([channel("SBC.pe", "SBC")]), [
+            {"country": "ae", "name": "Saudia SBC", "listed_as": "SBC"}, {"country": "ae", "name": "SBC", "listed_as": "SBC"}])
+        called = {name: names.of("ae", tuple(name.split())).only_here for name in ("saudia sbc", "sbc")}
+        self.assertEqual(called, {"saudia sbc": True, "sbc": False})
+
+    def test_a_written_name_for_one_coast(self):
+        """Canada's "ABC East" is Boston's station. A row that is only called "ABC" can be Buffalo's or Seattle's."""
+        names = register_names.with_written_down(
+            register_names.today([]), [{"country": "ca", "name": "ABC East", "listed_as": "WCVB DT"}])
+        catalog = profile.GuideCatalog.from_ids(("WCVB-DT.ca2", "CTV.ca2"))
+        rows = [("CA - ABC EAST HD", "|NA| CANADA"), ("CA - ABC HD", "|NA| CANADA")]
+        listed = profile.ListProfile(rows, catalog)
+        self.assertEqual([listed.renamed(listed.read(*row), names) for row in rows], [("WCVB-DT.ca2",), ()])
+
+    def test_a_company_in_front_of_the_name(self):
+        """"(AR) Claro HBO FAMILY ESTE": the table has the name without the seller."""
+        names = register_names.with_written_down(
+            register_names.today([]), [{"country": "ar", "name": "HBO Family Este", "listed_as": "HBO Family"}])
+        channels = ("HBO FAMILY ESTE", "AXN", "SPACE", "TNT", "CINECANAL", "FILM AND ARTS", "GOURMET", "GARAGE")
+        catalog = profile.GuideCatalog.from_ids(("Canal.HBO.Family.(Argentina).ar", *(
+            f"{name.title().replace(' ', '.')}.ar" for name in channels[1:])))
+        rows = [(f"(AR) Claro {name}", "Argentina") for name in channels]
+        listed = profile.ListProfile(rows, catalog)
+        self.assertEqual(listed.renamed(listed.read(*rows[0]), names), ("Canal.HBO.Family.(Argentina).ar",))
 
     def test_the_edition_for_abroad_has_other_hours(self):
         self.assertEqual(self.guides("fox life", "ru", named=True), ("Сапфир.[RU].ua",))

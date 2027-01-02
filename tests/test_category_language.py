@@ -234,6 +234,27 @@ class TitleCodeTests(unittest.TestCase):
             with self.subTest(title=title):
                 self.assertEqual(profile.resolve(title, folder).of_copy(title).combine(original), expected)
 
+    def test_a_title_says_that_it_was_dubbed(self):
+        bulgarian, greek, arabic, polish = folders = ["VOD - BULGARIA FILM [BG]", "VOD - GREECE [GR]", "VOD - ARABIC [AR]",
+                                                      "VOD - LEKTOR / DUBBING / NAPISY [PL]"]
+        profile = ProviderLanguageProfile(folders, sum((observations(folder[-3:-1], folder, ["en"], 40) for folder in folders), []))
+        for title, folder, original, expected in (
+                ("BG - Josephine (2013) BG AUDIO", bulgarian, "fr", ["bg"]),
+                ("BG - Dogs at the Opera (2023) BG.AUDIO", bulgarian, "ru", ["bg"]),
+                ("BG - Josephine (2013)", bulgarian, "fr", ["fr", "bg"]),
+                ("BG - Coming 2 America (2021) Dual-Audio", bulgarian, "en", ["en", "bg"]),
+                ("GR - DC League of Super-Pets (2022)GR-AUDIO", greek, "en", ["el"]),
+                ("GR - Minions: The Rise of Gru (GR dubbed 2022)", greek, "en", ["el"]),
+                ("GR - 7 Bears (2025) (FR AUDIO)", greek, "fr", ["fr", "el"]),  # another language's sound
+                ("AR - Detective Conan: The Scarlet Bullet Dubbed (2021)", arabic, "ja", ["ar"]),
+                ("AR - \u0645\u0633\u0644\u0633\u0644 \u0627\u0644\u0645\u0644\u0643\u0629 \u0645\u062f\u0628\u0644\u062c", arabic, "tr", ["ar"]),
+                ("PL - BARBIE (2023) DUBBING", polish, "en", ["pl"]),
+                ("PL - KOD 8 (2019) LEKTOR IVO", polish, "en", ["pl"]),
+                ("PL - LEKTOR (2008)", polish, "en", ["en", "pl"]),  # a name
+                ("PL - DEADPOOL & WOLVERINE (2024) DUBBING + NAPISY", polish, "en", ["en", "pl"])):
+            with self.subTest(title=title):
+                self.assertEqual(profile.resolve(title, folder).of_copy(title).combine(original), expected)
+
     def test_a_folder_with_subtitles_says_what_its_unidentified_shows_speak(self):
         folder = "SRS - TURKISH ALBANIAN SUB [ALB]"
         profile = ProviderLanguageProfile([folder], observations("AL", "SRS - ALBANIAN SERIES [ALB]", ["en"], 60)

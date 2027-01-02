@@ -17,6 +17,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import build_epg_streaming as builder
 import provider_list_profile
+import provider_list_profile as profile
 import register_names
 import second_guide_source as second
 from tests.test_build_epg_streaming import _mapping_bytes, _mapping_row
@@ -541,6 +542,33 @@ class GuideTests(unittest.TestCase):
              "ALL_SOURCES1::HGTV.jm", rows[6].schedule_key, listing("TVJ.Sports.Network.tt")], [row.schedule_key for row in found])
         self.assertEqual({"server_3": {"connectedChannels": 5}}, counts)
         self.assertEqual("same-in-the-area", found[0].metadata_evidence["guideConnection"]["method"])
+
+    def test_a_channel_that_the_country_has_itself_is_no_other_countrys(self):
+        """The islands have a "Love TV" that nobody lists, and America's channel is called LOVE."""
+        names = profile.TodaysNames(countries={("love",): {"jm", "us"}})
+        self.keep({"LOVE.us": other(), "Jewelry.TV.us": other(1)})
+        rows = self.rows(("1", "CARIB: LOVE TV", ""), ("2", "CARIB: Jewelry TV", ""), category="AFRICA | CARIBBEAN")
+        found, _ = self.take(rows, names=names)
+        self.assertEqual([rows[0].schedule_key, "OPEN_EPG::Jewelry.TV.us.openepg"], [row.schedule_key for row in found])
+
+    def test_a_lists_own_mark_behind_a_channel_of_an_area(self):
+        """"(APP)" says how the provider gets it. Jamaica's file and Trinidad's agree, so it is one channel."""
+        self.keep({"RUSH.SPORTS.jm": guide(), "RUSH.SPORTS.tt": guide()})
+        rows = self.rows(("1", "CARIB: Rush Sports (APP)", ""), category="AFRICA | CARIBBEAN")
+        self.assertEqual(["OPEN_EPG::RUSH.SPORTS.jm.openepg"], [row.schedule_key for row in self.take(rows)[0]])
+
+    def test_the_offer_for_french_speaking_africa(self):
+        """Canal+ sells the same channels in all those countries, and the site has two of their files."""
+        self.keep({"Novelas.TV.ci": other(), "Novelas.TV.sn": other(), "A+.Ivoire.ci": other(1), "Maisha.Magic.tz": other(2)})
+        rows = self.rows(("1", "NOVELAS TV", ""), ("2", "A+ IVOIRE", ""), category="|AF| C+ AFRIQUE")
+        found, _ = self.take([*rows, *self.rows(("3", "MAISHA MAGIC", ""), category="|AF| AZAM NETWORK")])
+        self.assertEqual(["OPEN_EPG::Novelas.TV.ci.openepg", "OPEN_EPG::A+.Ivoire.ci.openepg", "OPEN_EPG::Maisha.Magic.tz.openepg"],
+                         [row.schedule_key for row in found])
+
+    def test_the_network_on_an_american_stations_side_channel(self):
+        self.keep({"CW.KTVL-DT2.Medford.OR.us": other(), "CBS.KTVL.Medford.OR.us": other(1)})
+        rows = self.rows(("1", "US CW 10 (KTVL) Medford", ""), category="US | Locals")
+        self.assertEqual(["OPEN_EPG::CW.KTVL-DT2.Medford.OR.us.openepg"], [row.schedule_key for row in self.take(rows)[0]])
 
     def test_any_listing_of_a_country_can_confirm_another_countrys(self):
         """EPGShare's Serbian and Bosnian listings of Pink's channels write the titles in two ways: "Džo Kid", "Joe Kidd"."""

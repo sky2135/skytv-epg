@@ -145,6 +145,10 @@ _SUB_WORDS = re.compile(
 _SUBTITLED_TITLE = {language: re.compile(rf"(?<![^\W\d_])(?:{words})(?![^\W\d_])", re.I) for language, words in {
     "fr": "vost(?:fr?)?|sous[- ]titr[eé]e?s?", "es": "vose|subtitulad[oa]s?", "it": "vosi|sottotitolat[oa]|sottotitoli",
     "de": "omd?u|untertitel", "pl": "napisy", "tr": "altyaz[ıi]l[ıi]"}.items()}
+# "PL - BARBIE (2023) DUBBING", "AR - Case Closed Dubbed (2001)". "PL - LEKTOR (2008)" is a film of that name.
+_DUBBED_TITLE = re.compile(rf"(?<![a-z])dubbed(?![a-z])|مدبلج|[(\[].*(?:{_DUB_WORDS.pattern})", re.I)
+# "BG - Josephine (2013) BG AUDIO", "GR - DC League of Super-Pets (2022)GR-AUDIO"
+_SPOKEN_TITLE = re.compile(r"(?<![^\W_])([a-z]{2,3})[ ._-]?audio(?![^\W_])", re.I)
 
 # Market words for single-language countries, in English and the local spelling.
 _MARKET_WORDS = {
@@ -242,9 +246,18 @@ class CategoryLanguage:
         return self.mode == "fallback" and original in self.keeps
 
     def of_copy(self, title: str | None) -> CategoryLanguage:
-        """The same for one title, which can say itself that it kept its sound and has subtitles."""
-        words = _SUBTITLED_TITLE.get(self.codes[0]) if len(self.codes) == 1 and self.mode in {"market", "dub"} else None
-        return replace(self, mode="sub") if words and words.search(title or "") else self
+        """The same for one title, which can say itself that it was dubbed, or kept its sound and has subtitles."""
+        title = title or ""
+        if len(self.codes) != 1:
+            return self
+        words = _SUBTITLED_TITLE.get(self.codes[0])
+        if words and words.search(title):
+            return replace(self, mode="sub") if self.mode in {"market", "dub"} else self
+        if self.mode in {"market", "mixed"}:
+            spoken = {word.casefold() for word in _SPOKEN_TITLE.findall(title)}
+            if _DUBBED_TITLE.search(title) or self.codes[0] in spoken | {_COUNTRY_LANGUAGE.get(word) for word in spoken}:
+                return replace(self, mode="dub")
+        return self
 
     def combine(self, original: str | None) -> list[str]:
         """Published languages for an item whose verified original is known or not."""
