@@ -51,9 +51,7 @@ Three listings carry another channel than their name says, and are only used for
 the channel they carry: `ICI.Tele.ca2` is Montréal's ICI Télévision, not
 Radio-Canada's ICI Télé, `CNN.International.ae` shows France 24, and `HUM.Masala.uk`
 has the programmes of Hum News, which took over the place of Hum Masala in
-Britain on 7 January 2026. Two Japanese listings, for period dramas and for Japanese
-films, show each other's programmes. They are never used, because the ones with `HD` in
-their name are right (`_SWAPPED` in `scripts/station_names.py`).
+Britain on 7 January 2026.
 
 `CA Addik TV (FR)` is a Canadian channel in French. A note behind a name that
 says which language is spoken there doesn't move the channel to another country.

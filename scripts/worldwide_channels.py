@@ -309,7 +309,7 @@ _IN_ASIA: tuple[tuple[str, str], ...] = (
     ("rock entertainment", "hk id my ph sg th tw vn"),
     ("spotv", "hk id my ph sg th tw vn"),
     ("spotv 2", "hk id my ph sg th tw vn"),
-    ("tlc|tlc asia", "hk my ph sg th vn"),
+    ("tlc|tlc asia|travel living|travel and living", "hk my ph sg th vn"),  # its name until 2010
     ("tvn|tvn asia", "hk id my ph sg th tw vn"),
 )
 # Brands whose channel in a country is that country's own edition, although the

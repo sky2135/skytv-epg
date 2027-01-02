@@ -27,10 +27,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 if __package__:
-    from . import guide_lengthening
+    from . import guide_lengthening, station_names
     from .provider_list_profile import GENERIC_WORDS, parse_guide_id
 else:
     import guide_lengthening
+    import station_names
     from provider_list_profile import GENERIC_WORDS, parse_guide_id
 
 # Fewer programmes than this could be the same by chance.
@@ -122,7 +123,7 @@ def borrowed(runs: Iterable[Run], listings: Mapping[str, Sequence[Programme]]) -
 
 
 def disowned(listings: Mapping[str, Sequence[Programme]]) -> set[str]:
-    """IDs that share a channel's name, but not the programmes that its +1 repeats an hour later.
+    """IDs that were seen with another channel's programmes, or share a name, but not what its +1 repeats an hour later.
 
     "U.and.GOLD+1.uk" repeats all of "U.and.GOLD.HD.uk" and nothing of
     "U.and.Gold.uk". Without a second listing that fits, the +1 may be the wrong one.
@@ -131,7 +132,7 @@ def disowned(listings: Mapping[str, Sequence[Programme]]) -> set[str]:
     for epg_id, programmes in listings.items():
         if programmes and (parsed := parse_guide_id(epg_id, by_capitals=True)):
             named[parsed[0], tuple(parsed[1])].append(epg_id)
-    result = set()
+    result = {epg_id for epg_id in listings if station_names.shows_another(epg_id)}
     for (market, words), later in named.items():
         namesakes = named.get((market, words[:-2]), []) if words[-2:] == ("plus", "1") else []
         if len(namesakes) < 2:

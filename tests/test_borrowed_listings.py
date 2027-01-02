@@ -101,6 +101,9 @@ class BorrowedListingTests(unittest.TestCase):
                 self.assertEqual(borrowed_listings.disowned({**listings, **changed}), set())
         self.assertEqual(borrowed_listings.disowned({"Dave.uk": radio, "Dave+1.uk": later}), set())
 
+    def test_a_listing_that_was_seen_with_another_channels_programmes(self):
+        self.assertEqual(borrowed_listings.disowned({"Cima.ae": day("Film"), "Rotana.Cinema.ae": day("Film")}), {"Cima.ae"})
+
     def test_from_the_source_through_the_sealed_selection_to_the_builder(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

@@ -70,6 +70,12 @@ right: `U.and.GOLD+1.uk` repeats the second one an hour later and nothing of the
 first, so the first loses its programmes (`disowned`). Its channels then get the
 other listing from `apply_guide_repairs`.
 
+Five listings lose them because a look showed another channel's (`_SHOWS_ANOTHER` in
+`scripts/station_names.py`). Two Japanese ones, for period dramas and for Japanese films,
+have each other's, and the ones with `HD` in their name are right. Al Hayah Mosalsalat has
+Nile Drama's. Cima and Mix bel Araby have the same films, and on 2 January 2027 neither of
+them had these in its own schedule at elcinema.com.
+
 The other channels show a placeholder with `guideFallbackReason`
 `listingOfAnotherChannel`, also where a reviewer had chosen the listing, unless
 `apply_guide_repairs` finds them another guide. When the website learns a

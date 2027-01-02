@@ -81,9 +81,8 @@ CHANNELS: Mapping[str, Mapping[str, str]] = {
         "al wousta al dhaid": "al wousta|al wousta from al dhaid|al wousta min al dhaid|al wusta|al wousta tv",
         "oman tv": "oman",
         "oman al thakafeyah arabic": "oman cultural|oman culture|oman al thaqafiya|oman thaqafiya|oman tv cultural|oman tv culture",
-        "al hayah mosalsalat": "al hayat series|al hayah series|alhayat series|al hayat mosalsalat",
         "rotana aflam plus arabic": "rotana aflam", "al nahar tv": "al nahar|alnahar",
-        "al sharqiya tv": "al sharqiya|alsharqiya|sharqia", "al jazeera documentary": "al jazeera doc",
+        "al sharqiya tv": "al sharqiya|alsharqiya", "al jazeera documentary": "al jazeera doc",
         "saudi thikrayat": "thikrayat|thikrayat tv|saudia thekrayat|saudia thekraya tv|saudi thekrayat",
         "fujairah": "fujairah tv|al fujairah|al fujairah tv", "qatar tv": "qatar tv 1|qatar 1",
         "al hayah": "al hayat tv|alhayat tv|al hayat egypt|al hayat 1",
@@ -144,6 +143,7 @@ CHANNELS: Mapping[str, Mapping[str, str]] = {
         "kapamilya channel": "abs cbn|abscbn|abs cbn 2", "anc": "anc news channel|abs cbn news channel",
         "nba tv philippines": "nba tv", "tagalized movie channel": "tmc",
         "ptv": "ptv 4|ptv4|peoples television network|people s television network", "ibc tv 13": "ibc 13|ibc13|ibc",
+        "tv5": "kapatid tv5",
     },
     "id": {  # Indonesia
         "gtv": "global tv", "mdtv": "net tv|net",
