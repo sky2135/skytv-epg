@@ -490,7 +490,8 @@ class Spoken:
 
     def _spoken(self, languages: str) -> CategoryLanguage | None:
         """What the list itself says in the words of a playlist: ``tvg-language="English;French"``."""
-        codes = dict.fromkeys(code for word in re.split(r"[^\w]+", languages) if (code := language_word(word) or NATIVE.get("".join(words(word)))))
+        named = (language_word(word) or NATIVE.get("".join(words(word))) for word in re.split(r"[^\w]+", languages))
+        codes = dict.fromkeys(filter(None, named))
         return CategoryLanguage(tuple(codes), "dub", "title") if codes else None
 
     def _said_by_name(self, folder: str) -> CategoryLanguage | None:
@@ -564,12 +565,8 @@ _EXPLICIT = re.compile(r"xxx|porn|erot|hentai|milf|порно|эрот", re.I)
 
 
 def _is_for_adults(item: Item) -> bool:
-    if item.found and item.found.work.is_adult or says_adult(item.folder):
-        return True
-    explicit = [label for label in item.reading.labels if _EXPLICIT.search(label)]
-    if item.found:  # "xXx - State of the Union"
-        explicit = [label for label in explicit if title_store.key(label) not in title_store.key(item.found.name)]
-    return bool(explicit)
+    return bool(item.found and item.found.work.is_adult) or says_adult(item.folder) or any(
+        map(_EXPLICIT.search, item.reading.labels))
 
 
 def source_of(listed: Listed) -> dict[str, Any]:
@@ -614,7 +611,7 @@ class Lookup:
         self.for_adults: set[tuple[str, str]] = set()  # as their labels say
         for kind, items in (("movie", listed.movies), ("series", listed.shows)):
             self.for_adults.update((kind, item.item_id) for item in items if any(
-                map(says_adult, (*item.reading.labels, item.reading.name.rpartition(":")[0]))))
+                map(says_adult, (*item.reading.labels, item.reading.second, item.reading.name.rpartition(":")[0]))))
             found = {item.item_id: item.found for item in items if item.found}
             self.works.update({(kind, item_id): (known.work.tmdb_id, _HOW.get(known.how, "matched_search"))
                                for item_id, known in found.items()})

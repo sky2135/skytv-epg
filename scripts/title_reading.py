@@ -120,6 +120,8 @@ def _sort_of(word: str, is_bracketed: bool) -> str | None:
     plain = word.casefold().strip(".:;!'\"*")
     if not plain:
         return EXTRA
+    if word == "xXx":  # Three ordinary films are written so, and what is for adults is "XXX".
+        return None
     if plain in _SERVICES:
         return SERVICE
     if plain in _SOUNDS:

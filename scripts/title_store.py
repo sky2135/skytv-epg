@@ -9,7 +9,7 @@ each work once (its TMDB ID, its texts, pictures and people), with every name th
 
 A name alone is no proof, because several works share many of them. ``choose`` says which one a title means, or nothing:
 a wrong film is worse than an unknown one. Its numbers come from leaving each of our own lists out and comparing what the
-others say about it with what was published (docs/ANY_PLAYLIST.md).
+others say about it with what was published (docs/ANY_PLAYLIST_TITLES.md).
 """
 from __future__ import annotations
 
@@ -83,7 +83,6 @@ class Title(NamedTuple):
 class Found(NamedTuple):
     work: Work
     how: str  # "picture", "number", "year", "episodes", "listed year", "next year" or "name"
-    name: str = ""  # the one of the title's names that the work has
 
 
 # So many letters make a name that hardly two works share, and so few one that many do.
@@ -159,7 +158,7 @@ def choose(title: Title, named: Mapping[str, Sequence[Named]], usual: Usual | No
                 continue
         rank = (how in ("year", "episodes"), len(spelled))
         if best is None or rank > best[:2]:
-            best = (*rank, Found(work, how, name))
+            best = (*rank, Found(work, how))
     return best and best[2]
 
 
@@ -247,9 +246,9 @@ def _by_proof(title: Title, named: Mapping[str, Sequence[Named]], pictured: Mapp
     for work, how in ((pictured.get(title.picture or ""), "picture"), (numbered.get(number or ""), "number")):
         if work is None:
             continue
-        name = next((name for name in _names(title) if any(work == known.work for known in named.get(key(name), ()))), "")
-        if name or work.year and work.year == title.reading.year:
-            return Found(work, how, name)
+        is_named = any(work == known.work for name in _names(title) for known in named.get(key(name), ()))
+        if is_named or work.year and work.year == title.reading.year:
+            return Found(work, how)
     return None
 
 

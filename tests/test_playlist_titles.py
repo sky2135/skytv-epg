@@ -314,15 +314,17 @@ class CommandTests(StoreTestCase):
         marked = [("18+ | Unknown one (2014)", "Movies"), ("Unknown two (2014) \U0001f51e", "Movies"), ("Unknown three (2014)", "Взрослые"),
                   ("Erotik | A Long and Unusual Name (2011)", "Movies"), ("Unknown four (2014)", "Movies", {"adult": "1"}),
                   ("Unknown five (2014) Dla Dorosłych", "Movies"), ("Unknown six (2014)", "Movies", {"parent-code": "1234"}),
-                  ("Взрослые: Unknown eight (2014)", "Movies")]
-        plain = [("A Long and Unusual Name (2011) [18+]", "Movies"), ("xXx: State of the Union (2005)", "Movies"),
+                  ("Взрослые: Unknown eight (2014)", "Movies"), ("Unknown nine (Adult content)", "Movies")]
+        plain = [("A Long and Unusual Name (2011) [18+]", "Movies"), ("xXx - State of the Union (2005)", "Movies"),
+                 ("PL - xXx - Następny Poziom (2005)", "Movies"),
                  ("Unknown seven (2014)", "Movies", {"adult": "0", "parent-code": ""})]
         lines = [(title, folder, "movie", number, *more) for number, (title, folder, *more) in enumerate([*marked, *plain], 1)]
         lines += [(f"Night Tales [18+] S01E0{number}", "Night Tales [18+]", "series", 20 + number) for number in (1, 2)]
         self.run_command(m3u(*lines))
         found = {item["title"] for item in self.published().values() if item.get("adult") is True}
         self.assertEqual(found, {"Unknown one (2014)", "Unknown two (2014) (18+)", "Unknown three (2014)", "A Long and Unusual Name (2011)",
-                                 "Unknown four (2014)", "Unknown five (2014) (Dla Dorosłych)", "Unknown six (2014)", "Взрослые: Unknown eight (2014)", "Night Tales (18+)"})
+                                 "Unknown four (2014)", "Unknown five (2014) (Dla Dorosłych)", "Unknown six (2014)", "Взрослые: Unknown eight (2014)",
+                                 "Unknown nine (Adult content)", "Night Tales (18+)"})
 
     def test_a_result_teaches_the_store(self):
         """What a list adds is known to the next one."""
