@@ -295,6 +295,10 @@ _CHANNELS: Mapping[str, Mapping[str, str]] = {
         "calaclassics": "cala classic", "calawesterns": "cala western",
     },
     "bb": {"cbc": "cbc barbados", "rushsports": "rush", "rushprime": "rush sports prime"},
+    # Listed by nothing but a number or a word that many channels have: "3HD.th", "360.tr", "Plus.cy".
+    "cy": {"plus": "plus cyprus|plus tv|plus tv cyprus"},
+    "th": {"3": "channel 3|ch 3|ch3", "7": "channel 7|ch 7|ch7", "one": "one 31|one31|gmm one|gmm one 31"},
+    "tr": {"360": "360 tv|tv 360", "24tv": "24 tv|kanal 24"},
     "in": {  # News channels of one language whose names don't say it
         "tv5kannada": "tv5 news kannada|tv5 kannada news",
         "twentyfournews": "24 malayalam|24 news malayalam|24 malayalam news|news 24 malayalam|news malayalam 24",

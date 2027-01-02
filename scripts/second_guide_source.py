@@ -532,10 +532,12 @@ def with_its_countries() -> AbstractContextManager[None]:
 
 def named_listings(
     rows: Iterable[Row], asking: Iterable[Row], listings: Container[str], catalog: provider_list_profile.GuideCatalog,
+    names: provider_list_profile.TodaysNames = provider_list_profile.NO_NAMES,
 ) -> dict[Row, tuple[str, ...]]:
     """The site's listings that each asking channel's name points at, best first.
 
-    ``rows`` are all channels of a server, because a list teaches how it writes its names.
+    ``rows`` are all channels of a server, because a list teaches how it writes its names. ``names`` are
+    what else a channel is called (``register_names``); those come last: Norway's Viasport 1 is V Sport 1.
     """
     profiles = provider_list_profile.profiles_by_server(rows, catalog)
 
@@ -545,11 +547,41 @@ def named_listings(
         reading = profile.read(name, category)
         # "LAT - TVC" in "|AM| HONDURAS" is not Colombia's TVC, although only Colombia lists one.
         country = {*reading.preferred, *reading.home} if reading.preferred else None
-        return tuple(epg_id for epg_id in profile.candidates(reading) if epg_id in listings and (
-            country is None or provider_list_profile.guide_market(epg_id) in country))
+
+        def first(epg_ids: Iterable[str]) -> list[str]:
+            return [epg_id for epg_id in epg_ids if epg_id in listings and (
+                country is None or provider_list_profile.guide_market(epg_id) in country)][:CHOICES]
+
+        other = () if names is provider_list_profile.NO_NAMES else profile.renamed(reading, names)
+        return tuple(dict.fromkeys((*first(profile.candidates(reading)), *first(other))))
 
     asking = list(asking)
     return {row: found for row, found in zip(asking, for_each(named, asking)) if found}
+
+
+def listed_in_the_area(
+    rows: Iterable[Row], asking: Iterable[Row], listings: Mapping[str, bool], shared_ids: Container[str],
+    catalog: provider_list_profile.GuideCatalog, names: provider_list_profile.TodaysNames = provider_list_profile.NO_NAMES,
+) -> dict[Row, tuple[tuple[str, ...], ...]]:
+    """Each country's listings of an asking channel's name, where several countries of its area have it.
+
+    "Carib TCM" stands in Jamaica's file and in Trinidad's. The programmes tell whether that is one channel.
+    ``names`` see ``named_listings``. The IDs are those of our guide (``listing_id``), EPGShare's first.
+    """
+    profiles = provider_list_profile.profiles_by_server(rows, catalog)
+
+    def listed(row: Row) -> tuple[tuple[str, ...], ...]:
+        server_id, name, category = row
+        reading = profiles[server_id].read(name, category)
+        if reading.preferred:  # "LAT - TVN" in "|AM| PANAMA" isn't Chile's, which two other countries get
+            return ()
+        by_country = (([epg_id for epg_id in ids if epg_id in shared_ids][:CHOICES],
+                       [listing_id(epg_id) for epg_id in ids if listings.get(epg_id)][:CHOICES])
+                      for ids in profiles[server_id].alike(reading, names))
+        return tuple((*shared, *own) for shared, own in by_country if shared or own)
+
+    asking = list(asking)
+    return {row: found for row, found in zip(asking, for_each(listed, asking)) if found}
 
 
 def read_catalog(listings: Iterable[str], shared_ids: Iterable[str]) -> provider_list_profile.GuideCatalog:
@@ -759,9 +791,22 @@ def build(
             .encode() for epg_id in texts), *texts.values(), b"</tv>\n")))
 
 
+_OURS = ".openepg"
+
+
 def listing_id(epg_id: str) -> str:
     """The listing's ID in our guide. EPGShare may have one that is written the same way."""
-    return epg_id + ".openepg"
+    return epg_id + _OURS
+
+
+def is_listing(epg_id: str) -> bool:
+    """Whether an ID of our guide is one of this source's listings."""
+    return epg_id.endswith(_OURS)
+
+
+def source_id(epg_id: str) -> str:
+    """The ID that the source itself gives a listing of our guide."""
+    return epg_id.removesuffix(_OURS)
 
 
 def listing_text(epg_id: str, programmes: Iterable[Sequence[Any]], now: int) -> bytes:
@@ -811,18 +856,23 @@ def read_wrong_hours(directory: Path, now: int) -> dict[str, dict[str, Any]]:
 
 def choose(
     rows: Sequence[Row], asking: Iterable[Row], listings: Mapping[str, bool], shared_ids: Iterable[str],
-) -> dict[Row, str]:
-    """The listing that the name of each asking channel points at, if it can be used.
+    names: provider_list_profile.TodaysNames = provider_list_profile.NO_NAMES,
+) -> tuple[dict[Row, str], dict[Row, tuple[tuple[str, ...], ...]]]:
+    """The listing that the name of each asking channel points at, if it can be used, and for the others those of
+    each country in their area (``listed_in_the_area``).
 
-    ``rows`` are all channels of the lists that the asking ones stand in.
+    ``rows`` are all channels of the lists that the asking ones stand in, ``names`` see ``named_listings``.
     """
     asking = [row for row in dict.fromkeys(asking) if not _ALWAYS_THE_SAME.search(" ".join(row[1:]))]
     if not asking or not listings:
-        return {}
+        return {}, {}
+    shared_ids = dict.fromkeys(shared_ids)
     with with_its_countries():
-        named = named_listings(rows, asking, listings, read_catalog(listings, shared_ids))
-    return {row: listing_id(own) for row, epg_ids in named.items()
-            if (own := next((epg_id for epg_id in epg_ids[:CHOICES] if listings[epg_id]), None))}
+        catalog = read_catalog(listings, shared_ids)
+        chosen = {row: listing_id(own) for row, epg_ids in named_listings(rows, asking, listings, catalog, names).items()
+                  if (own := next((epg_id for epg_id in epg_ids if listings[epg_id]), None))}
+        return chosen, listed_in_the_area(
+            rows, [row for row in asking if row not in chosen], listings, shared_ids, catalog, names)
 
 
 def same_day(one: int, other: int) -> bool:

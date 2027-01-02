@@ -126,8 +126,11 @@ repair ([order](GUIDE_REPAIRS.md)). For a channel that still has no guide, or on
 that ends within 48 hours, the list reader looks for the listings that its name
 and category point at. EPGShare's and the site's listings are one catalogue for
 that, so the same rules decide, and a listing of another country than the
-category's is not taken. The first of them that can be used is the one. Event
-channels and channels that show the same all day are left out.
+category's is not taken. The first of them that can be used is the one. Where the
+name leads nowhere, the channel's [other names](GUIDE_CONNECTIONS.md#names-of-yesterday)
+are tried: Viasat's channels in Russia are called viju today. Where several countries
+of an area list the name, [they must show the same](GUIDE_CONNECTIONS.md#a-channel-of-a-whole-area).
+Event channels and channels that show the same all day are left out.
 
 * A channel without a guide gets the listing, if something is on now, more
   follows and it goes on for another hour.

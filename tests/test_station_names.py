@@ -39,7 +39,7 @@ CATALOG = (
     "France.3.-.Via.Stella.fr",
     "Polsat.Sport.HD.pl", "Polsat.Sport.Extra.HD.pl", "Polsat.Sport.News.HD.pl", "Polsat.Viasat.History.HD.pl",
     "CANAL+.KUCHNIA.HD.pl", "Play.be", "Play.Fictie.be", "Play.Actie.be", "TV.MIDTVEST.dk", "Kosmopol.dk", "Iris.it",
-    "Real.Time.it",
+    "Real.Time.it", "3HD.th", "ONE.th", "360.HD.tr", "24.TV.HD.tr", "São.Paulo/SP..Record.HD.br",
 )
 LEARNED = profile.ListProfile(
     [("CA: CTV Ottawa", "CANADA | TV"), ("|AU| 7 MATE HD", "ASIA | AUSTRALIA")], profile.GuideCatalog.from_ids(CATALOG))
@@ -125,6 +125,12 @@ class StationNameTests(NamesTestCase):
         }.items():
             self.assertGuides(category, expected)
 
+    def test_channels_that_are_listed_by_a_number(self):
+        self.assertGuides("ASIA", {
+            "TH: CHANNEL 3 HD": "3HD.th", "TH: ONE 31": "ONE.th", "TH: CHANNEL 5": "", "TR: 360 TV HD": "360.HD.tr",
+            "TR: KANAL 24 HD": "24.TV.HD.tr", "TR: TV 24": "",
+        })
+
     def test_australias_channels_without_their_city(self):
         self.assertGuides("ASIA | AUSTRALIA", {
             "|AU| 7 MATE HD": "7mateSydney.au", "|AU| ABC News 24 HD": "ABCNewsSydney.au",
@@ -152,6 +158,7 @@ class RegionalStationTests(NamesTestCase):
         })
         self.assertGuides("AMERICA | LATIN", {
             "BR: Globo Minas": "Globo.br", "BR: Globo EPTV Campinas": "São.Paulo/SP..Globo.br",
+            "BR: Globo HD": "Globo.br", "BR: Record SP": "São.Paulo/SP..Record.HD.br",
             "MX: Azteca Uno San Luis Potosí": "Canal.Azteca.Uno.mx",
         })
 

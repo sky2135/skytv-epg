@@ -24,7 +24,9 @@ applies to every list; a provider's private code never stands in a table.
 | A word has several spellings in India | `DD ODIYA` is `DD.ODIA.in`, `CNBC BAZAR` is `CNBC.Bajar.in` | `scripts/other_words.py` |
 | India's second feed writes the day behind the name | `Zee Classic` is `Zee.Classic.Tv.Channel.Today.in2`, when the first feed has no programmes | `_OF_TODAY` in `scripts/provider_list_profile.py` |
 | The last word only says what the channel shows | `Pogo Kids` is `POGO.in`, when the register calls Pogo a children's channel and nobody has the longer name | `_SAYS_THE_KIND` in `scripts/provider_list_profile.py` |
-| The network has one listing for all languages | `NAT GEO TAMIL` is `NATIONAL.GEOGRAPHIC.in`. `Zee News Tamil` isn't Zee News, which has listings in other languages | `_its_only_listing` in `scripts/provider_list_profile.py` |
+| A feed writes something around its names | `TRUESPORT 1` is `EN.-.TRUESPORT.1.th`, `SYFY HD` is `São.Paulo/SP..Syfy.HD.³.br`, `SPOTV PRIME 2` is `SPOTV.Prime2(유료).kr` | `without_feed_marks` and `_FEED_MARKS` in `scripts/provider_list_profile.py` |
+| The network has one listing for all languages | `NAT GEO TAMIL` is `NATIONAL.GEOGRAPHIC.in`. `Zee News Tamil` isn't Zee News, which has listings in other languages, and `PUNJAB STAR` isn't Star, with which many names begin | `_its_only_listing` in `scripts/provider_list_profile.py` |
+| The words are parted in another way | `Z TELE` is Ztélé, which the guide calls `Z.ca2`. At least five letters, and only one channel may have them | `TodaysNames` in `scripts/provider_list_profile.py` |
 | No rule can know it | `OTE Cinema 2` is `Magenta.Cinema.2.HD.gr`, `SuperSport Football` is `SS.Football.za` | [`config/channel_names.csv`](#names-that-are-written-down) |
 | A word stands before nearly every name | `Punjabi` is `ATN.Punjabi.ca`, `HISTORIA` is `Canal.HISTORIA.es` | learned |
 | The first of several has no number | `Super Écran 1` is `Super.Écran.ca2`, beside `Super.Écran.2` | learned |
@@ -176,6 +178,21 @@ or that four of five start together under one title: Serbia's and Bosnia's listi
 for Pink Movies differ in a film a night. They often show something else: Space and
 Golden have other hours in each country. A name with `EAST` is left out, because
 Univision East is America's.
+
+Any listing of a country can confirm the others. EPGShare's Serbian and Bosnian ones
+of Pink Kids write the titles in two ways ("Džo Kid", "Joe Kidd"), but the
+[second source's](SECOND_GUIDE_SOURCE.md) Bosnian one agrees with the Serbian. The
+hours that are over count there as well, because its listings for Jamaica and
+Trinidad end every evening.
+
+Where the countries of an area speak several languages, those that share one are
+asked by themselves (`_ONE_LANGUAGE` in `scripts/provider_list_profile.py`): Serbia,
+Croatia, Bosnia and Montenegro without Slovenia, whose HBO shows something else, and
+Jamaica, Barbados and Trinidad without the Dominican Republic, which gets its
+channels in Spanish. These three islands get the same channels: 38 of the 45 that
+two of them listed on 1 January 2027 showed the same. So `Carib OWN` takes
+Trinidad's listing when Jamaica's says nothing. CNN, HLN, TNT, ESPN2, Zee TV and BET
+Gospel differed and have no guide.
 
 A general word names no channel, `EX-YU: FILM`, but it does behind a brand in the
 label: `EX-YU PINK: FILM` is Pink Film.

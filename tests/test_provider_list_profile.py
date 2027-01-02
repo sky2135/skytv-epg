@@ -293,6 +293,15 @@ class BuilderLaneTests(unittest.TestCase):
             [{"server_id": row.server_id, "channel_name": row.channel_name, "category_name": row.category_name,
               "epg_id": row.epg_id, "action": row.action} for row in rows], [*names, *CATALOG]))
 
+    def test_the_islands_of_the_caribbean_get_the_same_channels(self):
+        """Where only one of them says something its listing will do, but not where two show something else."""
+        evening = [f"Show {hour}" for hour in range(8)]
+        self.schedule("TCM.bb", "CNN.jm", titles=evening)
+        self.schedule("CNN.bb", titles=[f"News {hour}" for hour in range(8)])
+        rows = self.rows(*((name, "AFRICA | CARIBBEAN", "AUTO_DUMMY", "Variety.Dummy.us") for name in ("CARIB: TCM", "CARIB: CNN")))
+        output, _ = self.connect(rows, [*CATALOG, "TCM.jm", "TCM.bb", "CNN.jm", "CNN.bb"])
+        self.assertEqual([row.epg_id for row in output], ["TCM.bb", "Variety.Dummy.us"])
+
     def test_a_brand_in_the_label_and_listings_that_differ_a_little(self):
         """Serbia and Bosnia both list Pink's channels. "Pink Extra" is a name, "Extra" and "Film" alone aren't."""
         day = [f"Emisija {hour}" for hour in range(10)]
@@ -809,6 +818,16 @@ class ReadingOfNamesTests(unittest.TestCase):
         self.assertGuides(("Zee.Cinema.in", "Zee.Cinema.Tv.Channel.Today.in2", "Dangal.Tv.Of.Friday.in2"), (
             ("IN: ZEE CINEMA", "INDIA", "Zee.Cinema.in"), ("IN: DANGAL", "INDIA", "Dangal.Tv.Of.Friday.in2")))
 
+    def test_what_a_feed_writes_around_every_name(self):
+        """Thailand's two languages, the city of one of Brazil's operators, and words behind the name in Peru and Korea."""
+        self.assertGuides(("EN.-.TRUESPORT.1.th", "TH.-.TRUESPORT.1.th", "São.Paulo/SP..Syfy.br", "São.Paulo/SP..Syfy.HD.³.br",
+                           "São.Paulo/SP..TNT.HD.br", "TNT.br", "ANTENA.3.OTT.pe", "SPOTV.Prime2(유료).kr",
+                           "SuperSport.OTT.za"), (
+            ("TH: TRUESPORT 1", "THAILAND", "EN.-.TRUESPORT.1.th"), ("BR: SYFY HD", "BRASIL", "São.Paulo/SP..Syfy.HD.³.br"),
+            ("BR: SYFY", "BRASIL", "São.Paulo/SP..Syfy.br"), ("BR: TNT HD", "BRASIL", "TNT.br"),
+            ("PE: ANTENA 3", "PERU", "ANTENA.3.OTT.pe"), ("KR: SPOTV PRIME 2 HD", "KOREA", "SPOTV.Prime2(유료).kr"),
+            ("ZA: SUPERSPORT OTT", "SOUTH AFRICA", "SuperSport.OTT.za")))  # there it is a channel's own word
+
     def test_one_of_a_family_of_regional_channels(self):
         regions = tuple(f"Spectrum.News.-.{place}.us2" for place in (
             "Albany.Capital.Region", "Buffalo", "Rochester", "Syracuse", "Charlotte", "Raleigh", "Austin", "Columbus"))
@@ -829,9 +848,36 @@ class ReadingOfNamesTests(unittest.TestCase):
 
     def test_a_networks_only_listing_for_a_row_that_adds_a_language(self):
         names = profile.TodaysNames(countries={("aaj", "tak", "bangla"): {"in"}, ("aaj", "tak"): {"in"}})
-        self.assertGuides(("NATIONAL.GEOGRAPHIC.in", "Aaj.Tak.in", "Zee.News.in", "Zee.News.Kannada.in"), (
+        star = [f"Star{name}.in" for name in ("", *map(".{}".format, "Plus Gold Jalsha Maa Pravah Suvarna Utsav Vijay".split()))]
+        self.assertGuides(("NATIONAL.GEOGRAPHIC.in", "Aaj.Tak.in", "Zee.News.in", "Zee.News.Kannada.in", "POGO.in", "Q.in", *star), (
             ("IN: NAT GEO TAMIL", "INDIA", "NATIONAL.GEOGRAPHIC.in"), ("IN: AAJ TAK BANGLA", "INDIA", ""),
-            ("IN: ZEE NEWS TAMIL", "INDIA", "")), names)
+            ("IN: ZEE NEWS TAMIL", "INDIA", ""), ("IN: POGO TELUGU", "INDIA", "POGO.in"),
+            # A letter, and a word that many names begin with, don't tell the channel.
+            ("IN: THE Q MARATHI", "INDIA", ""), ("IN: PUNJAB STAR", "INDIA", "")), names)
+
+    def test_a_known_name_with_its_words_parted_in_another_way(self):
+        def called(*words, other=()):
+            return profile.TodaysName(words, only_here=False, further=other)
+        names = profile.TodaysNames({
+            ("ca", ("ztele",)): called("z"), ("ca", ("lassemblee", "nationale")): called("assemblee", "nationale", "cable", "tv"),
+            ("ca", ("arte", "vie")): called("artv"), ("ca", ("art", "evie")): called("evie"), ("ca", ("ma", "tv")): called("mali")})
+        self.assertGuides(("Z.ca2", "Assemblée.Nationale.Cable.TV.ca", "ARTV.ca", "Evie.ca", "Mali.ca"), (
+            ("CA: Z TELE HD", "CANADA", "Z.ca2"), ("CA: L ASSEMBLEE NATIONALE", "CANADA", "Assemblée.Nationale.Cable.TV.ca"),
+            ("CA: ARTE VIE", "CANADA", "ARTV.ca"), ("CA: ARTEVIE", "CANADA", ""),  # two channels' letters
+            ("CA: MATV", "CANADA", "")), names)  # too few letters to tell
+
+    def test_the_countries_of_an_area_that_share_a_language(self):
+        """Slovenia's HBO has other programmes than its neighbours' one, and what the Dominican Republic gets is in Spanish."""
+        rows = [("EX-YU: HBO 2", "EUROPE | EX-YU"), ("CARIB: TCM", "AFRICA | CARIBBEAN"), ("CARIB: ESPN", "AFRICA | CARIBBEAN"),
+                ("CARIB: AXN", "AFRICA | CARIBBEAN"), ("CARIB: TELEMICRO", "AFRICA | CARIBBEAN")]
+        catalog = profile.GuideCatalog.from_ids((
+            "HBO.2.rs", "HBO.2.si", "TCM.jm", "TCM.do", "ESPN.Caribbean.jm", "ESPN.tt", "AXN.jm", "AXN.tt", "AXN.do", "Telemicro.do"))
+        with profile.more_countries({}, aliases={}, areas={"carib": ("tt",), "caribbean": ("tt",), "exyu": ("si",), "ex yu": ("si",)}):
+            learned = profile.ListProfile(rows, catalog)
+            readings = [learned.read(*row) for row in rows]
+            self.assertEqual([learned.candidates(reading)[:1] for reading in readings],
+                             [("HBO.2.rs",), ("TCM.jm",), ("ESPN.Caribbean.jm",), (), ("Telemicro.do",)])
+            self.assertEqual(learned.alike(readings[3]), (("AXN.jm",), ("AXN.tt",)))
 
     def test_a_code_of_two_meanings_has_the_one_that_its_channels_have(self):
         """"AR" is Arab here, and not Argentine. France's guide has as many of these channels, but that is no matter."""
