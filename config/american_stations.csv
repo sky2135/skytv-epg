@@ -506,6 +506,7 @@ abc,,worcester,WCVB
 abc,,yakima,KAPP
 abc,,youngstown,WYTV
 abc,33,youngstown,WYTV
+abc,,yuma,KECY
 cbs,,abilene,KTAB
 cbs,32,abilene,KTAB
 cbs,,albany,WRGB
@@ -726,6 +727,7 @@ cbs,,kansascity,KCTV
 cbs,5,kansascity,KCTV
 cbs,,knoxville,WVLT
 cbs,8,knoxville,WVLT
+cbs,13,kswt,KYMA
 cbs,10,lafayette,KLFY
 cbs,18,lafayette,WLFI
 cbs,,lakecharles,KSWL
@@ -1754,6 +1756,7 @@ fox,41,yakimapascorichlandkennewick,KCYU
 fox,,york,WPMT
 fox,,youngstown,WYFX
 fox,62,youngstown,WYFX
+fox,,yuma,KECY
 fox,,zanesville,WHIZ
 ion,,kansascity,KPXE
 ion,,siouxfalls,KELO
