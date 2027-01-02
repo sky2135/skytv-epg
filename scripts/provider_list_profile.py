@@ -1552,6 +1552,7 @@ class ChannelReading:
     unique_only: bool = False      # only a name no other country has is proof
     shared_initials: bool = False  # several of the list's countries use this short name
     no_guide: bool = False         # a radio station or a heading, never a television channel
+    radio: bool = False            # a station that doesn't say so, see ``_radio_layouts``
     elsewhere: tuple[str, ...] = ()  # the label's usual country, when the category names another
     home: tuple[str, ...] = ()       # "US (Arabic) MBC", "CA-FR RDS": the country in front
     without_plus: tuple[str, ...] = ()  # "V Sport Golf HD+": the words with that sign ignored
@@ -1567,6 +1568,13 @@ class ChannelReading:
     unmarked: tuple[str, ...] = ()   # "US (RK) Grit Xtra", "Rush Sports (APP)": without the mark in brackets
     folder: tuple[str, ...] = ()     # the words of its category
     rakuten: bool = False            # "US Real Wild (Rakuten)": what that streams in Europe, and not America's Real Wild
+
+
+# What stands around the code in front of a name: ".UK = BBC 1" and not "UK: BBC 1".
+_LAYOUT = re.compile(r"([^\w\s]*)\s*\w{2,5}\s*([^\w\s]+)\s*(?=\w)")
+_SAYS_RADIO = re.compile(r"(?<![^\W_])(?:radio|fm)(?![^\W_])", re.I)
+_SAYS_TELEVISION = re.compile(r"(?<![^\W_])(?:tv|sd|[fu]?hd|[48]k|hevc|h26[45]|raw|lq|hq|(?:1080|720|576|480)p?)(?![^\W_])", re.I)
+_RADIO_STATIONS = 20
 
 
 class TodaysName(NamedTuple):
@@ -1787,6 +1795,25 @@ class ListProfile:
                     if self.catalog.markets(words):
                         behind[label_key(genre.group(1))].add("".join(words))
         return frozenset(genre for genre, names in behind.items() if len(names) >= 3)
+
+    @staticmethod
+    def _layout(name: str, category: str) -> tuple[str, ...]:
+        found = _LAYOUT.match(_plain(name))
+        return label_key(category), *(found.groups() if found else ())
+
+    @cached_property
+    def _radio_layouts(self) -> frozenset[tuple[str, ...]]:
+        """(folder, how its rows are laid out) of the radio stations that don't say so: ".UK = BBC 1", ".IRE = Nova FM".
+
+        Two in five rows of such a group say it, and none speaks of television or a picture.
+        """
+        groups: dict[tuple[str, ...], list[str]] = defaultdict(list)
+        for name, category in self._rows:
+            groups[self._layout(name, category)].append(_plain(name))
+        return frozenset(
+            group for group, names in groups.items()
+            if len(names) >= _RADIO_STATIONS and 5 * sum(map(bool, map(_SAYS_RADIO.search, names))) >= 2 * len(names)
+            and not any(map(_SAYS_TELEVISION.search, names)))
 
     def _learn_notes(self, parsed: Sequence[ParsedName]) -> frozenset[str]:
         """Codes in brackets behind names that no table knows, and the channels tell: in one list "[AZ]" is South
@@ -2107,6 +2134,7 @@ class ListProfile:
             if len(preferred) != 1:  # "LAT| MEXICO"
                 preferred = tuple(m for m in (self._country_of_category(category),) if m in markets)
         about = {*labels, *(word for label in labels for word in label.split()), *category_label.split()}
+        radio = self._layout(name, category) in self._radio_layouts
         receives = not about.isdisjoint(_BANGLADESH) and (not markets or markets == (_INDIA,))
         if receives and not markets:
             markets, evidence = (_INDIA,), "label"
@@ -2125,7 +2153,7 @@ class ListProfile:
                 and not any(known_markets(label) for label in labels) and not receives),
             shared_initials=(
                 evidence.endswith("category") and not named and "".join(words) in self._shared_initials),
-            no_guide="radio" in about or bool(_HEADING.match(str(name or ""))),
+            no_guide="radio" in about or radio or bool(_HEADING.match(str(name or ""))), radio=radio,
             elsewhere=elsewhere, home=home, without_plus=without_plus if without_plus != words else (),
             resold=() if any(_close(mine, theirs) for mine in markets for theirs in sold_in) else tuple(sold_in),
             sold_to=self._sold_to(labels, category_label) if evidence == "label" and markets == (_INDIA,) else "",
@@ -2299,6 +2327,8 @@ class ListProfile:
         """Guides with this whole name, best first: the own country's, then the
         free streaming channel's, and for a channel that is the same everywhere
         also a few other countries'."""
+        if reading.radio:
+            return self._radio_station(reading)
         if reading.no_guide or reading.shared_initials:
             return ()
         if reading.sold_to:
@@ -2321,6 +2351,13 @@ class ListProfile:
                 self.candidates(replace(reading, words=name, joined=(), without_plus=(), also=(), last=(), unmarked=()))
                 for name in self._barer_names(reading))), ())
         return tuple(epg_id for epg_id in found if not _american_namesake(reading, epg_id))
+
+    def _radio_station(self, reading: ChannelReading) -> tuple[str, ...]:
+        """"BBC.Radio.2.uk" for ".UK = BBC 2", and never "BBC.Two.HD.uk": no radio station is listed in HD."""
+        names = [(*reading.words[:at], "radio", *reading.words[at:]) for at in range(len(reading.words), 0, -1)]
+        found = next(filter(None, (self._own_candidates(replace(
+            reading, words=name, joined=name, without_plus=(), also=(), last=())) for name in (*names, reading.words))), ())
+        return () if any("hd" in epg_id.casefold().split(".") for epg_id in found) else found
 
     @staticmethod
     def _barer_names(reading: ChannelReading) -> Iterator[tuple[str, ...]]:
@@ -2513,8 +2550,10 @@ class ListProfile:
         return ()
 
     def _names_without_country(self, reading: ChannelReading) -> tuple[tuple[str, ...], ...]:
-        """The names of a row that says nothing about its country, if they are names: not "Golf TV" or "4K 1"."""
+        """The names of a row that says nothing about its country, if they are names: not "Golf TV" or "4K 1", nor the
+        show that a folder "24/7 CineMania" repeats."""
         if (reading.markets or reading.no_guide or reading.unique_only or reading.shared_initials
+                or {"24", "7"}.issubset(reading.folder)
                 or not home_country.FOR_ADULTS.isdisjoint((*reading.folder, *reading.labels, *reading.words))
                 or not all(home_country.says_topic(label, reading.folder) for label in reading.labels)):
             return ()

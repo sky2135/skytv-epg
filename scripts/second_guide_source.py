@@ -81,6 +81,8 @@ KNOWN_SECONDS = 36 * HOUR
 # A file is compared by at most so many listings of each kind, and so many must
 # show the same programmes at the same time.
 COMPARED_LISTINGS, PROVING_LISTINGS = 60, 3
+# So many listings of a file may have their programmes elsewhere under another channel's name, for each under their own.
+STRANGE_SHARE = 0.5
 # A listing without a guide of its own channel is compared with so many of that name
 # in other countries. So many of these, and this share, can show that its hours are wrong.
 COMPARED_ABROAD, AGREEING_ABROAD, AGREEING_ABROAD_SHARE = 16, 3, 0.75
@@ -551,7 +553,9 @@ def named_listings(
         server_id, name, category = row
         profile = profiles[server_id]
         reading = profile.read(name, category)
-        if reading.markets == ("us",) and not reading.no_guide and (own := stations.named(name)):
+        # "(MX) ABC Channel 9 Tucson (Nogales)" and "Carib MY 33 (WBFS) Miami" are American too.
+        if (reading.markets and provider_list_profile.AMERICAS.issuperset(reading.markets) and not reading.no_guide
+                and (own := stations.named(name))):
             return own
         # "LAT - TVC" in "|AM| HONDURAS" is not Colombia's TVC, although only Colombia lists one.
         country = {*reading.preferred, *reading.home} if reading.preferred else {
@@ -713,18 +717,60 @@ class Clocks:
         return clock if clock in said or said.total() < 2 else None
 
 
+class Proven:
+    """The listings of the files with a proven clock. They can prove another file, of which nobody else knows anything."""
+
+    def __init__(self, listings: Mapping[str, Sequence[Sequence[Any]]]) -> None:
+        self.listings = listings
+        self._titles = {epg_id: self._told(programmes) for epg_id, programmes in listings.items()}
+
+    @staticmethod
+    def _told(programmes: Iterable[Sequence[Any]]) -> dict[str, tuple[int, ...]]:
+        return listing_clocks.telling_titles((start, title) for start, _, title, *_ in programmes)
+
+    def same_as(self, listings: Mapping[str, Sequence[Sequence[Any]]]) -> dict[str, tuple[str, ...]]:
+        """Those that show a listing's programmes, at whatever hour, and have a name of its channel:
+        "OSN.TV.Crime.eg" is "OSNtv.Crime.English.sa".
+
+        Nothing if too many stand there under another channel's name. Then the file's own names can't be trusted:
+        on 1 January 2027 Qatar's "HGTV" had a children's programmes, and its "TLC" had HGTV's.
+        """
+        titles = {epg_id: self._told(programmes) for epg_id, programmes in listings.items()}
+        shown_by: dict[str, list[str]] = defaultdict(list)
+        for epg_id, shown in titles.items():
+            for title in shown:
+                shown_by[title].append(epg_id)
+        found: dict[str, list[str]] = defaultdict(list)
+        strange: set[str] = set()
+        for other, theirs in self._titles.items():
+            shared = Counter(epg_id for title in theirs.keys() & shown_by.keys() for epg_id in shown_by[title])
+            for epg_id, count in shared.items():
+                if count >= listing_clocks.SHARED_TITLES and listing_clocks.differences(titles[epg_id], theirs):
+                    if provider_guide_owner.related(name_in(epg_id), name_in(other)):
+                        found[epg_id].append(other)
+                    else:
+                        strange.add(epg_id)
+        return {} if len(strange - found.keys()) > STRANGE_SHARE * len(found) else {
+            epg_id: tuple(others) for epg_id, others in found.items()}
+
+
 def right_listings(
-    content: bytes, country: str, listings: Mapping[str, Listing], known: Known,
-    shared: Mapping[str, Sequence[Sequence[Any]]], now: int,
+    found: Mapping[str, Sequence[Sequence[Any]]], country: str, known: Known,
+    shared: Mapping[str, Sequence[Sequence[Any]]], now: int, proven: Proven | None = None,
 ) -> tuple[dict[str, list[tuple[Any, ...]]], dict[str, Any]]:
-    """The listings of a country's file whose clock is proven, on the right one, and what was counted."""
-    with opened(content) as stream:
-        raw = read_listings(stream, {listing.own_id for listing in listings.values()})
-    found = {epg_id: rows for epg_id, listing in sorted(listings.items()) if (rows := raw.get(listing.own_id))}
+    """The listings ``found`` in a country's file whose clock is proven, on the right one, and what was counted.
+
+    ``proven`` is for a file that nothing else proves.
+    """
     clocks = Clocks(found, known, shared)
     if clocks.of_file is None and clocks.counts["compared"] < PROVING_LISTINGS and at_their_hours(country, found):
         clocks.of_file = 0
     seconds = {epg_id: clocks.of(epg_id) for epg_id in found}
+    if proven and clocks.of_file is None and (same := proven.same_as(found)):
+        by_others = Clocks(found, Known(same=same), proven.listings)
+        if by_others.of_file is not None:
+            clocks = by_others
+            seconds = {epg_id: clocks.of(epg_id) if clock is None else clock for epg_id, clock in seconds.items()}
     for epg_id in [epg_id for epg_id in found if seconds[epg_id] is None][:SHOWN_LISTINGS]:  # for a look by hand
         print("  not proven:", epg_id, " | ".join(
             f"{time.strftime('%a %H:%M', time.gmtime(start))} {title[:40]}" for start, _, title, _ in found[epg_id][:12]))
@@ -774,20 +820,37 @@ def build(
         in_file[listing.country][epg_id] = listing
     files: dict[str, Any] = {}
     right: dict[str, list[tuple[Any, ...]]] = {}
+
+    def judge(country: str, found: Mapping[str, Sequence[Sequence[Any]]], about: Mapping[str, Any],
+              proven: Proven | None = None) -> None:
+        its, counts = right_listings(found, country, known[country], shared.programmes, now, proven)
+        right.update(its)
+        files[country] = {**counts, **about, "listings": len(its)}
+        print(country, json.dumps(files[country]), flush=True)
+
+    unproven: dict[str, tuple[Mapping[str, Sequence[Sequence[Any]]], Mapping[str, Any]]] = {}
     for country, named in in_file.items():
         try:
             content = get(f"/files/{country}.xml.gz", MAX_FILE_BYTES)
-            found, counts = right_listings(content, country, named, known[country], shared.programmes, now)
+            with opened(content) as stream:
+                raw = read_listings(stream, {listing.own_id for listing in named.values()})
+            found = {epg_id: rows for epg_id, listing in sorted(named.items()) if (rows := raw.get(listing.own_id))}
+            judge(country, found, about := {"kB": len(content) >> 10, "ofListings": len(named)})
         except (OSError, EOFError, ValueError, zlib.error) as error:
             print(f"{country}: {error}", flush=True)
             continue
-        right.update(found)
-        files[country] = {**counts, "kB": len(content) >> 10, "listings": len(found), "ofListings": len(named)}
-        print(country, json.dumps(files[country]), flush=True)
+        if files[country]["movedSeconds"] is None:
+            unproven[country] = found, about
+    reviewed = read_reviewed()
+    if unproven:
+        proven = Proven({epg_id: programmes for epg_id, programmes in right.items()
+                         if listings[epg_id].country not in unproven and reviewed.get(epg_id, ITS_OWN) == ITS_OWN})
+        for country, file in unproven.items():
+            judge(country, *file, proven)
 
     with source() as stream:
         same = twins(right, stream, shared.hours)
-    wrong = wrong_listings({epg_id: listings[epg_id].country for epg_id in right}, same, read_reviewed())
+    wrong = wrong_listings({epg_id: listings[epg_id].country for epg_id in right}, same, reviewed)
     doubtful = sorted(epg_id for epg_id, owner in wrong.items() if owner == "?")
     print(f"{len(wrong)} listings left out that show another channel's programmes, or could: " + ", ".join(doubtful), flush=True)
     texts = {epg_id: text for epg_id, programmes in right.items()

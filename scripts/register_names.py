@@ -58,15 +58,17 @@ def with_written_down(names: profile.TodaysNames, table: Iterable[Mapping[str, s
             brands[key] = _words(row["listed_as"].removesuffix("*"))
         else:
             listed[key].append(_words(row["listed_as"]))
-    result = dict(names)
+    result, countries = dict(names), dict(names.countries)
     written = Counter(name for _, name in listed)
     for key, (first, *more) in listed.items():
         alone = written[key[1]] == 1 and names.countries_of(key[1]) <= {key[0]}  # nobody else is called "SAUDIA SBC"
+        if alone:  # a row that names no country is this one too: "MOVIES ACTION" in "SHAHED BOX"
+            countries.setdefault(key[1], {key[0]})
         known = names.get(key, profile.TodaysName((), alone))
         result[key] = known._replace(words=first, further=tuple(filter(None, (*more, known.words, *known.further))),
                                      eastern=key in eastern)
     return profile.TodaysNames(
-        result, countries=names.countries, brands=brands, kinds=names.kinds, plus_one=names.plus_one)
+        result, countries=countries, brands=brands, kinds=names.kinds, plus_one=names.plus_one)
 
 
 def today(channels: Iterable[Mapping[str, Any]], feeds: Iterable[Mapping[str, Any]] = ()) -> profile.TodaysNames:

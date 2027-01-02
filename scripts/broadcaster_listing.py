@@ -14,6 +14,10 @@ row for which the list names an Arab country, or none, may take this guide.
 "UK | beIN Sports 1 English" may as well: beIN has no channels in the United
 Kingdom, and there "UK" only says the same as "English".
 
+Its film, series and drama channels are not in that listing.  The second source
+lists them under Egypt, by their names ("BEIN.MOVIES.ACTION.eg"), and provider
+lists number them: "beIN MOVIES 4K 2", "BEIN MOVIES ACTION 2 HD".
+
 The module is pure: no network, no Sheet, no clock.
 """
 from __future__ import annotations
@@ -38,6 +42,9 @@ _PICTURE = r"(?:2160|1080|720|576|480)[pi]?|[48]k|[fu]?hd|sd|hevc|hdr|raw|lq|hq|
 _TOKEN = re.compile(rf"(?P<picture>{_PICTURE})|bein|sports?|xtra|max|al ?kass|[^\W\d_]+|\d+", re.I)
 _LOGO_FILE = re.compile(r"_?(?:digital(?:_mono(?:-[\w-]*)?)?|bein\.com)", re.I)
 _TEXT_LANGUAGE = re.compile(r"_(AR|EN)\.bein\Z", re.I)
+_ENTERTAINMENT = re.compile(r"(bein\.(?:movies|series|drama)\b.*)\.(?:ae|eg|qa|sa)", re.I)
+# The names of beIN Movies 1 to 4.  Turkey's beIN has film channels of these names too, which have no numbers.
+_FILMS = {"premiere": "1", "action": "2", "drama": "3", "family": "4"}
 
 
 def _channel(text: str) -> Channel | None:
@@ -51,8 +58,19 @@ def _channel(text: str) -> Channel | None:
     ) or None
 
 
+def _names(channel: Channel) -> tuple[Channel, ...]:
+    """What lists may call the channel of this listing: {"movies", "action"} is also "Movies 2"."""
+    films = [*channel & _FILMS.keys()]
+    if "movies" in channel and len(channel) == 2 and films:
+        number = _FILMS[films[0]]
+        return channel, channel | {number}, frozenset({"movies", number})
+    return (channel, channel | {"1"}) if channel == {"drama"} else (channel,)
+
+
 def channel_of_guide(epg_id: str) -> Channel | None:
-    """"beIN_SPORTS1_ENGLISH_Digital_Mono_AR.bein" is {"english", "1"}."""
+    """"beIN_SPORTS1_ENGLISH_Digital_Mono_AR.bein" is {"english", "1"}, "BeIn.Series.HD.1.eg" {"series", "1"}."""
+    if named := _ENTERTAINMENT.fullmatch(epg_id):
+        return _channel(named[1].replace(".", " "))
     match = _TEXT_LANGUAGE.search(epg_id)
     return _channel(BRAND + " " + _LOGO_FILE.sub("", epg_id[:match.start()]).replace("_", " ")) if match else None
 
@@ -61,14 +79,15 @@ def index(epg_ids: Iterable[str]) -> dict[Channel, tuple[str, ...]]:
     """The listing's guides by channel, in the order to try them.
 
     Every channel is listed with Arabic and with English texts.  The titles are
-    the same and the Arabic copy is the fuller one, except for Al Kass, whose
-    Arabic titles are in Arabic letters.
+    the same and the Arabic copy is the fuller one, except for Al Kass and the
+    drama channel, whose Arabic titles are in Arabic letters.
     """
     found: dict[Channel, list[tuple[bool, str]]] = defaultdict(list)
     for epg_id in epg_ids:
         if channel := channel_of_guide(str(epg_id)):
-            arabic = str(epg_id).upper().endswith("_AR.BEIN")
-            found[channel].append((arabic == ("alkass" in channel), str(epg_id)))
+            arabic = str(epg_id).upper().endswith(("_AR.BEIN", ".ARABIC.EG"))
+            for name in _names(channel):
+                found[name].append((arabic == bool(channel & {"alkass", "drama"}), str(epg_id)))
     return {channel: tuple(epg_id for _, epg_id in sorted(ids)) for channel, ids in found.items()}
 
 
@@ -82,8 +101,8 @@ def guides(
     countries in which beIN has channels of its own.
     """
     channel = _channel(" ".join(words))
-    if channel is None:
-        return ()
+    if channel is None or not markets and "movies" in channel and not any(map(str.isdigit, channel)):
+        return ()  # "beIN Movies Action" may be Turkey's
     if markets and HOME not in markets and (set(markets) & set(elsewhere) or not channel & _EDITION_LANGUAGES):
         return ()
     return listing.get(channel, ())
