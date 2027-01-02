@@ -46,12 +46,12 @@ class StoreTestCase(unittest.TestCase):
 
     def store(self, **options):
         """Build the store from ``self.source`` and a second source with one listing."""
-        (self.folder / "all.xml.gz").write_bytes(gzip.compress(xmltv(self.source)))
+        (self.folder / "all.xml.gz").write_bytes(gzip.compress(xmltv(self.source), mtime=0))  # the same file each time
         (self.folder / "all.txt").write_text("".join(f"{epg_id}\n" for epg_id in self.source), encoding="utf-8")
         (self.folder / second.CHANNELS).write_text(json.dumps({
             "schemaVersion": second.SCHEMA_VERSION, "fetchedAt": NOW, "wrongHours": {},
             "listings": {"Dom.Kino.ru": True, "Wrong.Hour.ru": False}}), encoding="utf-8")
-        (self.folder / second.LISTINGS).write_bytes(gzip.compress(xmltv({"Dom.Kino.ru.openepg": other(count=90)})))
+        (self.folder / second.LISTINGS).write_bytes(gzip.compress(xmltv({"Dom.Kino.ru.openepg": other(count=90)}), mtime=0))
         with contextlib.redirect_stdout(io.StringIO()):
             return guide_store.build(self.folder / "all.xml.gz", self.folder / "all.txt", self.folder / "store.sqlite3", **{
                 "now": NOW, "second_guide": self.folder, "processes": 1, "least_channels": 1, **options})
