@@ -1186,7 +1186,8 @@ most 500 characters. Cast, directors, trailers, complete episode inventories,
 and episode-file references belong to full records.
 
 Rows use `id`, `title`, `source`, and `itemIds`. A language container has nested
-`rows`; language-sensitive trending contains `byLanguage`. `source: local`
+`rows`; Trending in Your Languages and New Episodes also contain `byLanguage`, a
+list of up to 12 titles for each language. `source: local`
 marks a device-owned shelf. Empty public `itemIds` in a local shelf do not mean
 the viewer has no viewing history.
 
