@@ -362,9 +362,10 @@ def _meanings(written: str) -> tuple[tuple[str, str], ...]:
 
 
 def _may_be_a_label(written: str, sign: str, text: str) -> bool:
-    """Whether these words may be no part of the name: "UK", "bbc.one.uk". Not the last of "Made in", nor "American Dad"."""
+    """Whether these words may be no part of the name: "UK", "bbc-one-uk". Not in "Made in", "American Dad", "TV Ile-de-France"."""
     if len(written) > 3:
-        return bool(sign.strip(" ._")) or not country_names.is_adjective(profile.label_key(written))
+        return (bool(sign.strip(" ._")) or not country_names.is_adjective(profile.label_key(written))) and not (
+            sign == "-" and " " in text)
     return written.isupper() or not sign.isspace() or text == text.lower()
 
 

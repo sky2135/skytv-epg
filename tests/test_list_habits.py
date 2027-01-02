@@ -176,6 +176,13 @@ class CountryTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual([name], names(name, folder="24/7", among=among))
 
+    def test_a_country_inside_a_word(self):
+        catalog = profile.GuideCatalog.from_ids(("Le.Figaro.TV.fr", "TF1.fr", "M6.fr", "France.2.fr", "Arte.fr", "W9.fr"))
+        among = [(f"{name} France", "Live") for name in ("TF1", "M6", "Arte", "W9")]
+        for name in ("Le Figaro TV Ile-de-France", "ICI Radio-Canada"):
+            with self.subTest(name=name):
+                self.assertEqual([name], names(name, catalog=catalog, among=among))
+
     def test_a_name_that_ends_with_its_country(self):
         """Each of these has a listing under its whole name."""
         catalog = profile.GuideCatalog.from_ids(("Comedy.Central.Austria.at", "Comedy.Central.de", "BBC.One.Scotland.uk", "BBC.One.uk"))
