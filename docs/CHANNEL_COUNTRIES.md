@@ -22,6 +22,11 @@ them the way the list itself uses them:
 | `SW \| TV6` in `INT \| Scandinavia` | Sweden | the names behind "SW" are Sweden's channels |
 | `AR - TOM AND JERRY`, public list: Dominican Republic | open | an Arabic folder; a channel of that name elsewhere is another one |
 
+38 countries with few channels count by their names alone ("Chad", "Niger", "Gambia"),
+because their codes mostly stand for something else: "TM" is Tamil and "TL" Telugu.
+Words that nearly every list has in its folders explain no code: "GR" in "GR |
+General" is Greece, and "LT" in "LT | Live TV" Lithuania.
+
 A country a reviewer chose stays, and event channels are left alone. The build's
 log counts the rows it changed (`correctedCountries`).
 

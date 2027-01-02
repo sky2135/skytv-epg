@@ -76,6 +76,9 @@ only: the guide has the list's own names and folders (`listed_name` and
 4. **What the next steps read by themselves stays as it is.** They learn a code from
    all names that have it, and would learn less if only some of them were changed.
    Where only the name as it was written leads to a guide, it is kept too.
+5. **A folder for adults** stays one whatever else is read in it, because the app hides
+   its channels. `scripts/adult_folders.py` knows the words of some 30 languages, ages
+   ("FSK 18", "-18"), "🔞" and "A D U L T".
 
 A new habit belongs into a rule there, with an example in `tests/test_list_habits.py`.
 Each of its layouts has to give every channel the same guide as the plainest one.
@@ -95,7 +98,8 @@ a country, `scripts/unnamed_countries.py` asks what the list as a whole tells:
    country and names this channel: `DasErste.de@HD`. Of 3,258 such IDs in a
    provider's list 96 % had the country that the list names, and most others a
    neighbour's. If the folder only names a language, the ID decides too, because
-   Mexico's channels are in "Spanish". The channel's own name counts more:
+   Mexico's channels are in "Spanish". An ID of our own guide sources counts as it does
+   there: `CBC.Sofra.ae` is any Arab country's. The channel's own name counts more:
    "Eurosport 1 Portugal" has the ID `Eurosport1.fr`, after the company. What is
    behind an `@` counts more too: `MTV.us@DK` is MTV's Danish edition, and
    `DW.de@Arabic` and `MTV.us@LatAm` are no single country's.

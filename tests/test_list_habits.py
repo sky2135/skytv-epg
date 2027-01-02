@@ -199,6 +199,14 @@ class CountryTests(unittest.TestCase):
         among = [*((f"IN-MY | {name}", "Malayalam") for name in indian), *((f"MY | {name}", "Malaysia") for name in malaysian)]
         self.assertEqual(["IN-MY | Bigg Boss 24x7"], names("IN-MY | Bigg Boss 24x7", folder="Malayalam", catalog=catalog, among=among))
 
+    def test_a_second_country_that_the_next_steps_see(self):
+        """Theirs is right: this channel is Germany's, and the American one has another guide."""
+        american = ("ABC News Live", "CBS Sports HQ", "Court TV", "Crackle", "Dabl", "Game Show Central", "Buzzr", "Stadium")
+        catalog = profile.GuideCatalog.from_ids((*ids(american, "us"), *ids(("Tennis Channel",), "us"), *ids(("DF1", "Anixe"), "de")))
+        among = [(f"US {name}", "US | Entertainment") for name in american]
+        self.assertEqual(["US Tennis Channel (Deu) (Rakuten)"],
+                         names("US Tennis Channel (Deu) (Rakuten)", folder="US | Entertainment", catalog=catalog, among=among))
+
     def test_a_code_that_is_short_for_a_word(self):
         catalog = profile.GuideCatalog.from_ids((*ids(("Teletica", "Repretel 6", "Canal 8"), "cr"), *ids(("Star 4K", "Willow"), "us")))
         self.assertEqual(["Costa Rica: Teletica", "CRI: Star 4K"], [name for name, _ in list_habits.to_read([

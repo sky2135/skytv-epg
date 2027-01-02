@@ -194,6 +194,10 @@ class _NextSteps:
         return bool(reading.markets) and (not market or any(  # "IN-MY | Sonic Kids": not Malaysia, where it learned that
             market in markets or profile.near(markets, market) for markets in (reading.home, reading.markets) if markets))
 
+    def sees(self, at: int, label: str) -> bool:
+        """Whether they take this for a label of the channel, whatever they make of it: "us" in "US Tennis Channel (Deu)"."""
+        return label in self._list.read(*self._rows[at]).labels
+
     def guide(self, at: int, market: str = "") -> str:
         """The guide they find for this channel, "" if none, or if they don't take the channel for one of that market."""
         return "" if market and not self.knows_country(at, market) else next(
@@ -569,7 +573,7 @@ def _with_countries(
     def read(at: int, name: _Name, folder: str) -> _Name:
         label = None if name.country else labels.get(name.text)
         as_it_is = at in usual and label.key in understood_codes
-        if label is None or as_it_is and (at in known_already or as_written.guide(at)):
+        if label is None or as_it_is and (at in known_already or as_written.sees(at, label.key) or as_written.guide(at)):
             return name
         country, market = next((meant for meant in label.countries if meant[0] == means.get(label.key, ("",))[0]), label.countries[0])
         known, whole = guides.markets(label.rest), guides.with_country(name.text, label)
