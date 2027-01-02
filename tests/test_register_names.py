@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 import sys
 import tempfile
@@ -117,11 +118,54 @@ class TodaysNamesTests(unittest.TestCase):
                          dict.fromkeys((("cy", "mega channel"), ("cy", "mega")), "omega channel"))
         self.assertEqual(names(channel("Yesterday.uk", "Yesterday", "UK History")), {("uk", "uk history"): "yesterday"})
 
-    def test_without_a_register_nothing_is_known(self):
-        self.assertEqual((register_names.read(None), register_names.read("")), ({}, {}))
+    def test_without_a_register_the_names_written_down_are_known(self):
+        alone = register_names.read(None)
+        self.assertEqual(alone.of("us", ("tvg",)).words, ("fanduel", "tv"))
+        self.assertEqual((alone.countries, alone.of("us", ("epix",))), ({}, None))
+        feeds = [{"channel": "MGMPlus.us", "id": "Plus1", "name": "+1"}, {"channel": "OLN.ca", "id": "HD", "name": "HD"}]
         with tempfile.TemporaryDirectory() as directory:
             (Path(directory) / "channels.json").write_text(json.dumps(REGISTER), encoding="utf-8")
-            self.assertEqual(register_names.read(directory), register_names.today(REGISTER))
+            (Path(directory) / "feeds.json").write_text(json.dumps(feeds), encoding="utf-8")
+            both = register_names.read(directory)
+        self.assertEqual([epg_id for epg_id in ("MGM+.HD.us2", "OLN.ca2", "MGM+.Hits.us2") if both.sent_again(epg_id)],
+                         ["MGM+.HD.us2"])
+        self.assertEqual(both.of("us", ("epix",)), register_names.today(REGISTER).of("us", ("epix",)))
+        self.assertEqual(both.of("us", ("tvg",)), alone.of("us", ("tvg",)))
+
+
+class WrittenDownTests(unittest.TestCase):
+    """``config/channel_names.csv``: names that neither the register nor a rule knows."""
+
+    def names(self, *rows, register=()):
+        return register_names.with_written_down(
+            register_names.today(register), [dict(zip(("country", "name", "listed_as"), row)) for row in rows])
+
+    def test_a_name_and_the_beginning_of_a_name(self):
+        names = self.names(("us", "Bay News 9", "Spectrum Bay News 9 Tampa"), ("za", "SS *", "SuperSport *"))
+        self.assertEqual(names.of("us", ("bay", "news", "9")).words, ("spectrum", "bay", "news", "9", "tampa"))
+        self.assertEqual(names.of("za", ("ss", "la", "liga")).words, ("supersport", "la", "liga"))
+        self.assertEqual((names.of("za", ("ss",)), names.of("uk", ("ss", "1"))), (None, None))
+
+    def test_it_goes_before_the_registers_names(self):
+        names = self.names(("us", "EPIX", "MGM Plus Original"), register=REGISTER)
+        self.assertEqual(names.of("us", ("epix",)).words, ("mgm", "plus", "original"))
+        self.assertIn(("mgm", "plus"), names.of("us", ("epix",)).further)
+
+    def test_the_channel_one_hour_later_has_the_same_other_names(self):
+        names = self.names(("uk", "Gold", "U and GOLD"))
+        self.assertEqual(names.of("uk", ("gold", "plus", "1")).words, ("u", "and", "gold", "plus", "1"))
+
+    def test_the_table_can_be_read(self):
+        with register_names.WRITTEN_DOWN.open(encoding="utf-8", newline="") as table:
+            rows = list(csv.DictReader(table))
+        keys = [(row["country"], row["name"], row["listed_as"]) for row in rows]
+        self.assertEqual(len(keys), len(set(keys)))
+        for country, name, listed_as in keys:
+            with self.subTest(name=name):
+                self.assertIn(country, profile._COUNTRY_WORDS)
+                self.assertEqual(name.endswith("*"), listed_as.endswith("*"))
+                self.assertTrue(register_names._words(listed_as.removesuffix("*")))
+                self.assertNotEqual(register_names._tokens(name), register_names._tokens(listed_as))
 
 
 class RenamedChannelTests(unittest.TestCase):

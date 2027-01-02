@@ -34,7 +34,7 @@ _TABLE: tuple[tuple[str, str, str], ...] = (
     ("bbc news|bbc world news", "bbc world", ""),
     ("", "bloomberg|bloomberg tv|bloomberg television", f"bg br ca id in mn ph ro tr {_YUGOSLAVIA} {_LATIN}"),
     ("cgtn|cgtn english", "", ""),
-    ("channel news asia|cna international", "cna", ""),
+    ("channel news asia|cna international", "cna", "al"),
     ("cnn en espanol", "", ""),
     ("cnn international|cnn intl", "cnn", f"br ca id ph pt tr us {_LATIN}"),
     ("dw english|deutsche welle english", "dw|deutsche welle", f"ae at ch de es gr {_LATIN}"),

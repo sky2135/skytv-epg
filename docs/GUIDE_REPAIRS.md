@@ -73,7 +73,8 @@ get ABC's programmes.
 
 The network a guide shows is learned from the programmes of the same build:
 what many stations of one network list, and hardly any other's, is that
-network's own. Affiliations change, so there is no table. With that
+network's own. Affiliations change, so no table says what a station shows. With
+that
 
 * a channel gets the guide of its own station, and of the station's channel
   that shows the named network;
@@ -93,6 +94,18 @@ Many names have no call sign, or no network:
   names give two stations, as for ABC in Columbus, Ohio, and Columbus, Georgia, it
   gets none, and PBS never: a city often has two of its stations. One wrong letter
   is read over (`SAN FRANSISCO`).
+* A list that names no call signs at all has nobody to learn from. For that,
+  `config/american_stations.csv` holds what the large lists say: network, number
+  and city with the call sign of the station, once with its number and once
+  without. The names of the lists go first. Where two cities of that name have the
+  network, the name without a number is left out (`ABC PORTLAND`). If the
+  programmes show that the station left the network, and the table's station has
+  it, that one is taken. The networks' own programmes are learned from these
+  stations as well, so a list of twelve names knows them like one of ten thousand.
+* Public television has the name of its state or its area: `PBS Arkansas` is KETS,
+  `Blue Ridge PBS Roanoke` is WBRA. These names stand in the same table.
+* `KTLA 5 Los Angeles` and `Reno, NV KNSN IND 21` name one call sign among other
+  words, without brackets. A channel in front of it counts more: `Court TV KYAZ`.
 * `7NEWS BOSTON (WHDH)` and `CA-F | WSBK` name the station alone. Without
   brackets nothing but the station's own city may follow, so `WAVE TV` is no
   station.
@@ -125,6 +138,21 @@ copied there.
   East listing itself, or proves to show the East feed's hours: at least 80% of
   its programmes start with the East listing, and clearly more than three hours
   later.
+
+### A channel that runs one hour later
+
+`UK: Comedy Central +1` shows everything Comedy Central shows, one hour later.
+Without a listing of its own it gets a copy of the first channel's, moved by an
+hour, under an ID with `.+1.` in it (`ComedyCentral.+1.uk`). This holds in every
+country and for live programmes too, because the whole channel is sent again; only
+channels for news and sport are left out. In `DISCOVERY+ 1` and `CANAL+ 1`, plus
+and one are parts of the name.
+
+When the first channel is found only under another name, the register of channels
+must still know its second feed (`TodaysNames.sent_again`, from the register's
+`feeds.json`). Syfy is Sky Sci-Fi today, but Syfy +1 closed with the old name, so it
+gets no copy. Horror Channel +1 lives on as Legend Xtra +1, which
+`config/channel_names.csv` says.
 
 ## A guide that is short
 

@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import auto_match_inventory as automatch
 import build_epg_streaming as builder
+import provider_list_profile
 import west_feeds
 from tests.test_build_epg_streaming import _mapping_bytes, _mapping_row
 from west_feeds import Programme
@@ -20,7 +21,7 @@ CATALOG = (
     "VH1.HD.us2", "TNT.HD.us2", "TNT.HD.(Pacific).us2", "Turner.Classic.Movies.HD.us2", "ION.Television.HD.us2",
     "HSN.Home.Shopping.Network.HD.us2", "BEK.Sports.HD.us2", "Univision.Network.HD.us2",
     "Univision.Network.(Pacific).us2", "CBC.Toronto.HD.ca2", "Wild.TV.us2", "Virginia.Public.us2",
-    "plex.tv.Bounce.XL.plex",
+    "plex.tv.Bounce.XL.plex", "U.and.Eden.uk", "TF1.fr", "Quest.uk", "Quest.+1.uk", "Discovery+.1.HD.uk", "CANAL+.1.pl",
 )
 FILMS = tuple(f"Film {number}" for number in range(12))
 
@@ -89,9 +90,9 @@ class BuilderTests(unittest.TestCase):
             "AUTO_DUMMY" if not epg_id else "KEEP_PANEL" if source == "panel" else "AUTO_EPGSHARE")
         return raw
 
-    def connect(self, *raws):
+    def connect(self, *raws, names=provider_list_profile.NO_NAMES):
         rows = builder.parse_mapping_csv(_mapping_bytes(list(raws)), {"server_2"}, require_enabled_servers=False)
-        finders = builder.guide_finders(rows, CATALOG)
+        finders = builder.guide_finders(rows, CATALOG, names)
         output, counts = builder.connect_west_feeds(rows, self.db, finders=finders, now_epoch=NOW)
         return [("" if row.uses_local_synthetic else row.schedule_channel_key) for row in output], counts, output
 
@@ -159,6 +160,35 @@ class BuilderTests(unittest.TestCase):
         guides, _, _ = self.connect(self.row("US: TNT (West)", "TNT.HD.(Pacific).us2"))
         self.assertEqual(guides, ["TNT.HD.(Pacific).us2"])
         self.assertEqual([title for _, _, title, _ in self.shown("TNT.HD.(Pacific).us2")], list(FILMS))
+
+
+    def test_a_channel_one_hour_later_gets_the_first_ones_guide(self):
+        """In any country, and also what is live: the whole channel is sent again."""
+        self.schedule("U.and.Eden.uk", guide(("Live: The Eclipse", *FILMS)))
+        self.schedule("TF1.fr", guide(FILMS, categories=("News",)))
+        self.schedule("Quest.uk", guide(FILMS))
+        self.schedule("Legend.uk", guide(FILMS))
+        self.schedule("Quest.+1.uk", guide(FILMS, start=NOW - 3 * HOUR))
+        names = provider_list_profile.TodaysNames({
+            ("uk", ("eden",)): provider_list_profile.TodaysName(("u", "and", "eden"), False),
+            ("uk", ("horror", "channel")): provider_list_profile.TodaysName(("legend",), False),
+        }, plus_one={("uk", ("u", "and", "eden"))})  # Legend has none: Horror Channel's went to Legend Xtra
+        guides, counts, _ = self.connect(
+            self.row("UK: Eden +1", category="UK | Documentary"), self.row("FR: TF1+1 HD", category="FRANCE"),
+            self.row("UK: Quest +1", category="UK | Documentary"), self.row("UK: Horror Channel +1", category="UK | MOVIES"),
+            names=names)
+        self.assertEqual(guides, ["U.and.Eden.+1.uk", "TF1.+1.fr", "Quest.+1.uk", ""])
+        self.assertEqual(counts, {"server_2": {"first-listing-one-hour-later": 2, "own-west-listing": 1}})
+        self.assertEqual([start for start, *_ in self.shown("TF1.+1.fr")],
+                         [start + HOUR for start, *_ in self.shown("TF1.fr")])
+        self.assertEqual(builder.source_channel_info(self.db, "epgshare01", "TF1.+1.fr")[0], "TF1 +1")
+
+    def test_a_plus_and_a_one_that_are_part_of_the_name(self):
+        for channel in ("Discovery+.1.HD.uk", "CANAL+.1.pl", "TF1.fr"):
+            self.schedule(channel, guide(FILMS))
+        rows = [self.row("UK: DISCOVERY+ 1 HD", category="UK | Sports"), self.row("PL: CANAL+ 1", category="POLAND"),
+                self.row("FR: TF1", category="FRANCE"), self.row("UA: 1+1", category="UKRAINE")]
+        self.assertEqual(self.connect(*rows)[:2], ([""] * 4, {}))
 
 
 class ReserveTests(unittest.TestCase):
