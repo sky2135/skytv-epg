@@ -42,6 +42,14 @@ class ReadingTests(unittest.TestCase):
         return [(show.reading.name, show.folder, [(row["seasonNumber"], row["episodeNumber"], row["title"]) for row in show.episodes])
                 for show in read_playlist(m3u(*lines)).shows]
 
+    def test_what_a_line_says_besides_its_name(self):
+        listed = read_playlist(m3u(
+            ("Dune (2021)", "Some", "live", "1.ts", {"media": "true", "tvg-language": "French;English"}),
+            ("Dark S01E01", "Some", "live", "2.ts", {"media": "true", "tvg-language": "German"}), ("A channel", "Some", "live", "3.ts")))
+        self.assertEqual([(movie.reading.name, movie.spoken) for movie in listed.movies], [("Dune", "French;English")])
+        self.assertEqual([(show.reading.name, show.spoken) for show in listed.shows], [("Dark", "German")])
+        self.assertEqual(listed.left_out, {"a channel": 1})
+
     def test_movies_episodes_and_channels(self):
         listed = read_playlist(m3u(
             ("EN - Dune (2021)", "EN", "movie", "1.mkv"), ("Dark S01E01", "DE", "series", "2.mkv"), ("Dark S01E02", "DE", "series", "3.mkv"),
@@ -152,6 +160,13 @@ class LanguageTests(unittest.TestCase):
     def test_subtitles_are_not_the_sound(self):
         self.assertEqual(self.of("Parasite (2019) (Korean ENG-SUB)"), ["ko"])
         self.assertEqual(self.of("Inception (2010) Türkçe Altyazılı", original="en"), ["en", "tr"])
+
+    def test_what_the_list_says_in_an_attribute(self):
+        """It goes before the folder, and behind what the title itself says."""
+        items = [Item("1", title_reading.read(title), "FILME [DE]", spoken="French;English")
+                 for title in ("Dune (2021)", "Dune (2021) [Hindi]", "NL - Dune (2021)")]
+        spoken = Spoken(items)
+        self.assertEqual([spoken.languages(item) for item in items], [["fr", "en"], ["hi"], ["nl"]])
 
     def test_a_code_in_front(self):
         for title, original, languages in (("DE - Dune (2021)", "en", ["de"]), ("NL - Dune (2021)", "en", ["en", "nl"]),
@@ -290,6 +305,24 @@ class CommandTests(StoreTestCase):
                              ("Something else (2013)", "Kids", "movie", 3)))
         self.assertEqual({title: item.get("adult") is True for title, item in self.published().items()},
                          {"A Long and Unusual Name (2011)": True, "Something (2012)": True, "Something else (2013)": False})
+
+    def test_a_list_says_in_many_ways_that_a_title_is_for_adults(self):
+        """A label counts where nobody knows the work. "18+" stands on ordinary films as well, and "xXx" is the name of one."""
+        known = {("movie", str(number)): about(number, name, year) for number, name, year in (
+            (5, "A Long and Unusual Name", 2011), (6, "xXx: State of the Union", 2005))}
+        self.store(self.catalog(said=known))
+        marked = [("18+ | Unknown one (2014)", "Movies"), ("Unknown two (2014) \U0001f51e", "Movies"), ("Unknown three (2014)", "Взрослые"),
+                  ("Erotik | A Long and Unusual Name (2011)", "Movies"), ("Unknown four (2014)", "Movies", {"adult": "1"}),
+                  ("Unknown five (2014) Dla Dorosłych", "Movies"), ("Unknown six (2014)", "Movies", {"parent-code": "1234"}),
+                  ("Взрослые: Unknown eight (2014)", "Movies")]
+        plain = [("A Long and Unusual Name (2011) [18+]", "Movies"), ("xXx: State of the Union (2005)", "Movies"),
+                 ("Unknown seven (2014)", "Movies", {"adult": "0", "parent-code": ""})]
+        lines = [(title, folder, "movie", number, *more) for number, (title, folder, *more) in enumerate([*marked, *plain], 1)]
+        lines += [(f"Night Tales [18+] S01E0{number}", "Night Tales [18+]", "series", 20 + number) for number in (1, 2)]
+        self.run_command(m3u(*lines))
+        found = {item["title"] for item in self.published().values() if item.get("adult") is True}
+        self.assertEqual(found, {"Unknown one (2014)", "Unknown two (2014) (18+)", "Unknown three (2014)", "A Long and Unusual Name (2011)",
+                                 "Unknown four (2014)", "Unknown five (2014) (Dla Dorosłych)", "Unknown six (2014)", "Взрослые: Unknown eight (2014)", "Night Tales (18+)"})
 
     def test_a_result_teaches_the_store(self):
         """What a list adds is known to the next one."""

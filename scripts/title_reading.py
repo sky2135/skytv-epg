@@ -28,6 +28,7 @@ from typing import NamedTuple
 import unicodedata
 
 try:
+    from . import adult_folders
     from .category_language import _ISO639_1, _ISO639_3, _ISO3166, _MARKET_TAGS
     from .build_vod_catalogs import LANGUAGE_NAMES
     from .channel_countries import _BY_NAME
@@ -35,6 +36,7 @@ try:
     from .vod_series_language import language_word
     from .vod_title_cleanup import COPY_WORDS, PART_WORDS, RELEASE_WORD
 except ImportError:
+    import adult_folders
     from category_language import _ISO639_1, _ISO639_3, _ISO3166, _MARKET_TAGS
     from build_vod_catalogs import LANGUAGE_NAMES
     from channel_countries import _BY_NAME
@@ -76,7 +78,7 @@ def plain(text: str) -> str:
     if "&" in text:
         text = html.unescape(text)
     if not text.isascii():
-        text = _INVISIBLE.sub("", _repaired(text))
+        text = _INVISIBLE.sub("", _repaired(text)).replace("\U0001f51e", " [18+] ")
         text = _FLAG.sub(lambda flag: " [" + "".join(chr(ord(letter) - 0x1F1A5) for letter in flag.groups()) + "] ", text)
         text = _FLAG_OF_A_NATION.sub(" [GB] ", text)
         text = _RAISED.sub(lambda raised: f" [{unicodedata.normalize('NFKC', raised[0]).upper()}] ", text)
@@ -133,7 +135,7 @@ def _sort_of(word: str, is_bracketed: bool) -> str | None:
         return PLACE
     if len(plain) > 3 and (language_word(plain) or plain in _BY_NAME or plain in _MARKETS) or "".join(words(plain)) in NATIVE:
         return PLACE
-    if plain in _EXTRAS or re.fullmatch(r"\+\d\d|\d\d\+", plain):
+    if plain in _EXTRAS or re.fullmatch(r"\+\d\d|\d\d\+", plain) or adult_folders.says_adult(plain):
         return EXTRA
     if plain.isdigit() and len(plain) < 4:
         return NUMBER

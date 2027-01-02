@@ -37,6 +37,7 @@ from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from adult_folders import says_adult
 import build_skytvplayer_catalog as app_catalog
 import build_vod_catalogs as vod
 from category_language import (CategoryLanguage, CategoryLanguageResolver, ProviderLanguageProfile, _abbreviation_languages, _fold,
@@ -67,6 +68,7 @@ class Item:
     facts: dict[str, Any] = field(default_factory=dict)  # what else the list says, in the words of an Xtream server
     episodes: list[dict[str, Any]] = field(default_factory=list)
     found: title_store.Found | None = None
+    spoken: str = ""  # the languages that the list says itself: "English;French"
 
 
 @dataclass
@@ -77,6 +79,7 @@ class Listed:
 
 
 # --- Playlists -----------------------------------------------------------------
+_YES = frozenset(("1", "true", "yes"))
 _EPISODE_KINDS = frozenset("series serie tvshow tvshows episode episodes".split())
 _SHOW_PATH = re.compile(r"/series/", re.I)
 _EXTENSION = re.compile(r"\.([A-Za-z0-9]{2,5})\Z")
@@ -95,16 +98,20 @@ class Line(NamedTuple):
     picture: str = ""
     extension: str = ""
     tmdb_id: str = ""
+    spoken: str = ""
+    is_adult: bool = False
 
     def facts(self) -> dict[str, Any]:
         """What the line says besides its name, in the words of an Xtream server."""
         return {name: value for name, value in (("stream_icon", self.picture), ("container_extension", self.extension),
-                                                ("tmdb_id", self.tmdb_id)) if value}
+                                                ("tmdb_id", self.tmdb_id), ("is_adult", self.is_adult)) if value}
 
 
 def _kind(attributes: Mapping[str, str], title: str, folder: str, path: str) -> str | None:
     """Whether a line is a "movie" or an "episode". A channel is neither."""
     told = {attributes.get("tvg-type", "").casefold(), attributes.get("type", "").casefold()}
+    if attributes.get("media", "").casefold() in _YES:  # Kodi's word for what is no channel
+        told.add("vod")
     if told & _EPISODE_KINDS or _SHOW_PATH.search(path):
         return "episode"
     has_place = bool(title_reading._PLACE_SHORT.search(title) or title_reading._PLACE_WORDS.search(title))
@@ -138,8 +145,10 @@ def _m3u(text: str) -> tuple[list[Line], int]:
             return
         extension = _EXTENSION.search(path)
         number = _NUMBER.fullmatch(attributes.get("tmdb-id") or attributes.get("tmdb") or "")
+        is_adult = attributes.get("adult", "").casefold() in _YES or attributes.get("parent-code", "0") not in ("", "0")
         lines.append(Line(playlist._stream_number(address), title, folder, kind == "episode",
-                          picture, extension[1].lower() if extension else "", number[1] if number else ""))
+                          picture, extension[1].lower() if extension else "", number[1] if number else "",
+                          attributes.get("tvg-language", ""), is_adult))
 
     for raw in text.split("\n"):
         raw = raw.strip()
@@ -234,7 +243,7 @@ def read_playlist(content: bytes, store: title_store.Store | None = None) -> Lis
         raise playlist.PlaylistError("The list has no movies or shows.")
     movies = [line for line in lines.values() if not line.is_episode]
     readings = _readings([line.title for line in movies], "movie", store)
-    listed.movies = [Item(line.item_id, reading, line.folder, line.facts())
+    listed.movies = [Item(line.item_id, reading, line.folder, line.facts(), spoken=line.spoken)
                      for line, reading in zip(movies, readings, strict=True)]
     listed.shows = shows_of([line for line in lines.values() if line.is_episode], store)
     return listed
@@ -287,7 +296,7 @@ def shows_of(episodes: Sequence[Line], store: title_store.Store | None = None) -
             copy = folder, title_store.key(reading.name), reading.year, tuple(map(str.casefold, reading.labels))
             if copy not in shows:
                 shows[copy] = Item(_made_up("s", "\0".join(map(str, copy))), reading._replace(place=title_reading.Place()),
-                                   SHOWS_FOLDER if own_folder else folder)
+                                   SHOWS_FOLDER if own_folder else folder, spoken=line.spoken)
             season = 1 if place.season is None else place.season
             number = place.episode if place.episode is not None else len(shows[copy].episodes) + 1
             shows[copy].episodes.append(_episode(line, season, number, title))
@@ -295,6 +304,8 @@ def shows_of(episodes: Sequence[Line], store: title_store.Store | None = None) -
                 pictures[copy][line.picture] += 1
             if line.tmdb_id:
                 shows[copy].facts.setdefault("tmdb_id", line.tmdb_id)
+            if line.is_adult or own_folder and says_adult(folder):
+                shows[copy].facts["is_adult"] = True
     for copy, seen in pictures.items():
         shows[copy].facts["cover"] = seen.most_common(1)[0][0]
     return list(shows.values())
@@ -442,7 +453,7 @@ class Spoken:
         exact = [said for said, is_exact in behind if is_exact]
         if exact:  # "[Hindi] [Tamil]"
             return replace(exact[0], codes=tuple(dict.fromkeys(code for said in exact for code in said.codes)))
-        return front or next((said for said, _is_exact in behind), None) or self._folder(item.folder)
+        return front or next((said for said, _is_exact in behind), None) or self._spoken(item.spoken) or self._folder(item.folder)
 
     def _code(self, reading: Reading) -> str | None:
         """The label in front of a name that can be a code for a language: "DE" in "4K | DE - Dark"."""
@@ -476,6 +487,11 @@ class Spoken:
             if code and code not in codes:
                 codes.append(code)
         return (CategoryLanguage(tuple(codes), _way(label, "dub" if is_exact else "market"), "title"), is_exact) if codes else None
+
+    def _spoken(self, languages: str) -> CategoryLanguage | None:
+        """What the list itself says in the words of a playlist: ``tvg-language="English;French"``."""
+        codes = dict.fromkeys(code for word in re.split(r"[^\w]+", languages) if (code := language_word(word) or NATIVE.get("".join(words(word)))))
+        return CategoryLanguage(tuple(codes), "dub", "title") if codes else None
 
     def _said_by_name(self, folder: str) -> CategoryLanguage | None:
         name = self.plain[folder]
@@ -542,6 +558,20 @@ def shown(reading: Reading, is_settled: bool = True) -> str:
     return title[:300]
 
 
+# A label in front of or behind a name that can only mean one thing. "18+" and "Dla dorosłych" also stand on films that are
+# not for children, so a work that is known decides about these itself.
+_EXPLICIT = re.compile(r"xxx|porn|erot|hentai|milf|порно|эрот", re.I)
+
+
+def _is_for_adults(item: Item) -> bool:
+    if item.found and item.found.work.is_adult or says_adult(item.folder):
+        return True
+    explicit = [label for label in item.reading.labels if _EXPLICIT.search(label)]
+    if item.found:  # "xXx - State of the Union"
+        explicit = [label for label in explicit if title_store.key(label) not in title_store.key(item.found.name)]
+    return bool(explicit)
+
+
 def source_of(listed: Listed) -> dict[str, Any]:
     """The list as the builder takes it."""
     source: dict[str, Any] = {"series_details": {}}
@@ -557,7 +587,7 @@ def source_of(listed: Listed) -> dict[str, Any]:
                    "name": shown(item.reading, bool(spoken)), "category_id": folders.get(item.folder, "")}
             if spoken:
                 row["audio_languages"] = spoken
-            if item.found and item.found.work.is_adult:
+            if _is_for_adults(item):
                 row["is_adult"] = True
             rows.append(row)
             if item.episodes:
@@ -581,7 +611,10 @@ class Lookup:
         self.works: dict[tuple[str, str], tuple[str, str]] = {}
         self.facts: dict[tuple[str, str], dict[str, Any]] = {}
         self.services: dict[tuple[str, str], Any] = {}
+        self.for_adults: set[tuple[str, str]] = set()  # as their labels say
         for kind, items in (("movie", listed.movies), ("series", listed.shows)):
+            self.for_adults.update((kind, item.item_id) for item in items if any(
+                map(says_adult, (*item.reading.labels, item.reading.name.rpartition(":")[0]))))
             found = {item.item_id: item.found for item in items if item.found}
             self.works.update({(kind, item_id): (known.work.tmdb_id, _HOW.get(known.how, "matched_search"))
                                for item_id, known in found.items()})
@@ -598,10 +631,10 @@ class Lookup:
         if known := self.works.get((kind, item["id"])):
             number, status = known
             return {**self.facts[kind, number], "matchStatus": status}
-        if self.tmdb is None:
-            return vod_tmdb._empty(None)
-        self.tmdb.max_requests = self.max_requests
-        return self.tmdb.enrich(item, kind)
+        if self.tmdb:
+            self.tmdb.max_requests = self.max_requests
+        facts = self.tmdb.enrich(item, kind) if self.tmdb else vod_tmdb._empty(None)
+        return facts if facts.get("tmdbId") or (kind, item["id"]) not in self.for_adults else {**facts, "adult": True}
 
 
 def report(listed: Listed, out: Path, seconds: float) -> dict[str, Any]:
