@@ -330,6 +330,19 @@ class WorldwideChannelTests(NamesTestCase):
                 with self.subTest(channel=name):
                     self.assertEqual(learned.candidates(learned.read(*row)), (epg_id,))
 
+    def test_supersport_is_listed_as_ss_in_africa(self):
+        """And Britain's "SS" is Sky Sports."""
+        listed = ("SS.Variety.1.za", "SS.Variety.1.ng", "[230].SS.Variety.1.ke", "SS.Football.ng", "SuperSport.1.al")
+        with second_guide_source.with_its_countries():
+            catalog = profile.GuideCatalog.from_ids(listed)
+            for name, category, found in (
+                    ("ZA: SUPERSPORT VARIETY 1", "SOUTH AFRICA", "SS.Variety.1.za"), ("NG: SUPERSPORT VARIETY 1", "NIGERIA", "SS.Variety.1.ng"),
+                    ("UK - SUPERSPORT VARIETY 1 HD", "|UK| SPORTS", "SS.Variety.1.za"), ("UK - SS VARIETY 1", "|UK| SPORTS", ""),
+                    ("NG: SUPERSPORT FOOTBALL", "NIGERIA", "SS.Football.ng"), ("AL: SUPERSPORT 1", "ALBANIA", "SuperSport.1.al")):
+                with self.subTest(name=name):
+                    learned = profile.ListProfile([(name, category)], catalog)
+                    self.assertEqual(next(iter(learned.candidates(learned.read(name, category))), ""), found)
+
     def test_multimedios_has_other_programmes_in_each_city(self):
         """Altamira's Canal 6 makes its own news and shows in Tampico; a list that names no city may mean Monterrey's."""
         rows = [(f"(MX) Canal 6{city}", "Latin") for city in (" (Ecatepec)", " (METRO)", " (Altamira)", " (Monterrey)", "")]

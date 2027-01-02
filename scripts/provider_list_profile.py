@@ -280,6 +280,8 @@ _SHARED_BROADCAST: Mapping[str, str] = {"uk": "ie", "ie": "uk"}
 # --- Words -----------------------------------------------------------------
 _HIGH_QUALITY = frozenset({"hd", "fhd", "uhd", "4k", "8k", "hdr", "1080p", "2160p", "720p", "1080i"})
 _ULTRA = frozenset({"4k", "uhd"})
+# "NOW SPORTS 4K 2" is the second of three channels in 4K, and "NOW SPORTS 2 4K" a picture of Now Sports 2.
+_CHANNEL_IN_4K, _BY_NUMBER_IN_4K = re.compile(r"(?i)\b(?:4k|uhd) \d\d?\b"), "channel in 4k"
 _COASTS = frozenset({"east", "west"})
 _HEIGHTS = frozenset({"480", "576", "720", "1080", "2160"})  # behind the channel's number: "BEIN SPORTS 4 480"
 _SPELLED_OUT = frozenset({("full", "hd"), ("full", "uhd"), ("ultra", "fhd")})  # but "V Sport Ultra HD" is a channel
@@ -2168,6 +2170,8 @@ class ListProfile:
         without_plus = (
             self._labels_and_words(split_name(unsigned))[1] if unsigned != _plain(name) else ())
         quality = frozenset(_words(_plain(name))) & (_HIGH_QUALITY | _COASTS)
+        if _CHANNEL_IN_4K.search(_plain(name)):
+            quality |= {_BY_NUMBER_IN_4K}
         preferred = ()
         if len(markets) > 1:  # "LAT - CARACOL" in "|AM| COLOMBIA"
             preferred = tuple(m for m in self._category_markets(category) if m in markets)
@@ -2383,6 +2387,8 @@ class ListProfile:
         if reading.rakuten:
             own = streaming = ()
         found = tuple(dict.fromkeys((*own, *streaming, *abroad[:_GUIDES_FROM_ABROAD])))
+        if _BY_NUMBER_IN_4K in reading.quality and any(map(_says_4k, found)):
+            found = tuple(filter(_says_4k, found))
         if not found and reading.named and len(markets) == 1:
             return next(filter(None, (
                 self.candidates(replace(reading, words=name, joined=(), without_plus=(), also=(), last=(), unmarked=()))

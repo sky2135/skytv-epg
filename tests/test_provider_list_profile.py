@@ -981,6 +981,16 @@ class ReadingOfNamesTests(unittest.TestCase):
             ("CA: SPORTSNET WEST HD", "CANADA", "Sportsnet.West.ca2"), ("CA: SPORTSNET PACIFIC", "CANADA", "Sportsnet.Pacific.ca2"),
             ("HK: NOW SPORTS 1 HD", "HONG KONG", "Now.Sports.1.hk"), ("HK: NOW SPORTS 1 4K", "HONG KONG", "Now.Sports.4K.1.hk")))
 
+    def test_the_second_channel_in_4k_is_not_the_second_channel(self):
+        """"NOW SPORTS 4K 2" has programmes of its own, while "4K" behind a name or without such a listing is a picture."""
+        for name, guides in (
+                ("HK: NOW SPORTS 4K 2", ("Now.Sports.4K.2.hk",)),
+                ("HK: NOW SPORTS 2 4K", ("Now.Sports.4K.2.hk", "Now.Sports.2.hk")), ("HK: NOW GOLF 4K 2", ("Now.Golf.2.hk",))):
+            with self.subTest(name=name):
+                learned = profile.ListProfile([(name, "HONG KONG")], profile.GuideCatalog.from_ids(
+                    ("Now.Sports.4K.2.hk", "Now.Sports.2.hk", "Now.Golf.2.hk")))
+                self.assertEqual(learned.candidates(learned.read(name, "HONG KONG")), guides)
+
     def test_which_full_listing_stands_in_for_an_empty_one(self):
         """The same whole name in another spelling. One that only begins alike is another channel."""
         for name, category, empty, full, same in (

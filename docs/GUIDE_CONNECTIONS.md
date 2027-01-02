@@ -429,7 +429,8 @@ nothing else proves the find:
   `Band.Sports.br`;
 * it may not leave out the country: `Sky Sport 3` isn't Sky Sport Austria 3;
 * an "HQ" that the listing has belongs to the name, and a 4K channel that is listed for
-  itself has its own programmes: `CBS.Sports.HQ.us`, `Now.Sports.4K.2.hk`.
+  itself has its own programmes: `CBS.Sports.HQ.us`, `Now.Sports.4K.2.hk`. A number
+  behind 4K counts the channels in 4K, so `NOW SPORTS 4K 2` never gets Now Sports 2.
 
 Of several listings the whole country's goes first, then the one with titles that more
 people can read, then no 4K feed for an ordinary channel, then the same coast. Canada's

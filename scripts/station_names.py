@@ -456,6 +456,8 @@ def _as_read(name: str) -> tuple[str, ...]:
 
 
 _NAMES = _names_by_id()
+# Where "SS.Football.za" is SuperSport Football. Anywhere else "SS" is rather Sky Sports.
+_SUPERSPORT = frozenset({"za", "ng", "ke", "gh"})
 
 
 def on_another_clock(words: Sequence[str]) -> bool:
@@ -480,7 +482,8 @@ def in_a_city(epg_id: str) -> bool:
 
 def other_names(market: str, words: Sequence[str]) -> tuple[tuple[str, ...], ...]:
     """What viewers call the channel that the country's source lists under ``words``."""
-    return _NAMES.get(market, {}).get(_listed(words), ())
+    found = _NAMES.get(market, {}).get(_listed(words), ())
+    return (*found, ("supersport", *words[1:])) if market in _SUPERSPORT and tuple(words[:1]) == ("ss",) else found
 
 
 def without_province(market: str, words: Sequence[str]) -> tuple[str, ...]:
