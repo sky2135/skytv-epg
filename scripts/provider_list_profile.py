@@ -220,6 +220,7 @@ _MOROCCO = frozenset("ma mar mor maroc marocain morocco moroccan".split())
 _BANGLADESH = frozenset({"bd", "bangladesh", "bangladeshi"})
 _COUNTRIES_OF_A_BRAND = 12  # Zee TV is in ten feeds, the Discovery Channel in fifty
 _A_FAMILY = 8  # so many names of a country begin with one word: "Zee" and "Star" in India, but not "Pogo"
+_HAVE_STATIONS = frozenset("abc cbs nbc fox cw pbs ion telemundo univision".split())  # in American cities
 # EPGShare publishes the Arab world as one feed under two suffixes.
 _MARKET_ALIASES = {"sa": "ae"}
 # Ukraine's feed also lists its neighbours' channels and says behind the name
@@ -1139,14 +1140,15 @@ class GuideCatalog:
 
         "SPECTRUM NEWS 1 ALBANY" is "Spectrum.News.-.Albany.Capital.Region",
         "FANDUEL DETROIT" FanDuel Sports Network Detroit and "ZEE PUNJAB HARYANA"
-        "Zee.Punjab.Haryana.HP". In a family whose names have nothing but the
+        "Zee.Punjab.Haryana.HP". But "NBC PHILADELPHIA" is NBC's station there,
+        and not NBC Sports. In a family whose names have nothing but the
         first word in common, the further words must be states of India: "TRT
         DIYANET" isn't TRT Diyanet Çocuk. They may never tell another channel:
         no number, no general word and no language.
         """
         name = shortened_names.tokens(words)
         shared, names = self._family_of(market, name[0]) if name else (frozenset(), [])
-        if len(names) < _A_FAMILY:
+        if len(names) < _A_FAMILY or name[0] in _HAVE_STATIONS and shared.isdisjoint(name):
             return frozenset()
         silent = shared | _LEFT_OUT[1]
         asked = [word for word in name[1:] if word not in silent]

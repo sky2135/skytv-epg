@@ -73,10 +73,16 @@ only: the guide has the list's own names and folders (`listed_name` and
    letters or the name in one of 50 languages (`config/country_names.csv`). A code is
    a country where that has such a channel, or where most names have one at this
    place: "FOX 31 Denver CO" isn't Colombia's.
-4. **What the next steps read by themselves stays as it is.** They learn a code from
+4. **A folder can have the rest of the names.** "Seven" in "Sydney" is Seven Sydney,
+   "ABC" in "US | New York" New York's ABC, and "Main Event" in "Sky Sports" Sky Sports
+   Main Event. That counts where the guides know at least three of a folder's channels
+   together with its words, and in a list with several such folders also where they know
+   one. A city's folder tells the country as well. What only another city of the list has
+   gets no guide here, because Perth is three hours behind Sydney.
+5. **What the next steps read by themselves stays as it is.** They learn a code from
    all names that have it, and would learn less if only some of them were changed.
    Where only the name as it was written leads to a guide, it is kept too.
-5. **A folder for adults** stays one whatever else is read in it, because the app hides
+6. **A folder for adults** stays one whatever else is read in it, because the app hides
    its channels. `scripts/adult_folders.py` knows the words of some 30 languages, ages
    ("FSK 18", "-18"), "🔞" and "A D U L T".
 
@@ -149,7 +155,7 @@ processors. The store took two minutes.
 
 On 2 January 2027 with lists that the engine had never seen:
 
-* **The same 3,520 channels of 110 countries, written in 143 ways.** So many of them had
+* **The same 3,520 channels of 110 countries, written in 147 ways.** So many of them had
   a guide without `scripts/list_habits.py` and with it:
 
   | written as | without | with |
@@ -164,17 +170,22 @@ On 2 January 2027 with lists that the engine had never seen:
   | `UK: BBCONE` | 2,203 | 2,215 |
   | `GBR\| BBC One` | 2,577 | 2,626 |
   | `BBC One` in `▬▬▬ UK ▬▬▬` | 2,424 | 2,593 |
+  | `Main Event` in `UK \| Sky Sports`, where the name has such words | 1,810 | 2,478 |
   | six ways mixed in one list | 2,160 | 2,612 |
 
 * **Two public playlists without their guide IDs.** Sorted by country, 3,468 of 12,662
   channels had a guide (2,951 before), and by kind 2,484 of 11,740 (2,084).
-* **Two looks by someone who knew nothing of the change**, at 164 rows of all these lists.
-  Of 153 new guides 147 were right, two were wrong (both repaired: "CNBC Indonesia" had
-  CNBC Asia's), and four couldn't be told. Of eleven that were gone seven had been wrong.
-* **A list whose makers also say what is on.** 44 guides of Australia and New Zealand could
-  be compared. 37 show the same programmes at the same time. Five are channels of a single
-  show ("Hell's Kitchen") that each service begins at other minutes. One has another city's
-  hours, and "Travel Australia" has the Travel Channel's guide.
+* **American stations by their cities.** Of 308 channels of 48 cities 298 have a guide with
+  their whole name, "US: ABC 7 Chicago". As "ABC 7" in "US | Chicago" all 298 get the same
+  one, and as "ABC" in "Chicago" 292. Before, none did.
+* **A list whose makers also say what is on.** Of 950 channels of Australia and New Zealand
+  146 have a guide (72 before). Most others are internet channels that no source lists. 116
+  guides could be compared, and 109 show the same programmes at the same time. Five are
+  channels of a single show ("Hell's Kitchen") that each service begins at other minutes.
+  One has another city's hours, and "Travel Australia" has the Travel Channel's guide.
+* **Three looks by someone who knew nothing of the changes**, at 217 rows of all these lists.
+  Of 193 new guides 187 were right, two were wrong (both repaired: "CNBC Indonesia" had
+  CNBC Asia's), and four couldn't be told. Of 24 that were gone 14 had been wrong.
 * **Broken files.** Nearly all of 80 odd and broken forms of M3U playlists, server answers
   and tables are read. 379,000 files with random damage stopped nothing, nor did 8,400 lists
   with senseless names.
