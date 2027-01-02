@@ -599,6 +599,32 @@ class SkytvPlayerCatalogTests(unittest.TestCase):
             self.assertNotIn(field, preview)
         self.assertEqual(app.validate(self.output, expected_servers=["server_1"]), {"serverCount": 1})
 
+    def test_new_episodes_have_a_list_for_each_language(self):
+        series, _ = self.catalog(self.build()["servers"][0], "series")
+        template = next(item for item in series if item["id"] == "202")
+
+        def show(number, languages, added, popularity):
+            return dict(template, id=str(number), providerSeriesId=str(number), contentId=f"server_1:series:{number}",
+                        title=f"Show {number}", tmdbId=str(number), languages=languages, popularity=popularity,
+                        latestEpisodeAddedAt=added)
+        shows = [show(1000 + number, ["en"], "2026-10-16T10:00:00Z", number) for number in range(25)]
+        shows += [show(1, ["hi"], "2026-10-10T10:00:00Z", 50), show(2, ["hi"], "2026-10-12T23:00:00Z", 1),
+                  show(3, ["hi", "pa"], "2026-10-12T01:00:00Z", 9), show(4, ["pa"], "2026-09-01T10:00:00Z", 99)]
+        # Two more copies of show 3, in Hindi alone. One of them no longer gets what is new.
+        shows += [dict(show(5, ["hi"], "2026-10-02T10:00:00Z", 9), tmdbId="3"),
+                  dict(show(6, ["hi"], "2026-10-09T10:00:00Z", 9), tmdbId="3")]
+        home = app.make_home("server_1", [], shows, {}, NOW)
+        row = next(row for row in home["seriesRows"] if row["id"] == "newEpisodes")
+        numbers = lambda row: [int(content_id.rsplit(":", 1)[1]) for content_id in row["itemIds"]]
+        # The row of all languages has room for the newest only, and here those are all in English.
+        self.assertEqual(len(row["itemIds"]), app.HOME_ROW_LIMIT)
+        self.assertTrue(all(number >= 1000 for number in numbers(row)))
+        # The newest day first, and of one day the best known. What came over a month ago is not new.
+        self.assertEqual(numbers(row["byLanguage"]["hi"]), [6, 2, 1])
+        self.assertEqual(numbers(row["byLanguage"]["pa"]), [3])
+        self.assertEqual(numbers(row["byLanguage"]["en"]), list(range(1024, 1024 - app.HOME_LANGUAGE_ITEMS, -1)))
+        self.assertTrue({f"server_1:series:{number}" for number in (1, 2, 3, 6)} <= home["items"].keys())
+
     def test_checksum_correct_home_cannot_reintroduce_pending_or_old_new_series(self):
         index = self.build()
         records, _ = self.catalog(index["servers"][0], "series")
