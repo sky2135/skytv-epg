@@ -33,11 +33,12 @@ from typing import Any, NamedTuple
 
 try:
     from . import (
-        broadcaster_listing, cyrillic_names, edition_names, greek_names, hebrew_names, home_country, initials, named_language,
-        other_words, shortened_names, station_names, worldwide_channels)
+        broadcaster_listing, cyrillic_names, east_asian_names, edition_names, greek_names, hebrew_names, home_country,
+        initials, named_language, other_words, shortened_names, station_names, worldwide_channels)
 except ImportError:  # run as a script
     import broadcaster_listing
     import cyrillic_names
+    import east_asian_names
     import edition_names
     import greek_names
     import hebrew_names
@@ -163,6 +164,12 @@ _LANDS = frozenset(
     "austria osterreich deutschland germany polska poland romania france italia espana spain portugal "
     "sverige sweden norge norway danmark denmark suomi finland nederland belgium belgique turkiye turkey "
     "hrvatska croatia srbija serbia bosna bulgaria hungary magyar slovensko cesko cyprus canada brasil".split())
+# The same of countries whose channels may have it in their own name: "CNN Philippines", "ABC Australia", "DD India".
+# It says nothing more where the whole name is no channel's ("Mnet Japan", "TV3 Ghana").
+_LANDS_IN_NAMES = frozenset((
+    "japan", "korea", "taiwan", "china", "india", "pakistan", "malaysia", "singapore", "philippines", "indonesia",
+    "thailand", "vietnam", "australia", "new zealand", "south africa", "hong kong", "nigeria", "kenya", "ghana",
+    "israel", "estonia", "latvia", "latvija", "lithuania", "lietuva", "iceland"))
 # Words that one side writes and the other leaves out: "MLB" and "MLB Network", "A&E" and "A&E USA". A language
 # is none of them ("Colors Tamil"), nor is "plus" ("AMC+"). Nor is one a "channel" and the other a "network":
 # Canada's Weather Network isn't the Weather Channel.
@@ -409,7 +416,7 @@ def _plain_text(text: str) -> str:
     text = _BALL.sub("o", undisguised(_unscrambled(text).translate(_SMALL_CAPS)))
     text = _FLAG.sub(
         lambda m: "|" + "".join(chr(ord(c) - 0x1F1E6 + 65) for c in m.groups()) + "|", text)
-    text = unicodedata.normalize("NFKD", text)
+    text = unicodedata.normalize("NFKD", text).replace("臺", "台")
     return "".join(c for c in text if not unicodedata.combining(c))
 
 
@@ -443,7 +450,9 @@ def _without_raised_marks(text: str) -> str:
 def _words(text: str) -> list[str]:
     text = text.casefold().replace("&", " and ").replace("+", " plus ")
     text = re.sub(r"['\"]", "", text)
-    text = re.sub(r"(?<=\d)(?=(?:[uf]?hd|sd)\b)", " ", text)  # "Nova Sport 4HD"
+    if not text.isascii():
+        text = east_asian_names.with_picture_words(text)  # "湖南卫视高清"
+    text = re.sub(r"(?<=\d)(?=(?:[uf]?hd|sd)\b)|(?<=[^\W\x00-\x7f])(?=(?:[uf]?hd|sd|[48]k)\b)", " ", text)  # "Nova Sport 4HD", "翡翠台HD"
     text = re.sub(r"\b([hx])[ .]?(26[45])\b", r"\1\2", text)  # "''hevc h.265''"
     text = re.sub(r"\bbein ?sports?\b", "bein sports", text)  # one brand, written in four ways
     return re.findall(r"[^\W_]+", text)
@@ -568,7 +577,7 @@ def _alphabetical(name: Sequence[str]) -> tuple[str, ...]:
 
 def _usable_key(words: Sequence[str]) -> bool:
     compact = "".join(words)
-    if len(compact) < 3 or not any(c.isalpha() for c in compact):
+    if len(compact) < (2 if min(compact, default="") >= "\u3400" else 3) or not any(c.isalpha() for c in compact):  # "民視"
         return False
     return not all(word in _GENERIC or word.isdigit() for word in words)
 
@@ -877,7 +886,7 @@ class GuideCatalog:
                 yield from filter(None, (name, _without_tv(name)))
 
         for epg_id, market, words in parsed_ids:
-            names = [*station_names.other_names(market, words)]
+            names = []
             if not station_names.misleading(market, words):
                 names.extend(derived(epg_id, market, words))
                 # "CNN.Türk.tr", "MTV.España.es", "Sky.News.Arabia.Arabic.sa": what the plain name means at home.
@@ -886,8 +895,15 @@ class GuideCatalog:
                         form = form[:-1]
                         if worldwide_channels.has_editions("".join(form)):
                             names.append(form)
-            for other in names:
-                self.also.setdefault("".join(other), {}).setdefault(market, set()).add(epg_id)
+            for other in (*station_names.other_names(market, words), *names):
+                for name in east_asian_names.in_both_letters(market, "".join(other)):
+                    self.also.setdefault(name, {}).setdefault(market, set()).add(epg_id)
+        for more in east_asian_names.names(parsed_ids):
+            words = _name_words(more.name)
+            if _usable_key(words) and (more.sure or not more.name.isascii() or not (
+                    self.family(more.market, words) or self.also_named(more.market, words)
+                    or any(self.markets_like(_name_words(name)) for name in more.unless))):
+                self.also.setdefault("".join(words), {}).setdefault(more.market, set()).update(more.epg_ids)
         # "CNBC.Africa.za" is the CNBC that South Africa has.
         for market, name, epg_ids in edition_names.plain_names(parsed_ids):
             plain = "".join(name)
@@ -921,7 +937,18 @@ class GuideCatalog:
 
     def also_named(self, market: str, words: Sequence[str]) -> frozenset[str]:
         """IDs that carry this name besides their own: "CTV Ottawa", "CMT", "Super Écran 1"."""
+        if not words:
+            return frozenset()
         return frozenset(self.also.get("".join(words), {}).get(market, ())) - self.family(market, words)
+
+    def without_land(self, market: str, words: tuple[str, ...]) -> tuple[str, ...]:
+        """"Mnet" for "Mnet Japan" in Japan, () for a name that doesn't end in its country's."""
+        for count in (1, 2):
+            land, short = " ".join(words[-count:]), words[:-count]
+            if short and _COUNTRY_INDEX.get(land) == (market,) and (land in _LANDS or land in _LANDS_IN_NAMES and not (
+                    worldwide_channels.has_own_edition("".join(short), market) or self.markets_like(words))):
+                return short
+        return ()
 
     def worldwide(self, words: Sequence[str], markets: Collection[str]) -> tuple[str, ...]:
         """Every country's listing of a channel that is the same everywhere.
@@ -2732,11 +2759,10 @@ class ListProfile:
                             own[found[0]], also[found[0]], self._shortened(reading) if tier is shared else ())
                         for epg_id in sorted(ids, key=lambda epg_id: _variant_order(epg_id, reading))))
         # "Sat 1 Austria" is "SAT.1.at" there. "Sky Sport Italia" isn't "Sky.Sport.4K.it".
-        own = reading.words[-1:] and _COUNTRY_INDEX.get(reading.words[-1])
-        if len(markets) == 1 and own == tuple(markets) and reading.words[-1] in _LANDS:
-            family = [epg_id for epg_id in self.catalog.family(markets[0], reading.words[:-1])
+        if len(markets) == 1 and (short := self.catalog.without_land(markets[0], reading.words)):
+            family = [epg_id for epg_id in self.catalog.family(markets[0], short) or self.catalog.also_named(markets[0], short)
                       if reading.quality & {"4k", "uhd"} or not {"4k", "uhd"} & {*_words(epg_id.replace(".", " "))}]
-            if len({tuple(word for word in _words(epg_id.replace(".", " ")) if word not in _QUALITY) for epg_id in family}) == 1:
+            if len({self.catalog.ids.get(epg_id, epg_id) for epg_id in family}) == 1:
                 return tuple(sorted(family, key=lambda epg_id: _variant_order(epg_id, reading)))
         # Belgium's feed is the only one with "WDR Köln": same channel, so its
         # guide is right in a German category too. "Sky Sport Austria 1" stands

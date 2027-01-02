@@ -410,6 +410,7 @@ _MISLEADING: Mapping[str, frozenset[str]] = {
     "il": frozenset({"ערוץ24בשידורחי"}),  # Spain's TVE
     "bg": frozenset({"евроком"}),  # Evrokom once more, with rounded hours; the one called НКТВ has them to the minute
     "jp": frozenset({"tbs1"}),  # the network TBS, not the pay channel "TBS Channel 1"
+    "cn": frozenset({"cctv"}),  # "CCTV-8K.cn", and a plain "CCTV" is none of its channels
 }
 
 
