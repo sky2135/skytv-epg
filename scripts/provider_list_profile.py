@@ -704,6 +704,8 @@ class GuideCatalog:
                     catalog.also.setdefault("".join(other), {}).setdefault(station[0], set()).add(str(epg_id))
                 continue
             parsed = parse_guide_id(epg_id)
+            if parsed is not None and worldwide_channels.at_a_wrong_hour(_loose(parsed[1]), parsed[0]):
+                continue
             # India's second feed names tonight's films where the first has "Movie To Be Announced". It stands behind the
             # first, and so does what another country's file has: "TV3.EE.ru" behind Estonia's own "TV3.ee".
             if parsed is not None and (str(epg_id).endswith(_SECOND_FEED) or edition_names.from_a_neighbour(str(epg_id))):
@@ -970,7 +972,7 @@ class GuideCatalog:
         first = worldwide_channels.ENGLISH_FEEDS
         listings = {
             (market, epg_id) for names in (self.exact, self.also) for name in channel.names
-            for market, ids in names.get(name, {}).items() if channel.has_listing(name, market, markets) for epg_id in ids}
+            for market, ids in names.get(name, {}).items() if channel.means(name, (market,)) for epg_id in ids}
         return tuple(epg_id for *_, epg_id in sorted(
             (market not in markets, first.index(market) if market in first else len(first), -self.sizes[market],
              edition_names.titles_fewer_can_read(epg_id), len(epg_id), epg_id) for market, epg_id in listings))
@@ -2410,7 +2412,7 @@ class ListProfile:
                  if (name := names.of(market, words))}
         if not found and reading.named and len(markets) == 1 and self._says_only(reading, markets[0]):
             return self._without_its_kind(reading, markets[0], names)
-        area = len(markets) == 1 or markets in (known_markets(label) for label in reading.labels)  # "DSTV"
+        area = len(markets) == 1 or markets in map(known_markets, (*reading.labels, *reading.folder))  # "DSTV"
         if len({name for _, name in found}) != 1 or len(found) > 1 and not area:
             return ()  # one name written down for several countries of an area is no second opinion
         for market, name in sorted(found, key=lambda item: markets.index(item[0])):

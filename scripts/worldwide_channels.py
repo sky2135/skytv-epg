@@ -48,6 +48,7 @@ _TABLE: tuple[tuple[str, str, str], ...] = (
     ("france 24 english|france 24 en", "", ""),
     ("gb news", "", ""),
     ("gma life tv", "gma life", ""),
+    ("gma news tv|gma news tv international", "gma news", ""),  # the same minute in Singapore, Hong Kong and America
     ("iconcerts|stingray iconcerts", "", ""),
     ("kbs world", "", ""),
     ("luxe tv", "", ""),
@@ -70,11 +71,11 @@ _TABLE: tuple[tuple[str, str, str], ...] = (
 )
 # (names, countries) of channels with one feed for South-East Asia, Hong Kong and Taiwan. On 1 and 2 January 2027 at least
 # three of these countries listed each of them, and all of them the same titles at the same minute; Malaysia's listings
-# begin three minutes later, and Vietnam's stand at a wrong hour. A country whose own listing shows other programmes is
-# left out: Indonesia's TLC, Taiwan's Cartoon Network. HBO, Cinemax and Warner TV aren't here, because they differ.
+# begin three minutes later. A country whose own listing shows other programmes is left out: Indonesia's TLC, Taiwan's
+# Cartoon Network. HBO, Cinemax and Warner TV aren't here, because they differ.
 _IN_ASIA: tuple[tuple[str, str], ...] = (
     ("abc australia|australia plus", "hk id my ph sg th tw vn"),
-    ("animal planet", "hk id my ph sg th vn"),
+    ("animal planet|animal plannet", "hk id my ph sg th vn"),  # Vietnam's listing has two n
     ("animax|animax asia", "hk id my ph sg th tw vn"),
     ("asian food network|afn", "hk id my ph sg th tw vn"),
     ("axn|axn asia", "hk id my ph sg th tw vn"),
@@ -114,7 +115,9 @@ _IN_ASIA: tuple[tuple[str, str], ...] = (
 # Brands whose channel in a country is that country's own edition, although the
 # plain name is how viewers there write it: "MTV" is MTV España in Spain.
 _WITH_EDITIONS = "arirang|bein sports|bloomberg|bloomberg tv|cnn|euronews|eurosport|eurosport 1|eurosport 2|france 24|i24 news|mtv|sky news"
-_AT_A_WRONG_HOUR = "vn"  # so no neighbour gets Vietnam's listings
+# Vietnam's own channels stand right in its listings, but many of these don't: Discovery is an hour late, ABC Australia two
+# and a quarter, DW seven. So its viewers get another country's listing.
+_AT_A_WRONG_HOUR = "vn"
 # Feeds with English titles first; the rest follow by size.
 ENGLISH_FEEDS = ("uk", "us", "ca", "ie", "sg", "za", "ae", "hk", "mt", "in", "au")
 
@@ -143,10 +146,6 @@ class Worldwide:
         return name in self.anywhere or (
             name in self.known_country and bool(markets) and not self.editions & set(markets))
 
-    def has_listing(self, name: str, market: str, markets: Collection[str]) -> bool:
-        """Whether the listing that ``market`` has under ``name`` may be used in ``markets``."""
-        return self.means(name, (market,)) and (market in markets or not (self.area and market == _AT_A_WRONG_HOUR))
-
 
 _CHANNELS = (
     *(Worldwide(_joined(anywhere), _joined(known), frozenset(editions.split())) for anywhere, known, editions in _TABLE),
@@ -160,6 +159,11 @@ def find(name: str, markets: Collection[str]) -> Worldwide | None:
     """The worldwide channel that a row of these countries means by ``name``."""
     channel = _BY_NAME.get(name)
     return channel if channel is not None and channel.means(name, markets) else None
+
+
+def at_a_wrong_hour(name: str, market: str) -> bool:
+    """Whether this country's listing of such a channel can't be trusted."""
+    return market == _AT_A_WRONG_HOUR and find(name, (market,)) is not None
 
 
 def has_editions(name: str) -> bool:

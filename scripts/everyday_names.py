@@ -142,10 +142,9 @@ CHANNELS: Mapping[str, Mapping[str, str]] = {
     },
     "ph": {  # The Philippines
         "gma": "gma 7|gma7|gma network", "a2z channel 11": "a2z|a2z channel",
-        "kapamilya channel": "abs cbn|abscbn|abs cbn 2", "gtv": "gma news tv",
-        "anc": "anc news channel|abs cbn news channel", "nba tv philippines": "nba tv",
-        "tagalized movie channel": "tmc", "ptv": "ptv 4|ptv4|peoples television network|people s television network",
-        "ibc tv 13": "ibc 13|ibc13|ibc",
+        "kapamilya channel": "abs cbn|abscbn|abs cbn 2", "anc": "anc news channel|abs cbn news channel",
+        "nba tv philippines": "nba tv", "tagalized movie channel": "tmc",
+        "ptv": "ptv 4|ptv4|peoples television network|people s television network", "ibc tv 13": "ibc 13|ibc13|ibc",
     },
     "id": {  # Indonesia
         "gtv": "global tv", "mdtv": "net tv|net",
