@@ -343,6 +343,17 @@ class JobTests(unittest.TestCase):
         del swapped["TFO.ca"]
         self.assertEqual(swapped.keys(), self.wrong({**swapped, **others}).keys())
 
+    def test_a_listing_that_lost_its_letters_is_left_out(self):
+        """Korea's file has listings in Korean that were read with the wrong table: "吏?援ъ??"."""
+        known = {name: self.own(name) for name in self.KNOWN}
+        broken = [(start, stop, f"吏?援ъ?? {number}") for number, (start, stop, _) in enumerate(other(1))]
+        about, _ = self.build([("RUS - DOM KINO", "|EU| RUSSIA"), ("RUS - LOST", "|EU| RUSSIA")],
+                              {"russia": ("ru", {**known, "Dom Kino": other(), "Lost": broken})})
+        self.assertEqual({0: "Dom.Kino.ru"}, about["chosen"])
+        self.assertIs(False, about["listings"]["Lost.ru"])
+        for titles, lost in ((["Who?", "What now?", "Why?"], False), (["?\ufffd", "a\ufffd", "\ufffdb"], True), (["Is it? No", "News"], False)):
+            self.assertEqual(lost, second.lost_its_letters([(0, 1, title) for title in titles]), titles)
+
     def test_a_look_at_its_programmes_settles_a_doubt(self):
         swapped = {"Disney.XD.Canada.ca": ["Cottage.Life.ca2"], "Makeful.ca": ["BNN.Bloomberg.ca2"], "TFO.ca": ["Super.Ecran.4.ca2"],
                    "ARTV.ca": ["3ABN.Canada.Network.ca2"], "WildBrainTV.ca": ["Aboriginal.Peoples.Television.Network.ca2"]}
@@ -501,6 +512,14 @@ class GuideTests(unittest.TestCase):
         self.assertEqual({"server_3": {"connectedChannels": 1}}, self.take(rows)[1])
         found, _ = self.take(rows, names=names)
         self.assertEqual(["OPEN_EPG::viju.Serial.ru.openepg", "OPEN_EPG::Viasat.Sport.ru.openepg", rows[2].schedule_key],
+                         [row.schedule_key for row in found])
+
+    def test_an_empty_listing_hides_no_full_one_of_the_same_channel(self):
+        rows = self.rows(("1", "CA: CTV LIFE", ""), ("2", "CA: BOLD", ""), ("3", "CA: WEATHER CHANNEL", ""), category="CANADA")
+        self.keep({"CTV.Life.Channel.ca": other(), "Bold.Gold.ca": other(1), "Weather.Network.ca": other(2)},
+                  unusable=["CTV.Life.ca", "Bold.ca", "Weather.Channel.ca"])
+        found, _ = self.take(rows)
+        self.assertEqual(["OPEN_EPG::CTV.Life.Channel.ca.openepg", rows[1].schedule_key, rows[2].schedule_key],
                          [row.schedule_key for row in found])
 
     def test_a_channel_that_several_countries_of_its_area_list(self):

@@ -11,6 +11,7 @@ import auto_match_inventory as automatch
 import build_epg_streaming as builder
 import provider_list_profile as profile
 import read_provider_list as reader
+import register_names
 import second_guide_source
 from unnamed_countries import Listed
 from tests.test_build_epg_streaming import _mapping_bytes, _mapping_row
@@ -175,6 +176,17 @@ class BuilderLaneTests(unittest.TestCase):
 
     def connect(self, rows, catalog=CATALOG):
         return builder.apply_learned_guide_connections(rows, self.db, catalog_ids=catalog, now_epoch=NOW)
+
+    def test_an_empty_listing_hides_no_full_one_of_the_same_channel(self):
+        """EPGShare has "Nat.Geo.Wild.tr" without programmes, and "NATIONAL.GEOGRAPHIC.WILD.tr" with them."""
+        listed = ("Nat.Geo.Wild.tr", "NATIONAL.GEOGRAPHIC.WILD.tr", "Star.Channel.tr", "Stars.TV.tr", "Kanal.A.tr", "Kanal.A.Avrupa.tr")
+        self.schedule("NATIONAL.GEOGRAPHIC.WILD.tr", "Stars.TV.tr", "Kanal.A.Avrupa.tr")
+        rows = self.rows(*((name, "TURKEY", "AUTO_DUMMY", "Variety.Dummy.us")
+                           for name in ("TR: NAT GEO WILD HD", "TR: STAR CHANNEL", "TR: KANAL A")))
+        output, stats = self.connect(rows, (*CATALOG, *listed))
+        self.assertEqual(output[0].epg_id, "NATIONAL.GEOGRAPHIC.WILD.tr")
+        self.assertEqual([row.uses_local_synthetic for row in output], [False, True, True])
+        self.assertEqual((stats["connectedRows"], stats["noCurrentScheduleRows"]), (1, 2))
 
     def test_wrong_country_guide_is_replaced_only_when_machine_chosen(self):
         self.schedule("DISNEY.CHANNEL.tr")
@@ -952,6 +964,37 @@ class ReadingOfNamesTests(unittest.TestCase):
         # Without the word this one would be no name at all.
         self.assertGuides((*catalog, "Latin.TV.ACTION.us2"), [
             ("US: Latin Action HD", "US | Entertainment", "Latin.TV.ACTION.us2")], others=rows)
+
+    def test_the_country_behind_a_channels_name(self):
+        """Lists write "Mnet Japan" and "TV3 Ghana"; "CNN Philippines" is a channel of its own."""
+        with second_guide_source.with_its_countries():
+            self.assertGuides((
+                "Mnet.jp", "TV3.gh", "CNN.ph", "CNBC.id", "Comedy.Central.my", "Comedy.Central.HD.my", "i24.News.Israel.il"), (
+                ("JP: MNET JAPAN", "JAPAN", "Mnet.jp"), ("GH: TV3 GHANA", "GHANA", "TV3.gh"),
+                ("PH: CNN PHILIPPINES", "PHILIPPINES", ""), ("ID: CNBC INDONESIA", "INDONESIA", ""),
+                ("MY: COMEDY CENTRAL MALAYSIA HD", "MALAYSIA", "Comedy.Central.HD.my")))
+
+    def test_the_coast_and_the_picture(self):
+        """Sportsnet West and Sportsnet Pacific are two channels, and a 4K feed may show something else."""
+        self.assertGuides((
+            "Sportsnet.West.ca2", "Sportsnet.Pacific.ca2", "Sportsnet.East.ca2", "Now.Sports.4K.1.hk", "Now.Sports.1.hk"), (
+            ("CA: SPORTSNET WEST HD", "CANADA", "Sportsnet.West.ca2"), ("CA: SPORTSNET PACIFIC", "CANADA", "Sportsnet.Pacific.ca2"),
+            ("HK: NOW SPORTS 1 HD", "HONG KONG", "Now.Sports.1.hk"), ("HK: NOW SPORTS 1 4K", "HONG KONG", "Now.Sports.4K.1.hk")))
+
+    def test_initials_in_brackets_are_no_country(self):
+        """"Investigation.Discovery.(ID).ng" isn't Indonesia's."""
+        with second_guide_source.with_its_countries():
+            self.assertGuides(("Investigation.Discovery.(ID).ng", "Discovery.(ID).ng"), (
+                ("NG: INVESTIGATION DISCOVERY", "NIGERIA", "Investigation.Discovery.(ID).ng"), ("NG: DISCOVERY", "NIGERIA", "")))
+
+    def test_one_written_name_for_a_service_of_several_countries(self):
+        """South Africa's "SS Football" is the sports channel that the same service sells in Nigeria."""
+        names = register_names.with_written_down(register_names.today([]), [
+            {"country": country, "name": "SuperSport *", "listed_as": "SS *"} for country in ("za", "ng")])
+        with second_guide_source.with_its_countries():
+            self.assertGuides(("SS.Football.Plus.za", "SS.Football.Plus.ng", "SS.Extra.ng"), (
+                ("DSTV: SuperSport Football Plus", "DSTV | SPORTS", "SS.Football.Plus.za"),
+                ("NG: SUPERSPORT EXTRA", "NIGERIA", "SS.Extra.ng")), names)
 
     def test_a_province_behind_a_city(self):
         self.assertGuides(("CTV.Calgary.ca2",), (

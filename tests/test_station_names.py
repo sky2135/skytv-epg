@@ -363,6 +363,20 @@ class WorldwideChannelTests(NamesTestCase):
         self.assertEqual([found[f"(MX) Nu9ve ({city})"] for city in ("Tijuana", "METRO", "Altamira")],
                          [(), ("El.Nu9ve.mx",), ("El.Nu9ve.mx",)])  # nobody lists the edition of Tijuana
 
+    def test_a_channel_with_one_feed_for_south_east_asia(self):
+        """A country without a listing of its own takes a neighbour's, and its own one comes first."""
+        listed = ("AXN.sg", "AXN.ph", "AXN.ro", "Cartoon.Network.my", "Cartoon.Network.uk", "TLC.my", "HISTORY.ph")
+        with second_guide_source.with_its_countries():
+            catalog = profile.GuideCatalog.from_ids(listed)
+            for name, category, guides in (
+                    ("TH: AXN HD", "THAILAND", ("AXN.sg", "AXN.ph")), ("PH: AXN", "PHILIPPINES", ("AXN.ph", "AXN.sg")),
+                    ("VN: AXN ASIA", "VIETNAM", ("AXN.sg", "AXN.ph")), ("VN: HISTORY CHANNEL", "VIETNAM", ("HISTORY.ph",)),
+                    ("TW: CARTOON NETWORK", "TAIWAN", ()),  # has programmes of its own there
+                    ("ID: TLC", "INDONESIA", ()), ("JP: AXN", "JAPAN", ()), ("DE: AXN", "GERMANY", ())):
+                with self.subTest(name=name):
+                    learned = profile.ListProfile([(name, category)], catalog)
+                    self.assertEqual(learned.candidates(learned.read(name, category)), guides)
+
     def test_every_name_belongs_to_one_channel(self):
         listed = [name for channel in worldwide_channels._CHANNELS for name in channel.names]
         self.assertEqual(len(listed), len(set(listed)))
