@@ -143,7 +143,6 @@ CHANNELS: Mapping[str, Mapping[str, str]] = {
         "kapamilya channel": "abs cbn|abscbn|abs cbn 2", "anc": "anc news channel|abs cbn news channel",
         "nba tv philippines": "nba tv", "tagalized movie channel": "tmc",
         "ptv": "ptv 4|ptv4|peoples television network|people s television network", "ibc tv 13": "ibc 13|ibc13|ibc",
-        "tv5": "kapatid tv5",
     },
     "id": {  # Indonesia
         "gtv": "global tv", "mdtv": "net tv|net",
