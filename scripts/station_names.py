@@ -414,12 +414,10 @@ _MISLEADING: Mapping[str, frozenset[str]] = {
 }
 
 
-# Listings with another channel's programmes, in both sources, as the channels' own pages at elcinema.com and the same
-# channel in HD showed on 2 January 2027.
+# Listings with another channel's programmes, in both sources, looked at on 2 January 2027.
 _SHOWS_ANOTHER = frozenset({
-    "時代劇専門チャンネル.jp", "日本映画専門チャンネル.jp",  # period dramas and Japanese films, each has the other's
-    "Al.Hayah.Mosalsalat.ae",  # Nile Drama's
-    "Cima.ae", "Mix.bel.Araby.TV.ae",  # the same Egyptian films, while Cima had others and Mix bel Araby series
+    "時代劇専門チャンネル.jp", "日本映画専門チャンネル.jp",  # period dramas and Japanese films: each has the other's, the HD ones are right
+    "Al.Hayah.Mosalsalat.ae",  # Nile Drama's, as elcinema.com lists them
 })
 
 

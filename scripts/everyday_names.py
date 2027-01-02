@@ -131,7 +131,7 @@ CHANNELS: Mapping[str, Mapping[str, str]] = {
         "כאן חינוכית": "kan 23|כאן 23|kan educational|kan hinuchit|23 חינוכית",
         "ערוץ 23 חינוכית": "kan 23|כאן 23|kan educational", "i24 עברית": "i24 news hebrew|i24 hebrew|i24news hebrew",
         "עברית i24": "i24 news hebrew|i24 hebrew|i24news hebrew", "zoom": "זום", "hot luli": "luli|לולי",
-        "ערוץ הילדים": "kids channel|the kids channel|children channel", "yesbollywood": "bollywood|בוליווד",
+        "ערוץ הילדים": "kids channel|the kids channel|children channel",
         "ערוץ ההיסטוריה": "history|history channel|erutz hahistoria",
         "היסטוריה": "history|history channel|erutz hahistoria", "ערוץ אגו": "ego total|אגו טוטאל|ego",
         "hot comedy central": "comedy central|קומדי סנטרל",
