@@ -170,6 +170,7 @@ _LANDS_IN_NAMES = frozenset((
     "japan", "korea", "taiwan", "china", "india", "pakistan", "malaysia", "singapore", "philippines", "indonesia",
     "thailand", "vietnam", "australia", "new zealand", "south africa", "hong kong", "nigeria", "kenya", "ghana",
     "israel", "estonia", "latvia", "latvija", "lithuania", "lietuva", "iceland"))
+_PARTNERS_THERE = frozenset({"abc", "cnbc", "cnn", "ndtv"})  # "CNBC Indonesia" is made there, CNBC isn't
 # Words that one side writes and the other leaves out: "MLB" and "MLB Network", "A&E" and "A&E USA". A language
 # is none of them ("Colors Tamil"), nor is "plus" ("AMC+"). Nor is one a "channel" and the other a "network":
 # Canada's Weather Network isn't the Weather Channel.
@@ -946,7 +947,8 @@ class GuideCatalog:
         for count in (1, 2):
             land, short = " ".join(words[-count:]), words[:-count]
             if short and _COUNTRY_INDEX.get(land) == (market,) and (land in _LANDS or land in _LANDS_IN_NAMES and not (
-                    worldwide_channels.has_own_edition("".join(short), market) or self.markets_like(words))):
+                    "".join(short) in _PARTNERS_THERE or worldwide_channels.has_own_edition("".join(short), market)
+                    or self.markets_like(words))):
                 return short
         return ()
 
