@@ -10,6 +10,7 @@ Providers have more habits than that:
     BBC One (BK), BBC One | www.best-iptv.net                      the same words behind many names
     ##### UK ##### above its channels, tvg-country="UK"            the country in another place
     TV/UK/Sports, Sports UK, Royaume-Uni | Infos                   folders
+    "Seven" in "Sydney", "Main Event" in "Sky Sports"              a folder that has the rest of the names
 
 A single name doesn't tell a habit. So words go that stand behind many names which the guides know without them, and a
 country behind a name counts where that country has such a channel, or where most names of the list end with one.
@@ -19,7 +20,7 @@ This is for reading only. People keep the names and folders of their list.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from functools import lru_cache
 import itertools
 import operator
@@ -29,7 +30,7 @@ import unicodedata
 
 if __package__:
     from . import (
-        adult_channels, adult_folders, channel_countries, country_names, event_name_clock, provider_event_slots,
+        adult_channels, adult_folders, channel_countries, country_names, event_name_clock, guide_repair, provider_event_slots,
         provider_list_profile as profile, register_names, shortened_names, worldwide_channels)
     from .country_names import Place
 else:
@@ -38,6 +39,7 @@ else:
     import channel_countries
     import country_names
     import event_name_clock
+    import guide_repair
     import provider_event_slots
     import provider_list_profile as profile
     import register_names
@@ -107,6 +109,10 @@ _HEADING = re.compile(r"[\s'\"]*([^\w\s()\[\]{}|:;,.'\"&+])(?:\s*\1){2,}|\s*([^\
 _FOLDER_SIGN = re.compile(r"(?<!\d)\s*[/\\;]\s*|\s*[/\\;]\s*(?!\d)")
 _FRAME = re.compile(r"\A\s*([^\w\s()\[\]{}+])\1+|([^\w\s()\[\]{}+])\2+\s*\Z")  # "### UK ###", "== UK =="
 _BESIDE_A_COUNTRY = re.compile(r"[\s._/\\,-]+")  # "UK BBC One", "BBC_One_UK", "UK/BBC One", "BBC One, UK"
+# Words in front of and behind a folder's name that aren't its channels': "LOCALS NEW YORK", "Sydney Free to Air".
+_BEFORE_A_FOLDER = frozenset("local locals regional stations free fta ota antenna package pack".split())
+_OF_A_FOLDER = _BEFORE_A_FOLDER | channel_countries._KINDS | country_names.BESIDE | profile.GENERIC_WORDS | frozenset(
+    "affiliates network networks area metro city to air".split())
 # Codes of countries that also are American or Canadian ones: "ABC 7 Denver CO".
 _ALSO_A_STATE = frozenset("al ar az ca co de ga id il in ky la ma md me mn mo ms mt nc ne pa sc sd tn va".split())
 _MEANS_TWO = {"ar": ("Arabic", "ae"), "sw": ("Switzerland", "ch")}  # besides the country with this code
@@ -129,6 +135,7 @@ class Guides:
         names = [name for catalog in catalogs for listed in catalog.spelled.values() for name in listed]
         self._words = {word for name in names for word in name}
         self._pairs = {pair for name in names for pair in zip(name, name[1:])}
+        self._cities = {city for _, _, city in guide_repair.written_down()}
         self._written_down: dict[tuple[str, ...], set[str]] = defaultdict(set)
         for country, name in register_names.read(None):
             self._written_down[name].add(country)
@@ -146,6 +153,14 @@ class Guides:
             self._markets[words] = frozenset().union(*(
                 catalog.markets_like(words) | catalog.markets_also_named(words) for catalog in self._catalogs))
         return self._markets[words]
+
+    def in_full(self, text: str) -> frozenset[str]:
+        """The same, and America for a network with the city of its station: "ABC New York"."""
+        return self.named(text) | frozenset({"us"} if guide_repair._city(text) in guide_repair.written_down() else ())
+
+    def may_be_rest(self, words: str) -> bool:
+        """Whether these words stand in any channel's name, or are an American city that has stations."""
+        return self.say(words.split()) or guide_repair._joined_city(profile.label_key(words).split()) in self._cities
 
     def with_country(self, text: str, label: _Label) -> frozenset[str]:
         """The countries with a channel whose name has the label in it: "MTV India", also in "CARIB | MTV INDIA".
@@ -475,7 +490,7 @@ def _without_numbers(names: Sequence[str], folders: Sequence[str], guides: Guide
         for group in [every] if _are_numbered(every, names, numbers, rests, guides) else groups.values():
             if group is every or _are_numbered(group, names, numbers, rests, guides):
                 for at in group:
-                    if _WORD.search(rests.get(at, "")):
+                    if _says_more(rests.get(at, "")):  # "1 HD" in "beIN Sports"
                         names[at] = rests[at]
     return names
 
@@ -771,6 +786,102 @@ def _with_their_country(name: _Name, folder: str, country: str) -> str:
     return f"{folder} | {told.pop()}".strip(" |") if len(told) == 1 else folder
 
 
+# -- a folder that has the rest of its channels' names ----------------------
+class _Rest(NamedTuple):
+    """What a folder's channels are called besides their names: "Sydney" behind "Seven", "Sky Sports" in front of "Main Event"."""
+
+    words: str
+    behind: bool
+    market: str = ""  # of a city: its country, which has all these channels
+
+    def together(self, name: str) -> str:
+        """With the picture's quality at the end, as in other names."""
+        words = name.split()
+        size = next((size for size in range(len(words), 0, -1) if profile.label_key(words[size - 1]) not in profile._QUALITY), 0)
+        return " ".join((*words[:size], self.words, *words[size:]) if self.behind else (self.words, *words))
+
+    def is_in(self, name: str) -> bool:
+        return f" {profile.label_key(self.words)} " in f" {profile.label_key(name)} "
+
+
+def _own_words(folder: str) -> Iterable[str]:
+    """The words of a folder's parts without its country: "Sky Sports" of "UK | Sky Sports HD", then also "Sky"."""
+    for part in re.split(r"[|()\[\]{}]|\s-+\s", _signs(folder)):
+        words = [(word, key) for word in part.split() if (key := profile.label_key(word))
+                 and key not in profile._QUALITY and not _is_a_place(key)]
+        while any(key not in _OF_A_FOLDER and not key.isdigit() for _, key in words) or [key for _, key in words][:1] == ["tv"] and (
+                words[-1][1].isdigit()):  # "TV 2" is a broadcaster's name
+            yield " ".join(word for word, _ in words)
+            if words[-1][1] in _OF_A_FOLDER:
+                del words[-1]
+            elif words[0][1] in _BEFORE_A_FOLDER:
+                del words[0]
+            else:
+                break
+
+
+def _rest_of(texts: Iterable[str], folder: str, guides: Guides, usual: Collection[tuple[bool, str]] = ()) -> _Rest | None:
+    """What a folder adds to its channels' names, if the guides know at least three of them together with it.
+
+    ``usual``: one is enough where the list does so elsewhere, (behind the names, in this country).
+    """
+    different = {_without_quality(text): text for text in texts}
+    alone = sum(bool(guides.named(text)) for text in different)
+    enough = 1 if usual else 2 if len(different) == 2 and not alone else max(PROOFS, FITTING * alone)
+    numbers = sum(map(str.isdigit, different)) > MOST * len(different)  # "5 HD" in "QA | Alkass" says nothing by itself
+    for words in _own_words(folder):
+        if not guides.may_be_rest(words):
+            continue
+        if numbers:
+            return _Rest(words, behind=False)
+        for behind in (True, False):
+            rest = _Rest(words, behind)
+            known = [found for text in different.values() if not rest.is_in(text) and (found := guides.in_full(rest.together(text)))]
+            if len(known) < enough:
+                continue
+            if behind:  # a city's channels are all in one country
+                theirs = [market for market, count in Counter(itertools.chain(*known)).items() if count >= GLUED * len(known)]
+                if len(theirs) != 1:
+                    continue
+                rest = rest._replace(market=theirs[0])
+            if not usual or (behind, rest.market) in usual:
+                return rest
+    return None
+
+
+def _with_the_rest(names: Sequence[_Name], folders: Sequence[str], guides: Guides, as_written: _NextSteps) -> tuple[list[_Name], list[str]]:
+    """"Seven" in "Sydney" as "Seven Sydney", and the country of a city's folder.
+
+    A channel that has a guide in another city of the list gets the name of its own city too, and then mostly no guide:
+    Perth is three hours behind Sydney. In "beIN Sports" a name that nobody knows, "2 En", isn't whole either.
+    """
+    inside: dict[str, list[int]] = defaultdict(list)
+    for at, (name, folder) in enumerate(zip(names, folders)):
+        if folder and not _HEADING.match(name.text):
+            inside[folder].append(at)
+    texts = {folder: {names[at].text for at in channels} for folder, channels in inside.items()}
+    rests = {folder: rest for folder in inside if (rest := _rest_of(texts[folder], folder, guides))}
+    usual = {way for way, count in Counter((rest.behind, rest.market) for rest in rests.values()).items() if count >= 2}
+    if usual:
+        rests |= {folder: rest for folder in inside if folder not in rests and (rest := _rest_of(texts[folder], folder, guides, usual))}
+    found, read_in = [*names], [*folders]
+
+    def is_half(at: int, rest: _Rest, cities: Sequence[_Rest]) -> bool:
+        text = names[at].text
+        return any(guides.in_full(other.together(text)) for other in (rest, *cities)) or not (rest.behind or rest.is_in(text)) and (
+            _without_quality(text).isdigit() or not (guides.markets(text) or as_written.guide(at)))
+
+    for folder, rest in rests.items():
+        cities = [other for other in rests.values() if other.behind and rest.behind and other.market == rest.market]
+        country = country_names.name_of(rest.market) if rest.market and not _names_a_country(folder) else ""
+        for at in inside[folder]:
+            if is_half(at, rest, cities):
+                found[at] = names[at]._replace(text=rest.together(names[at].text))
+            if country and not names[at].country:
+                read_in[at] = f"{folder} | {country}"
+    return found, read_in
+
+
 # -- together ---------------------------------------------------------------
 def _as_read(name: _Name, folder: str, written: str) -> tuple[str, str]:
     """Where the steps look for the country. Few of them know "Sudan:" in front of a name, and all know it as a folder."""
@@ -827,8 +938,8 @@ def to_read(channels: Sequence[Written], *catalogs: profile.GuideCatalog) -> lis
         names = [name._replace(text=text) for name, text in zip(names, change([name.text for name in names]))]
     for find in (_label_behind, _label_in_front):
         names = _with_countries(names, folders, guides, find, as_written)
-    names = _with_names_of_codes(_said_once(names, guides), folders, guides)
-    folders = _with_codes_apart(folders, names, guides)
+    parts = _with_names_of_codes(_said_once(names, guides), folders, guides)
+    names, folders = _with_the_rest(parts, _with_codes_apart(folders, parts, guides), guides, as_written)
     folders = [_with_their_country(name, folder, channel.country) for name, folder, channel in zip(names, folders, channels)]
     found = []
     for channel, name, folder, written in zip(channels, names, folders, cleaned):
@@ -836,7 +947,8 @@ def to_read(channels: Sequence[Written], *catalogs: profile.GuideCatalog) -> lis
         if _HEADING.match(written) or not _says_more(name.text) or _is_a_game(channel.name, channel.folder):
             read = channel.name, folder
         found.append((read[0] or channel.name, read[1] or channel.folder))
-    changed = [at for at, (channel, read) in enumerate(zip(channels, found)) if channel.name != read[0]]
+    changed = [at for at, (channel, read, part, name) in enumerate(zip(channels, found, parts, names))
+               if channel.name != read[0] and part == name]  # "Sport" in "TV 2" can't be another channel
     now = _NextSteps(found, catalogs[0]) if changed else None
     for at in changed:
         guide = as_written.guide(at, _home(names[at], folders[at]))
