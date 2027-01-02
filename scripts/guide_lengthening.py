@@ -29,9 +29,9 @@ HALF_HOUR = HOUR // 2
 # Two listings of one programme may start this far apart.
 ROUNDING_SECONDS = 10 * 60
 MAXIMUM_CLOCK_ERROR = 14 * HOUR
-# So many shared programmes prove the same clock, and so many a wrong one.
+# So many shared programmes prove the same clock, and so many and this share a wrong one.
 SAME_CLOCK_PROGRAMMES = 3
-WRONG_CLOCK_PROGRAMMES = 6
+WRONG_CLOCK_PROGRAMMES, WRONG_CLOCK_SHARE = 6, 0.7
 # A remainder shorter than this is the same programme, listed a little longer.
 SHORT_REMAINDER = 15 * 60
 # A listing under another name is the same channel when both guides show at least
@@ -41,6 +41,8 @@ TWIN_PROGRAMMES = 5
 TWIN_TITLES = 3
 # A listing with fewer titles, "Botched" for two days, repeats another after so many programmes.
 REPEATED_PROGRAMMES = 20
+# An hour stands out when it has so many programmes that another hour lacks, and so many times more than the other way round.
+MORE_PROGRAMMES, MORE_TIMES, ENOUGH_PROGRAMMES = 3, 3, 10
 # Starts alone prove no clock when this share of them fits at one of these other hours as well.
 OTHER_HOURS_SHARE, OTHER_HOURS = 0.8, tuple(half * HALF_HOUR for half in (-4, -2, -1, 1, 2, 4))
 
@@ -126,10 +128,59 @@ def compare(own: Iterable[Programme], other: Iterable[Programme]) -> Agreement:
         error = min(votes, key=lambda item: (-votes[item], abs(item), item))
         # Repeats fit at other hours too; then no hour stands out.
         runner_up = max((count for other_error, count in votes.items() if other_error != error), default=0)
-        if (votes[error] >= max(WRONG_CLOCK_PROGRAMMES, 0.7 * len(own))
+        if (votes[error] >= max(WRONG_CLOCK_PROGRAMMES, WRONG_CLOCK_SHARE * len(own))
                 and votes[error] >= 2 * result.agreeing and 2 * votes[error] >= 3 * runner_up):
             return Agreement(len(own), result.agreeing, error)
     return result
+
+
+def _fitting(own: Sequence[Programme], other: Sequence[Programme]) -> dict[int, tuple[set[int], set[int]]]:
+    """{seconds to add to the own guide: (its programmes that the other one then shows, those that begin in its hours)}"""
+    first, last = min(item[0] for item in other), max(item[1] for item in other)
+    by_word: dict[str, set[int]] = defaultdict(set)
+    for index, item in enumerate(other):
+        for word in (item[2].casefold(), *_title_words(item[2])):
+            by_word[word].add(index)
+    shown: dict[int, set[int]] = defaultdict(set)
+    for number, item in enumerate(own):
+        for index in set().union(*(by_word[word] for word in (item[2].casefold(), *_title_words(item[2])) if word in by_word)):
+            difference = other[index][0] - item[0]
+            seconds = round(difference / HALF_HOUR) * HALF_HOUR
+            if (abs(seconds) <= MAXIMUM_CLOCK_ERROR and abs(difference - seconds) <= ROUNDING_SECONDS
+                    and first <= item[0] + seconds < last and same_title(item[2], other[index][2])):
+                shown[seconds].add(number)
+    return {seconds: (numbers, {number for number, item in enumerate(own) if first <= item[0] + seconds < last})
+            for seconds, numbers in shown.items()}
+
+
+def hours_that_fit(own: Sequence[Programme], other: Sequence[Programme]) -> tuple[int, ...]:
+    """Seconds to add to the own guide so that the other one shows the same at the same time, the best first.
+
+    There are none if the two show something else, and several if they can't tell, as on a news channel that repeats
+    its programmes all day. ``compare`` is content with half of them: on 1 January 2027 8 of 14 programmes of 24 Horas
+    stood at the same time in two guides, but an hour later all of them did.
+    """
+    if not own or not other:
+        return ()
+    fitting = {seconds: found for seconds, found in _fitting(own, other).items()
+               if len(found[0]) >= SAME_CLOCK_PROGRAMMES and 2 * len(found[0]) >= len(found[1])}
+
+    def share(seconds: int) -> tuple[float, int]:
+        shown, compared = fitting[seconds]
+        return len(shown) / max(len(compared), ENOUGH_PROGRAMMES), -abs(seconds)
+
+    best = max((seconds for seconds, (shown, compared) in fitting.items() if not seconds or len(shown) >= max(
+        WRONG_CLOCK_PROGRAMMES, WRONG_CLOCK_SHARE * len(compared))), key=share, default=None)
+    if best is None:
+        return ()
+    shown, compared = fitting[best]
+
+    def fits_as_well(seconds: int) -> bool:
+        also, others = fitting[seconds]
+        only_here, only_there = len((shown - also) & others), len((also - shown) & compared)
+        return only_here < max(MORE_PROGRAMMES, MORE_TIMES * only_there)
+
+    return best, *sorted((seconds for seconds in fitting if seconds != best and fits_as_well(seconds)), key=share, reverse=True)
 
 
 @lru_cache(maxsize=200_000)

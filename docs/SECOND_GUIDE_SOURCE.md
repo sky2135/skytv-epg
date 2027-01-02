@@ -43,17 +43,23 @@ something (`Clocks`):
 
 1. **Another guide of the channel itself**, from EPGShare or from the published
    guides, if it shows the same programmes. The listing follows it, however
-   mixed its file is.
-2. **Its name in other countries.** The same programmes at the same minute there
-   are no coincidence. Another hour counts only if at least three listings, and
-   three of four of those with the same programmes, agree on it. One alone can
-   be a feed with hours of its own.
+   mixed its file is. A published guide that came from this site proves nothing.
+2. **Its name in other countries**, while EPGShare has no listing of its own that
+   goes on. The same programmes at the same minute there are no coincidence: of
+   3,005 listings whose hour is known otherwise, 2,997 were right. Another hour
+   alone says little, because it can be a feed of its own: Mediaset Italia is 12
+   hours later in Australia, and nine countries had BBC World News an hour later
+   than Poland. It counts only if more than five listings of the file show it, and
+   then 106 of 109 were right.
 3. **The listings that begin at the same hour.** The site joins a file from
    several websites, and what comes from one of them mostly begins together. So
    Serbia's listings from 10 PM on 29 December were right, and most of those from
-   11 PM on the 30th an hour late. Of the ones with a guide to compare, at least
-   three and nine of ten must agree. If those are fewer than three, names in
-   other countries count too.
+   11 PM on the 30th an hour late. At least three of those with a guide to compare
+   must agree, and nine of ten, or four of five on the clock of most of the file.
+   Another clock than that also needs three broadcasters or five listings: three
+   of UKTV's channels stood an hour late on 31 December, and ITV1, which begins at
+   the same hour, did not. If the guides of these channels don't say enough, names
+   in other countries count too.
 4. **The file**, while that group is too small to tell and nothing in it speaks
    against the file's clock. At least three of its listings must show the same
    programmes as we know of their channels, at the same difference. They must be
@@ -68,23 +74,35 @@ something (`Clocks`):
    needed. If more than half as many show what those files have under another channel's
    name, the file's own names can't be trusted, and it stays unused.
 
+Two guides are compared at every half hour up to 14 hours away, and the hour at which
+most fits is the right one (`guide_lengthening.hours_that_fit`). Until 2 January 2027
+a listing counted as right as soon as half of it fitted, even if all of it did an hour
+later. So 45 listings at a wrong hour seemed right, like U&Laughs in Britain's file, and
+Spain's file had a clock on one day and none on the next. Half of a guide is still enough
+for the hour that it says itself, which translated titles can hide. Any other hour needs
+seven of ten programmes. A guide that fits at several hours, like a news channel's that
+repeats its programmes all day, takes the clock of its group. And one that ends before the
+other begins is not compared at all: India's serials are repeated in the morning, so the
+last evening of Colors Marathi fitted the other guide 13 hours later.
+
 In two scripts there are no titles to compare. Then the starts must be the same,
 and they must tell something: Egypt's drama channels begin a programme on every
 hour, so their listings seemed right and were two hours early. Starts that fit an
 hour or two off as well prove nothing. A guide that only repeats the channel's own
 name is no guide to compare with.
 
-Nobody else lists Pakistan's channels. There `FIXED_HOURS` names programmes that
-are on at a known hour: "Good Morning Pakistan" at 9 AM, PTV's "Khabarnama" at
-9 PM. At least two channels must have one of them at its hour, and nine of ten of
-those that have one.
+Few or no others list the channels of Pakistan, Thailand and China. There `FIXED_HOURS`
+names programmes that are on at a known hour: "Good Morning Pakistan" at 9 AM, PTV's
+"Khabarnama" at 9 PM, the royal news on all Thai channels at 8 PM, and the news that
+China's stations take from the first channel at 7 PM. At least two channels must have
+one of them at the same distance from its hour, and four of five of those that have one.
 
 Nothing else of a file is used. The log prints a few of those listings, and
 `clocks` in `channels.json` counts by how many seconds the others were moved.
 
-Tried on 1 January 2027 on the 11,513 listings of the site that another guide can
+Tried on 2 January 2027 on the 11,714 listings of the site that another guide can
 judge, each time without that guide: one clock for each file was wrong for
-2.1 % of those it answered and silent for 10.7 %, these rules for 1.4 % and 5.1 %.
+1.6 % of those it answered and silent for 7.7 %, these rules for 1.2 % and 2.4 %.
 
 EPGShare's own errors are put right before anything is compared. The job has all
 of EPGShare at hand, so it also looks for listings there that stand at a wrong

@@ -38,7 +38,6 @@ from functools import lru_cache, partial
 import gzip
 import html
 import io
-from itertools import islice
 import json
 from pathlib import Path
 import re
@@ -78,23 +77,23 @@ HOUR, DAY = 3600, 24 * 3600
 DAYS_IN = ZoneInfo("America/Toronto")
 # For so long the builds rely on what the job saw of EPGShare's hours. It runs once a day, sometimes hours late.
 KNOWN_SECONDS = 36 * HOUR
-# A file is compared by at most so many listings of each kind, and so many must
-# show the same programmes at the same time.
-COMPARED_LISTINGS, PROVING_LISTINGS = 60, 3
+# So many listings of a file must show the same programmes as another guide, at the same difference in time.
+# Those that begin at the same hour need more to have another clock than most of the file.
+PROVING_LISTINGS, DIFFERING_LISTINGS = 3, 5
 # So many listings of a file may have their programmes elsewhere under another channel's name, for each under their own.
 STRANGE_SHARE = 0.5
-# A listing without a guide of its own channel is compared with so many of that name
-# in other countries. So many of these, and this share, can show that its hours are wrong.
-COMPARED_ABROAD, AGREEING_ABROAD, AGREEING_ABROAD_SHARE = 16, 3, 0.75
-# This share of those with the same programmes must have them at the same time,
-# and this share of all must have the same programmes. The others can be another
-# edition with the same name, or have translated titles. The site joins a file from
-# several websites. Listings that begin at the same hour mostly come from the same
-# one, so they are judged by themselves first, by the same share.
-CLOCK_SHARE, PROGRAMMES_SHARE = 0.9, 0.5
-# With fewer channels of its own country to compare, those of other countries
-# count too. Some of these have a feed with hours of its own.
-ENOUGH_LISTINGS, CLOCK_SHARE_ABROAD = 10, 0.8
+# A listing without a guide of its own channel is compared with so many of that name in other countries. Where this share
+# of them shows another hour, it is the listing's if more than ``DIFFERING_LISTINGS`` of the file show that hour too.
+COMPARED_ABROAD, AGREEING_ABROAD_SHARE = 16, 0.75
+# This share of those with the same programmes must have them at the same difference.
+# And this share of all must have the same programmes, unless so many do. The others can
+# be another edition with the same name, or have translated titles.
+CLOCK_SHARE, PROGRAMMES_SHARE, ENOUGH_LISTINGS = 0.9, 0.5, 10
+# The site joins a file from several websites. Listings that begin at the same hour mostly
+# come from the same one, so they are judged by themselves first. For them this share is
+# enough when most of the file agrees. It is also enough for a file that names in other
+# countries had to help: some of these have a feed with hours of its own.
+MOSTLY_SHARE = 0.8
 # A channel can take one of the first listings that its name points at.
 CHOICES = 3
 # So many listings that show the same as one of ours are looked at.
@@ -131,10 +130,13 @@ AREAS: Mapping[str, tuple[str, ...]] = {
                      "congo", "dr congo", "gabon", "guinee", "mali", "niger", "tchad", "togo"), ("ci", "sn")),
     "dstv afrique": ("za", "ng", "ke"), "azam": ("tz", "ug"),
 }
-# No other guide lists Pakistan's channels. These programmes are on at one hour, two of them by their name:
-# seconds from UTC to the country's clock, and each programme's hour there.
-FIXED_HOURS: Mapping[str, tuple[int, Mapping[str, int]]] = {
-    "pakistan": (5 * HOUR, {"goodmorningpakistan": 9, "greenmornings": 9, "newsroom9": 21, "khabarnama": 21}),
+# Few or no other guides list these countries' channels. Each of these programmes is on at one hour: PTV's news at 9 PM,
+# the royal news that all Thai channels show at 8 PM, and the news at 7 PM that China's stations take from the first channel.
+FIXED_HOURS: Mapping[str, tuple[ZoneInfo, Mapping[str, int]]] = {
+    "pakistan": (ZoneInfo("Asia/Karachi"), {"Good Morning Pakistan": 9, "Green Mornings": 9, "Newsroom 9": 21, "Khabarnama": 21}),
+    "thailand": (ZoneInfo("Asia/Bangkok"), {"ข่าวในพระราชสำนัก": 20}),
+    "china": (ZoneInfo("Asia/Shanghai"), dict.fromkeys(
+        ("新闻联播", "转播中央", "转播央视新闻联播", "转中央台新闻联播", "中央新闻联播"), 19)),
 }
 # One channel's two names, mostly an old and a new one; its programmes are listed under both.
 RENAMED = frozenset(frozenset(names.split()) for names in (
@@ -185,7 +187,7 @@ class Listing:
 # --- What we have ------------------------------------------------------------
 
 def read_channels(live_dir: Path) -> list[Channel]:
-    """The television channels in the published guides."""
+    """The television channels in the published guides. Those that have one from here can't prove this source's hours."""
     channels = []
     for server_id in SERVERS:
         def published(name: str) -> Any:
@@ -193,7 +195,8 @@ def read_channels(live_dir: Path) -> list[Channel]:
         guide = published("epg")
         report = live_dir / "reports" / server_id / f"{server_id}_guide_link_health.csv"
         with report.open(encoding="utf-8", newline="") as handle:
-            real = {row["stream_id"] for row in csv.DictReader(handle) if row["guide_kind"] == "real"}
+            real = {row["stream_id"] for row in csv.DictReader(handle)
+                    if row["guide_kind"] == "real" and not is_listing(row["epg_id"])}
         for stream_id, channel in published("metadata")["streamMetadata"].items():
             name, category = channel["channelName"], channel["providerCategory"] or ""
             if channel.get("channelRole") == "linear" and not _ALWAYS_THE_SAME.search(f"{name} {category}"):
@@ -311,15 +314,23 @@ def read_hours(source: same_programmes.Source, wanted: Iterable[str], now: int) 
 
 # --- Whether a file is right --------------------------------------------------
 
-def clock_error(own: Sequence[Programme], others: Iterable[Sequence[Programme]]) -> int | None:
-    """Seconds to add to a listing so that it fits another guide of the channel, None where the programmes differ."""
-    found = [guide_lengthening.compare(own, other) for other in others]
-    if any(agreement.same_clock for agreement in found):
-        return 0
-    if errors := [agreement for agreement in found if agreement.clock_error]:
-        return max(errors, key=lambda agreement: agreement.agreeing).clock_error
-    return 0 if any(guide_lengthening.same_broadcast(own, other) and not guide_lengthening.fits_at_other_hours(own, other)
-                    for other in others) else None
+def share_hours(own: Sequence[Sequence[Any]], other: Sequence[Sequence[Any]]) -> bool:
+    """Whether enough of a listing's programmes begin while the other guide runs. Where one ends before the other begins,
+    its last evening seems to fit 13 hours later, because India's serials are repeated in the morning."""
+    return sum(other[0][0] <= start < other[-1][1] for start, *_ in own) >= guide_lengthening.SAME_CLOCK_PROGRAMMES
+
+
+def clock_errors(own: Sequence[Programme], others: Sequence[Sequence[Programme]]) -> tuple[int, ...]:
+    """Seconds to add to a listing so that it fits the other guides of the channel, by what most of them say.
+
+    There are none where the programmes differ, and several, the best first, where these guides can't tell.
+    """
+    said = [hours for other in others if (hours := guide_lengthening.hours_that_fit(own, other))]
+    if not said:
+        return (0,) if any(guide_lengthening.same_broadcast(own, other)
+                           and not guide_lengthening.fits_at_other_hours(own, other) for other in others) else ()
+    votes = Counter(seconds for hours in said for seconds in hours)
+    return tuple(seconds for seconds, count in votes.items() if count == max(votes.values()))
 
 
 def moved(programmes: Iterable[Sequence[Any]], seconds: int) -> list[tuple[Any, ...]]:
@@ -331,33 +342,28 @@ def most_common(errors: Counter[int]) -> tuple[int, int]:
     return max(errors.items(), key=lambda item: (item[1], -abs(item[0])), default=(0, 0))
 
 
-def file_clock(errors: Sequence[int | None], share: float = CLOCK_SHARE) -> tuple[int | None, dict[str, int]]:
-    """Seconds to add to every programme of a file, None while that is not proven, and what was counted.
-
-    ``errors`` has the ``clock_error`` of some of its listings against the guides that we have of the channel.
-    """
-    alike = Counter(seconds for seconds in errors if seconds is not None)
-    seconds, right = most_common(alike)
-    proven = right >= PROVING_LISTINGS and right >= share * alike.total() and right >= PROGRAMMES_SHARE * len(errors)
-    return seconds if proven else None, {"compared": len(errors), "same": right, "otherClock": alike.total() - right,
-                                         "other": len(errors) - alike.total()}
-
-
-def at_their_hours(country: str, listings: Mapping[str, Sequence[Sequence[Any]]]) -> bool:
-    """Whether the programmes in ``FIXED_HOURS`` are on at their hour, on two of the country's channels or more.
+def fixed_hours(country: str, listings: Mapping[str, Sequence[Sequence[Any]]]) -> int | None:
+    """Seconds to add to a country's file so that the programmes in ``FIXED_HOURS`` are on at their hour, on two channels
+    or more.
 
     A repeat at another hour is no fault: PTV Global shows the news of 9 PM again at 3 AM.
     """
-    zone, hours = FIXED_HOURS.get(country, (0, {}))
-    channels: dict[str, bool] = {}
+    if country not in FIXED_HOURS:
+        return None
+    zone, hours = FIXED_HOURS[country]
+    hours = {same_programmes._plain(name): hour for name, hour in hours.items()}
+    errors: dict[str, set[int]] = {}
     for epg_id, programmes in listings.items():
         for start, _, title, *_ in programmes:
-            for name, hour in hours.items():
-                if same_programmes._plain(title).startswith(name):
-                    fits = abs((start + zone) % DAY - hour * HOUR) <= guide_lengthening.ROUNDING_SECONDS
-                    channels[epg_id] = channels.get(epg_id, False) or fits
-    right = sum(channels.values())
-    return right > 1 and right >= CLOCK_SHARE * len(channels)
+            plain = same_programmes._plain(title)
+            for hour in {hour for name, hour in hours.items() if plain.startswith(name)}:
+                shown = datetime.fromtimestamp(start, zone)
+                late = (shown.hour - hour) * HOUR + shown.minute * 60
+                near = round(late / guide_lengthening.HALF_HOUR) * guide_lengthening.HALF_HOUR
+                errors.setdefault(epg_id, set()).update(
+                    (-near,) if abs(late - near) <= guide_lengthening.ROUNDING_SECONDS else ())
+    seconds, right = most_common(Counter(error for found in errors.values() for error in found))
+    return seconds if right > 1 and right >= MOSTLY_SHARE * len(errors) else None
 
 
 # --- Whose programmes they are --------------------------------------------------
@@ -697,45 +703,58 @@ class Clocks:
 
     def __init__(self, listings: Mapping[str, Sequence[Sequence[Any]]], known: Known,
                  shared: Mapping[str, Sequence[Sequence[Any]]]) -> None:
-        self._known, self._shared, self._listings = known, shared, listings
-        self._tells = {epg_id for epg_id, rows in listings.items() if can_compare(rows)}
+        self._listings = listings
+        self._own: dict[str, tuple[int, ...]] = {}  # the ``clock_errors`` against other guides of the channel itself
+        # Those against its name in other countries. That may be another channel, so there only the same programmes count.
+        self._abroad: dict[str, Counter[int]] = {}
         self._together: dict[int, list[str]] = defaultdict(list)
-        for epg_id in listings:
-            if epg_id in self._tells:
-                self._together[self._begins(epg_id)].append(epg_id)
-        self._own: dict[str, list[int | None]] = {}
         self._groups: dict[int, int | None] = {}
-        ours = [*self._errors(known.seen, COMPARED_LISTINGS), *self._errors(known.same, COMPARED_LISTINGS, known.seen)]
-        abroad = list(self._abroad(known.elsewhere, COMPARED_LISTINGS)) if len(ours) < ENOUGH_LISTINGS else []
-        self.of_file, self.counts = file_clock([*ours, *abroad], CLOCK_SHARE_ABROAD if abroad else CLOCK_SHARE)
+        for epg_id, programmes in listings.items():
+            if not can_compare(programmes):
+                continue
+            self._together[self._begins(epg_id)].append(epg_id)
+            same, elsewhere = ({other: shared[other] for other in ids.get(epg_id, ())
+                                if can_compare(shared.get(other, ())) and share_hours(programmes, shared[other])}
+                               for ids in (known.same, known.elsewhere))
+            if epg_id in known.seen and share_hours(programmes, seen := known.seen[epg_id].programmes):
+                same[""] = seen
+            if same:
+                self._own[epg_id] = clock_errors(programmes, [*same.values()])
+            if said := Counter(errors[0] for rows in elsewhere.values() if len(errors := clock_errors(programmes, (rows,))) == 1):
+                self._abroad[epg_id] = said
+        self._shown = self._votes(listings, abroad=True)
+        votes, least = self._votes(listings), CLOCK_SHARE
+        if votes.total() < ENOUGH_LISTINGS:
+            votes, least = self._shown, MOSTLY_SHARE
+        seconds, right = most_common(votes)
+        differ = sum(not errors for errors in self._own.values())
+        self._mostly = seconds if right >= max(PROVING_LISTINGS, MOSTLY_SHARE * votes.total()) else None
+        self.of_file = self._mostly if right >= least * votes.total() and right >= min(
+            ENOUGH_LISTINGS, PROGRAMMES_SHARE * (votes.total() + differ)) else None
+        self.counts = {"compared": votes.total() + differ, "same": right, "otherClock": votes.total() - right, "other": differ}
 
     def _begins(self, epg_id: str) -> int:
         return self._listings[epg_id][0][0] // HOUR
 
-    def _guides(self, epg_ids: Iterable[str]) -> list[Sequence[Sequence[Any]]]:
-        return [rows for epg_id in epg_ids if can_compare(rows := self._shared.get(epg_id, ()))]
+    def _vote(self, epg_id: str, abroad: bool) -> int | None:
+        """The one error that a listing shows, by its name in other countries only if asked for."""
+        if len(errors := self._own.get(epg_id, ())) == 1:
+            return errors[0]
+        return most_common(self._abroad[epg_id])[0] if abroad and epg_id in self._abroad else None
 
-    def _own_error(self, epg_id: str) -> list[int | None]:
-        """The clock error against other guides of the channel itself, None if the programmes differ; empty without one."""
-        if epg_id not in self._own:
-            guides = self._guides(self._known.same.get(epg_id, ()))
-            if epg_id in self._known.seen:
-                guides.append(self._known.seen[epg_id].programmes)
-            self._own[epg_id] = [clock_error(self._listings[epg_id], guides)] if guides and epg_id in self._tells else []
-        return self._own[epg_id]
+    def _votes(self, epg_ids: Iterable[str], *, abroad: bool = False) -> Counter[int]:
+        return Counter(seconds for epg_id in epg_ids if (seconds := self._vote(epg_id, abroad)) is not None)
 
-    def _errors(self, epg_ids: Iterable[str], most: int, without: Container[str] = ()) -> Iterator[int | None]:
-        return islice((error for epg_id in epg_ids if epg_id not in without for error in self._own_error(epg_id)), most)
-
-    def _said_abroad(self, epg_id: str) -> Counter[int]:
-        """The clock errors against the channel's name in other countries. That may be another channel, so there
-        only the same programmes say something."""
-        errors = (clock_error(self._listings[epg_id], (guide,)) for guide in self._guides(
-            self._known.elsewhere.get(epg_id, ()) if epg_id in self._tells else ()))
-        return Counter(seconds for seconds in errors if seconds is not None)
-
-    def _abroad(self, epg_ids: Iterable[str], most: int) -> Iterator[int]:
-        return islice((most_common(said)[0] for epg_id in epg_ids if (said := self._said_abroad(epg_id))), most)
+    def _proven(self, epg_ids: Sequence[str], *, abroad: bool = False) -> int | None:
+        """The clock that these listings agree on. Another one than most of the file has needs more to speak for it:
+        three channels of one broadcaster can be an hour off together, and say nothing of the others."""
+        votes = self._votes(epg_ids, abroad=abroad)
+        seconds, count = most_common(votes)
+        if count < max(PROVING_LISTINGS, (MOSTLY_SHARE if seconds == self._mostly else CLOCK_SHARE) * votes.total()):
+            return None
+        broadcasters = {re.split(r"\W+", epg_id.casefold())[0] for epg_id in epg_ids if self._vote(epg_id, abroad) == seconds}
+        return seconds if self._mostly in (None, seconds) or count >= DIFFERING_LISTINGS or (
+            len(broadcasters) >= PROVING_LISTINGS) else None
 
     def _of_group(self, epg_id: str) -> int | None:
         """The clock of the listings that begin at the same hour. They take the file's while they are too few to tell,
@@ -743,31 +762,30 @@ class Clocks:
         begins = self._begins(epg_id)
         if begins not in self._groups:
             members = self._together[begins]
-            errors = list(islice((error for epg_id in members for error in self._own_error(epg_id)
-                                  if error is not None), COMPARED_LISTINGS))
-            if len(errors) < PROVING_LISTINGS:
-                errors += self._abroad(members, COMPARED_LISTINGS)
-            seconds, count = most_common(Counter(errors))
-            if len(errors) >= PROVING_LISTINGS:
-                clock = seconds if count >= CLOCK_SHARE * len(errors) else None
-            elif self.of_file in errors or not errors and sum(map(len, map(self._own_error, members))) < PROVING_LISTINGS:
+            votes = self._votes(members, abroad=True)
+            clock = self._proven(members)
+            if clock is None:
+                clock = self._proven(members, abroad=True)
+            if clock is None and votes.total() < PROVING_LISTINGS and (
+                    self.of_file in votes or not votes and sum(member in self._own for member in members) < PROVING_LISTINGS):
                 clock = self.of_file
-            else:
-                clock = None
             self._groups[begins] = clock
         return self._groups[begins]
 
     def of(self, epg_id: str) -> int | None:
         """Seconds to add to a listing's programmes, None while that is not proven."""
-        for seconds in self._own_error(epg_id):
-            if seconds is not None:
-                return seconds
-        said = self._said_abroad(epg_id)
+        errors = self._own.get(epg_id, ())
+        if len(errors) == 1:
+            return errors[0]
+        said = self._abroad.get(epg_id, Counter())
         seconds, count = most_common(said)
-        # The same programmes at the same minute elsewhere are no coincidence. Another hour can be a feed of its own.
-        if count and (not seconds or count >= max(AGREEING_ABROAD, AGREEING_ABROAD_SHARE * said.total())):
+        # The same programmes at the same minute elsewhere are no coincidence. Another hour can be a feed of its own:
+        # Mediaset Italia is 12 hours later in Australia. It is an error if several listings of the file have it as well.
+        if count and (not seconds or count >= AGREEING_ABROAD_SHARE * said.total() and self._shown[seconds] > DIFFERING_LISTINGS):
             return seconds
         clock = self._of_group(epg_id)
+        if errors:  # its guides fit at several hours
+            return clock if clock in errors else errors[0]
         return clock if clock in said or said.total() < 2 else None
 
 
@@ -817,8 +835,8 @@ def right_listings(
     ``proven`` is for a file that nothing else proves.
     """
     clocks = Clocks(found, known, shared)
-    if clocks.of_file is None and clocks.counts["compared"] < PROVING_LISTINGS and at_their_hours(country, found):
-        clocks.of_file = 0
+    if clocks.of_file is None and clocks.counts["same"] < PROVING_LISTINGS:
+        clocks.of_file = fixed_hours(country, found)
     seconds = {epg_id: clocks.of(epg_id) for epg_id in found}
     if proven and clocks.of_file is None and (same := proven.same_as(found)):
         by_others = Clocks(found, Known(same=same), proven.listings)
@@ -863,11 +881,12 @@ def build(
     """
     listings = read_site(get)
     catalog = read_catalog(listings, shared_ids)
-    known = known_channels(listings, channels, catalog, shared_ids)
     with source() as stream:
         file = same_programmes.Source(stream)
         programmes = read_hours(file, shared_ids, now)  # comes before the pictures
         shared = at_right_hours(programmes, file.pictures(), shared_ids, catalog)
+    known = known_channels(listings, channels, catalog, [  # where a listing has ended, its name in other countries tells
+        epg_id for epg_id in shared_ids if can_compare(rows := shared.programmes.get(epg_id, ())) and rows[-1][1] > now])
     print("EPGShare's listings at a wrong hour: " + json.dumps(shared.errors), flush=True)
 
     in_file: dict[str, dict[str, Listing]] = defaultdict(dict)

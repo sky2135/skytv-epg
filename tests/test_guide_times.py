@@ -54,6 +54,25 @@ class ComparisonTests(unittest.TestCase):
         found = guide_lengthening.compare(guide(count=10, late=-5.5), guide(first=-12, count=48))
         self.assertEqual(found.clock_error, 11 * HOUR // 2)
 
+    def test_the_hour_at_which_most_of_it_fits(self):
+        """Programmes of two hours that are listed by the hour fit to one half an hour late as well."""
+        titles = [show for show in SHOWS for _ in range(2)]
+        late = guide(late=1, titles=titles)
+        self.assertTrue(guide_lengthening.compare(late, guide(titles=titles)).same_clock)
+        self.assertEqual((-HOUR,), guide_lengthening.hours_that_fit(late, guide(titles=titles)))
+        for own, hours in ((guide(), (0,)), (guide(late=-5.5), (11 * HOUR // 2,)), (guide(titles=SHOWS[::-1]), ()), ([], ()),
+                           # So few programmes can confirm an hour, but show no other.
+                           (guide(count=5), (0,)), (guide(count=5, late=1), ()), (guide(count=6, late=1), (-HOUR,))):
+            self.assertEqual(hours, guide_lengthening.hours_that_fit(own, guide(first=-12, count=48)), own[:1])
+        # Half of the programmes confirm an hour, but show no other.
+        for late, hours in ((0, (0,)), (1, ())):
+            half = [(start, stop, title if number % 2 else "Shopping") for number, (start, stop, title) in enumerate(guide(count=14, late=late))]
+            self.assertEqual(hours, guide_lengthening.hours_that_fit(half, guide(first=-12, count=48)))
+        # A channel that repeats two programmes all day can't tell, and says so.
+        repeats = ("Weather Live", "Storm Report")
+        self.assertEqual([0, -2 * HOUR, 2 * HOUR], sorted(
+            guide_lengthening.hours_that_fit(guide(titles=repeats), guide(titles=repeats)), key=lambda hour: (abs(hour), hour))[:3])
+
     def test_too_little_or_repeated_programmes_prove_no_wrong_clock(self):
         self.assertEqual(guide_lengthening.compare(guide(count=5, late=1), guide()).clock_error, 0)
         repeats = ("Weather Live", "Storm Report")
