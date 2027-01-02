@@ -5,6 +5,10 @@ that nobody has seen (``title_reading``), and ``title_search`` weighs the works 
 the list tells: the year, the languages of its folder, how many episodes there are. On 2 January 2027 some 13,000 titles
 of our three lists were open, and about one of 15 has a work at TMDB.
 
+The other steps have found nearly all that TMDB has. So a work that only the name speaks for is a namesake more often here
+than in anybody's list, and one in a language that is strange in the folder is left out: "Por (2024)" between Albanian
+films is not the Tamil one.
+
 The questions have a pace and a time of their own. What they don't get to waits for the next build, and TMDB's answers
 are kept, so a few builds go through all of them once.
 """
@@ -17,7 +21,7 @@ from typing import Any, NamedTuple
 
 from title_reading import Habits, Place, read
 import title_search
-from title_store import Title, Usual, groups, work_of
+from title_store import KNOWN_VOTES, LONG, SHORT, USUAL, Title, Usual, Work, groups, key, work_of
 from vod_copies import identified
 
 PER_SECOND, MINUTES = 30, 6  # for one kind
@@ -37,6 +41,12 @@ class Found(NamedTuple):
     title: Any
     details: dict[str, Any]  # of its work
     is_part: bool  # of that: a season or an episode
+
+
+def _is_expected(title: Title, work: Work, usual: Usual) -> bool:
+    """Whether a work can stand in the folder of a title."""
+    letters = len(key(title.reading.name))
+    return usual.allows(groups(title), work, 0 if letters >= LONG else USUAL[letters < SHORT, work.votes >= KNOWN_VOTES])
 
 
 def find(kind: str, titles: Iterable[Any], unknown: Mapping[str, Any], client: Any) -> list[Found]:
@@ -66,7 +76,8 @@ def find(kind: str, titles: Iterable[Any], unknown: Mapping[str, Any], client: A
                                                    title.episodes.total if title.episodes else 0)))
             answers = title_search.search([(entry, title.language) for title, entry in asked], kind, _NoStore(), usual, tmdb)
             found.extend(Found(title, answer.facts, entry.reading.place != Place())
-                         for (title, entry), answer in zip(asked, answers, strict=True) if answer)
+                         for (title, entry), answer in zip(asked, answers, strict=True)
+                         if answer and _is_expected(entry, answer.found.work, usual))
     finally:
         client.stats["requests"] += (questions := tmdb.questions())
         client.max_requests += questions  # and what the other steps may ask is as before.

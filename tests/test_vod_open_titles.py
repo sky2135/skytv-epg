@@ -76,6 +76,12 @@ class OpenTitlesTests(unittest.TestCase):
             title = self.title("Somewhere (2010)", tmdb_id="6", details={**vod_tmdb._empty(None), "rejectedIdentity": is_refused})
             self.assertEqual(self.find(Tmdb(*works), title).get(title.content_id), found)
 
+    def test_a_work_in_a_language_that_is_strange_in_the_folder(self):
+        """It is a namesake, if the name is no long one."""
+        for name, language, found in (("Por", "en", ("5", False)), ("Por", "ta", None), ("The Man in the Yellow Hat", "ta", ("5", False))):
+            title = self.title(f"QXA - {name} (2010)")
+            self.assertEqual(self.find(Tmdb(work(about(5, name, 2010, language))), title).get(title.content_id), found, (name, language))
+
     def test_parts_are_not_asked_for(self):
         tmdb = Tmdb(work(about(5, "Somewhere", 2010)))
         self.assertEqual(self.find(tmdb, self.title("Somewhere (2010) (Part 2)")), {})

@@ -113,16 +113,26 @@ class SearchTests(StoreTestCase):
         self.assertEqual(self.find(tmdb, "Body of Water (1999)"), None)
 
     def test_two_works_of_one_name_and_year(self):
-        """One is meant if it is much better known and its language usual in the folder. Each alone is too little."""
-        tmdb = Tmdb(work(about(5, "Nobody", 2021, "ta", 2000)), work(about(6, "Nobody", 2021, "fr", 3)))
+        """Nearly everybody means the one that is far better known, unless its language is strange in the folder."""
         learned = usual(Tamil="ta", French="fr")
+        for votes, rival, found in ((2000, 3, ("5", "search")), (2000, 100, None), (40, 0, None)):
+            tmdb = Tmdb(work(about(5, "Nobody", 2021, "en", votes)), work(about(6, "Nobody", 2021, "en", rival)))
+            self.assertEqual(self.find(tmdb, "Nobody (2021)"), found, (votes, rival))
+        tmdb = Tmdb(work(about(5, "Nobody", 2021, "ta", 2000)), work(about(6, "Nobody", 2021, "fr", 3)))
         self.assertEqual([self.find(tmdb, "Nobody (2021)", learned=learned, folder=folder) for folder in ("Tamil", "French")],
                          [("5", "search"), None])
 
     def test_short_films_are_hardly_in_a_list(self):
-        short = work(about(5, "Nobody", 2021, votes=0, runtimeMinutes=9))
-        self.assertEqual(self.find(Tmdb(short, work(about(6, "Nobody", 2021, votes=0, runtimeMinutes=90))), "Nobody (2021)"), ("6", "search"))
-        self.assertEqual(self.find(Tmdb(short), "Nobody (2021)"), ("5", "search"))
+        long = work(about(6, "Nobody", 2021, votes=0, runtimeMinutes=90))
+        for votes, found in ((0, None), (9, ("5", "search")), (10, ("5", "search"))):
+            short = work(about(5, "Nobody", 2021, votes=votes, runtimeMinutes=9))
+            self.assertEqual(self.find(Tmdb(short), "Nobody (2021)"), found, votes)
+            self.assertEqual(self.find(Tmdb(short, long), "Nobody (2021)"), ("6", "search") if votes < 10 else None, votes)
+
+    def test_all_is_asked_before_something_doubtful_is_taken(self):
+        """The year of a list can be wrong by one, so a short film of that year is no reason to stop."""
+        short, other = work(about(5, "Nobody", 2021, votes=9, runtimeMinutes=9)), work(about(6, "Nobody", 2022, votes=900, runtimeMinutes=90))
+        self.assertEqual(self.find(Tmdb(short, other), "Nobody (2021)"), ("6", "search"))
 
     def test_the_episodes_tell_shows_apart(self):
         tmdb = Tmdb(work(about(5, "Missing", 2003, episodeCount=55), kind="series"), work(about(6, "Missing", 2012, episodeCount=10), kind="series"))

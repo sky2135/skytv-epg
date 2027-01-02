@@ -34,12 +34,12 @@ import vod_tmdb
 # How much each sign speaks for a work: 2.3 makes it ten times as likely. "in brackets" is a guess, because few titles have that.
 WEIGHTS = {
     "movie": {"a name": -0.1, "votes": 0.5, "language": 0.7, "same year": 5.9, "near year": 3.3, "no year": 2.3, "other article": -3.4,
-              "a piece": -4.4, "in brackets": -2.3, "short film": -2.9, "far better known": 2, "poster": 6},
+              "a piece": -4.4, "in brackets": -2.3, "short film": -4, "far better known": 2, "poster": 6},
     "series": {"a name": 1.8, "long name": 1.8, "language": 0.6, "same year": 1.7, "other year": -2.5, "other article": -3.1,
                "a piece": -4.4, "in brackets": -2.3, "same episodes": 2.4, "episodes fit": 1.4, "too many episodes": -0.9, "station": 0.6, "poster": 6},
 }
 SURE, SURE_EARLY = 0.9, 0.97  # enough when nothing is left to ask, and before that
-SHORT_FILM = 45  # minutes; lists have few that are shorter
+SHORT_FILM, HARDLY_SEEN = 45, 10  # minutes and votes; lists have few that are both
 FAR_BETTER = 30  # times the votes
 LOOKS, NEAR_LOOKS = 3, 1  # so many works are looked at closely for one title: those of its name, and those that only look like it
 WORTH_A_LOOK = 0.05  # chance of a work
@@ -252,7 +252,7 @@ class _Search:
             "poster": bool(title.picture) and candidate.poster == title.picture}
         if self.kind == "movie":
             return {**signs, "near year": apart in (1, 2), "no year": not year, "votes": math.log10(work.votes + 1),
-                    "short film": 0 < candidate.minutes < SHORT_FILM}
+                    "short film": 0 < candidate.minutes < SHORT_FILM and work.votes < HARDLY_SEEN}
         has, there_are = title.episodes, work.episodes
         is_same = has == there_are >= title_store.FEW_EPISODES
         return {**signs, "other year": bool(year) and apart not in (0, 1), "long name": min(len(spelled), 20) / 10,
