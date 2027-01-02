@@ -312,5 +312,56 @@ class NameTests(unittest.TestCase):
         self.assertEqual([name for name, _ in among], names(*(name for name, _ in among)))
 
 
+class RestOfTheNameTests(unittest.TestCase):
+    """Folders that have the rest of their channels' names."""
+
+    CATALOG = profile.GuideCatalog.from_ids((
+        *(f"{network}{city}.au" for city in ("Sydney", "Melbourne", "Perth") for network in ("7", "9", "10", "ABC")),
+        "7mateSydney.au", "7mateMelbourne.au", "ABCHobart.au", "Nine.Gold.au",
+        *ids(("Sky Sports Main Event", "Sky Sports Golf", "Sky Sports Cricket", "Sky Sports News", "Sky News", "Dave", "Sky Arts",
+              "MTV Hits", "MTV"), "gb"), *ids(("NPO 1", "NPO 2", "NPO 3", "RTL 4", "RTL 5"), "nl"), *ids(("Trace Hits",), "fr"), *ids(("NRJ Hits",), "be")))
+    CITIES = [(name, city) for city in ("Sydney", "Melbourne", "Perth") for name in ("Seven", "Channel 9", "10 HD", "ABC TV", "7mate", "2SER")]
+
+    def names(self, *channels, folder, among=()):
+        return names(*channels, folder=folder, catalog=self.CATALOG, among=among)
+
+    def test_a_folder_named_after_a_city(self):
+        found = dict(zip(self.CITIES, read(self.CITIES, self.CATALOG)))
+        for city in ("Sydney", "Melbourne", "Perth"):
+            for name, listed in (("Seven", "7"), ("Channel 9", "9"), ("10 HD", "10"), ("ABC TV", "ABC")):
+                with self.subTest(city=city, name=name):
+                    self.assertEqual(("AU", f"{listed}{city}.au"), found[name, city])
+        self.assertEqual(("AU", "7mateMelbourne.au"), found["7mate", "Melbourne"])
+        self.assertEqual(("AU", ""), found["7mate", "Perth"])  # not Sydney's, which is three hours ahead
+        self.assertEqual(("AU", ""), found["2SER", "Sydney"])
+        self.assertEqual(["Seven Sydney", "10 Sydney HD", "2SER"], self.names("Seven", "10 HD", "2SER", folder="AU | Sydney", among=self.CITIES))
+
+    def test_one_known_name_is_enough_where_other_folders_are_cities(self):
+        self.assertEqual(["ABC TV Hobart", "7HOFM"], self.names("ABC TV", "7HOFM", folder="Hobart", among=self.CITIES))
+        self.assertEqual(["ABC TV", "7HOFM"], self.names("ABC TV", "7HOFM", folder="Hobart"))
+
+    def test_a_folder_with_the_first_words_of_the_names(self):
+        for folder in ("UK | Sky Sports", "SKY SPORTS UK", "Sky Sports HD | UK"):
+            with self.subTest(folder=folder):
+                self.assertEqual(["sky sports main event", "sky sports golf hd", "sky sports cricket", "sky sports news", "dave"], [
+                    name.casefold() for name in self.names("Main Event", "Golf HD", "Cricket", "Sky Sports News", "Dave", folder=folder)])
+
+    def test_numbers(self):
+        self.assertEqual(["NPO 1", "NPO 2 HD"], self.names("1", "2 HD", folder="NL | NPO"))
+        self.assertEqual(["RTL 4", "RTL 5", "RTL 7"], self.names("4", "5", "7", folder="NL | RTL Channels"))
+
+    def test_an_american_city(self):
+        self.assertEqual(["ABC NEW YORK", "NBC 4 NEW YORK HD", "FOX NEW YORK", "Dave"], self.names(
+            "ABC", "NBC 4 HD", "FOX", "Dave", folder="US | NEW YORK LOCALS"))
+
+    def test_folders_that_say_what_their_channels_show(self):
+        for folder, channels in (
+                ("UK | Sports", ("Sky", "Dave", "News")), ("UK | News", ("Sky", "Sky Sports", "MTV")), ("UK", ("1", "2", "3")),
+                ("Hits", ("MTV", "Trace", "NRJ")),  # of three countries, so no city
+                ("UK | Sky", ("Sky News", "Sky Arts", "Sky Sports Golf", "News", "Dave"))):
+            with self.subTest(folder=folder):
+                self.assertEqual([*channels], self.names(*channels, folder=folder))
+
+
 if __name__ == "__main__":
     unittest.main()

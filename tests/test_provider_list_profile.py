@@ -842,6 +842,13 @@ class ReadingOfNamesTests(unittest.TestCase):
             ("US: SPECTRUM NEWS 1 DAYTON", "USA", "Spectrum.News.1.-.Dayton.-.STVA.us2"),
             ("US: SPECTRUM NEWS", "USA", ""), ("US: SPECTRUM NEWS DEPORTES", "USA", "")))
 
+    def test_a_network_in_a_city_is_its_station(self):
+        sports = tuple(f"NBC.Sports.{place}.HD.us2" for place in (
+            "Bay.Area", "Boston", "California", "Chicago", "Northwest", "Philadelphia", "Washington", "Bay.Area.Plus"))
+        self.assertGuides(sports, (
+            ("US: NBC SPORTS BOSTON", "USA", "NBC.Sports.Boston.HD.us2"), ("US: NBC BOSTON", "USA", ""),
+            ("US: NBC PHILADELPHIA", "USA", "")))
+
     def test_south_africas_service_is_sold_next_door(self):
         self.assertGuides(("NatGeo.Wild.za", "Citizen.TV.ke"), (
             ("DSTV: National Geographic WILD", "DSTV | DOCUMENTARY", "NatGeo.Wild.za"),
