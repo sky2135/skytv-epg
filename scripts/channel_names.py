@@ -26,9 +26,11 @@ from dataclasses import dataclass, field
 try:
     from . import channel_groups as groups
     from . import provider_list_profile as profile
+    from .side_by_side import MANY_CHANNELS, side_by_side
 except ImportError:  # run as a script
     import channel_groups as groups
     import provider_list_profile as profile
+    from side_by_side import MANY_CHANNELS, side_by_side
 
 POLICY_VERSION = 1
 
@@ -1099,16 +1101,19 @@ def names_by_server(
     joined: Mapping[str, Mapping[str, groups.ChannelGroup]], guide_ids: Iterable[str] = (),
 ) -> dict[str, dict[str, str]]:
     """The name to show for every row, by server and stream ID."""
-    readings: dict[str, dict[str, Reading]] = {}
-    for server_id, found in rows.items():
-        reader = NameReader(found, learned[server_id])
-        readings[server_id] = {row.stream_id: reader.read(row) for row in found}
+    def read(server_id: str) -> dict[str, Reading]:
+        reader = NameReader(rows[server_id], learned[server_id])
+        return {row.stream_id: reader.read(row) for row in rows[server_id]}
+
+    many = sum(map(len, rows.values())) >= MANY_CHANNELS
+    readings = dict(zip(rows, side_by_side(read, list(rows), worth_it=many)))
     every = [reading for read in readings.values() for reading in read.values()]
     spelling = Spelling(
         [*(reading.text for reading in every), *Spelling.guide_names(guide_ids)], [reading.event for reading in every])
-    names = {server_id: display_names(found, readings[server_id], joined.get(server_id, {}), spelling)
-             for server_id, found in rows.items()}
-    return _agreed(names, readings, guide_ids, spelling)
+    names = side_by_side(
+        lambda server_id: display_names(rows[server_id], readings[server_id], joined.get(server_id, {}), spelling),
+        list(rows), worth_it=many)
+    return _agreed(dict(zip(rows, names)), readings, guide_ids, spelling)
 
 
 def _agreed(

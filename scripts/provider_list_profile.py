@@ -588,9 +588,9 @@ def _spelling(epg_id: str) -> tuple[str, str]:
     return ".".join(words), epg_id[cut:].casefold()
 
 
-@dataclass
+@dataclass(eq=False)
 class GuideCatalog:
-    """EPGShare IDs by whole channel name and country."""
+    """EPGShare IDs by whole channel name and country. Steps that ask for the same IDs share one, so none may change it."""
 
     exact: dict[str, dict[str, set[str]]] = field(default_factory=dict)
     loose: dict[str, dict[str, set[str]]] = field(default_factory=dict)
@@ -625,8 +625,11 @@ class GuideCatalog:
 
     @classmethod
     def from_ids(cls, epg_ids: Iterable[str]) -> "GuideCatalog":
+        return _catalog_of(tuple(epg_ids))
+
+    @classmethod
+    def _read(cls, epg_ids: tuple[str, ...]) -> "GuideCatalog":
         catalog = cls()
-        epg_ids = tuple(epg_ids)
         catalog.broadcaster = broadcaster_listing.index(epg_ids)
         parsed_ids = []
         spelled = []
@@ -1227,6 +1230,11 @@ def _country_index() -> tuple[dict[str, tuple[str, ...]], dict[str, frozenset[st
 _COUNTRY_INDEX, _LABELS_BY_MARKET = _country_index()
 
 
+def _forget_readings() -> None:
+    for remembered in (known_markets, _split_name, _catalog_of, _profile_of):
+        remembered.cache_clear()
+
+
 @contextmanager
 def more_countries(
     words: Mapping[str, str], *, aliases: Mapping[str, str], areas: Mapping[str, tuple[str, ...]],
@@ -1245,13 +1253,11 @@ def more_countries(
         _AREA_WORDS = {area: (*markets, *areas.get(area, ())) for area, markets in _AREA_WORDS.items()}
         _COUNTRY_INDEX, _LABELS_BY_MARKET = _country_index()
         _NO_FEED_WORDS = _NO_FEED_WORDS - {label for market in words for label in _LABELS_BY_MARKET[market]}
-        known_markets.cache_clear()
-        _split_name.cache_clear()
+        _forget_readings()
         yield
     finally:
         _COUNTRY_WORDS, _MARKET_ALIASES, _AREA_WORDS, _NO_FEED_WORDS, _COUNTRY_INDEX, _LABELS_BY_MARKET = before
-        known_markets.cache_clear()
-        _split_name.cache_clear()
+        _forget_readings()
 
 
 def states_language(country: str, market: str) -> bool:
@@ -2621,7 +2627,12 @@ def profiles_by_server(
     by_server: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for server_id, name, category in rows:
         by_server[server_id].append((name, category))
-    return {server_id: ListProfile(items, catalog) for server_id, items in by_server.items()}
+    return {server_id: _profile_of(tuple(items), catalog) for server_id, items in by_server.items()}
+
+
+# A build asks five times for the same lists, and a profile reads every name once.
+_catalog_of = lru_cache(maxsize=4)(GuideCatalog._read)
+_profile_of = lru_cache(maxsize=12)(ListProfile)
 
 
 def _of_bangladesh(reading: ChannelReading) -> bool:

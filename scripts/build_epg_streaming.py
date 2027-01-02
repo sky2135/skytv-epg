@@ -32,7 +32,7 @@ import unicodedata
 import xml.parsers.expat as expat
 from bisect import bisect_left
 from collections import Counter, defaultdict
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Generator
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -80,6 +80,7 @@ if __package__:
     from . import event_days, event_replays
     from . import faith_channels
     from . import west_feeds
+    from .side_by_side import MANY_CHANNELS, for_each, side_by_side
     from .xmltv_programmes import (
         INVALID_XML_RE, MAX_CATEGORY_VALUES, MAX_RECORD_CHILD_ELEMENTS, child_texts, clean_identifier, clean_text, local_name,
         parse_xmltv_time, preferred_child_text, programme_quality, read_programme,
@@ -129,6 +130,7 @@ else:
     import event_replays
     import faith_channels
     import west_feeds
+    from side_by_side import MANY_CHANNELS, for_each, side_by_side
     from xmltv_programmes import (
         INVALID_XML_RE, MAX_CATEGORY_VALUES, MAX_RECORD_CHILD_ELEMENTS, child_texts, clean_identifier, clean_text, local_name,
         parse_xmltv_time, preferred_child_text, programme_quality, read_programme,
@@ -1244,6 +1246,7 @@ def parse_mapping_csv(
         )
 
     rows: list[MappingRow] = []
+    listed: list[tuple[dict[str, str], int]] = []
     keys: dict[tuple[str, str], int] = {}
     for row_number, values in enumerate(reader, start=2):
         if row_number > MAX_MAPPING_ROWS + 1:
@@ -1316,10 +1319,6 @@ def parse_mapping_csv(
         except ValueError as exc:
             raise BuildError(f"Row {row_number}: sort_priority must be an integer.") from exc
 
-        metadata = build_metadata(raw, row_number)
-        metadata_evidence: dict[str, Any] = {}
-        if channel_registry is not None:
-            metadata, metadata_evidence = enrich_metadata(raw, metadata, channel_registry)
         row = MappingRow(
             row_number=row_number,
             server_id=server_id,
@@ -1342,8 +1341,7 @@ def parse_mapping_csv(
             sort_priority=sort_priority,
             reason=clean_text(raw.get("reason", ""), 500),
             notes=clean_text(raw.get("notes", ""), 500),
-            metadata=metadata,
-            metadata_evidence=metadata_evidence,
+            metadata=None,  # follows below
             listed_category=clean_text(raw.get("listed_category", ""), 200),
         )
         if row.enabled and action not in REJECTED_ACTIONS and not row.epg_id:
@@ -1351,6 +1349,15 @@ def parse_mapping_csv(
                 f"Row {row_number}: enabled {action} row requires epg_id."
             )
         rows.append(row)
+        listed.append((raw, row_number))
+
+    def describe(row: tuple[dict[str, str], int]) -> tuple[ChannelMetadata, dict[str, Any]]:
+        raw, row_number = row
+        metadata = build_metadata(raw, row_number)
+        return (metadata, {}) if channel_registry is None else enrich_metadata(raw, metadata, channel_registry)
+
+    for row, (metadata, evidence) in zip(rows, for_each(describe, listed)):
+        row.metadata, row.metadata_evidence = metadata, evidence
 
     if require_enabled_servers:
         missing_servers = sorted(
@@ -4886,11 +4893,10 @@ def apply_learned_guide_connections(
     profiles = provider_list_profile.profiles_by_server(
         ((row.server_id, row.channel_name, row.category_name) for row in rows), catalog,
     )
-    candidates: list[tuple[int, str, provider_list_profile.OwnListing]] = []
-    in_every_country: dict[int, tuple[tuple[str, ...], ...]] = {}
-    for position, row in enumerate(rows):
+
+    def look(row: MappingRow) -> tuple[str, provider_list_profile.OwnListing, tuple[tuple[str, ...], ...]] | None:
         profile = profiles[row.server_id]
-        kind, stays, siblings = "connectedRows", True, ()
+        kind, stays, siblings, listed = "connectedRows", True, (), ()
         if _guide_country_correctable(row):
             machine_choice = row.channel_name, row.category_name, row.schedule_channel_key
             kind, (found, stays) = "correctedCountryRows", profile.foreign_guide(*machine_choice)
@@ -4901,16 +4907,23 @@ def apply_learned_guide_connections(
         else:
             reading = profile.read(row.channel_name, row.category_name)
             if row.metadata.channel_role == "virtual" and "24x7" not in reading.words:
-                continue  # a looped "24/7: Friends", unlike the channel "NDTV 24x7"
+                return None  # a looped "24/7: Friends", unlike the channel "NDTV 24x7"
             found = tuple(dict.fromkeys((*profile.candidates(reading), *profile.renamed(reading, names))))
             listed = () if found else profile.alike(reading, names)
             if not (found or listed) or not _channel_placeholder(row):
-                continue
-            if listed:
-                in_every_country[position] = listed
-        if found or not stays or siblings or position in in_every_country:
+                return None
+        if found or not stays or siblings or listed:
+            return kind, provider_list_profile.OwnListing(found, stays, siblings), listed
+        return None
+
+    candidates: list[tuple[int, str, provider_list_profile.OwnListing]] = []
+    in_every_country: dict[int, tuple[tuple[str, ...], ...]] = {}
+    for position, seen in enumerate(for_each(look, rows)):
+        if seen:
             stats["consideredRows"] += 1
-            candidates.append((position, kind, provider_list_profile.OwnListing(found, stays, siblings)))
+            candidates.append((position, *seen[:2]))
+            if seen[2]:
+                in_every_country[position] = seen[2]
     usable = usable_epgshare_schedule_ids(
         connection, {epg_id for *_, found in candidates for epg_id in (*found.better, *found.siblings)}.union(
             *(ids for listed in in_every_country.values() for ids in listed)),
@@ -5035,10 +5048,9 @@ def apply_channel_groups(
             real_guide=row.schedule_channel_key if proven else "",
             slot=row.metadata.channel_role == "ppv" and not proven,
         ))
-    groups = {
-        server_id: channel_groups.group_channels(found, profiles[server_id])
-        for server_id, found in by_server.items()
-    }
+    groups = dict(zip(by_server, side_by_side(
+        lambda server_id: channel_groups.group_channels(by_server[server_id], profiles[server_id]), list(by_server),
+        worth_it=len(published) >= MANY_CHANNELS)))
     names = channel_names.names_by_server(by_server, profiles, groups, catalog_ids)
     lands = {
         server_id: channel_countries.CountryReader(((row.name, row.category) for row in found), profiles[server_id])
@@ -7731,7 +7743,40 @@ def read_inventory_availability(summary_path: Path | None) -> dict[str, Any]:
     }
 
 
-def build_server(
+def listings_anywhere(connection: sqlite3.Connection) -> Callable[[], sqlite3.Connection]:
+    """The listings for work that runs side by side: each process opens their file once for itself, only to read."""
+    connection.commit()
+    path, here = connection.execute("PRAGMA database_list").fetchone()[2], os.getpid()
+
+    @lru_cache(maxsize=None)
+    def opened(_process: int) -> sqlite3.Connection:
+        return sqlite3.connect(f"{Path(path).as_uri()}?mode=ro&immutable=1", uri=True)
+
+    return lambda: connection if os.getpid() == here else opened(os.getpid())
+
+
+def build_servers(
+    server_ids: Sequence[str], *, rows: Sequence[MappingRow], connection: sqlite3.Connection, **details: Any,
+) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+    """Write the files of several servers, and return the manifests of each: TiviMate's and the app's.
+
+    A large file takes half a minute and there are seven for every server. So they are written at the same time, by
+    processes that open the listings themselves.
+    """
+    builds = [_build_server(server_id=server_id, rows=rows, connection=connection, **details) for server_id in server_ids]
+    files = [file for same_kind in zip(*map(next, builds)) for file in same_kind]
+    listings = listings_anywhere(connection)
+    written = side_by_side(lambda file: file(listings()), files, worth_it=len(rows) >= MANY_CHANNELS)
+    manifests = []
+    for place, build in enumerate(builds):
+        try:
+            build.send(written[place::len(builds)])
+        except StopIteration as finished:
+            manifests.append(finished.value)
+    return manifests
+
+
+def _build_server(
     *,
     server_id: str,
     rows: Sequence[MappingRow],
@@ -7746,9 +7791,10 @@ def build_server(
     source_provenance: Mapping[str, Any],
     minimum_coverage: float,
     provider_links: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
-    names_read_at: int | None = None,
+    names_read_at: Mapping[str, int] | None = None,
     listed_games: Sequence["live_sports_feed.Candidate"] | None = None,
-) -> tuple[dict[str, Any], dict[str, Any]]:
+) -> Generator[tuple[Callable[[sqlite3.Connection], Any], ...], Sequence[Any], tuple[dict[str, Any], dict[str, Any]]]:
+    """Yields what writes the server's files, the slowest first, and is sent what each of them returned."""
     server_rows = [row for row in rows if row.server_id == server_id]
     if not server_rows:
         raise BuildError(f"No mapping rows found for {server_id}.")
@@ -7771,66 +7817,98 @@ def build_server(
     future_coverage = build_future_programme_coverage(
         server_rows, schedule_stats, now_epoch=generated_at
     )
-    xml_path = staging_public / "epg" / f"{server_id}_tivimate.xml.gz"
     written_entries = tivimate_entries.one_entry_per_guide(
         entries, playlist_channels(server_rows, provider_links or {}))
-    xml_result = write_tivimate_xmltv(
-        destination=xml_path,
-        entries=written_entries,
-        connection=connection,
-        window_start=xml_window_start,
-    )
-    xml_validation = validate_xmltv(xml_path)
-    validate_gzip(xml_path)
-
     app_window_end = app_window_that_fits(
         server_rows, connection, window_start=app_window_start, window_end=app_window_end)
+    mapping_sha = server_mapping_sha256(server_rows)
+    xml_path = staging_public / "epg" / f"{server_id}_tivimate.xml.gz"
     app_path = staging_public / "EPG" / f"{server_id}_epg.json.gz"
-    app_result = write_app_epg(
-        destination=app_path,
-        rows=server_rows,
-        connection=connection,
-        generated_at=generated_at,
-        window_start=app_window_start,
-        window_end=app_window_end,
-        icon_overrides=icon_overrides,
-    )
-    validate_gzip(app_path)
     rich_app_path = staging_public / "EPG" / f"{server_id}_epg_v2.json.gz"
-    rich_app_result = write_app_epg(
-        destination=rich_app_path,
-        rows=server_rows,
-        connection=connection,
-        generated_at=generated_at,
-        window_start=app_window_start,
-        window_end=app_window_end,
-        icon_overrides=icon_overrides,
-        schema_version=RICH_APP_SCHEMA_VERSION,
+    metadata_path = staging_public / "EPG" / f"{server_id}_metadata.json.gz"
+    report_dir = staging_public / "reports" / server_id
+
+    def xmltv(listings: sqlite3.Connection) -> tuple[dict[str, int], dict[str, int]]:
+        result = write_tivimate_xmltv(
+            destination=xml_path,
+            entries=written_entries,
+            connection=listings,
+            window_start=xml_window_start,
+        )
+        validation = validate_xmltv(xml_path)
+        validate_gzip(xml_path)
+        return result, validation
+
+    def app_epg(path: Path, schema_version: int, listings: sqlite3.Connection) -> dict[str, Any]:
+        result = write_app_epg(
+            destination=path,
+            rows=server_rows,
+            connection=listings,
+            generated_at=generated_at,
+            window_start=app_window_start,
+            window_end=app_window_end,
+            icon_overrides=icon_overrides,
+            schema_version=schema_version,
+        )
+        validate_gzip(path)
+        return result
+
+    def metadata(listings: sqlite3.Connection) -> dict[str, Any]:
+        result = write_metadata_json(
+            destination=metadata_path,
+            rows=server_rows,
+            connection=listings,
+            generated_at=generated_at,
+            mapping_sha256=mapping_sha,
+            icon_overrides=icon_overrides,
+            names_read_at=(names_read_at or {}).get(server_id),
+        )
+        validate_gzip(metadata_path)
+        return result
+
+    def live_sports(listings: sqlite3.Connection) -> dict[str, Any]:
+        return write_live_sports_feed(
+            destination=staging_public / "EPG" / f"{server_id}_live_sports.json",
+            server_id=server_id,
+            candidates=(
+                collect_live_sports_candidates(rows=rows, connection=listings, generated_at=generated_at)
+                if listed_games is None else listed_games
+            ),
+            generated_at=generated_at,
+        )
+
+    def links(_listings: sqlite3.Connection) -> dict[str, Any]:
+        link_health, link_records = tivimate_guide_health.build_guide_link_health(
+            rows=server_rows, entries=tivimate_entries.found_in(written_entries), schedule_stats=schedule_stats,
+            generated_at=generated_at, provider_links=provider_links,
+        )
+        write_json(report_dir / f"{server_id}_guide_link_health.json", link_health)
+        write_csv(
+            report_dir / f"{server_id}_guide_link_health.csv",
+            tivimate_guide_health.CSV_HEADERS, tivimate_guide_health.csv_rows(
+                record for record in link_records if record["runtime_eligible"]
+            ),
+        )
+        return link_health
+
+    def reports(listings: sqlite3.Connection) -> dict[str, int]:
+        return write_server_reports(
+            report_dir=report_dir,
+            rows=server_rows,
+            connection=listings,
+            schedule_stats=schedule_stats,
+            conflicts=conflicts,
+        )
+
+    (
+        (xml_result, xml_validation), rich_app_result, app_result, metadata_result, live_sports_result, link_health,
+        report_counts,
+    ) = yield (
+        xmltv, partial(app_epg, rich_app_path, RICH_APP_SCHEMA_VERSION), partial(app_epg, app_path, APP_SCHEMA_VERSION),
+        metadata, live_sports, links, reports,
     )
-    validate_gzip(rich_app_path)
     if any(rich_app_result[key] != app_result[key] for key in app_result):
         raise BuildError("Rich and legacy app EPG coverage/counts do not agree.")
-    metadata_path = staging_public / "EPG" / f"{server_id}_metadata.json.gz"
-    mapping_sha = server_mapping_sha256(server_rows)
-    metadata_result = write_metadata_json(
-        destination=metadata_path,
-        rows=server_rows,
-        connection=connection,
-        generated_at=generated_at,
-        mapping_sha256=mapping_sha,
-        icon_overrides=icon_overrides,
-        names_read_at=names_read_at,
-    )
-    validate_gzip(metadata_path)
-    live_sports_result = write_live_sports_feed(
-        destination=staging_public / "EPG" / f"{server_id}_live_sports.json",
-        server_id=server_id,
-        candidates=(
-            collect_live_sports_candidates(rows=rows, connection=connection, generated_at=generated_at)
-            if listed_games is None else listed_games
-        ),
-        generated_at=generated_at,
-    )
 
     if app_result["coveragePercent"] < float(minimum_coverage):
         raise BuildError(
@@ -7838,25 +7916,6 @@ def build_server(
             f"the configured {float(minimum_coverage):.2f}% gate."
         )
 
-    report_dir = staging_public / "reports" / server_id
-    link_health, link_records = tivimate_guide_health.build_guide_link_health(
-        rows=server_rows, entries=tivimate_entries.found_in(written_entries), schedule_stats=schedule_stats,
-        generated_at=generated_at, provider_links=provider_links,
-    )
-    write_json(report_dir / f"{server_id}_guide_link_health.json", link_health)
-    write_csv(
-        report_dir / f"{server_id}_guide_link_health.csv",
-        tivimate_guide_health.CSV_HEADERS, tivimate_guide_health.csv_rows(
-            record for record in link_records if record["runtime_eligible"]
-        ),
-    )
-    report_counts = write_server_reports(
-        report_dir=report_dir,
-        rows=server_rows,
-        connection=connection,
-        schedule_stats=schedule_stats,
-        conflicts=conflicts,
-    )
     mapped_rows = [row for row in server_rows if row.runtime_eligible]
     coverage_rows = [row for row in mapped_rows
                      if row.runtime_synthetic_reason != GROUP_HEADER_RUNTIME_REASON]
@@ -8285,48 +8344,42 @@ def collect_live_sports_candidates(
 
     window_start = int(generated_at) - live_sports_feed.PAST_WINDOW_SECONDS
     window_end = int(generated_at) + live_sports_feed.FUTURE_WINDOW_SECONDS
-    candidates: list[live_sports_feed.Candidate] = []
-    schedule_cache: dict[tuple[str, str], tuple[list[dict[str, Any]], set[int]]] = {}
-    for row in rows:
-        if (
-            not row.runtime_eligible
-            or row.runtime_synthetic_reason == GROUP_HEADER_RUNTIME_REASON
-            or row.metadata.genre == "adult"
-            or row.metadata.content_rating == "adult"
+    shown = [row for row in rows if not (
+        not row.runtime_eligible
+        or row.runtime_synthetic_reason == GROUP_HEADER_RUNTIME_REASON
+        or row.metadata.genre == "adult"
+        or row.metadata.content_rating == "adult"
+    )]
+    first_names: dict[tuple[str, str], str] = {}
+    for row in shown:
+        if not row.uses_local_synthetic:
+            first_names.setdefault((row.source_key, row.schedule_channel_key), row.channel_name)
+    listings = listings_anywhere(connection)
+
+    @lru_cache(maxsize=None)
+    def sports_programmes(source_key: str, channel_key: str) -> tuple[list[dict[str, Any]], set[int]]:
+        programmes: list[dict[str, Any]] = []
+        for item in iter_schedule_rows(
+            listings(), source_key, channel_key,
+            window_start=window_start - live_sports_feed.REPEAT_LOOKBACK_SECONDS,
+            window_end=window_end, include_details=True,
         ):
-            continue
+            title = shown_programme_title(item, first_names[source_key, channel_key])
+            if live_sports_feed.may_be_sports_programme(title, str(item[3])):
+                programmes.append(rich_programme_payload(item, title=title, source_key=source_key))
+        return programmes, live_sports_feed.repeated_airings(programmes)
+
+    def games(row: MappingRow) -> list[live_sports_feed.Candidate]:
         if row.uses_local_synthetic:
             announced = _announced_game(row, generated_at=int(generated_at))
-            if announced is not None:
-                candidates.append(announced)
-            continue
+            return [] if announced is None else [announced]
         channel = _sports_channel(row)
-        key = (row.source_key, row.schedule_channel_key)
-        cached = schedule_cache.get(key)
-        if cached is None:
-            programmes: list[dict[str, Any]] = []
-            for item in iter_schedule_rows(
-                connection, row.source_key, row.schedule_channel_key,
-                window_start=window_start - live_sports_feed.REPEAT_LOOKBACK_SECONDS,
-                window_end=window_end, include_details=True,
-            ):
-                title = shown_programme_title(item, row.channel_name)
-                if not live_sports_feed.may_be_sports_programme(title, str(item[3])):
-                    continue
-                programmes.append(
-                    rich_programme_payload(item, title=title, source_key=row.source_key)
-                )
-            cached = (programmes, live_sports_feed.repeated_airings(programmes))
-            schedule_cache[key] = cached
-        programmes, repeated = cached
-        for index, programme in enumerate(programmes):
-            candidate = live_sports_feed.classify_guide_programme(
-                programme, channel, reference_epoch=int(generated_at),
-                repeated=index in repeated,
-            )
-            if candidate is not None:
-                candidates.append(candidate)
-    return candidates
+        programmes, repeated = sports_programmes(row.source_key, row.schedule_channel_key)
+        return [candidate for index, programme in enumerate(programmes) if (
+            candidate := live_sports_feed.classify_guide_programme(
+                programme, channel, reference_epoch=int(generated_at), repeated=index in repeated)) is not None]
+
+    return [game for found in for_each(games, shown) for game in found]
 
 
 def write_live_sports_feed(
@@ -9498,27 +9551,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         listed_games = collect_live_sports_candidates(rows=rows, connection=connection, generated_at=generated_at)
         tivimate_builds: list[dict[str, Any]] = []
         app_builds: list[dict[str, Any]] = []
-        for server_id in sorted(selected_servers):
-            print(f"Writing and validating {server_id} outputs.", flush=True)
-            manifest, app_manifest = build_server(
-                server_id=server_id,
-                rows=rows,
-                connection=connection,
-                schedule_stats=schedule_stats,
-                staging_public=staging_public,
-                generated_at=generated_at,
-                xml_window_start=xml_window_start,
-                app_window_start=app_window_start,
-                app_window_end=app_window_end,
-                icon_overrides=icon_overrides,
-                source_provenance=source_provenance,
-                minimum_coverage=args.minimum_coverage,
-                provider_links=provider_links,
-                names_read_at=(
-                    generated_at if server_id in provider_event_title_overlays["inventoryServers"] else None
-                ),
-                listed_games=listed_games,
-            )
+        server_ids = sorted(selected_servers)
+        print(f"Writing and validating the outputs of {', '.join(server_ids)}.", flush=True)
+        for server_id, (manifest, app_manifest) in zip(server_ids, build_servers(
+            server_ids,
+            rows=rows,
+            connection=connection,
+            schedule_stats=schedule_stats,
+            staging_public=staging_public,
+            generated_at=generated_at,
+            xml_window_start=xml_window_start,
+            app_window_start=app_window_start,
+            app_window_end=app_window_end,
+            icon_overrides=icon_overrides,
+            source_provenance=source_provenance,
+            minimum_coverage=args.minimum_coverage,
+            provider_links=provider_links,
+            names_read_at=dict.fromkeys(provider_event_title_overlays["inventoryServers"], generated_at),
+            listed_games=listed_games,
+        )):
             tivimate_builds.append(
                 {
                     "serverId": server_id,

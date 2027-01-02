@@ -24,8 +24,10 @@ from typing import Any, Mapping, Sequence
 
 if __package__:
     from .epg_programme_details import DETAIL_FIELDS, details_json
+    from .side_by_side import side_by_side
 else:
     from epg_programme_details import DETAIL_FIELDS, details_json
+    from side_by_side import side_by_side
 
 
 MAX_COMPRESSED_BYTES = 200 * 1024 * 1024
@@ -248,7 +250,7 @@ def audit_public(public_dir: Path | str, output: Path | str | None = None) -> di
     builds = index.get("builds")
     _require(isinstance(builds, list) and 1 <= len(builds) <= 3 and all(isinstance(build, dict) for build in builds), "App index builds are invalid")
     _require(len({build.get("serverId") for build in builds}) == len(builds), "App index contains duplicate servers")
-    servers = [audit_server(public_dir / "EPG", build, index["generatedAt"]) for build in builds]
+    servers = side_by_side(lambda build: audit_server(public_dir / "EPG", build, index["generatedAt"]), builds)
     totals: dict[str, Any] = {}
     for field in ("metadata", "logoKinds", "imageStatuses", "guideModes", "programmeSourceTypes", "realProgrammeFieldCounts", "allProgrammeFieldCounts"):
         counter = Counter()

@@ -135,6 +135,10 @@ for field in ("client_email", "private_key", "private_key_id"):
         google_values.append(value)
 for value in google_values:
     raw_tokens.update(encoded_variants(value))
+# A whole line of the key gives it away, and letters and digits are the same in every encoding.
+longest_line = max(re.findall(r"[A-Za-z0-9]+", str(account.get("private_key") or "")), key=len, default="")
+if len(longest_line) >= 32:
+    raw_tokens.add(longest_line.encode("ascii"))
 
 # Include external metadata API secrets in the public-file gate.
 for name in ("TMDB_READ_ACCESS_TOKEN", "TMDB_API_KEY"):
@@ -192,92 +196,82 @@ for number in (1, 2, 3):
         basic = base64.b64encode(
             f"{username}:{password}".encode("utf-8")
         )
-        raw_tokens.update({b"Basic " + basic, b"basic " + basic})
+        raw_tokens.add(basic)
 
-tokens = tuple(sorted(raw_tokens, key=len, reverse=True))
+# Where a token is that holds another one, the other one is found. So only the shortest are searched for.
+tokens = tuple(
+    token for token in raw_tokens
+    if not any(other in token for other in raw_tokens - {token})
+    and not any(other in token.lower() for other in casefold_tokens)
+)
 active_roots = []
 for root in roots:
     if root.is_symlink():
         raise SystemExit(failure)
     if root.is_dir():
         active_roots.append(root)
-if not active_roots or not tokens or not structured_patterns:
+if not active_roots or not raw_tokens or not structured_patterns:
     raise SystemExit(failure)
 overlap = max(
-    max(len(token) for token in tokens) - 1,
+    max(len(token) for token in (*tokens, *casefold_tokens)) - 1,
     512 + (2 * maximum_structured_value),
-)
-raw_pattern = re.compile(
-    b"(?:" + b"|".join(re.escape(token) for token in tokens) + b")"
-)
-casefold_pattern = (
-    re.compile(
-        b"(?:"
-        + b"|".join(
-            re.escape(token)
-            for token in sorted(casefold_tokens, key=len, reverse=True)
-        )
-        + b")"
-    )
-    if casefold_tokens
-    else None
 )
 structured_pattern = re.compile(
     b"(?:"
     + b"|".join(pattern.pattern for pattern in structured_patterns)
     + b")"
 )
-structured_labels = (
-    b"username", b"user_name", b"password", b"passwd",
-    b"login", b"user", b"pass", b"pwd",
-)
+# What the labels begin with is searched for, four words instead of eight.
+structured_labels = {
+    b"user": (b"username", b"user_name", b"user"),
+    b"pass": (b"password", b"passwd", b"pass"),
+    b"login": (b"login",),
+    b"pwd": (b"pwd",),
+}
 structured_span = 512 + (2 * maximum_structured_value)
 
 def has_structured_token(window: bytes, lowered: bytes) -> bool:
     word_bytes = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"
-    for label in structured_labels:
-        offset = 0
-        while True:
-            position = lowered.find(label, offset)
-            if position < 0:
-                break
-            after = position + len(label)
-            quoted = (
-                position > 0
-                and after < len(lowered)
-                and lowered[position - 1] == 34
-                and lowered[after] == 34
-            )
-            before = position - 1
-            while before >= 0 and lowered[before] in b" \t":
-                before -= 1
-            element = before >= 0 and lowered[before] == 60
-            left_boundary = (
-                position == 0 or lowered[position - 1] not in word_bytes
-            )
-            right_boundary = (
-                after == len(lowered) or lowered[after] not in word_bytes
-            )
-            separator = after
-            while (
-                separator < len(lowered)
-                and separator - after <= 8
-                and lowered[separator] in b" \t"
-            ):
-                separator += 1
-            assignment = (
-                left_boundary
-                and right_boundary
-                and separator - after <= 8
-                and separator < len(lowered)
-                and lowered[separator] in b"=:"
-            )
-            if quoted or element or assignment:
-                start = max(0, position - 2)
-                stop = min(len(window), position + structured_span)
-                if structured_pattern.search(window[start:stop]):
-                    return True
-            offset = position + 1
+    for beginning, labels in structured_labels.items():
+        position = lowered.find(beginning)
+        while position >= 0:
+            for after in (position + len(label) for label in labels if lowered.startswith(label, position)):
+                quoted = (
+                    position > 0
+                    and after < len(lowered)
+                    and lowered[position - 1] == 34
+                    and lowered[after] == 34
+                )
+                before = position - 1
+                while before >= 0 and lowered[before] in b" \t":
+                    before -= 1
+                element = before >= 0 and lowered[before] == 60
+                left_boundary = (
+                    position == 0 or lowered[position - 1] not in word_bytes
+                )
+                right_boundary = (
+                    after == len(lowered) or lowered[after] not in word_bytes
+                )
+                separator = after
+                while (
+                    separator < len(lowered)
+                    and separator - after <= 8
+                    and lowered[separator] in b" \t"
+                ):
+                    separator += 1
+                assignment = (
+                    left_boundary
+                    and right_boundary
+                    and separator - after <= 8
+                    and separator < len(lowered)
+                    and lowered[separator] in b"=:"
+                )
+                if quoted or element or assignment:
+                    start = max(0, position - 2)
+                    stop = min(len(window), position + structured_span)
+                    if structured_pattern.search(window[start:stop]):
+                        return True
+            position = lowered.find(beginning, position + 1)
     return False
 
 def contains_token(path: Path) -> bool:
@@ -291,11 +285,8 @@ def contains_token(path: Path) -> bool:
             window = tail + chunk
             lowered = window.lower()
             if (
-                raw_pattern.search(window)
-                or (
-                    casefold_pattern is not None
-                    and casefold_pattern.search(lowered)
-                )
+                any(token in window for token in tokens)
+                or any(token in lowered for token in casefold_tokens)
                 or has_structured_token(window, lowered)
             ):
                 return True

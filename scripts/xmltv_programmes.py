@@ -252,7 +252,7 @@ def _check_records(root: etree._Element, allowed: str) -> None:
     for name in {local_name(child.tag) for child in root}:
         if name != allowed:
             raise XmltvError(
-                "The XMLTV input has a channel after its programmes." if name == "channel"
+                "The XMLTV input has a channel after programmes began." if name == "channel"
                 else "The XMLTV input has an unknown element.")
     if _too_many_elements(root):
         raise XmltvError("An XMLTV record has too many elements.")

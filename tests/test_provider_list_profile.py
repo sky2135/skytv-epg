@@ -11,6 +11,7 @@ import auto_match_inventory as automatch
 import build_epg_streaming as builder
 import provider_list_profile as profile
 import read_provider_list as reader
+import second_guide_source
 from unnamed_countries import Listed
 from tests.test_build_epg_streaming import _mapping_bytes, _mapping_row
 
@@ -1031,6 +1032,30 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(automatch.first_import_servers(new, {("server_1", "1")}), {"server_3"})
         # An empty mapping may be a failed read, so the limit stays.
         self.assertEqual(automatch.first_import_servers(new, set()), frozenset())
+
+
+class SharedReadingTests(unittest.TestCase):
+    """A build asks for the same lists in several steps, and each name is read once."""
+
+    def test_the_same_list_is_read_once(self):
+        ids = ("Das.Erste.de", "CNN.us", "CNN.uk")
+        catalog = profile.GuideCatalog.from_ids(ids)
+        self.assertIs(profile.GuideCatalog.from_ids(list(ids)), catalog)
+        self.assertIsNot(profile.GuideCatalog.from_ids(ids[:2]), catalog)
+        rows = [("server_1", "DE: Das Erste HD", "Germany"), ("server_2", "US: CNN", "USA")]
+        first, again = profile.profiles_by_server(rows, catalog), profile.profiles_by_server(iter(rows), catalog)
+        self.assertEqual(list(first), ["server_1", "server_2"])
+        for server_id, reading in first.items():
+            self.assertIs(again[server_id], reading)
+        self.assertIsNot(profile.profiles_by_server(rows[:1] * 2, catalog)["server_1"], first["server_1"])
+
+    def test_other_countries_need_another_reading(self):
+        ids = ("Das.Erste.de", "CNN.us")
+        before = profile.GuideCatalog.from_ids(ids)
+        with second_guide_source.with_its_countries():
+            inside = profile.GuideCatalog.from_ids(ids)
+            self.assertIsNot(inside, before)
+        self.assertIsNot(profile.GuideCatalog.from_ids(ids), inside)
 
 
 class ReaderTests(unittest.TestCase):

@@ -41,7 +41,7 @@ import sys
 import xml.etree.ElementTree as ET
 from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime, timezone
-from functools import partial
+from functools import lru_cache, partial
 from multiprocessing import get_context
 from pathlib import Path
 from typing import Any, Iterable
@@ -169,6 +169,7 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+@lru_cache(maxsize=None)  # A guide has twice as many times as programmes, and a few thousand different ones.
 def parse_xmltv_time(value: str | None) -> int | None:
     if not value:
         return None
