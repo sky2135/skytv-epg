@@ -101,7 +101,7 @@ def find_wrong_hours(connection: sqlite3.Connection, catalog_ids: Sequence[str],
     """The listings that stand at a wrong hour, for ``correct_listing_clocks``."""
     catalog = provider_list_profile.GuideCatalog.from_ids(catalog_ids)
     programmes: dict[str, list[tuple[int, int, str]]] = {}
-    for channel in sorted(second_guide_source.telling_ids(catalog_ids, catalog)):
+    for channel in sorted(set(catalog_ids)):
         if rows := connection.execute(
             "SELECT start_epoch, stop_epoch, title FROM programmes WHERE source_key=? AND channel_key=? "
             "AND start_epoch BETWEEN ? AND ? ORDER BY start_epoch, stop_epoch, title",

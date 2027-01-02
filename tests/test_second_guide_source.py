@@ -184,6 +184,22 @@ class JobTests(unittest.TestCase):
         self.assertEqual(0, about["files"]["lithuania"]["movedSeconds"])
         self.assertEqual({0, 1}, set(about["chosen"]))  # TV Zara has Kita's programmes
 
+    def test_a_single_channel_of_epgshare_that_stands_at_a_wrong_hour(self):
+        """Another one has its own hours at home, as a station says that no name tells."""
+        shared = {f"{name}.{code}": self.own(name) for code in ("de", "fr", "sg", "my", "au", "it") for name in ("Echo", "Alfa")}
+        shared |= {"Echo.tr": self.own("Echo", late=-3), "Alfa.us": self.own("Alfa", late=-4),
+                   "WYDN-DT.us_locals1": self.own("Alfa", late=-4)}
+        about, _ = self.build([], {"turkey": ("tr", {"Echo": self.own("Echo")})}, shared=shared)
+        self.assertEqual({"Echo.tr": {"seconds": 3 * HOUR, "confirming": 6, "compared": 6}}, about["wrongHours"])
+
+    def test_a_channel_of_a_wrong_listing_with_an_error_of_its_own(self):
+        names = (*self.KNOWN, "Golf")
+        for late, right, more in ((-9, [], {"Golf.lt": {"seconds": 9 * HOUR, "confirming": 3, "compared": 3}}), (0, ["Golf.lt"], {})):
+            shared = {f"{name}.{code}": self.own(name, late=(late if name == "Golf" else -2) if code == "lt" else 0)
+                      for code in ("lt", "lv", "pl", "se") for name in names}
+            about, _ = self.build([], {"lithuania": ("lt", {name: self.own(name) for name in names})}, shared=shared)
+            self.assertEqual({".lt": {"seconds": 2 * HOUR, "confirming": 4, "compared": 5, "right": right}, **more}, about["wrongHours"])
+
     def test_each_websites_listings_in_a_file_have_their_own_clock(self):
         """What begins at the same hour was taken from the same website."""
         first = {name: self.own(name) for name in self.KNOWN}
