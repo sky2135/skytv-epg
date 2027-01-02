@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import build_skytvplayer_catalog as app
 import title_store
 from title_reading import read
-from title_store import Named, Store, StoreError, Title, Usual, Work, choose, groups, key
+from title_store import Named, Store, StoreError, Title, Usual, Work, article, choose, groups, key
 import vod_tmdb
 
 NOW = "2026-12-30T12:00:00Z"
@@ -103,6 +103,10 @@ class KeyTests(unittest.TestCase):
             self.assertNotEqual(key(one), key(other), one)
 
 
+def made_in(language, **more):
+    return Work("9", "2020", 900, language, **more)
+
+
 class ChooseTests(unittest.TestCase):
     """A name and a year prove a work. A name alone does only if it is long or widely known, and nobody else has it."""
 
@@ -113,8 +117,8 @@ class ChooseTests(unittest.TestCase):
         named = defaultdict(list)
         for name, number, year, *told in works:
             told = dict(*told)
-            years = frozenset(told.pop("years", ()))
-            named[key(name)].append(Named(Work(str(number), year, told.pop("votes", 900), told.pop("language", "en"), **told), years))
+            written = frozenset((article(name), *told.pop("years", ())))
+            named[key(name)].append(Named(Work(str(number), year, told.pop("votes", 900), told.pop("language", "en"), **told), written))
         found = choose(Title(read(title, kind=kind), **more), named, usual)
         return found and (found.work.tmdb_id, found.how)
 
@@ -133,18 +137,37 @@ class ChooseTests(unittest.TestCase):
         """"Beast (2022)" in a folder of Tamil films is not the American one."""
         usual = Usual()
         for number in range(200):
-            usual.add(("folder Tamil",), "ta" if number else "en")
-            usual.add(("folder EN",), "en")
+            usual.add(("folder Tamil",), made_in("ta" if number else "en"))
+            usual.add(("folder EN",), made_in("en"))
         for folder, language, found in (("Tamil", "ta", ("1", "year")), ("Tamil", "zu", None), ("EN", "en", ("1", "year"))):
             self.assertEqual(self.choose("Beast (2022)", ("Beast", 1, "2022", {"language": language}), usual=usual, folder=folder), found)
         self.assertIsNone(self.choose("Beast (2022)", ("Beast", 1, "2022")))  # as long as nothing tells what is usual
+
+    def test_a_film_among_documentaries(self):
+        usual = Usual()
+        for number in range(40):
+            usual.add(("folder DOCU",), made_in("en", is_documentary=number % 10 != 0))
+            usual.add(("folder EN",), made_in("en"))
+        for folder, is_documentary, found in (("DOCU", False, None), ("DOCU", True, ("1", "year")), ("EN", False, ("1", "year")),
+                                              ("EN", True, ("1", "year"))):
+            visit = "The Visit", 1, "2015", {"is_documentary": is_documentary}
+            self.assertEqual(self.choose("The Visit (2015)", visit, usual=usual, folder=folder), found, (folder, is_documentary))
+
+    def test_an_article_tells_short_names_apart(self):
+        usual = Usual()
+        usual.add((), made_in("en"))
+        ride, the_ride = ("Ride", 1, "2023"), ("The Ride", 2, "2023")
+        self.assertIsNone(self.choose("Ride (2023)", the_ride, usual=usual))
+        self.assertEqual(self.choose("Ride (2023)", ride, the_ride, usual=usual), ("1", "year"))
+        self.assertEqual(self.choose("Ride, The (2023)", ride, the_ride, usual=usual), ("2", "year"))
+        self.assertEqual(self.choose("Long and Unusual Name (2011)", (self.LONG, 1, "2011")), ("1", "year"))
 
     def test_a_name_without_a_year(self):
         self.assertEqual(self.choose(self.LONG, (self.LONG, 1, "2011", {"votes": 3})), ("1", "name"))
         self.assertIsNone(self.choose(self.LONG, (self.LONG, 1, "2011"), (self.LONG, 2, "1950")))
         self.assertIsNone(self.choose(self.LONG, (self.LONG, 1, "2011", {"is_adult": True})))
         usual = Usual()
-        usual.add((), "en")
+        usual.add((), made_in("en"))
         self.assertEqual(self.choose("Beast", ("Beast", 1, "2022"), usual=usual), ("1", "name"))
         self.assertIsNone(self.choose("Beast", ("Beast", 1, "2022", {"votes": 3}), usual=usual))
 
@@ -171,6 +194,10 @@ class ChooseTests(unittest.TestCase):
         self.assertEqual(self.choose(self.LONG, long, kind="series", episodes=150), ("1", "name"))
         for count in (3, 900):  # A list has neither so few episodes of it nor more than there are.
             self.assertIsNone(self.choose(self.LONG, long, kind="series", episodes=count))
+        usual = Usual()
+        usual.add((), made_in("en"))
+        for count, found in ((5, None), (20, ("1", "name")), (31, ("1", "name")), (40, None)):
+            self.assertEqual(self.choose("Divorced", ("Divorced", 1, "2016", {"episodes": 30}), kind="series", episodes=count, usual=usual), found)
 
     def test_what_a_title_stands_with(self):
         for title, told in (("EN - Dark", ("folder X", "said en")), ("QX - Dark (Hindi)", ("folder X", "said hi")), ("Dark", ("folder X",))):

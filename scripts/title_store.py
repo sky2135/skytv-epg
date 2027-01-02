@@ -45,6 +45,12 @@ _ARTICLES = frozenset("the a an der die das le la les el los las il lo gli os as
 _ROMAN = {letters: str(number) for number, letters in enumerate("i ii iii iv v vi vii viii ix x xi xii xiii".split(), 1)}
 
 
+def article(name: str) -> str:
+    """The article in front of a name, or "-"."""
+    parts = words(name)
+    return parts[0] if len(parts) > 1 and parts[0] in _ARTICLES else "-"
+
+
 def key(name: str) -> str:
     """Names with the same key can be one: without an article in front or "and", and with "II" as "2"."""
     parts = words(name)
@@ -63,12 +69,13 @@ class Work(NamedTuple):
     language: str | None
     is_adult: bool = False
     episodes: int = 0
+    is_documentary: bool = False
 
 
 class Named(NamedTuple):
     """A work by one of its names."""
     work: Work
-    years: frozenset[str] = frozenset()  # that lists write behind this name
+    written: frozenset[str] = frozenset("-")  # what lists write around it: the article in front or "-", and years behind
 
 
 class Title(NamedTuple):
@@ -97,7 +104,8 @@ USUAL = {(True, True): 0.03, (True, False): 0.1, (False, True): 0.003, (False, F
 class Usual:
     """In which languages the works of a folder were made, and those with one label or code.
 
-    "Beast (2022)" in a folder of Indian films is the Tamil one, and nothing else in the title says so.
+    "Beast (2022)" in a folder of Indian films is the Tamil one, and nothing else in the title says so. "The Visit (2015)"
+    among documentaries is not the horror film.
     """
 
     WEIGHT = 5  # what the whole list says counts like so many titles of the folder
@@ -105,11 +113,18 @@ class Usual:
     def __init__(self) -> None:
         self.whole: Counter[str | None] = Counter()
         self.groups: defaultdict[str, Counter[str | None]] = defaultdict(Counter)
+        self.documentaries: Counter[str] = Counter()
 
-    def add(self, groups: Iterable[str], language: str | None) -> None:
-        self.whole[language] += 1
+    def add(self, groups: Iterable[str], work: Work) -> None:
+        self.whole[work.language] += 1
         for group in groups:
-            self.groups[group][language] += 1
+            self.groups[group][work.language] += 1
+            self.documentaries[group] += work.is_documentary
+
+    def allows(self, groups: Iterable[str], work: Work, least: float) -> bool:
+        """Whether a work can be expected there."""
+        return self.share(groups, work.language) >= least and (work.is_documentary or not any(
+            2 * self.documentaries[group] > self.groups[group].total() >= self.WEIGHT for group in groups if group in self.groups))
 
     def share(self, groups: Iterable[str], language: str | None) -> float:
         whole = share = (self.whole[language] + 0.5) / (self.whole.total() + 20)
@@ -141,7 +156,7 @@ def choose(title: Title, named: Mapping[str, Sequence[Named]], usual: Usual | No
     best: tuple[int, int, Found] | None = None
     for position, (name, year) in enumerate(((reading.name, reading.year), *reading.others)):
         spelled = key(name)
-        works = named.get(spelled, ())
+        works = _called(name, named)
         found = _by_episodes(works, year, title.episodes) or (
             _by_year(works, year, len(spelled)) if year else _without_year(works, title, named, len(spelled)))
         if found is None:
@@ -153,13 +168,19 @@ def choose(title: Title, named: Mapping[str, Sequence[Named]], usual: Usual | No
         if not is_certain:
             if usual is None:
                 continue
-            share = usual.share(groups(title), work.language)
-            if share < USUAL[len(spelled) < SHORT, work.votes >= KNOWN_VOTES]:
+            if not usual.allows(groups(title), work, USUAL[len(spelled) < SHORT, work.votes >= KNOWN_VOTES]):
                 continue
         rank = (how in ("year", "episodes"), len(spelled))
         if best is None or rank > best[:2]:
             best = (*rank, Found(work, how))
     return best and best[2]
+
+
+def _called(name: str, named: Mapping[str, Sequence[Named]]) -> Sequence[Named]:
+    """The works of a name. "Ride" and "The Ride" are two, unless a name is so long that no other work can be meant."""
+    spelled = key(name)
+    works = named.get(spelled, ())
+    return works if len(spelled) >= LONG else [known for known in works if article(name) in known.written]
 
 
 def _by_episodes(works: Sequence[Named], year: str | None, episodes: int) -> tuple[Work, str, bool] | None:
@@ -179,7 +200,7 @@ def _by_year(works: Sequence[Named], year: str, length: int) -> tuple[Work, str,
         return (of_year[0], "year", length >= LONG) if len(of_year) == 1 else None
     if length < LONG:
         return None
-    listed = [known.work for known in works if year in known.years]
+    listed = [known.work for known in works if year in known.written]
     if listed:
         return (listed[0], "listed year", True) if len(listed) == 1 else None
     near = [known.work for known in works if known.work.year and abs(int(known.work.year) - int(year)) == 1]
@@ -195,8 +216,8 @@ def _without_year(works: Sequence[Named], title: Title, named: Mapping[str, Sequ
     if work.is_adult or length < SHORT and work.votes < KNOWN_VOTES:
         return None
     if title.episodes and work.episodes:  # A list has hardly more episodes of a show than there are, and seldom a few of many.
-        least = 0.1 if length >= LONG or work.votes >= KNOWN_VOTES else 0.6
-        if not least * work.episodes <= title.episodes <= 1.5 * work.episodes + 2:
+        least, most = (0.1, 1.5) if length >= LONG else (0.3, 1.1) if work.votes >= KNOWN_VOTES else (0.6, 1.1)
+        if not least * work.episodes <= title.episodes <= most * work.episodes + 1:
             return None
     second = title.reading.second  # "Trap (Tuzak)" is no work that nobody calls Tuzak.
     if second and work not in {known.work for known in named.get(key(second), ())}:
@@ -217,9 +238,9 @@ def identify(titles: Sequence[Title], kind: str, store: Store) -> list[Found | N
             certain = choose(title, named)
             by_year = certain or _only_of_its_year(title, named)
             if by_year:
-                usual.add(groups(title), by_year.work.language)
+                usual.add(groups(title), by_year.work)
         elif certain:
-            usual.add(groups(title), certain.work.language)
+            usual.add(groups(title), certain.work)
         found.append(certain)
     return [known or (None if title.reading.is_part else choose(title, named, usual))
             for title, known in zip(titles, found, strict=True)]
@@ -235,7 +256,7 @@ def _names(title: Title) -> Iterator[str]:
 def _only_of_its_year(title: Title, named: Mapping[str, Sequence[Named]]) -> Found | None:
     """Near enough to certain to learn from: a folder's languages need many titles and forgive one."""
     year = title.reading.year
-    works = [known.work for known in named.get(key(title.reading.name), ()) if not year or known.work.year == year]
+    works = [known.work for known in _called(title.reading.name, named) if not year or known.work.year == year]
     return Found(works[0], "year") if len(works) == 1 and (year or works[0].votes >= KNOWN_VOTES) else None
 
 
@@ -257,11 +278,12 @@ SCHEMA_VERSION = 1
 _SCHEMA = """
 CREATE TABLE title_store (schema_version INTEGER, made_at INTEGER, titles INTEGER);
 CREATE TABLE works (kind TEXT, tmdb_id TEXT, year TEXT, votes INTEGER, language TEXT, adult INTEGER, episodes INTEGER,
-    PRIMARY KEY (kind, tmdb_id)) WITHOUT ROWID;
+    documentary INTEGER, PRIMARY KEY (kind, tmdb_id)) WITHOUT ROWID;
 CREATE TABLE facts (number INTEGER PRIMARY KEY, packed BLOB);
-CREATE TABLE names (kind TEXT, key TEXT, tmdb_id TEXT, years TEXT, PRIMARY KEY (kind, key, tmdb_id)) WITHOUT ROWID;
+CREATE TABLE names (kind TEXT, key TEXT, tmdb_id TEXT, written TEXT, PRIMARY KEY (kind, key, tmdb_id)) WITHOUT ROWID;
 CREATE TABLE pictures (kind TEXT, path TEXT, tmdb_id TEXT, PRIMARY KEY (kind, path, tmdb_id)) WITHOUT ROWID;
 """
+_COLUMNS = "w.tmdb_id, w.year, w.votes, w.language, w.adult, w.episodes, w.documentary"
 AT_ONCE = 500  # values in one question to the database
 
 
@@ -295,10 +317,10 @@ class Store:
     def named(self, kind: str, keys: Iterable[str]) -> dict[str, list[Named]]:
         """The works of each name."""
         named: dict[str, list[Named]] = defaultdict(list)
-        for spelled, years, *work in self._ask(
-                "SELECT key, years, w.tmdb_id, w.year, w.votes, w.language, w.adult, w.episodes FROM names n "
+        for spelled, written, *work in self._ask(
+                f"SELECT key, written, {_COLUMNS} FROM names n "
                 "JOIN works w ON w.kind = n.kind AND w.tmdb_id = n.tmdb_id WHERE n.kind = ? AND n.key IN ({marks})", kind, keys):
-            named[spelled].append(Named(_work(work), frozenset(years.split())))
+            named[spelled].append(Named(_work(work), frozenset(written.split())))
         return dict(named)
 
     def has(self, kind: str, title: str) -> bool:
@@ -307,14 +329,14 @@ class Store:
 
     def works(self, kind: str, numbers: Iterable[str]) -> dict[str, Work]:
         return {work[0]: _work(work) for work in self._ask(
-            "SELECT tmdb_id, year, votes, language, adult, episodes FROM works WHERE kind = ? AND tmdb_id IN ({marks})",
+            f"SELECT {_COLUMNS} FROM works w WHERE kind = ? AND tmdb_id IN ({{marks}})",
             kind, numbers)}
 
     def pictured(self, kind: str, paths: Iterable[str]) -> dict[str, Work]:
         """The work of each official poster. One that two works have proves neither."""
         found: dict[str, set[Work]] = defaultdict(set)
         for path, *work in self._ask(
-                "SELECT path, w.tmdb_id, w.year, w.votes, w.language, w.adult, w.episodes FROM pictures p "
+                f"SELECT path, {_COLUMNS} FROM pictures p "
                 "JOIN works w ON w.kind = p.kind AND w.tmdb_id = p.tmdb_id WHERE p.kind = ? AND p.path IN ({marks})", kind, paths):
             found[path].add(_work(work))
         return {path: works.pop() for path, works in found.items() if len(works) == 1}
@@ -341,8 +363,8 @@ def _number(kind: str, tmdb_id: str) -> int:
 
 
 def _work(row: Sequence[Any]) -> Work:
-    number, year, votes, language, adult, episodes = row
-    return Work(number, year, votes, language, bool(adult), episodes)
+    number, year, votes, language, adult, episodes, documentary = row
+    return Work(number, year, votes, language, bool(adult), episodes, bool(documentary))
 
 
 # --- Making it -----------------------------------------------------------------
@@ -356,7 +378,7 @@ class Entry(NamedTuple):
 
 
 def names_of(kind: str, titles: Sequence[str], entries: Iterable[tuple[str, str, str]]) -> dict[tuple[str, str], set[str]]:
-    """Every name that one list has for its works, by key and TMDB ID, with the years that it writes behind it.
+    """Every name that one list has for its works, by key and TMDB ID, with what it writes around it (``Named.written``).
 
     ``titles`` are all of its titles, from which its habits are learned, and ``entries`` title, original title and TMDB ID.
     """
@@ -366,20 +388,20 @@ def names_of(kind: str, titles: Sequence[str], entries: Iterable[tuple[str, str,
         reading = title_reading.read(title, habits, kind=kind)
         for name, year in ((reading.name, reading.year), (reading.second, None), (original_title, None)):
             if name and (spelled := key(name)):
-                names[spelled, number].update([year] if year else ())
+                names[spelled, number].update((article(name), *([year] if year else ())))
     return names
 
 
 def add_names(connection: sqlite3.Connection, kind: str, names: Mapping[tuple[str, str], Collection[str]]) -> None:
-    known = {(spelled, number): years for spelled, number, years in connection.execute(
-        "SELECT key, tmdb_id, years FROM names WHERE kind = ?", (kind,))}
+    known = {(spelled, number): written for spelled, number, written in connection.execute(
+        "SELECT key, tmdb_id, written FROM names WHERE kind = ?", (kind,))}
     connection.executemany("INSERT OR REPLACE INTO names VALUES (?, ?, ?, ?)", (
-        (kind, *name, " ".join(sorted({*years, *known.get(name, "").split()}))) for name, years in names.items()))
+        (kind, *name, " ".join(sorted({*written, *known.get(name, "").split()}))) for name, written in names.items()))
 
 
 def add_works(connection: sqlite3.Connection, kind: str, entries: Iterable[Entry]) -> None:
     for entry in entries:
-        connection.execute("INSERT OR IGNORE INTO works VALUES (?, ?, ?, ?, ?, ?, ?)", (kind, *entry.work))
+        connection.execute("INSERT OR IGNORE INTO works VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (kind, *entry.work))
         connection.execute("INSERT OR IGNORE INTO facts VALUES (?, ?)", (_number(kind, entry.work.tmdb_id), entry.facts))
         if entry.picture:
             connection.execute("INSERT OR IGNORE INTO pictures VALUES (?, ?, ?)", (kind, entry.picture, entry.work.tmdb_id))
@@ -393,7 +415,7 @@ def entry_of(item: Mapping[str, Any]) -> Entry | None:
     return Entry(
         item["title"], facts["originalTitle"] or "",
         Work(facts["tmdbId"], (facts["releaseDate"] or "")[:4] or None, facts["voteCount"] or 0, facts["originalLanguage"],
-             item.get("adult") is True, facts["episodeCount"] or 0),
+             item.get("adult") is True, facts["episodeCount"] or 0, "documentary" in (facts["genres"] or ())),
         poster_identity(item), zlib.compress(json.dumps(facts, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), 6))
 
 
