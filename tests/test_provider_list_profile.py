@@ -1254,6 +1254,11 @@ class SyncTests(unittest.TestCase):
         ], CATALOG)
         self.assertEqual(reserved, {"Kanal.D.HD.tr", "NTV.HD.tr"})
 
+    def test_reserves_the_name_in_another_spelling_for_when_the_listing_is_empty(self):
+        self.assertEqual(automatch.learned_list_connection_ids([{
+            "server_id": "server_2", "enabled": "TRUE", "channel_name": "IN: Aadinath TV", "category_name": "INDIA",
+            "action": "AUTO_DUMMY"}], ("Aadinath.TV.in", "AADINATH.in", "AASTHA.in")), {"Aadinath.TV.in", "AADINATH.in"})
+
     def test_only_a_wholly_new_server_skips_the_batch_limit(self):
         new = {("server_1", "9"), ("server_3", "1"), ("server_3", "2")}
         self.assertEqual(automatch.first_import_servers(new, {("server_1", "1")}), {"server_3"})

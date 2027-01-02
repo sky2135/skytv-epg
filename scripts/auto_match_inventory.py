@@ -48,7 +48,7 @@ import guide_repair  # noqa: E402
 import provider_list_profile  # noqa: E402
 import register_names  # noqa: E402
 import west_feeds  # noqa: E402
-from side_by_side import for_each  # noqa: E402
+from side_by_side import MANY_CHANNELS, for_each, side_by_side  # noqa: E402
 from matcher_alias_index import install_alias_index  # noqa: E402
 from epg_selection_spool import EpgSelectionSpoolWriter, SpoolError  # noqa: E402
 from skytv_epg_auto_match_v1 import (  # noqa: E402
@@ -1386,9 +1386,10 @@ def learned_list_connection_ids(
 
     Reservation only: for placeholders, for automatic guides that belong to
     another country, and for every guide a machine chose, because it may turn
-    out to be empty. A West feed may also need the East feed's guide. The
-    builder learns the same profile from the same rows and connects a row after
-    the programme gate.
+    out to be empty. Then the builder also looks for the name in another
+    spelling. A West feed may also need the East feed's guide. The builder
+    learns the same profile from the same rows and connects a row after the
+    programme gate.
     """
     rows = list(rows)
     catalog_ids = tuple(catalog_ids)
@@ -1407,7 +1408,15 @@ def learned_list_connection_ids(
             return ()
         return finders[server_id].reserve(name, category, epg_id, native=action == "KEEP_PANEL")
 
-    wanted = set().union(*for_each(reserved, list(zip(listed, actions))))
+    def behind_empty_ones(server_id: str) -> set[str]:
+        profile = finders[server_id].profile
+        asking = {channel[1:3]: (profile, reading, found) for channel in listed if channel[0] == server_id
+                  and (found := profile.candidates(reading := profile.read(*channel[1:3])))}
+        return set().union(*provider_list_profile.behind_empty_ones(asking, catalog_ids, names).values())
+
+    wanted = set().union(
+        *for_each(reserved, list(zip(listed, actions))),
+        *side_by_side(behind_empty_ones, sorted(finders), worth_it=len(rows) >= MANY_CHANNELS))
     for feed in west_feeds.find(channels, frozenset(catalog_ids), names).values():
         wanted.update((*feed.own, *feed.east))
     return frozenset(wanted)
