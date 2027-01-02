@@ -14,6 +14,7 @@ what the provider sends now.
 """
 from __future__ import annotations
 
+import csv
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -27,17 +28,44 @@ else:
     import shortened_names
 
 _MARKETS = {"GB": "uk"}
+# What neither the register nor a rule tells: "Bay News 9" is listed as
+# "Spectrum Bay News 9 Tampa". Each name was looked up in the source by hand.
+WRITTEN_DOWN = Path(__file__).resolve().parents[1] / "config" / "channel_names.csv"
 
 
 def read(directory: Path | str | None) -> profile.TodaysNames:
-    """The names in a downloaded register; none without one."""
-    if not directory:
-        return {}
-    return today(channel_metadata_enrichment._read_catalog(Path(directory), "channels.json"))
+    """The names in a downloaded register, and those written down for the channels it doesn't know."""
+    register = today(*(channel_metadata_enrichment._read_catalog(Path(directory), file)
+                       for file in ("channels.json", "feeds.json") if (Path(directory) / file).is_file())
+                     ) if directory else profile.TodaysNames()
+    with WRITTEN_DOWN.open(encoding="utf-8", newline="") as table:
+        return with_written_down(register, csv.DictReader(table))
 
 
-def today(channels: Iterable[Mapping[str, Any]]) -> profile.TodaysNames:
+def with_written_down(names: profile.TodaysNames, table: Iterable[Mapping[str, str]]) -> profile.TodaysNames:
+    """The register's names after those of ``WRITTEN_DOWN``, whose rows say: this country, this name, listed as that.
+
+    A star stands for the rest of a name: "SS *" is listed as "SuperSport *".
+    """
+    listed: dict[tuple[str, tuple[str, ...]], list[tuple[str, ...]]] = defaultdict(list)
+    brands = dict(names.brands)
+    for row in table:
+        key = row["country"], _tokens(row["name"].removesuffix("*"))
+        if row["name"].endswith("*"):
+            brands[key] = _words(row["listed_as"].removesuffix("*"))
+        else:
+            listed[key].append(_words(row["listed_as"]))
+    result = dict(names)
+    for key, (first, *more) in listed.items():
+        known = names.get(key, profile.TodaysName((), False))
+        result[key] = known._replace(words=first, further=tuple(filter(None, (*more, known.words, *known.further))))
+    return profile.TodaysNames(
+        result, countries=names.countries, brands=brands, kinds=names.kinds, plus_one=names.plus_one)
+
+
+def today(channels: Iterable[Mapping[str, Any]], feeds: Iterable[Mapping[str, Any]] = ()) -> profile.TodaysNames:
     by_id = {str(channel["id"]): channel for channel in channels}
+    again = {feed["channel"] for feed in feeds if "+1" in str(feed["name"])}  # "+1", "UK +1", "+1 HD"
     following = {
         channel_id: str(channel["replaced_by"]).split("@")[0]  # "MGMPlus.us@East"
         for channel_id, channel in by_id.items() if channel.get("replaced_by")}
@@ -60,12 +88,14 @@ def today(channels: Iterable[Mapping[str, Any]]) -> profile.TodaysNames:
     other: dict[tuple[str, tuple[str, ...]], set[str]] = defaultdict(set)
     markets: dict[tuple[str, ...], set[str]] = defaultdict(set)
     further: dict[str, list[str]] = defaultdict(list)
+    kinds: dict[tuple[str, tuple[str, ...]], set[str]] = defaultdict(set)
     for channel_id, channel in by_id.items():
         market = _MARKETS.get(channel["country"], channel["country"].casefold())
         names = [name for name in (channel["name"], *(channel.get("alt_names") or ())) if _tokens(name)]
         for name in map(_tokens, names):
             for form in {name, _bare(name, market), _short(name, market)}:
                 markets[form].add(market)
+                kinds[market, form].update(channel.get("categories") or ())
         now = present(channel_id)
         if now == channel_id:
             for name in map(_tokens, names[:1]):
@@ -94,7 +124,10 @@ def today(channels: Iterable[Mapping[str, Any]]) -> profile.TodaysNames:
     for (market, name), found in own.items():
         if len(found) == 1 and _says_something(name) and (more := further_names(next(iter(found)), market)):
             result[market, name] = profile.TodaysName((), len(markets[name]) == 1, more)
-    return result
+    return profile.TodaysNames(result, countries=markets, kinds=kinds, plus_one=frozenset(
+        (_MARKETS.get(channel["country"], channel["country"].casefold()), _tokens(name))
+        for channel_id, channel in by_id.items() if channel_id in again
+        for name in (channel["name"], *(channel.get("alt_names") or ()))))
 
 
 def _bare(name: tuple[str, ...], market: str) -> tuple[str, ...]:

@@ -374,6 +374,11 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('cyrillicNamesSha256', 'scripts/cyrillic_names.py'),
             ('hebrewNamesSha256', 'scripts/hebrew_names.py'),
             ('greekNamesSha256', 'scripts/greek_names.py'),
+            ('homeCountrySha256', 'scripts/home_country.py'),
+            ('initialsSha256', 'scripts/initials.py'),
+            ('otherWordsSha256', 'scripts/other_words.py'),
+            ('channelNamesSha256', 'config/channel_names.csv'),
+            ('americanStationsSha256', 'config/american_stations.csv'),
             ('secondGuideSourceSha256', 'scripts/second_guide_source.py'),
             ('secondGuideWorkflowSha256', '.github/workflows/second-guide.yml'),
         ):

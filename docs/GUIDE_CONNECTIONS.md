@@ -17,11 +17,21 @@ applies to every list; a provider's private code never stands in a table.
 | A channel was renamed, or its listing has another name | `10 Shake` is `NickelodeonSydney.au`, `TBD` is `ROAR.TV.us2`, `Polsat Sport 2` is `Polsat.Sport.Extra.HD.pl` | `scripts/station_names.py` |
 | A network is listed once, its stations differ only in the local news | `ITV Granada` is `ITV1.HD.uk`, `WDR Köln` is `WDR.de` | `scripts/station_names.py` |
 | The short form stands in brackets | `CMT` is `Country.Music.Television.(CMT).ca2` | learned |
+| One side writes the letters, the other the words, or both | `US OWN - Oprah Winfrey Network` is `Oprah.Winfrey.Network.HD.us2`, `SNY` is `SNY.SportsNet.New.York.HD.us2`, `APTN` is `Aboriginal.Peoples.Television.Network.HD.ca2` | `scripts/initials.py` |
+| A family of regional channels says more about the place | `SPECTRUM NEWS 1 ALBANY` is `Spectrum.News.-.Albany.Capital.Region.STVA.us2` | `longer` in `scripts/provider_list_profile.py` |
+| A word stands there in the country's own language, or for a part of the world | `TRING HISTORI` is `Tring.History.al`, `AXN ADRIA` in Serbia is `AXN.rs` | `scripts/other_words.py` |
+| Two countries write the same name in two ways | `MA - AL OULA` is Morocco's `Al.Aoula.ae`, `EG - AL OULA` Egypt's `Al.Oula.ae` | `_MOROCCO` in `scripts/provider_list_profile.py` |
+| A word has several spellings in India | `DD ODIYA` is `DD.ODIA.in`, `CNBC BAZAR` is `CNBC.Bajar.in` | `scripts/other_words.py` |
+| India's second feed writes the day behind the name | `Zee Classic` is `Zee.Classic.Tv.Channel.Today.in2`, when the first feed has no programmes | `_OF_TODAY` in `scripts/provider_list_profile.py` |
+| The last word only says what the channel shows | `Pogo Kids` is `POGO.in`, when the register calls Pogo a children's channel and nobody has the longer name | `_SAYS_THE_KIND` in `scripts/provider_list_profile.py` |
+| The network has one listing for all languages | `NAT GEO TAMIL` is `NATIONAL.GEOGRAPHIC.in`. `Zee News Tamil` isn't Zee News, which has listings in other languages | `_its_only_listing` in `scripts/provider_list_profile.py` |
+| No rule can know it | `OTE Cinema 2` is `Magenta.Cinema.2.HD.gr`, `SuperSport Football` is `SS.Football.za` | [`config/channel_names.csv`](#names-that-are-written-down) |
 | A word stands before nearly every name | `Punjabi` is `ATN.Punjabi.ca`, `HISTORIA` is `Canal.HISTORIA.es` | learned |
 | The first of several has no number | `Super Écran 1` is `Super.Écran.ca2`, beside `Super.Écran.2` | learned |
 | A note says for whom a feed is made | `BBC News` is `BBC.News.(North.America).ca2` in Canada | learned |
 | A whole area is listed under one of its countries | `Carib ESPN` is `ESPN.Caribbean.jm` | `_AREA_WORDS` in `scripts/provider_list_profile.py` |
 | Channels of India and Pakistan have an edition for Europe | `IN - COLORS EU` is `COLORS.HD.uk`, `PAK - HUM EU` is `HUM.EUROPE.uk` | [see below](#indian-and-pakistani-channels-for-europe) |
+| India's channels have an edition for America | `US (IN) Vijay TV` is `ATN.Vijay.TV.ca` | [see below](#a-channel-sold-in-another-country) |
 | The list of a whole area holds channels of the United States | `LAT - STARZ ENCORE` is `Starz.Encore.HD.us2`, `CAR - BET HER` is `BET.Her.us2` | [see below](#american-channels-in-the-lists-of-latin-america-and-the-caribbean) |
 | The country stands in the name | `CNN` in Turkey is `CNN.Türk.tr` | learned, for the brands in `worldwide_channels.py` |
 | The listing names the maker last | `M+ COMEDIA` is `Comedia.por.M+.es` | `_maker_first` in `scripts/provider_list_profile.py` |
@@ -34,6 +44,10 @@ Britain on 7 January 2026.
 
 `CA Addik TV (FR)` is a Canadian channel in French. A note behind a name that
 says which language is spoken there doesn't move the channel to another country.
+
+`AR` is Arab in one list and Argentina in another, `SW` Sweden or Switzerland. The
+channels behind the code decide: one of the two countries must list at least three of
+them, and four times as many as the other. Otherwise the code says nothing.
 
 ## Names of yesterday
 
@@ -64,10 +78,47 @@ they count only where the channel is told beyond doubt:
 A further name also counts without the country at its end, as lists write it:
 `TNT` for TNT Romania, which is Warner TV today. `UK History` isn't History.
 
+## Names that are written down
+
+`config/channel_names.csv` holds what neither a rule nor the register knows: a
+country, a name as lists write it, and the name its guide has. A `*` stands for
+the rest of a name, so `SuperSport *` and `SS *` cover a whole family. The table is
+read after everything the register says, and with the same conditions. A row
+belongs in it only when the channel really is the same one, which the
+programmes of both or the broadcaster's own announcement prove. A name that some
+list made up, or a provider's private code, doesn't.
+
+## A row that names no country
+
+Folders such as `FOOTBALL`, `KIDS` or `4K UHD` hold channels of many countries.
+Often the channel's own name tells where it is at home
+(`scripts/home_country.py`):
+
+* only one country has the name, in the guide source and in the public register:
+  `Super Hungama` is India's. A smaller country's feed repeats its neighbour's
+  channels, which doesn't count: `Now 80s` stands in Belgium's, too. A channel
+  that the streaming services have must be in the register: `Qello Concerts` is
+  listed for Spain only, but has other hours in India and America.
+* several countries have it, but most of the folder's known channels are of one
+  of them: `TNT SPORT 2` among British channels isn't Brazil's or Chile's.
+* several countries list it with the same programmes (see [below](#a-channel-of-a-whole-area)).
+
+It needs a real name: `Golf TV` and `4K 1` are none. A label that isn't about what
+is shown could be a country that nobody knows, and then the row gets nothing:
+`NPL | Mega TV` is Nepal's. Neither does a channel for adults, because its name is
+often an ordinary word. A network's 4K channel had its own programmes, so an old
+name doesn't lead it to the network's channel of today: `4K | ASTRO SUPERSPORT UHD`
+isn't Astro Premier League.
+
+On a public playlist of 11,211 channels that names no country the engine found
+351 guides before this, and about 1,720 with it, 97 in 100 of the right country.
+
 ## Marks that are no part of the name
 
 * Small raised letters: `NOVA SPORTS 5 ᴿᴬᵂ ᴱᴼᴺ`, `KANAL Dᴴᴰ`.
 * A picture height behind the channel's number: `BEIN SPORTS 4 480`.
+* A plus behind 4K or UHD: `NESN UHD/4K+` isn't NESN+. Only one behind HD can belong
+  to a name, as in `Nick HD+`.
 * The codec: `Sky Krimi -HD (Local) ''hevc h.265''`.
 * A word the list puts behind many channels, as in `Das Erste -HD (Local)
   Magneta`. It is learned for each label in front of the names: without the word
@@ -75,6 +126,15 @@ A further name also counts without the country at its end, as lists write it:
   is. `FL` behind `CA` says nothing, behind `US` it is Florida. Areas, languages
   and countries stay, because `COLORS EU` and `Nickelodeon Português` are other
   editions.
+* A word the list puts in front of many channels, as in `US Latin ESPN Deportes` or
+  `US Asian (Hindi) Aaj Tak`. It is learned the same way, for each label: a third
+  of the names must be known channels without the word, and hardly one with it.
+  `SuperSport` isn't such a word, although some country has a channel `Blitz`.
+* A kind of channel in front (`Religious 3ABN Latino`), or a mark between the
+  country and the name (`IN-NEWS | India TV`, `D2H | AAJ TAK`).
+* Letters in brackets that only repeat the name: `NBA (ATL) Atlanta Hawks`.
+* Lost letters: `TVN Fabu?a` is TVN Fabuła, when only one word of the country's
+  guide has letters in place of the lost ones.
 * The country's own name: `Sat 1 Austria` is `SAT.1.at`.
 * A country behind a channel of a whole area: `EX-YU: EUROSPORT 1 | RS` is
   Serbia's Eurosport.
@@ -227,7 +287,9 @@ with an Arab edition (`en:.Sky.News.ae` is Britain's Sky News).
 Rakuten's channels for eleven countries stand in Belgium's list, `UK:.GB.News.be`.
 They are not used. On 25 December 2026 more than half of those that could be
 compared stood exactly two hours early (GB News, POP, Gambero Rosso), the others
-were right, and nothing in the list tells which is which.
+were right, and nothing in the list tells which is which. They tell one thing: a
+country with an edition of its own doesn't get another country's. `Vevo Pop` in
+`UK | Music` stays without a guide.
 
 The words in front of a name count here. `US Music Choice: Smooth Jazz` is a
 channel of Music Choice, and `24/7: Dr Phil` the provider's own loop. Neither is
@@ -349,7 +411,29 @@ CARIBBEAN`. Such a feed often runs at other hours. France's channels show their
 evening several hours later in the Caribbean, M6 a day later in Réunion. So a
 row whose code is followed by such a mark, in a category that names another
 country, gets no guide by its name. A name with the place in it, `FR (C+CAR)
-Trace Caribbean`, leaves no doubt and gets its own.
+Trace Caribbean`, leaves no doubt and gets its own. In North America the listing
+that America or Canada has of the channel counts: `AR (TO) Al Jadeed` is
+`Al.Jadeed.us.openepg`. It must be the whole name: `IN (TO) Just In` isn't
+America's court channel Just. And `AR (TO) MTV` is Lebanon's channel, not
+America's: a name that more than three other countries have, but not the country in
+front, is somebody else's, and so are the names in `_AMERICAN_NAMESAKES`.
+
+India's channels are sold in many countries, and there the row names both:
+`US (IN) Vijay TV`, `US Asian (Hindi) Aaj Tak`, `UK-PUNJ | Sangat TV`. America's
+and Canada's guides list 65 of them. On 1 January 2027 only 11 of those had
+India's hours. The others ran at other times, and most showed other programmes:
+America's Star Bharat had `Mahabharat` while India's had `Savdhaan India`. So
+
+* such a row gets the listing of the country in front, and in North America also
+  the neighbour's: `ATN.Vijay.TV.ca`, `AAPKA.Colors.US.us2`, `AAJ.TAK.us.openepg`.
+  Ten channels that both countries list show the same at the same minute in seven to
+  ten of ten programmes, SET Max, SAB and B4U among them. Star Plus, Sony and Zee TV
+  don't, so there only the country's own listing counts (`_EDITION_IN_EACH`);
+* India's listing is taken off it, even when there is no other;
+* the language counts as part of the name: `US Zee (Kannada)` is Zee Kannada
+  there too, and not America's Zee TV;
+* a name that America gives to a channel of its own says nothing about
+  Pakistan's TV One, the Tamil Mega TV or India's MTV (`_AMERICAN_NAMESAKES`).
 
 ## Titles in other letters
 

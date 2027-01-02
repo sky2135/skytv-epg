@@ -34,6 +34,7 @@ from collections.abc import Mapping, Sequence
 from itertools import product
 
 _NEIGHBOUR = re.compile(r"(C[B-KYZ][A-Z]{2,3}|X[EH][A-Z]{1,4})(?:-T?DT)?\.us_locals1$")
+_IN_A_CITY = re.compile(r",\.[A-Z]{2}\.us$")
 
 # Network -> the source's name, joined and without "DT" -> places, as written.
 _CANADA: Mapping[str, Mapping[str, str]] = {
@@ -364,9 +365,27 @@ def across_the_border(epg_id: str) -> tuple[str, str] | None:
     return (("ca" if found[1].startswith("C") else "mx"), found[1].casefold()) if found else None
 
 
+def in_a_city(epg_id: str) -> bool:
+    """Whether a listing is a network's station, named after its city and state: "CBS.Columbia,.SC.us"."""
+    return bool(_IN_A_CITY.search(epg_id))
+
+
 def other_names(market: str, words: Sequence[str]) -> tuple[tuple[str, ...], ...]:
     """What viewers call the channel that the country's source lists under ``words``."""
     return _NAMES.get(market, {}).get(_listed(words), ())
+
+
+def without_province(market: str, words: Sequence[str]) -> tuple[str, ...]:
+    """"CTV Calgary" for "CTV Calgary Alberta"; () for a name that ends in no Canadian province, or in the wrong one."""
+    if market != "ca":
+        return ()
+    for provinces, places in _PROVINCES.items():
+        for end in (tuple(name.split()) for name in provinces.split("|")):
+            name = tuple(words[:-len(end)])
+            if len(name) > 1 and tuple(words[-len(end):]) == end:
+                elsewhere = {place for others in _PROVINCES.values() if others != places for place in others.split("|")}
+                return () if {name[-1], " ".join(name[-2:])} & elsewhere else name  # "CTV Ottawa Quebec"
+    return ()
 
 
 def misleading(market: str, words: Sequence[str]) -> bool:

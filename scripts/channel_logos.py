@@ -82,7 +82,7 @@ def read_names(
             found[server_id, row["stream_id"]] = ListedName(
                 " ".join(reading.words), countries,
                 # "FR (C+CAR) TF1" runs hours later, but it is TF1.
-                learned.candidates(replace(reading, resold=False)) if countries else (),
+                learned.candidates(replace(reading, resold=(), sold_to="")) if countries else (),
                 " ".join(reading.joined[:len(reading.joined) - len(reading.words)]), area, carried_from)
     return found
 

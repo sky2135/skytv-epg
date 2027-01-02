@@ -85,7 +85,7 @@ def _without_ending(words: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def bangladeshi(words: Sequence[str]) -> bool:
-    """Whether a name from a folder of Bengali channels is one of Bangladesh's stations."""
-    name = [word for word in words if word not in {"bd", "tv", "television"}] or words
-    joined = "".join(name)
-    return joined in _BANGLADESH or _TELEVISION.sub("", joined) in _BANGLADESH
+    """Whether a name from a folder of Bengali channels is one of Bangladesh's stations: "NTV", "NTV Bangla", "NTV News"."""
+    names = [[word for word in words if word not in said] or words for said in (
+        {"bd", "tv", "television"}, {"bd", "tv", "television", "bangla", "news"})]
+    return any(name in _BANGLADESH for joined in map("".join, names) for name in (joined, _TELEVISION.sub("", joined)))

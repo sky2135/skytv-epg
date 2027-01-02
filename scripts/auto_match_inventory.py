@@ -1379,7 +1379,7 @@ def market_name_connection_ids(
 
 def learned_list_connection_ids(
     rows: Iterable[Mapping[str, Any]], catalog_ids: Iterable[str],
-    names: provider_list_profile.TodaysNames | None = None,
+    names: provider_list_profile.TodaysNames = provider_list_profile.NO_NAMES,
 ) -> frozenset[str]:
     """Reserve the schedules each provider list's own labels point at.
 
@@ -1404,7 +1404,7 @@ def learned_list_connection_ids(
         channels[index] = west_feeds.ListedChannel(finder.profile, name, category, epg_id)
         if action in {"", "AUTO_DUMMY", "REVIEW", "AUTO_EPGSHARE", "KEEP_PANEL"}:
             wanted.update(finder.reserve(name, category, epg_id, native=action == "KEEP_PANEL"))
-    for feed in west_feeds.find(channels, frozenset(catalog_ids)).values():
+    for feed in west_feeds.find(channels, frozenset(catalog_ids), names).values():
         wanted.update((*feed.own, *feed.east))
     return frozenset(wanted)
 

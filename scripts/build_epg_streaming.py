@@ -4968,7 +4968,8 @@ def _first_readable(
 
 def apply_learned_guide_connections(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
-    catalog_ids: Iterable[str], now_epoch: int, names: provider_list_profile.TodaysNames | None = None,
+    catalog_ids: Iterable[str], now_epoch: int,
+    names: provider_list_profile.TodaysNames = provider_list_profile.NO_NAMES,
 ) -> tuple[list[MappingRow], dict[str, Any]]:
     """Use each provider list's own labels to find its channels' guides.
 
@@ -5008,13 +5009,13 @@ def apply_learned_guide_connections(
             if not found and stays:
                 kind, (found, stays, siblings) = "ownListingRows", profile.own_listing(*machine_choice)
             elif not found:  # "AU - SKY NEWS" on Britain's guide is News24 in Australia's.
-                found = profile.renamed(profile.read(row.channel_name, row.category_name), names or {})
+                found = profile.renamed(profile.read(row.channel_name, row.category_name), names)
         else:
             reading = profile.read(row.channel_name, row.category_name)
             if row.metadata.channel_role == "virtual" and "24x7" not in reading.words:
                 continue  # a looped "24/7: Friends", unlike the channel "NDTV 24x7"
-            found = tuple(dict.fromkeys((*profile.candidates(reading), *profile.renamed(reading, names or {}))))
-            listed = () if found else profile.alike(reading)
+            found = tuple(dict.fromkeys((*profile.candidates(reading), *profile.renamed(reading, names))))
+            listed = () if found else profile.alike(reading, names)
             if not (found or listed) or not _channel_placeholder(row):
                 continue
             if listed:
@@ -5277,7 +5278,7 @@ def _replaceable_guide(row: MappingRow) -> bool:
 
 def guide_finders(
     rows: Sequence[MappingRow], catalog_ids: Iterable[str],
-    names: provider_list_profile.TodaysNames | None = None,
+    names: provider_list_profile.TodaysNames = provider_list_profile.NO_NAMES,
 ) -> dict[str, guide_repair.GuideFinder]:
     """For each server, what finds other guides for its channels."""
     return guide_repair.finders_by_server(
@@ -5308,13 +5309,25 @@ def learn_station_networks(
             guides.add((row.source_key, row.schedule_channel_key))
         if not found.channel:
             main_channels[row.server_id].add((found.sign, found.network))
-            claims.extend((("epgshare01", epg_id), found.network)
-                          for epg_id in stations.ids.get((found.sign, ""), ())[:1])
-    learned, recognised = guide_repair.learn_networks(claims, {
+            if finder.named_by_lists(row.channel_name):
+                claims.extend((("epgshare01", epg_id), found.network)
+                              for epg_id in stations.ids.get((found.sign, ""), ())[:1])
+    # A short list names too few stations to learn from, so the stations that are written down teach as well.
+    stations = next((finder.stations for finder in finders.values()), guide_repair.Stations({}))
+    written_down = []
+    for sign, network in guide_repair.claims_written_down().items():
+        guides.update(("epgshare01", epg_id) for epg_id in stations.by_sign.get(sign, ()))
+        written_down.extend((("epgshare01", epg_id), network) for epg_id in stations.ids.get((sign, ""), ())[:1])
+    titles = {
         guide: {title for (title,) in connection.execute(
             "SELECT DISTINCT title FROM programmes WHERE source_key=? AND channel_key=?", guide)}
         for guide in sorted(guides)
-    })
+    }
+    learned, recognised = guide_repair.learn_networks(claims, titles)
+    shown, sure = guide_repair.learn_networks(written_down, titles)
+    # The CW and MyNetworkTV stay out of it: their stations mostly show programmes that others show as well.
+    learned |= {guide: network for guide, network in shown.items() if network in sure}
+    recognised |= sure
     for server_id, finder in finders.items():
         finder.networks = {channel: network for (source, channel), network in learned.items()
                            if source == "epgshare01"}
@@ -5805,11 +5818,11 @@ def connect_west_feeds(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
     finders: Mapping[str, guide_repair.GuideFinder], now_epoch: int,
 ) -> tuple[list[MappingRow], dict[str, dict[str, int]]]:
-    """Give American West feeds the guide of their own hours, see ``west_feeds``.
+    """Give American West feeds and "+1" channels the guide of their own hours, see ``west_feeds``.
 
-    Only a placeholder, an empty guide or one that shows the East feed's hours
-    is replaced. A moved copy of the East listing gets an ID of its own, so the
-    East feed keeps its hours. Reviewers' choices stay, and the private Sheet
+    Only a placeholder, an empty guide or one that shows the first feed's hours
+    is replaced. A moved copy of the first feed's listing gets an ID of its own,
+    so that feed keeps its hours. Reviewers' choices stay, and the private Sheet
     mapping is not changed; this is a build-time projection.
     """
     found = west_feeds.find({
@@ -5818,7 +5831,8 @@ def connect_west_feeds(
             "" if row.uses_local_synthetic else row.schedule_channel_key)
         for position, row in enumerate(rows) if row.runtime_eligible
     }, {channel for (channel,) in connection.execute(
-        "SELECT channel_key FROM channels WHERE source_key='epgshare01'")})
+        "SELECT channel_key FROM channels WHERE source_key='epgshare01'")},
+        next((finder.names for finder in finders.values()), provider_list_profile.NO_NAMES))
     usable = usable_epgshare_schedule_ids(
         connection, {epg_id for feed in found.values() for epg_id in (*feed.own, *feed.east)},
         now_epoch=now_epoch)
@@ -5835,7 +5849,7 @@ def connect_west_feeds(
                 (source_key, channel, now_epoch - west_feeds.DELAY)))
 
     output = list(rows)
-    moved: dict[str, str] = {}
+    moved: dict[str, tuple[str, int]] = {}
     counts: dict[str, Counter[str]] = defaultdict(Counter)
     for position, feed in found.items():
         row = rows[position]
@@ -5846,31 +5860,33 @@ def connect_west_feeds(
             is_east = row.source_key == "epgshare01" and row.schedule_channel_key in feed.east
             if (len({programme.title.casefold() for programme in shown if programme.stop > now_epoch}) >= 2
                     and not is_east and not (
-                        east and west_feeds.has_east_hours(shown, schedule("epgshare01", east)))):
+                        east and west_feeds.has_east_hours(shown, schedule("epgshare01", east), feed.delay))):
                 continue
         elif not _channel_placeholder(row):
             continue
         if own:
             method, epg_id = "own-west-listing", own
-        elif (east and row.metadata.genre not in {"news", "sports"}
-                and west_feeds.runs_later(schedule("epgshare01", east))):
-            method, epg_id = "east-listing-three-hours-later", west_feeds.moved_id(east)
-            moved[epg_id] = east
+        elif (east and row.metadata.genre not in {"news", "sports"} and (
+                feed.delay == west_feeds.HOUR or west_feeds.runs_later(schedule("epgshare01", east)))):
+            method = ("first-listing-one-hour-later" if feed.delay == west_feeds.HOUR
+                      else "east-listing-three-hours-later")
+            epg_id = west_feeds.moved_id(east, feed.delay)
+            moved[epg_id] = east, feed.delay
         else:
             continue
         output[position] = _on_listing(
             row, epg_id, feeds.get(epg_id, "ALL_SOURCES1"), method,
             **({"movedGuide": east} if epg_id in moved else {}))
         counts[row.server_id][method] += 1
-    for epg_id, east in sorted(moved.items()):
+    for epg_id, (east, delay) in sorted(moved.items()):
         connection.execute("DELETE FROM programmes WHERE source_key='epgshare01' AND channel_key=?", (epg_id,))
         connection.execute(
             "INSERT INTO programmes SELECT source_key, ?, start_epoch + ?, stop_epoch + ?, title, subtitle, "
             "description, categories_json, quality, details_json FROM programmes "
-            "WHERE source_key='epgshare01' AND channel_key=?", (epg_id, *(west_feeds.DELAY,) * 2, east))
+            "WHERE source_key='epgshare01' AND channel_key=?", (epg_id, delay, delay, east))
         name, icon_url = source_channel_info(connection, "epgshare01", east)
         connection.execute("INSERT OR REPLACE INTO channels VALUES ('epgshare01', ?, ?, ?, ?)",
-                           (epg_id, epg_id, west_feeds.moved_name(name or row.channel_name), icon_url))
+                           (epg_id, epg_id, west_feeds.moved_name(name or row.channel_name, delay), icon_url))
     connection.commit()
     return output, {server_id: dict(sorted(count.items())) for server_id, count in sorted(counts.items())}
 

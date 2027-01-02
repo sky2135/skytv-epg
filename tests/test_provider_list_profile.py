@@ -133,7 +133,7 @@ class SafetyTests(unittest.TestCase):
             ("NL: Zee Cinema", "NETHERLANDS", "Zee.Cinema.HD.in", True),
             ("NO: Sky News", "NORWAY", "Sky.News.HD.uk", True),
             ("SE: Euronews", "SWEDEN", "Euronews.uk", True),
-            ("US (IN) Star Plus", "USA ASIAN", "ATN.Star.Plus.ca2", True),
+            ("US (IN) SET Max", "USA ASIAN", "ATN.SET.Max.ca", True),
             ("IT: RSI La 1", "ITALY", "RSI.La.1.ch", True),            # a neighbour's
             ("TM: KTV (USA)", "TAMIL", "KTV.in", True),                # the category names India
             ("Sky News", "", "Sky.News.HD.uk", True),
@@ -189,8 +189,8 @@ class BuilderLaneTests(unittest.TestCase):
 
     def test_a_row_without_its_own_guide_gets_the_one_under_the_channels_name_of_today(self):
         self.schedule("Show.HD.tr", "NTV.HD.tr", "NTV.HD.ca2")
-        names = {("tr", ("kanal", "old")): profile.TodaysName(("ntv",), only_here=False),
-                 ("tr", ("show",)): profile.TodaysName(("ntv",), only_here=False)}
+        names = profile.TodaysNames({("tr", ("kanal", "old")): profile.TodaysName(("ntv",), only_here=False),
+                                     ("tr", ("show",)): profile.TodaysName(("ntv",), only_here=False)})
         rows = self.rows(("TR: KANAL OLD FHD", "TURKEY", "AUTO_DUMMY", "Variety.Dummy.us"),
                          ("TR: SHOW", "TURKEY", "AUTO_DUMMY", "Variety.Dummy.us"),
                          ("TR: KANAL OLD FHD", "TURKEY", "AUTO_EPGSHARE", "NTV.HD.ca2"))  # another country's
@@ -739,6 +739,143 @@ class MarksTests(unittest.TestCase):
         self.assertEqual(learned.candidates(learned.read("PL: TVP 3 RzeszÃ³w", "Poland")), ("TVP.3.Rzeszów.pl",))
 
 
+class ReadingOfNamesTests(unittest.TestCase):
+    """What providers put into names besides the channel's own, and how the source writes the same channel."""
+
+    def assertGuides(self, listed_ids, rows, names=profile.NO_NAMES, others=()):
+        catalog = profile.GuideCatalog.from_ids(listed_ids)
+        for name, category, guide in rows:
+            listed = profile.ListProfile([(name, category), *others], catalog)
+            reading = listed.read(name, category)
+            with self.subTest(name=name):
+                self.assertEqual(next(iter((*listed.candidates(reading), *listed.renamed(reading, names))), ""), guide)
+
+    def test_a_code_tight_before_the_name(self):
+        known = ("Film4", "Quest", "Alibi", "Really", "Eden")
+        self.assertGuides(("ITV1.uk", "5STAR.uk", "Dhoom.Music.in", *(f"{name}.uk" for name in known)), (
+            ("UK-ITV 1", "Everything", "ITV1.uk"), ("UK-5 Star", "Everything", "5STAR.uk"),
+            ("IN_DHOOM MUSIC", "Everything", "Dhoom.Music.in")),
+            others=[(f"UK-{name}", "Everything") for name in known])
+
+    def test_letters_and_the_whole_name(self):
+        self.assertGuides(("Oprah.Winfrey.Network.HD.us2", "SNY.SportsNet.New.York.HD.us2", "FS1.Fox.Sports.1.HD.us2",
+                           "NBA.Atlanta.Hawks.us", "Aboriginal.Peoples.Television.Network.HD.ca2"), (
+            ("US OWN - Oprah Winfrey Network", "USA", "Oprah.Winfrey.Network.HD.us2"),
+            ("US: SportsNet New York (SNY)", "USA", "SNY.SportsNet.New.York.HD.us2"),
+            ("US: Fox Sports 1", "USA", "FS1.Fox.Sports.1.HD.us2"), ("US: FS1", "USA", "FS1.Fox.Sports.1.HD.us2"),
+            ("US: NBA (ATL) Atlanta Hawks", "USA", "NBA.Atlanta.Hawks.us"),
+            ("CA: APTN", "CANADA", "Aboriginal.Peoples.Television.Network.HD.ca2")))
+
+    def test_canadas_channels_in_french(self):
+        known = ("Global", "Slice", "Bravo", "Crave", "Citytv")
+        self.assertGuides(("Canal.D.ca2", "Canal.D.fr", "MAX.ca2", *(f"{name}.ca2" for name in known)), (
+            ("CA (FR) Canal D", "CA | Canada", "Canal.D.ca2"), ("CA Canal D (FR)", "CA | Canada", "Canal.D.ca2"),
+            ("FR: Canal D", "FRANCE", "Canal.D.fr"), ("CA | FR | MAX", "CANADA", "MAX.ca2")),
+            others=[(f"CA {name}", "CA | Canada") for name in known])
+
+    def test_lost_letters(self):
+        self.assertGuides(("TVN.Fabuła.pl", "Życie.TV.pl", "The.Boss.pl"), (
+            ("PL: TVN Fabu?a", "POLAND", "TVN.Fabuła.pl"), ("PL: ?ycie TV", "POLAND", "Życie.TV.pl"),
+            ("PL: TVN Fabu\ufffd\ufffda", "POLAND", "TVN.Fabuła.pl"), ("PL: THE BOSS?", "POLAND", "The.Boss.pl"),
+            ("PL: TVN ?????a", "POLAND", "")))
+
+    def test_a_plus_behind_the_picture_s_quality(self):
+        self.assertGuides(("NESN.us2", "NESN.Plus.us2", "NICK.HD+.in"), (
+            ("|4K| NESN UHD/4K+", "USA", "NESN.us2"), ("US: NESN+", "USA", "NESN.Plus.us2"), ("IN: Nick FHD+", "INDIA", "NICK.HD+.in")))
+
+    def test_moroccos_first_channel_and_egypts(self):
+        self.assertGuides(("Al.Aoula.ae", "Al.Oula.ae"), (
+            ("MA - AL OULA FHD", "|AR| MOROCCO", "Al.Aoula.ae"), ("EG - AL OULA", "|AR| EGYPT", "Al.Oula.ae")))
+
+    def test_a_station_named_after_its_city(self):
+        self.assertGuides(("CW.Salem,.IN.us", "CBS.Columbia,.SC.us"), (
+            ("US: CSI", "USA", ""), ("US: CBS EAST HD", "USA", ""), ("US: CBS Columbia SC", "USA", "CBS.Columbia,.SC.us")))
+
+    def test_a_kind_of_channel_in_front_or_behind(self):
+        names = profile.TodaysNames(kinds={("in", ("pogo",)): {"kids"}, ("in", ("nile", "tv")): {"general"}},
+                                    countries={("sony", "kids"): {"in"}})
+        self.assertGuides(("3ABN.Latino.us2", "POGO.in", "Nile.TV.in", "Ishwar.TV.in", "Sony.in"), (
+            ("US: Religious 3ABN Latino", "USA", "3ABN.Latino.us2"), ("IN: POGO KIDS", "INDIA", "POGO.in"),
+            ("IN: NILE TV NEWS", "INDIA", ""), ("IN: ISHWAR TV DEVOTIONAL", "INDIA | DEVOTIONAL", "Ishwar.TV.in"),
+            ("IN: ISHWAR TV DEVOTIONAL", "INDIA", ""), ("IN: SONY KIDS", "INDIA", "")), names)
+
+    def test_a_kind_that_begins_names_in_the_country_stays(self):
+        self.assertGuides(("General.Hospital.Channel.us2", "3ABN.Latino.us2"), (
+            ("US: General 3ABN Latino", "USA", ""),))
+
+    def test_indias_second_feed_stands_behind_the_first(self):
+        self.assertGuides(("Zee.Cinema.in", "Zee.Cinema.Tv.Channel.Today.in2", "Dangal.Tv.Of.Friday.in2"), (
+            ("IN: ZEE CINEMA", "INDIA", "Zee.Cinema.in"), ("IN: DANGAL", "INDIA", "Dangal.Tv.Of.Friday.in2")))
+
+    def test_one_of_a_family_of_regional_channels(self):
+        regions = tuple(f"Spectrum.News.-.{place}.us2" for place in (
+            "Albany.Capital.Region", "Buffalo", "Rochester", "Syracuse", "Charlotte", "Raleigh", "Austin", "Columbus"))
+        self.assertGuides((*regions, "Spectrum.News.1.-.Dayton.-.STVA.us2", "Spectrum.News.1.-.(MA).Worcester.us2"), (
+            ("US: SPECTRUM NEWS 1 ALBANY", "USA", "Spectrum.News.-.Albany.Capital.Region.us2"),
+            ("US: SPECTRUM NEWS 1 DAYTON", "USA", "Spectrum.News.1.-.Dayton.-.STVA.us2"),
+            ("US: SPECTRUM NEWS", "USA", ""), ("US: SPECTRUM NEWS DEPORTES", "USA", "")))
+
+    def test_south_africas_service_is_sold_next_door(self):
+        self.assertGuides(("NatGeo.Wild.za", "Citizen.TV.ke"), (
+            ("DSTV: National Geographic WILD", "DSTV | DOCUMENTARY", "NatGeo.Wild.za"),
+            ("DSTV: Citizen TV", "DSTV | NEWS", "Citizen.TV.ke")))
+
+    def test_a_list_for_bangladesh_has_indias_channels_too(self):
+        self.assertGuides(("NTV.in", "Zee.Bangla.in", "STAR.JALSHA.in"), (
+            ("BD | Zee Bangla HD", "BANGLADESH", "Zee.Bangla.in"), ("BD_STAR JALSHA", "BENGALI | TV", "STAR.JALSHA.in"),
+            ("BD_NTV Bangla", "BENGALI | TV", ""), ("BD | NTV News", "INR | Bangla", "")))
+
+    def test_a_networks_only_listing_for_a_row_that_adds_a_language(self):
+        names = profile.TodaysNames(countries={("aaj", "tak", "bangla"): {"in"}, ("aaj", "tak"): {"in"}})
+        self.assertGuides(("NATIONAL.GEOGRAPHIC.in", "Aaj.Tak.in", "Zee.News.in", "Zee.News.Kannada.in"), (
+            ("IN: NAT GEO TAMIL", "INDIA", "NATIONAL.GEOGRAPHIC.in"), ("IN: AAJ TAK BANGLA", "INDIA", ""),
+            ("IN: ZEE NEWS TAMIL", "INDIA", "")), names)
+
+    def test_a_code_of_two_meanings_has_the_one_that_its_channels_have(self):
+        """"AR" is Arab here, and not Argentine. France's guide has as many of these channels, but that is no matter."""
+        both, arab, french = ("LBCI", "Roya TV", "Al Jadeed"), ("Syria TV", "Al Resalah", "Alaraby TV"), ("Melody Aflam", "ART Aflam", "Hekayat")
+        ids = ("MTV.us2", *(f"MTV.{country}" for country in ("uk", "de", "es", "it")), "Melody.Drama.us", *(f"{name}.{feed}".replace(" ", ".") for names, feeds in ((both, ("ae", "fr")), (arab, ("ae",)), (french, ("fr",)))
+                            for name in names for feed in feeds))
+        others = [(f"AR (TO) {name}", "US | Entertainment") for name in (*both, *arab, *french)]
+        self.assertGuides(("Al.Jadeed.us", *ids), (
+            ("AR (TO) MTV", "US | Entertainment", ""), ("US: MTV", "US | Entertainment", "MTV.us2"),
+            ("AR (TO) Al Jadeed", "US | Entertainment", "Al.Jadeed.us"),  # America's edition, and not the one at home
+            ("AR (TO) Melody Drama", "US | Entertainment", "Melody.Drama.us"),
+            ("AR (TO) Syria TV", "US | Entertainment", "")), others=others)
+        # Egypt lists the same channels, and Lebanon's MTV as well. America's is still another one.
+        ids = ("MTV.ae", "MTV.us2", *(f"{name.replace(' ', '.')}.{feed}" for name in (*both, *arab) for feed in ("ae", "fr")))
+        self.assertGuides(("Al.Jadeed.us", *ids), (
+            ("AR (TO) MTV", "US | Entertainment", ""), ("AR (TO) Al Jadeed", "US | Entertainment", "Al.Jadeed.us"),
+        ), others=others)
+
+    def test_a_resold_channel_has_its_whole_name(self):
+        indian = ("Zee Cinema", "Aaj Tak", "Zing", "Star Gold", "Zee Marathi", "Zee Tamil", "Hum TV", "Prime Asia")
+        others = [(f"IN (TO) {name}", "US | Entertainment") for name in indian]
+        home = (f"{name}.in".replace(" ", ".") for name in indian)
+        self.assertGuides(("JUST.us", "Zee.Cinema.us", *home), (
+            ("IN (TO) Just In", "US | Entertainment", ""), ("IN (TO) Zee Cinema", "US | Entertainment", "Zee.Cinema.us"),
+        ), others=others)
+
+    def test_bosnias_own_code(self):
+        self.assertGuides(("TV.Sarajevo.HD.(BH).ba", "Paramount.Network.(pl).cz"), (
+            ("BA - TV SARAJEVO", "BOSNIA", "TV.Sarajevo.HD.(BH).ba"), ("CZ - PARAMOUNT NETWORK", "CZECH", "")))
+
+    def test_the_lists_own_word_before_many_names(self):
+        names = ("AXN", "HBO", "Space", "TNT", "Cinecanal", "Lifetime", "Tooncast", "Discovery", "Universal")
+        catalog = tuple(f"{name}.us2" for name in names)
+        rows = [(f"US: Latin {name}", "US | Entertainment") for name in names]
+        self.assertGuides(catalog, [(*rows[0], "AXN.us2")], others=rows)
+        # Several countries of the area have HBO: theirs isn't America's.
+        self.assertGuides((*catalog, "HBO.mx", "HBO.co", "HBO.ar", "HBO.cl"), [(*rows[1], "")], others=rows)
+        # Without the word this one would be no name at all.
+        self.assertGuides((*catalog, "Latin.TV.ACTION.us2"), [
+            ("US: Latin Action HD", "US | Entertainment", "Latin.TV.ACTION.us2")], others=rows)
+
+    def test_a_province_behind_a_city(self):
+        self.assertGuides(("CTV.Calgary.ca2",), (
+            ("CA: CTV Calgary Alberta", "CANADA", "CTV.Calgary.ca2"), ("CA: CTV Calgary Ontario", "CANADA", "")))
+
+
 class EuropeanEditionTests(unittest.TestCase):
     """Channels of India and Pakistan as they are sent to Britain and the rest of Europe."""
 
@@ -782,6 +919,51 @@ class EuropeanEditionTests(unittest.TestCase):
         self.assertGuides("IN | News", {  # India's Uttarakhand
             "IN | News State UP-UK": "News.State.UK.UP.in"})
         self.assertGuides("NEDERLAND", {"NL - COLORS EU": ""})
+
+
+class IndiaInAmericaTests(unittest.TestCase):
+    """India's channels as America, Canada and Britain get them: at other hours, often with other programmes."""
+
+    CATALOG = profile.GuideCatalog.from_ids((
+        "VIJAY.TV.in", "SUN.TV.in", "Aaj.Tak.in", "ZEE.TV.in", "ZEE.KANNADA.in", "MEGA.TV.in", "COLORS.HD.in", "NDTV.24x7.in",
+        "SUN.MUSIC.in", "Sun.Music.us", "TV.Asia.us", "AAJ.TAK.us", "AAPKA.Colors.US.us2", "Zee.TV.us2", "Mega.TV.HD.us2",
+        "TV.ONE.HD.us2", "COLORS.HD.uk",
+        *(f"ATN.{name}.ca" for name in ("Vijay.TV", "Star.Plus", *(f"Show{letter}" for letter in "ABCDEFGHIJKLMNOPQRST"))),
+        *(f"{name}.{feed}" for name in ("Bravo", "Film.One", "History", "Syfy") for feed in ("us2", "uk"))))
+
+    ROWS = [(f"{code} {name}", f"{code} | Entertainment") for code in ("US", "UK")
+            for name in ("Bravo", "Film One", "History", "Syfy")]
+
+    def setUp(self):
+        self.listed = profile.ListProfile(self.ROWS, self.CATALOG)
+
+    def test_the_listing_of_the_country_that_gets_it(self):
+        for name, category, guide in (
+            ("US (IN) Vijay TV", "US | Entertainment", "ATN.Vijay.TV.ca"), ("US (Hindi) Aaj Tak", "US | Asian", "AAJ.TAK.us"),
+            ("US (Hindi) Aapka Colors", "US | Asian", "AAPKA.Colors.US.us2"), ("UK (Hindi) Colors", "UK | Asian", "COLORS.HD.uk"),
+            ("US (Tamil) SUN TV", "US | Asian", ""),      # only India lists it
+            ("US Zee (Kannada)", "US | Asian", ""),       # Zee Kannada, which isn't America's Zee TV
+            ("US (Tamil) Mega TV", "US | Asian", ""),     # America's Mega TV is in Miami
+            ("US (Urdu) TV One", "US | Asian", ""), ("US: TV One", "USA | ENTERTAINMENT", "TV.ONE.HD.us2"),
+            ("IN: SUN TV", "INDIA", "SUN.TV.in"), ("IN: NDTV 24x7 (ENG)", "INDIA", "NDTV.24x7.in"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(next(iter(self.listed.candidates(self.listed.read(name, category))), ""), guide)
+
+    def test_a_channel_in_two_languages(self):
+        rows = [(name, "US | Asian") for name in ("US (Hindi) TV Asia", "US TV Asia (Telugu)", "US Sun Music (Tamil)")]
+        listed = profile.ListProfile([*rows, *self.ROWS], self.CATALOG)
+        self.assertEqual([listed.candidates(listed.read(*row)) for row in rows], [("TV.Asia.us",), (), ("Sun.Music.us",)])
+
+    def test_india_s_listing_leaves_such_a_row(self):
+        for name, guide, expected in (
+            ("US (IN) Vijay TV", "VIJAY.TV.in", (("ATN.Vijay.TV.ca",), False)), ("US (IN) Sun TV", "SUN.TV.in", ((), False)),
+            ("US (IN) SAB TV", "ATN.SAB.TV.ca", ((), True)),
+            ("US (IN) Star Plus", "ATN.Star.Plus.ca", ((), False)),  # America repeats its shows at other hours
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(self.listed.foreign_guide(name, "US | Entertainment", guide), expected)
+        self.assertFalse(self.listed.own_listing("US: TV One", "USA ASIAN", "TV.ONE.HD.us2").stays)
 
 
 class AmericanChannelTests(unittest.TestCase):

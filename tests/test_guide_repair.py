@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import itertools
 import sys
 import tempfile
@@ -84,7 +85,7 @@ class BuilderTests(unittest.TestCase):
         raw["action"] = "AUTO_DUMMY" if placeholder else "KEEP_PANEL" if source == "panel" else "AUTO_EPGSHARE"
         return raw
 
-    def repair(self, *raws, names=None):
+    def repair(self, *raws, names=provider_list_profile.NO_NAMES):
         rows = builder.parse_mapping_csv(_mapping_bytes(list(raws)), {"server_2"}, require_enabled_servers=False)
         finders = builder.guide_finders(rows, self.catalog, names)
         output, counts = builder.apply_guide_repairs(rows, self.db, finders=finders, now_epoch=NOW)
@@ -115,7 +116,8 @@ class BuilderTests(unittest.TestCase):
         titles = ("Morning News", "Debate", "Headlines", "Weather", "Sports News", "Evening News", "Late News")
         self.schedule("SET.HD.in", ("सुबह की खबरें", "बहस", "सुर्खियां", "मौसम", "खेल समाचार", "शाम की खबरें", "रात की खबरें"))
         sony = self.row("IN: SONY HD", "Sony.Entertainment.Television.in", "epgshare01", "INDIAN SD")
-        names = {("in", ("sony", "entertainment", "tv")): provider_list_profile.TodaysName((), True, (("set",),))}
+        names = provider_list_profile.TodaysNames(
+            {("in", ("sony", "entertainment", "tv")): provider_list_profile.TodaysName((), True, (("set",),))})
         self.assertEqual(self.repair(sony, names=names)[0], ["SET.HD.in"])
         self.schedule("SET.in", titles)
         guides, counts, _ = self.repair(sony, names=names)
@@ -276,6 +278,84 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(counts, {"server_2": {"network-on-a-station": 3, "own-call-sign": 1}})
 
 
+class WrittenDownStationTests(unittest.TestCase):
+    """``config/american_stations.csv``, for a list that names few call signs or none."""
+
+    setUp, schedule, row, repair, locals = (
+        BuilderTests.setUp, BuilderTests.schedule, BuilderTests.row, BuilderTests.repair, BuilderTests.locals)
+
+    def guides(self, **names):
+        """What rows with these names get: {name: guide without its ending}."""
+        found, _, _ = self.repair(*(self.row(name, category=category) for name, category in names["rows"]))
+        return [guide.removesuffix(".us_locals1") for guide in found]
+
+    def test_a_station_by_its_network_and_city(self):
+        self.locals(WABC=(), KABC=(), WSB=(), WNBC=())
+        self.assertEqual(self.guides(rows=(
+            ("US: ABC 7 NEW YORK", "USA"), ("US: ABC LOS ANGELES HD", "USA"), ("US: NBC 4 NEW YORK NY", "USA"),
+            ("US: ABC 7 BOISE", "USA"), ("UK: ABC NEW YORK", "UK | General"))),
+            ["WABC-DT", "KABC-DT", "WNBC-DT", "", ""])
+
+    def test_public_television_under_the_name_of_its_state(self):
+        self.locals(KETS=(), WDSE=(), WUNC=(), WNPT=(), WBRA=(), KUSD=(), WETA=())
+        self.assertEqual(self.guides(rows=(
+            ("US PBS Arkansas", "US | Locals"), ("PBS North Duluth", "US | Locals"), ("US: PBS North Carolina", "USA"),
+            ("US: PBS Nashville Public Television", "USA"), ("US: Blue Ridge PBS Roanoke", "USA"),
+            ("US: PBS Kids", "USA"), ("UK: PBS America", "UK | Documentary"), ("US: PBS Atlantis", "USA"))),
+            ["KETS-DT", "WDSE-DT", "WUNC-DT", "WNPT-DT", "WBRA-DT", "", "", ""])
+
+    def test_the_lists_own_names_go_first_unless_the_programmes_speak_against_them(self):
+        abc = ("Good Morning America", "General Hospital", "Nightline")
+        signs = [sign for sign, network in guide_repair.claims_written_down().items() if network == "abc"][:12]
+        self.locals(**dict.fromkeys((*signs, "WABC"), abc), WXXA=())
+        found, _, _ = self.repair(
+            self.row("US: ABC 7 NEW YORK (WXXA)", category="USA"), self.row("US: ABC 7 NEW YORK HD", category="USA"))
+        self.assertEqual(found[1], "WABC-DT.us_locals1")
+
+    def test_one_call_sign_among_other_words(self):
+        self.locals(KTLA=(), KNSN=(), KVDA=(), KYAZ=(), WAVE=())
+        self.assertEqual(self.guides(rows=(
+            ("US: KTLA 5 Los Angeles", "USA"), ("US: Reno, NV KNSN IND 21", "USA"), ("US: NBC (KVDA) Telemundo", "USA"),
+            ("US: Court TV KYAZ", "USA"), ("US: WAVE Music", "USA"), ("UK: KTLA 5 Los Angeles", "UK | General"))),
+            ["KTLA-DT", "KNSN-DT", "KVDA-DT", "", "", ""])
+
+    def test_a_list_with_a_single_station_knows_what_the_networks_show(self):
+        """Learned from the stations of the table, so a list of twelve names reads like one of ten thousand."""
+        shows = {"abc": ("Good Morning America", "General Hospital", "Nightline", "Judge"),
+                 "cbs": ("CBS Mornings", "The Talk", "Evening News", "Quiz"),
+                 "cw": ("All American", "Judge", "Quiz")}  # mostly what other networks' stations show as well
+        signs = {network: [] for network in shows}
+        for sign, network in guide_repair.claims_written_down().items():
+            if network in shows and len(signs[network]) < 12 and sign != "WEWS":
+                signs[network].append(sign)
+        self.locals(**{sign: shows[network] for network, mine in signs.items() for sign in mine}, WEWS=shows["cbs"])
+        rows = builder.parse_mapping_csv(
+            _mapping_bytes([self.row("US: ABC 5 CLEVELAND", category="USA")]), {"server_2"}, require_enabled_servers=False)
+        finders = builder.guide_finders(rows, self.catalog)
+        shown = builder.learn_station_networks(rows, self.db, finders)
+        for network in ("abc", "cbs"):
+            self.assertEqual({shown["epgshare01", f"{sign}-DT.us_locals1"] for sign in signs[network]}, {network})
+        self.assertEqual(finders["server_2"].recognised, {"abc", "cbs"})
+        # Cleveland's station shows CBS now, so a channel called ABC doesn't get its guide.
+        self.assertEqual(shown["epgshare01", "WEWS-DT.us_locals1"], "cbs")
+        self.assertEqual(builder.apply_guide_repairs(rows, self.db, finders=finders, now_epoch=NOW)[1], {})
+
+    def test_the_table_can_be_read(self):
+        with guide_repair.WRITTEN_DOWN.open(encoding="utf-8", newline="") as table:
+            rows = [tuple(row.values()) for row in csv.DictReader(table)]
+        self.assertEqual(len(rows), len({row[:3] for row in rows}))
+        for network, number, city, sign in rows:
+            with self.subTest(network=network, city=city):
+                self.assertIn(network, {"abc", "cbs", "cw", "fox", "ion", "my", "nbc", "pbs", "telemundo", "unimas", "univision"})
+                self.assertRegex(f"{number}|{city}|{sign}", r"^\d{0,2}\|[a-z0-9 ]+\|[KW][A-Z]{2,3}$")
+
+    def test_a_number_may_be_left_out_unless_two_cities_have_that_name(self):
+        found = guide_repair.written_down()
+        self.assertEqual((found["abc", "7", "newyork"], found["abc", "", "newyork"]), ("WABC", "WABC"))
+        self.assertEqual((found["abc", "2", "portland"], found["abc", "8", "portland"]), ("KATU", "WMTW"))  # Oregon, Maine
+        self.assertNotIn(("abc", "", "portland"), found)
+
+
 class ReserveTests(unittest.TestCase):
     def test_every_guide_a_repair_may_want_is_reserved(self):
         base = {"server_id": "server_2", "enabled": "TRUE", "category_name": "US | Locals"}
@@ -289,6 +369,15 @@ class ReserveTests(unittest.TestCase):
         ], (*CATALOG, "Court.TV.us2"))
         self.assertEqual(reserved, {
             "KHQA-DT.us_locals1", "KHQA-DT2.us_locals1", "CNN.uk", "CNN.HD.uk", "Sky.Drama.HD.uk", "Court.TV.us2"})
+
+
+    def test_both_stations_are_reserved_when_the_lists_and_the_table_disagree(self):
+        """Only the programmes can tell which of them has the network now."""
+        row = {"server_id": "server_2", "enabled": "TRUE", "category_name": "USA", "action": "AUTO_DUMMY"}
+        reserved = automatch.learned_list_connection_ids([
+            {**row, "channel_name": "US: ABC 7 NEW YORK (WPLG)"}, {**row, "channel_name": "US: ABC 7 NEW YORK HD"},
+        ], (*CATALOG, "WABC-DT.us_locals1", "KABC-DT.us_locals1"))
+        self.assertEqual(reserved, {"WPLG-DT.us_locals1", "WABC-DT.us_locals1"})
 
 
 if __name__ == "__main__":

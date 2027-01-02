@@ -37,6 +37,7 @@ _BRANDS = (
     (("discovery", "id"), ("investigation", "discovery")),
     (("discovery", "investigation"), ("investigation", "discovery")), (("id", "discovery"), ("investigation", "discovery")),
     (("id",), ("investigation", "discovery")), (("formula", "1"), ("f", "1")),
+    (("bally", "sports"), ("fanduel", "sports")), (("fan", "duel"), ("fanduel",)),  # of October 2024
     *(((word,), ("tv",)) for word in "television televisie televisione televizia televizija televizyon telewizja".split()),
 )
 # "Movies & Mysteries" is "Movies Mysteries"; "Crime + Investigation" too.
@@ -53,6 +54,11 @@ def split_capitals(text: str) -> str:
 
 def tokens(words: Sequence[str]) -> tuple[str, ...]:
     """Lower-case words with numbers apart: ("bbc", "one") and ("bbc1",) are the same."""
+    return _tokens(tuple(words))
+
+
+@lru_cache(200_000)
+def _tokens(words: tuple[str, ...]) -> tuple[str, ...]:
     result: list[str] = []
     for word in words:
         result.extend(_NUMBER_WORDS.get(part, part) for part in re.findall(r"\d+|[^\W\d_]+", word))
@@ -61,6 +67,15 @@ def tokens(words: Sequence[str]) -> tuple[str, ...]:
             if tuple(result[start:start + len(short)]) == short:
                 result[start:start + len(short)] = long
     return ("e", "entertainment") if result == ["e"] else tuple(result)  # "E!"
+
+
+def pieces(name: Sequence[str]) -> set[str]:
+    """What another way to write this name must share with it: a word, or two or three of them joined.
+
+    ``same_channel`` is slow, and never true for two names without a piece in common.
+    """
+    whole = {"".join(name[at:at + count]) for count in (1, 2, 3) for at in range(len(name) - count + 1)}
+    return whole | {word[:-1] for word in whole if word.endswith("s")}
 
 
 def typing_mistake(word: str, other: str) -> bool:

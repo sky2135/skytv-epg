@@ -160,7 +160,7 @@ class CountryReader:
 
     def _labels(self, name: str) -> tuple[list[str], list[str], list[str], list[str]]:
         """(labels in front, countries behind, other marks in brackets, the channel's words)."""
-        front, tail, words, notes = self._reader._apart(profile.split_name(name))
+        front, tail, words, notes, *_ = self._reader._apart(profile.split_name(name))
         front, tail, notes = ([profile.label_key(label) for label in labels] for labels in (front, tail, notes))
         if not front and (found := _CODE_AND_MARK.match(name)):  # a code too rare in this list to be learned
             code, mark = found.group(1).casefold(), profile.label_key(found.group(2))
