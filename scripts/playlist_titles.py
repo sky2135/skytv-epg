@@ -102,11 +102,12 @@ class Line(NamedTuple):
     tmdb_id: str = ""
     spoken: str = ""
     is_adult: bool = False
+    released: str = ""  # a year or a day
 
     def facts(self) -> dict[str, Any]:
         """What the line says besides its name, in the words of an Xtream server."""
         return {name: value for name, value in (("stream_icon", self.picture), ("container_extension", self.extension),
-                                                ("tmdb_id", self.tmdb_id), ("is_adult", self.is_adult)) if value}
+                                                ("tmdb_id", self.tmdb_id), ("is_adult", self.is_adult), ("year", self.released)) if value}
 
 
 def _kind(attributes: Mapping[str, str], title: str, folder: str, path: str) -> str | None:
@@ -189,7 +190,8 @@ def _cut(text: str) -> list[str]:
 
 
 _COLUMNS = {**playlist._COLUMNS, "stream_id": ("stream_id", "vod_id", "stream", "id"),
-            "name": ("name", "title", "stream_display_name", "movie", "show")}
+            "name": ("name", "title", "stream_display_name", "movie", "show"),
+            "released": ("year", "releasedate", "release_date", "released")}
 
 
 def _table(text: str) -> Iterator[Line]:
@@ -198,13 +200,15 @@ def _table(text: str) -> Iterator[Line]:
     try:
         named = {re.sub(r"[\s-]+", "_", (title or "").strip().casefold()): title for title in rows.fieldnames or ()}
         columns = {part: next((named[title] for title in _COLUMNS[part] if title in named), None)
-                   for part in ("stream_id", "name", "category")}
+                   for part in ("stream_id", "name", "category", "released")}
         if columns["name"] is None:
             raise playlist.PlaylistError("The list is no playlist, no answer of a server, and no table with titles.")
         for row in rows:
             title = playlist._shown(row.get(columns["name"]) or "")
-            number, folder = ((row.get(columns[part]) or "") if columns[part] else "" for part in ("stream_id", "category"))
-            yield Line(number.strip(), title, playlist._shown(folder), bool(title_reading._PLACE_SHORT.search(title)))
+            number, folder, released = ((row.get(columns[part]) or "") if columns[part] else ""
+                                        for part in ("stream_id", "category", "released"))
+            is_episode = bool(title_reading._PLACE_SHORT.search(title))  # Its day is not the show's.
+            yield Line(number.strip(), title, playlist._shown(folder), is_episode, released="" if is_episode else released)
     except csv.Error as exc:
         raise playlist.PlaylistError("The table is damaged.") from exc
 
@@ -372,7 +376,10 @@ def identify(items: Sequence[Item], kind: str, store: title_store.Store, tmdb: t
         number = vod.normalize_tmdb_id([item.facts])
         episodes = {(str(row.get("seasonNumber", row.get("season"))), str(row.get("episodeNumber", row.get("episode_num"))))
                     for row in item.episodes}
-        titles.append(title_store.Title(item.reading, item.folder, poster_identity({"artwork": artwork}), number, len(episodes)))
+        reading = item.reading
+        if not reading.year and (day := vod.normalize_release_date([item.facts])):  # {"name": "Heat", "year": "1995"}
+            reading = reading._replace(year=day[:4])
+        titles.append(title_store.Title(reading, item.folder, poster_identity({"artwork": artwork}), number, len(episodes)))
     usual = title_store.Usual()
     for item, found in zip(items, title_store.identify(titles, kind, store, usual), strict=True):
         item.found = found

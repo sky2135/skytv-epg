@@ -18,7 +18,7 @@ from playlist_titles import Item, Spoken, read_playlist, read_server, shown
 import title_reading
 import title_store
 from tests.test_title_search import Tmdb, work
-from tests.test_title_store import NOW, StoreTestCase, about
+from tests.test_title_store import BEAST, DARK, NOW, StoreTestCase, about, source
 
 SECRET = "http://someone.invalid:8080/{}/my-login/my-password/{}"
 
@@ -284,6 +284,25 @@ class CommandTests(StoreTestCase):
                                                         "episodes", "leftOut", "largestFoldersWithUnknownTitles")},
                          {"movies": 3, "moviesIdentified": 2, "moviesWithLanguage": 2, "shows": 1, "showsIdentified": 1, "episodes": 5,
                           "leftOut": {"a channel": 1}, "largestFoldersWithUnknownTitles": {"Top 500": 1}})
+
+    def test_a_year_that_stands_beside_the_name(self):
+        """Two films of one name are known, and two shows."""
+        said = {("movie", "1"): BEAST, ("movie", "2"): about(34, "Beast", 1988),
+                ("series", "3"): DARK, ("series", "4"): about(71, "Dark", 2001, "de", seasonCount=1, episodeCount=5)}
+        own = source([(1, "Beast (2022)", "EN"), (2, "Beast (1988)", "EN")], [(3, "Dark (2017)", "EN", 5), (4, "Dark (2001)", "EN", 5)])
+        store = self.store(self.catalog(answers=own, said=said))
+        rows = [[{"stream_id": 1, "name": "Beast", "year": "2022"}, {"stream_id": 2, "name": "Beast", "year": 1988}, {"stream_id": 3, "name": "Beast"},
+                 {"stream_id": 4, "name": "Beast (1988)", "year": "2022"}, {"stream_id": 5, "name": "Beast", "year": "0"}], [],
+                [{"series_id": 1, "name": "Dark", "releaseDate": "2017-12-01"}, {"series_id": 2, "name": "Dark", "release_date": "2001-05-01"},
+                 {"series_id": 3, "name": "Dark", "releaseDate": ""}], []]
+        listed = read_server(*(json.dumps(row).encode() for row in rows), store=store)
+        for kind, items in (("movie", listed.movies), ("series", listed.shows)):
+            playlist_titles.identify(items, kind, store)
+        self.assertEqual([item.found and item.found.work.tmdb_id for item in (*listed.movies, *listed.shows)],
+                         ["32", "34", None, "34", None, "70", "71", None])
+        table = read_playlist(b"title;year\nBeast;1988\nBeast;2022\n", store)
+        playlist_titles.identify(table.movies, "movie", store)
+        self.assertEqual([item.found and item.found.work.tmdb_id for item in table.movies], ["34", "32"])
 
     def test_nothing_of_the_address_gets_out(self):
         self.store()
