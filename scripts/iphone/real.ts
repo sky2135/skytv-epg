@@ -167,6 +167,7 @@ for (const server of servers) {
     const frame = await w.ask<{ x: number; y: number; high: number }>(`const r = document.querySelector('${FRONT} iframe').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, high: Math.round(r.height) }`), corner = w.corner[eyes.now()!.app ? 'app' : 'safari'];
     await finger.touch(frame.x + corner.x, frame.y + corner.y); await sleep(12_000); await w.picture('gurbani after a touch'); await sleep(8000); await w.picture('gurbani later');
     const said = await w.ask<string>(`const src = document.querySelector('${FRONT} iframe').src; return document.querySelector('${FRONT} .about-youtube').innerText + ', ' + (src.includes('live_stream') ? 'the one broadcast that is on' : src.includes('videoseries') ? 'the newest of its list' : 'chosen from its list') + ', ' + document.querySelectorAll('${FRONT} .channel').length + ' channels below it'`);
+    for (const [at, told] of await w.ask<Array<[number, string]>>('return (window.__tube || []).splice(0)')) if (/videoData|onError|onReady/.test(told)) console.log(`  YouTube's player at ${(at / 1000).toFixed(1)} s: ${told.slice(0, 1500)}`);
     await w.tap('Back'); await sleep(700); return `after ${(found / 1000).toFixed(1)} s: ${said}, the player is ${frame.high} high`;
   });
   await step('a live game from Home', async () => {

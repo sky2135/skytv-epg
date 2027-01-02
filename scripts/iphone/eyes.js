@@ -76,6 +76,13 @@
       if (want) want(this.canvas.toDataURL("image/jpeg", 0.85));
     };
   }
+  // What YouTube's player tells the page around it. It is a page of its own, and nothing can look into that.
+  const tube = (window.__tube = []);
+  addEventListener("message", (e) => {
+    if (!/\.youtube\.com$/.test(e.origin) || tube.length > 60) return;
+    const said = String(e.data).slice(0, 1800);
+    if (said !== (tube[tube.length - 1] || [])[1]) tube.push([Math.round(performance.now()), said]);
+  });
   const stack = (it) => String((it && it.stack) || it).slice(0, 300);
   addEventListener("error", (e) => errors.push(`error ${e.message} ${e.error ? stack(e.error) : ""}`));
   addEventListener("unhandledrejection", (e) => errors.push(`rejection ${stack(e.reason)}`));
