@@ -51,7 +51,9 @@ Three listings carry another channel than their name says, and are only used for
 the channel they carry: `ICI.Tele.ca2` is Montréal's ICI Télévision, not
 Radio-Canada's ICI Télé, `CNN.International.ae` shows France 24, and `HUM.Masala.uk`
 has the programmes of Hum News, which took over the place of Hum Masala in
-Britain on 7 January 2026.
+Britain on 7 January 2026. Two Japanese listings, for period dramas and for Japanese
+films, show each other's programmes. They are never used, because the ones with `HD` in
+their name are right (`_SWAPPED` in `scripts/station_names.py`).
 
 `CA Addik TV (FR)` is a Canadian channel in French. A note behind a name that
 says which language is spoken there doesn't move the channel to another country.
@@ -105,7 +107,7 @@ Canada's `ABC EAST` is Boston's station, plain `ABC` can be Buffalo's.
 
 ## Everyday names
 
-`scripts/everyday_names.py` holds the names that lists use for 506 listings of 31
+`scripts/everyday_names.py` holds the names that lists use for 505 listings of 31
 countries, where the listing's own name says something else: Russia's `5 KANAL` is
 `Пятый.канал.ru`, and Norway's `MAX` is called REX since March 2024. They were found by
 writing down the main channels of these countries as lists write them, and looking up
@@ -578,6 +580,11 @@ America's Star Bharat had `Mahabharat` while India's had `Savdhaan India`. So
   there too, and not America's Zee TV;
 * a name that America gives to a channel of its own says nothing about
   Pakistan's TV One, the Tamil Mega TV or India's MTV (`_AMERICAN_NAMESAKES`).
+
+The channels of China, Taiwan, Hong Kong, Japan and Korea have editions for abroad
+too, so `US (CN) Hunan TV` gets no guide from China, and `US (CN) CCTV-4` is
+`CCTV4.us` (`_EDITIONS_ABROAD`). Arab and European channels are seen there as they are
+at home.
 
 ## Titles in other letters
 

@@ -268,6 +268,9 @@ _INDIAN_STATES = frozenset(
 # other hours in each.
 _NORTH_AMERICA = frozenset({"us", "ca"})
 _EDITION_IN_EACH = frozenset({"starplus", "sony", "sonytv", "set", "zeetv"})
+# These countries' channels have an edition for abroad too, with other hours and partly other programmes: "US (CN) Anhui
+# Television". Europe's and the Arab ones are seen there as they are at home.
+_EDITIONS_ABROAD = frozenset({"cn", "tw", "hk", "jp", "kr"})
 # America gives these names to channels of its own: its TV One isn't Pakistan's, its Mega TV neither the Tamil one nor
 # the Greek one, and its MTV not Lebanon's.
 _AMERICAN_NAMESAKES = frozenset(
@@ -726,7 +729,8 @@ class GuideCatalog:
                     catalog.also.setdefault("".join(other), {}).setdefault(station[0], set()).add(str(epg_id))
                 continue
             parsed = parse_guide_id(epg_id)
-            if parsed is not None and worldwide_channels.at_a_wrong_hour(_loose(parsed[1]), parsed[0]):
+            if station_names.shows_another(str(epg_id)) or parsed is not None and worldwide_channels.at_a_wrong_hour(
+                    _loose(parsed[1]), parsed[0]):
                 continue
             # India's second feed names tonight's films where the first has "Movie To Be Announced". It stands behind the
             # first, and so does what another country's file has: "TV3.EE.ru" behind Estonia's own "TV3.ee".
@@ -2199,7 +2203,7 @@ class ListProfile:
             no_guide="radio" in about or bool(_HEADING.match(str(name or ""))),
             elsewhere=elsewhere, home=home, without_plus=without_plus if without_plus != words else (),
             resold=() if any(_close(mine, theirs) for mine in markets for theirs in sold_in) else tuple(sold_in),
-            sold_to=self._sold_to(labels, category_label) if evidence == "label" and markets == (_INDIA,) else "",
+            sold_to=self._sold_to(labels, category_label, markets) if evidence == "label" else "",
             editions=_editions((*home, *markets), about, words),
             branded=any(  # but "Sport | Ar: Abu Dhabi Sports 1" only says what kind of channel it is
                 len(label) > 3 and label not in opening and not GENERIC_WORDS.issuperset(label.split())
@@ -2211,14 +2215,17 @@ class ListProfile:
                 len(words) and [*words] == apart.words[:-1] and len(apart.words[-1]) > 2) else ())),
             last=apart.last, unmarked=apart.unmarked, folder=folder, rakuten="rakuten" in map(label_key, item.notes))
 
-    def _sold_to(self, labels: Sequence[str], category: str) -> str:
-        """The country that gets India's channel: "US (Hindi) Aaj Tak", "US Asian SUN TV (Tamil)".
+    def _sold_to(self, labels: Sequence[str], category: str, markets: tuple[str, ...]) -> str:
+        """The country that gets India's or China's channel: "US (Hindi) Aaj Tak", "US Asian SUN TV (Tamil)".
 
         Each code counts as this list means it: "MY" can be Malayalam.
         """
+        if markets != (_INDIA,) and not (len(markets) == 1 and markets[0] in _EDITIONS_ABROAD):
+            return ""
         meant = {self._label_markets((label,), category)[0] for label in labels
-                 if label not in _LANGUAGE_NOTES[_INDIA]} - {(), (_INDIA,)}
-        return next(iter(meant))[0] if len(meant) == 1 and len(next(iter(meant))) == 1 else ""
+                 if label not in _LANGUAGE_NOTES[_INDIA]} - {(), markets}
+        country = next(iter(meant))[0] if len(meant) == 1 and len(next(iter(meant))) == 1 else ""
+        return "" if country in _EDITIONS_ABROAD and markets != (_INDIA,) else country
 
     def _sold_in(
         self, item: ParsedName, markets: Sequence[str], words: Collection[str], category: str,
@@ -2426,7 +2433,10 @@ class ListProfile:
         They run at other hours there, often with other programmes: of 65 that
         America and Canada list, 11 had India's hours. So India's own listing
         is never used. "US Asian Zee (Kannada)" is no other Zee there either.
+        And "US (TW) CTV" isn't Canada's.
         """
+        if reading.markets != (_INDIA,) and "".join(reading.words) in _AMERICAN_NAMESAKES:
+            return ()
         editions = self._language_editions(replace(reading, home=()))
         if reading.editions and not editions and reading.words in self._sold_in_no_language:
             return ()  # "TV Asia (Telugu)" beside "(Hindi) TV Asia"
@@ -3042,7 +3052,7 @@ def _markets_sold(reading: ChannelReading) -> tuple[str, ...]:
 
 def _editions_sold(reading: ChannelReading) -> list[ChannelReading]:
     """The row as if it were a channel of the country that gets it, and then of the one next door."""
-    labels = tuple(label for label in reading.labels if known_markets(label) != (_INDIA,))
+    labels = tuple(label for label in reading.labels if known_markets(label) != reading.markets)
     return [replace(reading, sold_to="", labels=labels, markets=(market,), home=(), preferred=(), elsewhere=())
             for market in _markets_sold(reading)]
 

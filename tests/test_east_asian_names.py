@@ -51,6 +51,13 @@ class NamesInListsTests(unittest.TestCase):
                 self.assertEqual(found(name, "CHINA"), "湖南卫视.cn")
         self.assertEqual(found("CN: BEIJING TV", "CHINA"), "北京卫视.cn")
 
+    def test_two_listings_that_show_each_others_programmes(self):
+        listed = ("時代劇専門チャンネル.jp", "時代劇専門チャンネル.HD.jp", "日本映画専門チャンネル.jp", "日本映画専門チャンネル　HD.jp")
+        for name, listing in (("JP: 時代劇専門チャンネル", listed[1]), ("JP: 日本映画専門チャンネル", listed[3])):
+            with self.subTest(name=name):
+                learned = profile.ListProfile([(name, "JAPAN")], profile.GuideCatalog.from_ids(listed))
+                self.assertEqual(learned.candidates(learned.read(name, "JAPAN")), (listing,))
+
     def test_two_letters_are_a_whole_name_there(self):
         self.assertEqual(found("TW: 民視", "TAIWAN"), "民視.tw")
         self.assertEqual(found("HK: 翡翠台HD", "HONG KONG"), "翡翠台.hk")
@@ -61,6 +68,30 @@ class NamesInListsTests(unittest.TestCase):
                                ("TW: 湖北卫视", "TAIWAN")):
             with self.subTest(name=name):
                 self.assertEqual(found(name, category), "")
+
+
+class SoldAbroadTests(unittest.TestCase):
+    """China's channels have editions for abroad, at other hours."""
+
+    def test_only_the_listing_of_the_country_that_gets_it_counts(self):
+        home = {"US": ("CNN", "HBO", "Bravo", "Syfy", "TNT", "TBS"), "UK": ("BBC One", "BBC Two", "ITV1", "Dave", "E4", "More4"),
+                "HK": ("翡翠台", "明珠台", "Now新聞台", "無綫新聞台", "ViuTV", "J2")}
+        listed = (*LISTED, "CCTV-4.中文国际.cn", "CCTV4.us", "MBC.DRAMA.us2", "MBC.드라마.kr", "CTV.ca", "中視.tw", "Al.Jazeera.ae",
+                  *(f"{name.replace(' ', '.')}.{code.lower()}" for code, names in home.items() for name in names))
+        expected = {
+            "US (CN) Hunan Satellite TV": "", "US (CN) Beijing TV": "", "US (CN) CCTV-4": "CCTV4.us", "US (CN) CCTV-13": "",
+            "US (KR) MBC Drama": "MBC.DRAMA.us2",
+            "US (TW) CTV": "",  # Taiwan's China Television, not Canada's network
+            "US (Arabic) Al Jazeera": "Al.Jazeera.ae",  # the same feed as at home
+            "UK (CN) Hunan Satellite TV": "", "CN: Hunan Satellite TV": "湖南卫视.cn",
+            "HK (CN) Hunan Satellite TV": "湖南卫视.cn",  # next door it is the same, too
+            "HK 翡翠台": "翡翠台.hk"}
+        rows = [(f"{code} {name}", f"{code} | Entertainment") for code, names in home.items() for name in names]
+        rows += [(name, f"{name[:2]} | Asian") for name in expected if (name, f"{name[:2]} | Entertainment") not in rows]
+        with second_guide_source.with_its_countries():
+            learned = profile.ListProfile(rows, profile.GuideCatalog.from_ids(listed))
+            guides = {name: next(iter(learned.candidates(learned.read(name, category))), "") for name, category in rows}
+        self.assertEqual({name: guides[name] for name in expected}, expected)
 
 
 class PictureWordTests(unittest.TestCase):

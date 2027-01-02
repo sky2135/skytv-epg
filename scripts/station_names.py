@@ -414,6 +414,11 @@ _MISLEADING: Mapping[str, frozenset[str]] = {
 }
 
 
+# Two listings that show each other's programmes, in both sources: period dramas under "Japanese film channel", and its
+# films under "period drama channel". The ones in HD are right.
+_SWAPPED = frozenset({"時代劇専門チャンネル.jp", "日本映画専門チャンネル.jp"})
+
+
 def _names_by_id() -> dict[str, dict[str, tuple[tuple[str, ...], ...]]]:
     found: dict[str, dict[str, list[str]]] = {
         "ca": {listed: names.split("|") for listed, names in _CANADA_CHANNELS.items()},
@@ -497,6 +502,11 @@ def without_province(market: str, words: Sequence[str]) -> tuple[str, ...]:
                 elsewhere = {place for others in _PROVINCES.values() if others != places for place in others.split("|")}
                 return () if {name[-1], " ".join(name[-2:])} & elsewhere else name  # "CTV Ottawa Quebec"
     return ()
+
+
+def shows_another(epg_id: str) -> bool:
+    """Whether a listing has another channel's programmes, though one with the same name has the right ones."""
+    return epg_id in _SWAPPED
 
 
 def misleading(market: str, words: Sequence[str]) -> bool:
