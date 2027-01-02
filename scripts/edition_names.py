@@ -63,6 +63,11 @@ def at_home(epg_id: str) -> str:
     return epg_id
 
 
+def code_in_front(epg_id: str) -> bool:
+    """Whether the ID has the country's own code before the name: "CA.-.SSTV.ca"."""
+    return bool((front := _CODE_IN_FRONT.match(epg_id)) and _IN_FRONT.get((front[1], front[2])) == front[2])
+
+
 def from_a_neighbour(epg_id: str) -> bool:
     """Whether the listing stands in another country's file."""
     return at_home(epg_id).rpartition(".")[2] != epg_id.rpartition(".")[2]

@@ -12,6 +12,10 @@ have an edition of their own in a few countries: "CNN Türk", "Euronews
 Albania", "Sky News Australia". There a plain "CNN" does not mean the
 worldwide channel.
 
+Other channels are one in a part of the world: the AXN of Singapore is that of
+Thailand, Malaysia and the Philippines, but not Japan's or Spain's. They stand
+in a second table, measured in the same way.
+
 The module is pure facts: no network, no Sheet, no clock.
 """
 from __future__ import annotations
@@ -64,6 +68,49 @@ _TABLE: tuple[tuple[str, str, str], ...] = (
     ("utsav gold", "", ""),
     ("utsav plus", "", ""),
 )
+# (names, countries) of channels with one feed for South-East Asia, Hong Kong and Taiwan. On 1 and 2 January 2027 at least
+# three of these countries listed each of them, and all of them the same titles at the same minute; Malaysia's listings
+# begin three minutes later, and Vietnam's stand at a wrong hour. A country whose own listing shows other programmes is
+# left out: Indonesia's TLC, Taiwan's Cartoon Network. HBO, Cinemax and Warner TV aren't here, because they differ.
+_IN_ASIA: tuple[tuple[str, str], ...] = (
+    ("abc australia|australia plus", "hk id my ph sg th tw vn"),
+    ("animal planet", "hk id my ph sg th vn"),
+    ("animax|animax asia", "hk id my ph sg th tw vn"),
+    ("asian food network|afn", "hk id my ph sg th tw vn"),
+    ("axn|axn asia", "hk id my ph sg th tw vn"),
+    ("bbc earth", "hk id my ph th tw vn"),  # Singapore's listing stands eight hours late
+    ("bbc lifestyle", "hk id my ph sg th tw vn"),
+    ("cartoon network", "hk my sg th vn"),
+    ("cbeebies|cbeebies asia|bbc cbeebies", "hk id my ph sg th tw vn"),
+    ("celestial classic movies|ccm", "hk id ph sg th tw vn"),
+    ("cnbc|cnbc asia", "hk id my ph sg th tw vn"),
+    ("crime investigation|crime and investigation|crime plus investigation", "hk id my ph sg tw vn"),
+    ("discovery|discovery channel", "hk my sg th vn"),
+    ("discovery asia", "hk id my ph sg th vn"),
+    ("dmax|dmax asia", "hk id my ph sg th tw vn"),
+    ("dreamworks|dreamworks channel|dreamworks tv", "hk id my ph sg th tw vn"),
+    ("france 24", "hk id my sg th tw"),
+    ("global trekker", "hk id my ph sg th tw vn"),
+    ("hbo family", "hk id my ph sg tw vn"),
+    ("hgtv|hgtv asia", "hk id my ph sg th tw vn"),
+    ("history|history channel|the history channel|history asia", "hk id my ph sg th vn"),
+    ("hits", "hk id my ph sg th tw vn"),
+    ("hits movies", "hk id ph sg th tw vn"),  # Malaysia's listing has them an hour later
+    ("hits now", "hk id my ph sg th tw vn"),
+    ("lifetime|lifetime asia", "hk id my ph sg tw vn"),
+    ("love nature|love nature asia", "hk id my ph sg th tw vn"),
+    ("nhk world premium|nhk premium", "hk id my ph sg th tw vn"),
+    ("nickelodeon|nickelodeon asia", "hk id my ph sg th vn"),
+    ("nick jr|nick jr asia", "hk id my ph sg th tw vn"),
+    ("outdoor channel", "hk id my ph sg th tw vn"),
+    ("phoenix chinese|phoenix chinese channel", "hk id my ph sg th vn"),
+    ("rock action", "hk id my ph sg th vn"),
+    ("rock entertainment", "hk id my ph sg th tw vn"),
+    ("spotv", "hk id my ph sg th tw vn"),
+    ("spotv 2", "hk id my ph sg th tw vn"),
+    ("tlc|tlc asia", "hk my ph sg th vn"),
+    ("tvn|tvn asia", "hk id my ph sg th tw vn"),
+)
 # Brands whose channel in a country is that country's own edition, although the
 # plain name is how viewers there write it: "MTV" is MTV España in Spain.
 _WITH_EDITIONS = "arirang|bein sports|bloomberg|bloomberg tv|cnn|euronews|eurosport|eurosport 1|eurosport 2|france 24|i24 news|mtv|sky news"
@@ -81,7 +128,8 @@ class Worldwide:
 
     anywhere: frozenset[str]
     known_country: frozenset[str]
-    editions: frozenset[str]
+    editions: frozenset[str] = frozenset()
+    area: frozenset[str] = frozenset()  # the only countries where it is one channel; empty for the whole world
 
     @property
     def names(self) -> frozenset[str]:
@@ -89,13 +137,15 @@ class Worldwide:
 
     def means(self, name: str, markets: Collection[str]) -> bool:
         """Whether a row or listing of these countries called ``name`` is this channel."""
+        if self.area:
+            return name in self.names and bool(markets) and self.area.issuperset(markets)
         return name in self.anywhere or (
             name in self.known_country and bool(markets) and not self.editions & set(markets))
 
 
-_CHANNELS = tuple(
-    Worldwide(_joined(anywhere), _joined(known), frozenset(editions.split()))
-    for anywhere, known, editions in _TABLE
+_CHANNELS = (
+    *(Worldwide(_joined(anywhere), _joined(known), frozenset(editions.split())) for anywhere, known, editions in _TABLE),
+    *(Worldwide(frozenset(), _joined(names), area=frozenset(countries.split())) for names, countries in _IN_ASIA),
 )
 _BY_NAME = {name: channel for channel in _CHANNELS for name in channel.names}
 _EDITION_NAMES = _joined(_WITH_EDITIONS)

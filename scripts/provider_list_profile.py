@@ -896,6 +896,8 @@ class GuideCatalog:
                         form = form[:-1]
                         if worldwide_channels.has_editions("".join(form)):
                             names.append(form)
+            if edition_names.code_in_front(epg_id):  # "CA (Asian) CA SS TV" writes it, too
+                names.append((market, *words))
             for other in (*station_names.other_names(market, words), *names):
                 for name in east_asian_names.in_both_letters(market, "".join(other)):
                     self.also.setdefault(name, {}).setdefault(market, set()).add(epg_id)
@@ -2404,13 +2406,14 @@ class ListProfile:
                  if (name := names.of(market, words))}
         if not found and reading.named and len(markets) == 1 and self._says_only(reading, markets[0]):
             return self._without_its_kind(reading, markets[0], names)
-        if len(found) != 1:
-            return ()
-        market, name = next(iter(found))
         area = len(markets) == 1 or markets in (known_markets(label) for label in reading.labels)  # "DSTV"
-        if not (reading.named and area and self._says_only(reading, market) or name.only_here):
-            return ()
-        return self.listed_as(reading, market, name)
+        if len({name for _, name in found}) != 1 or len(found) > 1 and not area:
+            return ()  # one name written down for several countries of an area is no second opinion
+        for market, name in sorted(found, key=lambda item: markets.index(item[0])):
+            if reading.named and area and self._says_only(reading, market) or name.only_here:
+                if listed := self.listed_as(reading, market, name):
+                    return listed
+        return ()
 
     def _without_its_kind(self, reading: ChannelReading, market: str, names: TodaysNames) -> tuple[str, ...]:
         """"POGO" for "Pogo Kids", and "Ishwar TV" for "Ishwar TV Devotional".
