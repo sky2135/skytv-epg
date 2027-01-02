@@ -127,6 +127,8 @@ def find(kind: str, titles: Iterable[Any], unknown: Mapping[str, Any], client: A
             for title in listed:
                 title = unknown.get(title.content_id, title)
                 is_known, reading = identified(title.details), read(title.title, habits, kind=kind)
+                if title.year and not reading.year and title.year not in title.title:  # The server tells it beside the name.
+                    reading = reading._replace(year=title.year)
                 number = None if is_known or title.details.get("rejectedIdentity") else title.tmdb_id
                 entry = Title(reading, title.folder, None if is_known else title.picture, number,
                               title.episodes.total if title.episodes else 0)

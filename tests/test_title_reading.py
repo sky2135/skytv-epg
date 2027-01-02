@@ -259,6 +259,18 @@ class HabitTests(unittest.TestCase):
             with self.subTest(title):
                 self.assertEqual(self.read(title, titles)[:2], (name, year))
 
+    def test_a_name_that_is_a_year_behind_a_known_code(self):
+        """But "KA - 2024" can be the film "Ka", so that stays as another reading."""
+        titles = [*many("PL - {name} ({year})"), *many("ES - {name} ({year})")]  # "ES: Welcome to Derry" begins with that code, too.
+        for title, name, year, other in (
+                ("PL - 1923", "1923", None, ("PL", "1923")), ("ES - 1923", "1923", None, ("ES", "1923")),
+                ("PL | 1983 [4K]", "1983", None, ("PL", "1983")), ("ES - 1923 (2022)", "1923", "2022", ("ES 1923", "2022")),
+                ("ES - Dual (2022)", "Dual", "2022", ("ES Dual", "2022")), ("PL (2014) | 4K", "PL", "2014", None),
+                ("PK - 2014", "PK", "2014", None)):
+            with self.subTest(title):
+                found = self.read(title, titles)
+                self.assertEqual((found.name, found.year, next(iter(found.others), None)), (name, year, other))
+
 
 class OddLineTests(unittest.TestCase):
     def test_every_line_has_a_reading(self):

@@ -57,6 +57,12 @@ class OpenTitlesTests(unittest.TestCase):
         self.assertEqual(self.find(tmdb, mine, other), {mine.content_id: ("5", False)})
         self.assertIn(("Somewhere", "2010", "en"), tmdb.asked)
 
+    def test_the_year_that_the_server_tells(self):
+        """Beside the name. To the builder a name like "2012" looks like a year."""
+        tmdb = Tmdb(work(about(5, "Somewhere", 2010)), work(about(6, "Somewhere", 1995)), work(about(7, "2012", 2009)))
+        told, other, number = (self.title(f"QXA - {name}", year=year) for name, year in (("Somewhere", "2010"), ("Somewhere", None), ("2012", "2012")))
+        self.assertEqual(self.find(tmdb, told, other, number), {told.content_id: ("5", False), number.content_id: ("7", False)})
+
     def test_the_questions_have_an_allowance_of_their_own(self):
         client = Client()
         tmdb = Tmdb(work(about(5, "Somewhere", 2010)))

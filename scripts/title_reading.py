@@ -627,8 +627,8 @@ def _take_front(pieces: list[_Piece], habits: Habits, labels: list[str]) -> str:
         if not rest:
             break
         if all(map(_is_a_mark, rest)):
-            if not (habits.knows(text) and _can_hold_a_name(rest)):
-                break  # Nothing else can be the name: "IT (2017)", "PK - 2014".
+            if not ((habits.knows(text) or text.casefold() in habits.codes) and _can_hold_a_name(rest)):
+                break  # Nothing else can be the name: "IT (2017)", or "PK - 2014" in a list without such codes.
         elif not piece.bracket and rest[0].before not in ("|", "-") and not (rest[0].bracket and text[-1:] in "-–"):
             break  # "English (Hindi) ...", but "DE-[4K] - Name"
         if not (habits.knows(text) or _is_label(text, piece.bracket)):
@@ -648,9 +648,8 @@ def _is_a_mark(piece: _Piece) -> bool:
 
 
 def _can_hold_a_name(pieces: list[_Piece]) -> bool:
-    """Whether labels can hold the name: "Dual" of "(2022)", "1922" of "(1922) (2017)", but no year alone."""
-    years = [piece for piece in pieces if _YEARS.fullmatch(piece.text)]
-    return len(years) > 1 or any(not piece.bracket and piece not in years for piece in pieces)
+    """Whether labels can hold the name: "Dual" of "Dual (2022)", "1922" of "(1922) (2017)", "1923", but not "(2014) | 4K"."""
+    return not pieces[0].bracket or sum(bool(_YEARS.fullmatch(piece.text)) for piece in pieces) > 1
 
 
 def _take_season(pieces: list[_Piece], is_of_no_kind: bool) -> Place | None:
@@ -710,7 +709,7 @@ def _named(pieces: list[_Piece], labels: list[str], sort: str, place: Place, hab
             names.append(piece)
     is_year = year_at is not None and not pieces[year_at].bracket and not any(
         not piece.bracket for piece in marks if pieces.index(piece) < year_at)
-    if not names and is_year:  # "1917", "1992 (Hindi)"
+    if not names and is_year:  # "1917", "1992 (Hindi)", "PL - 1923"
         names, year = [pieces[year_at]], None  # type: ignore[index]
     if not names and marks:  # Everything can be a label: "IT (2017)", "AR - PK (2014)", "[REC] (2007)"
         before = [piece for piece in marks if year_at is None or pieces.index(piece) < year_at] or marks
@@ -722,6 +721,8 @@ def _named(pieces: list[_Piece], labels: list[str], sort: str, place: Place, hab
         marks = [piece for piece in marks if piece is not names[0] and piece not in in_front]
     if not names and year_at is not None:  # "(2012)"
         names, year = [pieces[year_at]], None
+    if fronts and not year and len(names) == 1 and _YEARS.fullmatch(names[0].text):  # "EN - 1917", but "KA - 2024" is the film "Ka"
+        others.append((labels[fronts - 1], names[0].text))
     labels += [piece.text for piece in marks]
     texts = [position for position, piece in enumerate(names) if not piece.bracket]
     main = [piece for position, piece in enumerate(names) if not piece.bracket or texts and position < texts[0]] or names

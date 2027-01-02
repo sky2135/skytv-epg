@@ -42,7 +42,8 @@ def titles_of(kind):
                 seasons = collections.Counter(row["seasonNumber"] for row in item.get("episodes") or ()) or ({1: count} if count else {})
                 details = vod_last_publish.details(item) or {**vod_tmdb._empty(None), "ofShow": None}
                 yield vod_title_names.Title(
-                    item["contentId"], f"{server['serverId']}:{folder.get('id')}", item["title"], reading.name, reading.year, details, None,
+                    item["contentId"], f"{server['serverId']}:{folder.get('id')}", item["title"], reading.name,
+                    reading.year or (item.get("releaseDate") or "")[:4] * (not item["tmdbId"]) or None, details, None,  # the server's own date
                     Episodes(dict(seasons), None) if kind == "series" else None, poster_identity(item), item.get("overview") or "",
                     language(folder.get("name") or ""), item.get("addedAt"), None, True, item.get("adult") is True)
 
