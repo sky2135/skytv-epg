@@ -12,7 +12,7 @@ import worldwide_channels
 CATALOG = (
     "Ginx.TV.mt", "RIK.Sat.ch", "Martinique.1ère.fr", "Arewa.24.ke", "Cubavisión.Internacional.es", "Peace.TV.al", "Peace.TV.in",
     "CLAN.es", "TVE.Clan.Internacional.mx", "Clan.mx", "Zee.News.in", "RT.Documentary.rs", "SuperSport.La.Liga.za",
-    "CNN.HD.uk", "CNN.TÜRK.tr", "Maghribia.ma", "KTO.fr", "i24.News.English.us2", "Canal.24.Horas.(Chile).cl", "Canal.24.Horas.es",
+    "CNN.HD.uk", "CNN.TÜRK.tr", "MBC.4.ae", "MBC.Drama.ae", "MBC.2.ae", "Maghribia.ma", "KTO.fr", "i24.News.English.us2", "Canal.24.Horas.(Chile).cl", "Canal.24.Horas.es",
 )
 
 
@@ -36,7 +36,8 @@ class WorldwideTests(unittest.TestCase):
             ("US: AREWA 24", "USA", "Arewa.24.ke"),
             ("UK - I24NEWS EN", "|UK| NEWS", "i24.News.English.us2"),
             ("UK - SUPERSPORT LIGA UHD", "|UK| SPORTS", "SuperSport.La.Liga.za"),
-            ("LAT - CUBAVISION INT.", "|AM| PANAMA", "Cubavisión.Internacional.es"))
+            ("LAT - CUBAVISION INT.", "|AM| PANAMA", "Cubavisión.Internacional.es"),
+            ("KE: MBC 4", "KENYA", "MBC.4.ae"), ("KE: MBC 2", "KENYA", ""))  # Malawi has an MBC 2 of its own
 
     def test_an_island_written_with_its_country(self):
         """"France" in front is no other edition, and what a network has in one country only isn't taken apart."""
@@ -50,7 +51,8 @@ class WorldwideTests(unittest.TestCase):
             ("IN: PEACE TV", "INDIA", "Peace.TV.in"), ("PK: PEACE TV", "PAKISTAN", ""),
             ("PK: PEACE TV ENGLISH", "PAKISTAN", ""),  # Albania's listing has each programme an hour later than America's
             ("UK: ZEE NEWS", "UNITED KINGDOM", ""), ("AU: ZEE NEWS", "AUSTRALIA", "Zee.News.in"),
-            ("CL: CANAL 24 HORAS", "CHILE", "Canal.24.Horas.(Chile).cl"), ("TR: CNN", "TURKEY", "CNN.TÜRK.tr"))
+            ("CL: CANAL 24 HORAS", "CHILE", "Canal.24.Horas.(Chile).cl"), ("TR: CNN", "TURKEY", "CNN.TÜRK.tr"),
+            ("KR: MBC DRAMA", "KOREA", ""))
 
     def test_the_tables_can_be_read(self):
         seen = {}

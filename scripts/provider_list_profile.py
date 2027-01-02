@@ -1632,10 +1632,15 @@ class TodaysNames(dict[tuple[str, tuple[str, ...]], TodaysName]):
         market, words = parse_guide_id(epg_id, by_capitals=True) or ("", ())
         return (market, shortened_names.tokens(words)) in self.plus_one
 
+    @cached_property
+    def _only_there(self) -> Mapping[tuple[str, ...], str]:
+        """The country of each name that no other has, also where nothing but ``WRITTEN_DOWN`` knows it."""
+        return {name: market for (market, name), today in self.items() if today.only_here}
+
     def countries_of(self, words: Sequence[str]) -> set[str]:
-        """Where the register has a channel of this name, or a brand begins it that is written down."""
+        """Where the register has a channel of this name, or the name or a brand that begins it is written down."""
         name = shortened_names.tokens(words)
-        return {*self.countries.get(name, ()), *(
+        return {*self.countries.get(name, ()), *filter(None, (self._only_there.get(name),)), *(
             market for market, brand in self.brands if len(brand) < len(name) and name[:len(brand)] == brand)}
 
 
@@ -2353,10 +2358,16 @@ class ListProfile:
         return tuple(epg_id for epg_id in found if not _american_namesake(reading, epg_id))
 
     def _radio_station(self, reading: ChannelReading) -> tuple[str, ...]:
-        """"BBC.Radio.2.uk" for ".UK = BBC 2", and never "BBC.Two.HD.uk": no radio station is listed in HD."""
-        names = [(*reading.words[:at], "radio", *reading.words[at:]) for at in range(len(reading.words), 0, -1)]
+        """".UK = BBC 2" is "BBC.R2.uk" and ".IRE = RTE 2" is "RTÉ.2FM.uk", never the television channels of those names.
+
+        "Gold" isn't "U.and.GOLD.HD.uk": no radio station is listed in HD.
+        """
+        words = reading.words
+        names = [(*words[:at], "radio", *words[at:]) for at in range(len(words), 0, -1)]
+        names += [(*words[:-1], name) for name in (f"r{words[-1]}", f"{words[-1]}fm")] if (
+            words and words[-1].isdecimal()) else [words]
         found = next(filter(None, (self._own_candidates(replace(
-            reading, words=name, joined=name, without_plus=(), also=(), last=())) for name in (*names, reading.words))), ())
+            reading, words=name, joined=name, without_plus=(), also=(), last=())) for name in names)), ())
         return () if any("hd" in epg_id.casefold().split(".") for epg_id in found) else found
 
     @staticmethod

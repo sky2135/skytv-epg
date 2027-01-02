@@ -157,7 +157,7 @@ _AUSTRALIA_CHANNELS: Mapping[str, str] = {
 # Stations with programmes of their own are left out, and places whose clock
 # differs from the network's, unless the source has the feed they get.
 _MEXICO = (
-    "acapulco|aguascalientes|altamira|camargo|campeche|cdmx|celaya|chihuahua|chilpancingo|chimalhuacan|ciudad de mexico|"
+    "acapulco|aguascalientes|altamira|campeche|cdmx|celaya|chilpancingo|chimalhuacan|ciudad de mexico|"
     "ciudad victoria|coatzacoalcos|colima|cordoba|cuernavaca|durango|ecatepec|guadalajara|irapuato|ixtapaluca|"
     "leon|manzanillo|matamoros|melchor ocampo|merida|metro|mexico|monclova|monterrey|morelia|nuevo laredo|oaxaca|"
     "orizaba|pachuca|piedras negras|poza rica|puebla|puerto vallarta|queretaro|reynosa|saltillo|san juan del rio|"

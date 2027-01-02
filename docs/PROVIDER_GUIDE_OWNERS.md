@@ -98,7 +98,14 @@ its logos, and provider lists write its channels in every order.
 A row takes part only if the list names an Arab country for it, or none. beIN
 has other channels in France, Turkey, North America, Asia and Australia, and a
 row from there never gets this listing. A name with a word the listing does not
-know ("AFC", "Global", "Movies") gets nothing.
+know ("AFC", "Global") gets nothing.
+
+Its films, series and dramas (`beIN Movies 1` to `4`, `beIN Series 1` and `2`, `beIN
+Drama`) have empty listings there. The second source's Egyptian file has them, two hours
+early, which its daily job [puts right](SECOND_GUIDE_SOURCE.md#its-clock). Lists call the
+film channels by number or by kind: Premiere is 1, Action 2, Drama 3, Family 4. Turkey has
+beIN Movies and Series of its own, so a row without a number that names no country gets
+nothing.
 
 The listing's times are corrected first, see [SOURCE_CLOCKS.md](SOURCE_CLOCKS.md).
 Its Xtra and Max channels carry one title all day and don't pass the gate for

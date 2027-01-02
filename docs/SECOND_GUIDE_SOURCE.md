@@ -61,6 +61,12 @@ something (`Clocks`):
    be another edition with the same name, or have translated titles. With fewer
    than ten to compare, names in other countries count too, and four of five are
    enough. Cartoon Network's feed for Africa helps to prove Zambia's file.
+5. **The site's other files**, for a file that nothing of ours proves (`Proven`). We know
+   nothing of Egypt's, but 14 of its channels stand in proven files too, most of them in
+   the Saudi one, and 12 show the same programmes there two hours later. So 106 more
+   listings can be used since 2 January 2027. The same three listings and shares are
+   needed. If more than half as many show what those files have under another channel's
+   name, the file's own names can't be trusted, and it stays unused.
 
 In two scripts there are no titles to compare. Then the starts must be the same,
 and they must tell something: Egypt's drama channels begin a programme on every
@@ -115,6 +121,11 @@ A station's call sign ("WYDN-DT", "CHLT.Sherbrooke.ca2") says nothing about its
 programmes, and `RENAMED` holds channels with two names, such as Boomerang and
 Cartoonito. A name in brackets counts too: "Canal.37.de.República.Dominicana.(CDN)"
 is CDN.
+
+Qatar's file has two kinds of listings. Those named after beIN's logos show one
+another's programmes, three hours late, and the sports channels' own are right. The
+83 of the first kind were recorded in the table on 2 January 2027 with the channel that
+they really show.
 
 `is_old` leaves out a listing that was written for other days: PTV Sports has
 titles such as "Game On Hai (21-11-2025)".
