@@ -31,12 +31,14 @@ try:
     from .category_language import _ISO639_1, _ISO639_3, _ISO3166, _MARKET_TAGS
     from .build_vod_catalogs import LANGUAGE_NAMES
     from .channel_countries import _BY_NAME
+    from .list_language import NATIVE, words
     from .vod_series_language import language_word
     from .vod_title_cleanup import COPY_WORDS, PART_WORDS, RELEASE_WORD
 except ImportError:
     from category_language import _ISO639_1, _ISO639_3, _ISO3166, _MARKET_TAGS
     from build_vod_catalogs import LANGUAGE_NAMES
     from channel_countries import _BY_NAME
+    from list_language import NATIVE, words
     from vod_series_language import language_word
     from vod_title_cleanup import COPY_WORDS, PART_WORDS, RELEASE_WORD
 
@@ -68,7 +70,7 @@ def _repaired(text: str) -> str:
     return text
 
 
-def _clean(text: str) -> str:
+def plain(text: str) -> str:
     """The text with plain letters, and a bar for every sign that lists put between the parts of a title."""
     text = text[:LONGEST]
     if "&" in text:
@@ -86,7 +88,8 @@ def _clean(text: str) -> str:
 
 # --- What a word can be ------------------------------------------------------
 PLACE, PICTURE, SOUND, SERVICE, SORT, EXTRA, NUMBER = "place picture sound service sort extra number".split()
-_RELEASE = re.compile(RELEASE_WORD, re.I)
+_LOOKS = rf"(?:{RELEASE_WORD}|HQ\d{{3,4}}p?|\d{{3,4}}p)"
+_RELEASE = re.compile(_LOOKS, re.I)
 _SOUNDS = frozenset((
     "audio dub dubs dubbed dubbing dublado dublat doblada doblado sub subs subbed subtitle subtitles subtitled subtitulada "
     "subtitulado legendado legendada legenda napisy lektor vost vostfr vosta vose vosi vo vos vf vff vfq vfi vfstfr truefrench "
@@ -128,7 +131,7 @@ def _sort_of(word: str, is_bracketed: bool) -> str | None:
         return PLACE
     if len(plain) in (3, 4) and is_written_as_code and (plain in _ISO639_3 or plain in _MARKETS or language_word(plain)):
         return PLACE
-    if len(plain) > 3 and (language_word(plain) or plain in _BY_NAME or plain in _MARKETS):
+    if len(plain) > 3 and (language_word(plain) or plain in _BY_NAME or plain in _MARKETS) or "".join(words(plain)) in NATIVE:
         return PLACE
     if plain in _EXTRAS or re.fullmatch(r"\+\d\d|\d\d\+", plain):
         return EXTRA
@@ -138,28 +141,41 @@ def _sort_of(word: str, is_bracketed: bool) -> str | None:
 
 
 def _words(text: str) -> list[str]:
-    return [word for word in _WORD_BREAK.split(text) if word]
+    return [word for word in _WORD_BREAK.split(text) if any(map(str.isalnum, word))]
 
 
 @lru_cache(maxsize=65536)
-def _told_by(text: str, is_bracketed: bool = False) -> frozenset[str]:
+def told_by(text: str, is_bracketed: bool = False) -> frozenset[str]:
     """What a piece tells about the copy; nothing if it is, or holds, a name."""
     text = text.strip(" -–—_:.")
     if text.casefold() in _SERVICES:
         return frozenset((SERVICE,))
+    if _RELEASE.fullmatch(text):  # "WEB-DL"
+        return frozenset((PICTURE,))
     told = {_sort_of(word, is_bracketed) for word in _words(text)}
     if None in told or NUMBER in told and not told - {NUMBER, PLACE, SERVICE}:  # "TN 07 AL", "11 22 63"
         return frozenset()
     return frozenset(told - {NUMBER})  # type: ignore[arg-type]
 
 
+def says_nothing(label: str) -> bool:
+    """Whether a label is a rating, a year or a kind of films."""
+    return bool(_RATING.fullmatch(label) or _YEARS.fullmatch(label)) or label.casefold() in _GENRES or all(
+        word.casefold() in _GENRES for word in _words(label))
+
+
+def words_of(label: str, *sorts: str) -> list[str]:
+    """The words of a label that tell one of these: "4K" of "4K-AMZ" for the picture."""
+    return [word for word in _words(label) if _sort_of(word, True) in sorts]
+
+
 def _is_label(text: str, is_bracketed: bool = False) -> bool:
-    return bool(_told_by(text, is_bracketed))
+    return bool(told_by(text, is_bracketed))
 
 
 def _is_code(label: str) -> bool:
     """Whether a label stands for itself wherever it is: "EN", "D+" and "VOD", but not "Norway" or "New"."""
-    return label.isupper() and len(label) <= 8 and bool(_told_by(label) - {EXTRA})
+    return label.isupper() and len(label) <= 8 and bool(told_by(label) - {EXTRA})
 
 
 # --- The year ----------------------------------------------------------------
@@ -250,7 +266,7 @@ _GENRES = frozenset((
 _NUMERALS = re.compile(r"(?:(?:part|pt|teil|parte|partie|chapter|vol(?:ume)?)\.?\s*)?(?:\d{1,2}|[ivx]{1,4})", re.I)
 # A word that says how the copy looks, standing at the end of a name in capitals or with a digit: "Alien 4K", "Leo HDCAM".
 _PICTURE_BEHIND = re.compile(
-    rf"(?P<name>.*\S)[\s_.-]+(?:(?-i:{RELEASE_WORD})|\d{{3,4}}p|4k|8k|(?-i:VOST(?:FR|A)?|VOSE|VO|SUBFR))\s*$", re.I)
+    rf"(?P<name>.*\S)[\s_.-]+(?:(?-i:{_LOOKS})|\d{{3,4}}p|4k|8k|(?-i:VOST(?:FR|A)?|VOSE|VO|SUBFR))\s*$", re.I)
 # "Brahmastra Hindi Dubbed", "Dune English Audio"
 _SOUND_BEHIND = re.compile(r"(?P<name>.*\w)[\s_.-]+(?P<languages>[^\W\d_]{2,12}(?:\s?[-/+&]\s?[^\W\d_]{2,12})*)[\s_.-]+"
                            r"(?:dub(?:bed)?|audio|sub(?:s|bed|titles)?)\s*$", re.I)
@@ -259,8 +275,9 @@ _SORT_IN_FRONT = re.compile(r"(?:(?:ال)?(?:مسلسل|فيلم|فلم|مسرح
 _ARABIC_SOUND = re.compile(r"(?P<name>.*\S)[\s.]+(?:مدبلجة?|مترجمة?)(?:\s+\S+)?\s*$")
 
 
-# "Transfusion 2023 1080p BluRay x264-GRP": the year of a file's name, and what only files say behind it.
-_YEAR_OF_FILE = re.compile(rf"(?P<name>.*?\S)[\s._-]+(?P<year>{_YEAR})[\s._-]+(?P<release>{RELEASE_WORD}(?![^\W_]).*)", re.I)
+# "Transfusion 2023 German DL 1080p BluRay x264-GRP": the year of a file's name, and what only files say behind it.
+_YEAR_OF_FILE = re.compile(rf"(?P<name>[^|()\[\]{{}}]*[^\s|()\[\]{{}}])[\s_-]+(?P<year>{_YEAR})\s+(?P<told>(?:[^\s|()\[\]{{}}]+\s+){{0,3}}?)"
+                           rf"(?P<release>{_LOOKS}(?![^\W_]).*)", re.I)
 _DOTTED = re.compile(rf"(?P<name>\S+?[._]{_YEAR})\s+(?P<rest>\S.*)")
 # "(GR-SUB 2022)", "[2022 Hindi]"
 _YEAR_AND_LABEL = re.compile(rf"(?P<label>.*[^\W\d].*?)[\s,/|-]+(?P<year>{_YEAR})|(?P<first>{_YEAR})[\s,/|-]+(?P<second>.*[^\W\d].*)")
@@ -274,7 +291,7 @@ _ARTICLE_BEHIND = re.compile(
 
 def show_part(title: str) -> str:
     """What the line of an episode says in front of the episode's place. It is the same for a whole season."""
-    text = _clean(title)
+    text = plain(title)
     found = _place(text, True)
     return text[:found[1]].strip() or text[found[2]:].strip() if found else text
 
@@ -325,12 +342,18 @@ def _pieces(text: str) -> list[_Piece]:
         elif not depth:
             add(cut.start(), cut["bar"] or cut["dash"] and "-" or "/")
             start = cut.end()
-    add(len(text), "")
+    if depth:
+        add_inside(len(text))
+    else:
+        add(len(text), "")
     return pieces
 
 
 def _joined(pieces: Iterable[_Piece]) -> str:
     """The pieces of a name with the signs that stood between them."""
+    pieces = list(pieces)
+    if len(pieces) == 1:
+        return pieces[0].text
     name = ""
     for piece in pieces:
         text = f"({piece.text})" if piece.bracket else piece.text
@@ -376,9 +399,14 @@ FEW_NAMES, MANY_NAMES = 8, 30
 DIFFERENT = 0.6
 # So large a share of them must be works that somebody knows, when a label doesn't look like a code.
 KNOWN = 0.3
-# So many titles show that a list writes its codes with a colon, a number in front of its titles, or a code in small letters.
+# So many titles show that a list writes its codes with a colon, a rank in front of its names ("DE-TOP - 05. Fight Club"),
+# or a code in small letters.
 COLONS, RANKS, CODES_SEEN = 5, 20, 5
 NAMES_LOOKED_AT = 200
+
+
+# What stands at the end of a title in brackets or behind a bar.
+_ENDING = re.compile(r"(?:[\[(]\s*([^\[\]()|]{1,24}?)\s*[\])]|\|\s*([^\[\]()|]{1,24}))\s*$")
 
 
 class Habits:
@@ -387,25 +415,31 @@ class Habits:
     def __init__(self, titles: Iterable[str] = (), is_known: Callable[[str], bool] | None = None):
         """``is_known`` says whether a title without its front part is a work that somebody knows."""
         behind: dict[tuple[str, bool], set[str]] = defaultdict(set)
+        has_bar: Counter[str] = Counter()
+        before: dict[str, set[str]] = defaultdict(set)
         seen: Counter[tuple[str, bool]] = Counter()
         small: Counter[str] = Counter()
         codes: Counter[str] = Counter()
-        ranks: set[str] = set()
+        ranks: dict[str, set[str]] = defaultdict(set)
         for title in titles:
-            text = _clean(title)
+            text = plain(title)
             if (rank := _RANK.match(text)) and rank["number"]:
-                ranks.add(rank["number"])
+                ranks[""].add(rank["number"])
             if front := _front(text):
                 label, sign, rest = front
                 if (rank := _RANK.match(rest)) and rank["number"]:
-                    ranks.add(rank["number"])
+                    ranks[label.casefold()].add(rank["number"])
                 mark = label.casefold(), sign == ":"
                 seen[mark] += 1
                 if len(behind[mark]) < NAMES_LOOKED_AT:
                     behind[mark].add(rest)
                 small[mark[0]] += not label.isupper()
                 codes[mark[0]] += _is_code(label)
-        self.has_ranks = len(ranks) >= RANKS
+                has_bar[mark[0]] += sign == "|"
+            if (ending := _ENDING.search(text)) and ending.start() and len(names := before[
+                    (ending[1] or ending[2]).strip().casefold()]) < FEW_NAMES:
+                names.add(text[:ending.start()])
+        self.ranked = frozenset(label for label, numbers in ranks.items() if len(numbers) >= RANKS)
         self.has_colons = sum(count for (label, has_colon), count in seen.items() if has_colon and codes[label]) >= COLONS
         self.codes = frozenset(code for code, count in codes.items() if count >= CODES_SEEN)
         labels = set()
@@ -417,10 +451,13 @@ class Habits:
             if len(names) < DIFFERENT * count:
                 continue
             is_code = len(label) <= 8 and len(label.split()) <= 2 and not small[label] and (
-                not has_colon or len(names) >= MANY_NAMES)
-            if is_code or is_known and sum(map(is_known, names)) >= KNOWN * len(names):
+                not has_colon or self.has_colons or len(names) >= MANY_NAMES)
+            if (is_code or has_bar[label] >= FEW_NAMES  # No name has a bar.
+                    or is_known and sum(map(is_known, names)) >= KNOWN * len(names)):
                 labels.add(label)
         self.labels = frozenset(labels)
+        self.endings = frozenset(ending for ending, names in before.items()
+                                 if len(names) >= FEW_NAMES and not _YEARS.fullmatch(ending))
 
     def knows(self, label: str) -> bool:
         label = label.casefold()
@@ -444,7 +481,7 @@ class Reading(NamedTuple):
     year: str | None = None
     place: Place = Place()
     labels: tuple[str, ...] = ()  # what is said about the copy, in the list's own words: "EN", "4K", "Hindi"
-    front: str = ""  # the first of these, when it stands in front of the name
+    fronts: int = 0  # so many of these stand in front of the name
     others: tuple[tuple[str, str | None], ...] = ()  # other names that the title can have, each with its year
     second: str = ""  # a name in brackets behind the first: "(Tuzak)"
     behind: str = ""  # what stands behind the place of an episode: its own name
@@ -453,13 +490,22 @@ class Reading(NamedTuple):
     imdb_id: str | None = None
     is_part: bool = False  # of a work: "(Main Card)", "Part 2" behind the year
 
+    @property
+    def front(self) -> str:
+        return self.labels[0] if self.fronts else ""
+
+    @property
+    def behind_it(self) -> tuple[str, ...]:
+        """The labels behind the name."""
+        return self.labels[self.fronts:]
+
 
 def read(title: str, habits: Habits = NO_HABITS, *, kind: str | None = None) -> Reading:
     """The name of a title and what stands around it.
 
     ``kind`` is "movie", "series" for a whole show, "episode", or nothing when the list doesn't tell.
     """
-    text = _clean(title)
+    text = plain(title)
     tmdb_id = imdb_id = None
     if found := _TMDB.search(text):
         tmdb_id, text = found[1], f"{text[:found.start()]} {text[found.end():]}"
@@ -471,8 +517,12 @@ def read(title: str, habits: Habits = NO_HABITS, *, kind: str | None = None) -> 
         text = f"{re.sub(r'[._]+', ' ', dotted['name'])} {dotted['rest']}"
     elif " " not in text and re.search(r"[._]", text) and not re.fullmatch(r"(?:\w[._]){2,}\w?[._]?", text):
         text = re.sub(r"[._]+", " ", text).strip()  # a file's name; "S.W.A.T." is a title
-        if (found := _YEAR_OF_FILE.fullmatch(text)) and _can_be_year(found["year"]):
-            text = f"{found['name']} ({found['year']}) [{found['release']}]"
+    of_file = _YEAR_OF_FILE.fullmatch(text)
+    if of_file and _can_be_year(of_file["year"]) and not _ASKS_FOR_NUMBER.search(of_file["name"]):
+        told = "".join(f"[{word}] " for word in of_file["told"].split())
+        text = f"{of_file['name']} ({of_file['year']}) {told}[{of_file['release']}]"
+    else:
+        of_file = None
 
     place, behind, stands_behind = Place(), "", False
     if kind != "movie" or _PLACE_SHORT.search(text):
@@ -480,17 +530,29 @@ def read(title: str, habits: Habits = NO_HABITS, *, kind: str | None = None) -> 
         if found_place and (kind != "series" or found_place[0].episode is not None):
             place, start, end = found_place
             text, behind, stands_behind = _around(text[:start], text[end:])
+    reading = _taken_apart(text, habits, kind in ("series", "episode", None) and place.season is None, kind is None)
+    if place != Place():
+        season = reading.place
+        reading = reading._replace(place=Place(season.season, place.episode, place.last or season.last)
+                                   if season.season is not None else place)
+    if of_file and reading.year == of_file["year"]:  # or "Wonder Woman 1984 1080p"
+        reading = reading._replace(others=(*reading.others, (f"{reading.name} {reading.year}", None)))
+    if behind or stands_behind or tmdb_id or imdb_id:
+        reading = reading._replace(behind=behind, stands_behind=stands_behind, tmdb_id=tmdb_id, imdb_id=imdb_id)
+    return reading
+
+
+@lru_cache(maxsize=4096)
+def _taken_apart(text: str, habits: Habits, can_have_season: bool, is_of_no_kind: bool) -> Reading:
+    """The name and the labels. All episodes of a season have the same text here, one after the other."""
     labels: list[str] = []
     pieces = _pieces(text)
-    front, sort = _take_front(pieces, habits, labels)
-    if kind in ("series", "episode", None) and place.season is None:
-        season = _take_season(pieces, kind)
-        if season:
-            place = Place(season.season, place.episode, place.last or season.last)
-    reading = _named(pieces, labels, front, sort, place, behind, tmdb_id, imdb_id)
-    return reading._replace(stands_behind=True) if stands_behind else reading
+    sort = _take_front(pieces, habits, labels)
+    season = _take_season(pieces, is_of_no_kind) if can_have_season else None
+    return _named(pieces, list(dict.fromkeys(labels)), sort, season or Place(), habits.endings)
 
 
+@lru_cache(maxsize=4096)
 def _around(before: str, after: str) -> tuple[str, str, bool]:
     """The show of an episode and the episode's own name, from what stands on both sides of its place.
 
@@ -512,16 +574,17 @@ def _around(before: str, after: str) -> tuple[str, str, bool]:
     return before, _trimmed(_joined(behind)), False
 
 
-def _take_front(pieces: list[_Piece], habits: Habits, labels: list[str]) -> tuple[str, str]:
-    """Take the labels in front of a name out of its pieces. Gives back the first, and a word for "film" that was there."""
-    front = sort = ""
+def _take_front(pieces: list[_Piece], habits: Habits, labels: list[str]) -> str:
+    """Move the labels in front of a name out of its pieces. Gives back a rank or a word for "film" that was there, too."""
+    sort = ""
     while pieces:
         piece = pieces[0]
         text = piece.text
         if not piece.bracket:
             label, end = "", 0
-            if (rank := _RANK.match(text)) and (habits.has_ranks or rank["number"] is None or rank["number"][0] == "0"):
-                end = rank.end()
+            if (rank := _RANK.match(text)) and (rank["number"] is None or rank["number"][0] == "0"
+                                                or (labels[-1].casefold() if labels else "") in habits.ranked):
+                end, sort = rank.end(), rank[0].strip()
             elif word := _SORT_IN_FRONT.match(text):
                 end, sort = word.end(), word[0].strip(" .:")
             elif (colon := _COLON.match(text)) and (habits.knows(colon["label"]) or _is_code(colon["label"]) and (
@@ -532,20 +595,21 @@ def _take_front(pieces: list[_Piece], habits: Habits, labels: list[str]) -> tupl
             if end and any(map(str.isalnum, text[end:])):
                 if label:
                     labels.append(label)
-                    front = front or label
                 pieces[0] = _Piece(text[end:], False, "")
                 continue
         rest = pieces[1:]
-        if not rest or all(map(_is_a_mark, rest)):
-            break  # Nothing else can be the name: "IT (2017)", "PK - 2014".
-        if not piece.bracket and rest[0].before not in ("|", "-") and not (rest[0].bracket and text[-1:] in "-–"):
+        if not rest:
+            break
+        if all(map(_is_a_mark, rest)):
+            if not (habits.knows(text) and _can_hold_a_name(rest)):
+                break  # Nothing else can be the name: "IT (2017)", "PK - 2014".
+        elif not piece.bracket and rest[0].before not in ("|", "-") and not (rest[0].bracket and text[-1:] in "-–"):
             break  # "English (Hindi) ...", but "DE-[4K] - Name"
         if not (habits.knows(text) or _is_label(text, piece.bracket)):
             break
         labels.append(text.strip(" -–"))
-        front = front or labels[-1]
         del pieces[0]
-    return front, sort
+    return sort
 
 
 # Codes that a name can begin with as well: "IT: Chapter Two", "ES: Welcome to Derry", "Al- Hayba".
@@ -557,7 +621,13 @@ def _is_a_mark(piece: _Piece) -> bool:
                 or _SEASON_ALONE.fullmatch(piece.text))
 
 
-def _take_season(pieces: list[_Piece], kind: str | None) -> Place | None:
+def _can_hold_a_name(pieces: list[_Piece]) -> bool:
+    """Whether labels can hold the name: "Dual" of "(2022)", "1922" of "(1922) (2017)", but no year alone."""
+    years = [piece for piece in pieces if _YEARS.fullmatch(piece.text)]
+    return len(years) > 1 or any(not piece.bracket and piece not in years for piece in pieces)
+
+
+def _take_season(pieces: list[_Piece], is_of_no_kind: bool) -> Place | None:
     """Take "Season 2" or "S01-S05" out of the name of a show."""
     for position in range(len(pieces) - 1, -1, -1):
         piece = pieces[position]
@@ -568,8 +638,12 @@ def _take_season(pieces: list[_Piece], kind: str | None) -> Place | None:
             found = match
         if found is None:
             continue
-        rest = _trimmed(f"{piece.text[:found.start()]} {piece.text[found.end():]}")
-        if not rest and position == 0 and len(pieces) == 1 or kind is None and not (rest or position):
+        before, after = piece.text[:found.start()].strip(), piece.text[found.end():].strip(" -–—.,:")
+        if before and _is_label(after, True):  # "Dark S01 German 1080p"
+            pieces.insert(position + 1, _Piece(after, True, ""))
+            after = ""
+        rest = _trimmed(f"{before} {after}")
+        if not rest and position == 0 and len(pieces) == 1 or is_of_no_kind and not (rest or position):
             return None
         first = int(next(value for value in (found["season"], found["short"], found["number"]) if value))
         last = int(found["last"]) if found["last"] else None
@@ -581,8 +655,8 @@ def _take_season(pieces: list[_Piece], kind: str | None) -> Place | None:
     return None
 
 
-def _named(pieces: list[_Piece], labels: list[str], front: str, sort: str, place: Place, behind: str,
-           tmdb_id: str | None, imdb_id: str | None) -> Reading:
+def _named(pieces: list[_Piece], labels: list[str], sort: str, place: Place, endings: frozenset[str]) -> Reading:
+    fronts = len(labels)
     year, year_at = _find_year(pieces)
     others: list[tuple[str, str | None]] = []
     is_part = False
@@ -600,7 +674,9 @@ def _named(pieces: list[_Piece], labels: list[str], front: str, sort: str, place
             words = [word.casefold() for word in _words(text)]
             is_part = is_part or any(word in PART_WORDS or word.isdigit() for word in words) or bool(_NUMERALS.fullmatch(text))
             marks.append(piece)
-        elif names and (piece.before == "|" or piece.bracket) and all(word.casefold() in _GENRES for word in _words(text)):
+        elif names and (piece.before == "|" or piece.bracket) and (
+                text.casefold() in endings or all(word.casefold() in _GENRES for word in _words(text))):
+            is_part = is_part or any(word.casefold() in PART_WORDS for word in _words(text))
             marks.append(piece)
         else:
             names.append(piece)
@@ -608,10 +684,14 @@ def _named(pieces: list[_Piece], labels: list[str], front: str, sort: str, place
         not piece.bracket for piece in marks if pieces.index(piece) < year_at)
     if not names and is_year:  # "1917", "1992 (Hindi)"
         names, year = [pieces[year_at]], None  # type: ignore[index]
-    if not names and marks:  # Everything can be a label: "IT (2017)", "DK - Danmark (2007)", "[REC] (2007)"
+    if not names and marks:  # Everything can be a label: "IT (2017)", "AR - PK (2014)", "[REC] (2007)"
         before = [piece for piece in marks if year_at is None or pieces.index(piece) < year_at] or marks
         names = [max(before, key=lambda piece: (not piece.bracket, _likeness(piece.text), before.index(piece)))]
-        marks.remove(names[0])
+        in_front = before[:before.index(names[0])]
+        others.extend((piece.text, year) for piece in before if piece is not names[0] and not piece.bracket)
+        labels += [piece.text for piece in in_front]
+        fronts += len(in_front)
+        marks = [piece for piece in marks if piece is not names[0] and piece not in in_front]
     if not names and year_at is not None:  # "(2012)"
         names, year = [pieces[year_at]], None
     labels += [piece.text for piece in marks]
@@ -621,7 +701,7 @@ def _named(pieces: list[_Piece], labels: list[str], front: str, sort: str, place
     while True:
         if year is None and (found := _YEAR_BEHIND.search(name)):  # "Name 2021"
             number, short = found[1], _trimmed(name[:found.start()])
-            if any(map(str.isalpha, short)) and _can_be_year(number):
+            if any(map(str.isalnum, short)) and _can_be_year(number):  # also "180 2026" and "2:22 2017"
                 others.append((name, None))
                 if not _ASKS_FOR_NUMBER.search(short):
                     name, year = short, number
@@ -638,6 +718,10 @@ def _named(pieces: list[_Piece], labels: list[str], front: str, sort: str, place
             break
         labels.append(_trimmed(name[found.end("name"):]))
         name = _trimmed(found["name"])
+        before, _space, last = name.rpartition(" ")
+        if before and (last.isupper() and len(last) == 3 or language_word(last)) and PLACE in told_by(last):  # "No Way Up ENG 1080p"
+            labels.append(last)
+            name = _trimmed(before)
     while year and name.endswith(f" {year}") and any(map(str.isalpha, name[:-4])):  # "Kanasugara 2001 2001 (2001)"
         name = _trimmed(name[:-4])
         others.append((f"{name} {year}", year))
@@ -651,15 +735,31 @@ def _named(pieces: list[_Piece], labels: list[str], front: str, sort: str, place
         others.append((_trimmed(_joined(plain)), year))
     if len(names) > 1:
         others.append((_trimmed(_joined(names)), year))
-        others.extend((_trimmed(piece.text), year) for piece in names)
+        others.extend((_trimmed(re.sub(rf"(?<=\S)[\s,_-]+{year}$", "", piece.text)), year) for piece in names)
     if sort:  # "فيلم هندي" is a name
         others.append((f"{sort} {name}", year))
-    if front:
-        others.append((f"{front} {name}", year))
+    others.extend((" ".join((*labels[position:fronts], name)), year) for position in range(fronts))  # "FR - Honduras - Name"
+    if names and (lively := [piece for piece in marks if told_by(piece.text, piece.bracket) == {EXTRA}]):  # "PEEPLI [Live]"
+        others.append((_trimmed(" ".join(piece.text for piece in pieces if piece in names or piece in lively)), year))
     unique = tuple(dict.fromkeys(other for other in others if other[0] and other != (name, year)))
     second = next((_trimmed(piece.text) for piece in names if piece.bracket and piece not in main), "")
-    return Reading(name, year, place, tuple(dict.fromkeys(labels)), front, unique, second, behind, tmdb_id=tmdb_id,
-                   imdb_id=imdb_id, is_part=is_part)
+    in_front = _apart(labels[:fronts])
+    return Reading(name, year, place, tuple(dict.fromkeys((*in_front, *_apart(labels[fronts:])))), len(in_front), unique, second,
+                   is_part=is_part)
+
+
+def _apart(labels: Iterable[str]) -> tuple[str, ...]:
+    """The labels, with the words about the picture on their own: "PL" and "1080p WEB" for "PL 1080p WEB"."""
+    apart: dict[str, None] = {}
+    for label in labels:
+        told = told_by(label, True)
+        if PICTURE in told and told & {PLACE, SOUND}:
+            look = words_of(label, PICTURE)
+            apart[" ".join(word for word in _words(label) if word not in look)] = None
+            apart[" ".join(look)] = None
+        else:
+            apart[label] = None
+    return tuple(apart)
 
 
 _ARTICLES = frozenset("the a an der die das le la les el los las il lo de het".split())
@@ -667,7 +767,7 @@ _ARTICLES = frozenset("the a an der die das le la les el los las il lo de het".s
 
 def _likeness(text: str) -> int:
     """How much a label is like a name, for titles that hold nothing else: a country is, a code is not."""
-    told = _told_by(text, True)
+    told = told_by(text, True)
     if told & {PICTURE, SOUND}:
         return 0
     if text.isupper() and len(text) < 5 or SERVICE in told:

@@ -28,39 +28,21 @@ import sqlite3
 import sys
 import time
 from typing import Any, NamedTuple
-import unicodedata
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import build_skytvplayer_catalog as app_catalog
 import build_vod_catalogs as vod
+from list_language import words
 import title_reading
 import vod_last_publish
 from vod_poster_index import poster_identity
 from vod_series_language import language_word
 
 # --- Names -------------------------------------------------------------------
-_APOSTROPHES = re.compile("['\u2019\u02bc`\u00b4\u2018]")
-# Letters that decomposing leaves alone, and the Arabic ones that lists write either way.
-_LETTERS = str.maketrans({
-    "ø": "o", "ł": "l", "đ": "d", "ð": "d", "ħ": "h", "ı": "i", "æ": "ae", "œ": "oe", "þ": "th",
-    "أ": "ا", "إ": "ا", "آ": "ا", "ٱ": "ا", "ة": "ه", "ى": "ي", "ؤ": "و", "ئ": "ي"})
 _ARTICLES = frozenset("the a an der die das le la les el los las il lo gli os as de het een un une".split())
 _ROMAN = {letters: str(number) for number, letters in enumerate("i ii iii iv v vi vii viii ix x xi xii xiii".split(), 1)}
-
-
-@lru_cache(maxsize=65536)
-def words(name: str) -> tuple[str, ...]:
-    """The words of a name without accents and signs."""
-    text = unicodedata.normalize("NFKD", _APOSTROPHES.sub("", name).casefold().translate(_LETTERS)).translate(_LETTERS)
-    return tuple("".join(
-        letter if letter.isalnum() or unicodedata.category(letter) == "Mc" else " "
-        for letter in text if not unicodedata.combining(letter) or unicodedata.category(letter) == "Mc").split())
-
-
-def letters(name: str) -> str:
-    return "".join(words(name))
 
 
 def key(name: str) -> str:
@@ -315,6 +297,10 @@ class Store:
                 "JOIN works w ON w.kind = n.kind AND w.tmdb_id = n.tmdb_id WHERE n.kind = ? AND n.key IN ({marks})", kind, keys):
             named[spelled].append(Named(_work(work), frozenset(years.split())))
         return dict(named)
+
+    def has(self, kind: str, title: str) -> bool:
+        """Whether any work has the name of a title."""
+        return any(self._ask("SELECT 1 FROM names WHERE kind = ? AND key IN ({marks})", kind, (key(title_reading.read(title).name),)))
 
     def works(self, kind: str, numbers: Iterable[str]) -> dict[str, Work]:
         return {work[0]: _work(work) for work in self._ask(
