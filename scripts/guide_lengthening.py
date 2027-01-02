@@ -41,6 +41,8 @@ TWIN_PROGRAMMES = 5
 TWIN_TITLES = 3
 # A listing with fewer titles, "Botched" for two days, repeats another after so many programmes.
 REPEATED_PROGRAMMES = 20
+# Starts alone prove no clock when this share of them fits at one of these other hours as well.
+OTHER_HOURS_SHARE, OTHER_HOURS = 0.8, tuple(half * HALF_HOUR for half in (-4, -2, -1, 1, 2, 4))
 
 Programme = Sequence[Any]
 
@@ -162,6 +164,22 @@ def same_broadcast(own: Iterable[Programme], other: Iterable[Programme]) -> bool
     titles = [(shown[start], listed[start]) for start in together]
     comparable = [pair for pair in titles if len(set(map(_script, pair))) == 1]
     return 3 * sum(same_title(*pair) for pair in comparable) >= 2 * len(comparable)
+
+
+def fits_at_other_hours(own: Iterable[Programme], other: Iterable[Programme]) -> bool:
+    """Whether the starts of two listings fit almost as well when one of them is moved.
+
+    Egypt's drama channels begin a programme on every hour, so in another script
+    their listings fit at the right hour, and an hour and two hours off it.
+    """
+    shown, listed = {item[0] for item in own}, {item[0] for item in other}
+    for seconds in OTHER_HOURS:
+        there = {start + seconds for start in shown}
+        first, last = max(min(there), min(listed)), min(max(there), max(listed))
+        mine, theirs = ({start for start in starts if first <= start <= last} for starts in (there, listed))
+        if mine and len(mine & theirs) >= OTHER_HOURS_SHARE * max(len(mine), len(theirs)):
+            return True
+    return False
 
 
 def later_programmes(own: Iterable[Programme], other: Iterable[Programme]) -> list[tuple[Any, ...]]:

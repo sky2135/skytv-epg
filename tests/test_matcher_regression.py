@@ -380,6 +380,7 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('channelNamesSha256', 'config/channel_names.csv'),
             ('americanStationsSha256', 'config/american_stations.csv'),
             ('secondGuideSourceSha256', 'scripts/second_guide_source.py'),
+            ('secondGuideReviewedSha256', 'config/second_guide_reviewed.csv'),
             ('secondGuideWorkflowSha256', '.github/workflows/second-guide.yml'),
         ):
             with self.subTest(protected_file=relative_path):

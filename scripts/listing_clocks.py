@@ -9,7 +9,12 @@ other listing of the channel, while those agree among themselves.
 A source can repair its times any day. So the list below only says where to
 look: each build compares the listing's channels with the same channels in other
 listings again, and moves it only while they still show that error. Vietnam's
-channels are in no other listing. There programmes that name their hour prove it.
+channels are in no other listing. There programmes that name their hour prove it,
+and for India's those that name the morning.
+
+A build reads only the channels that our lists use, which is too little to
+compare some listings. So the daily job of the second guide source, which has
+all of EPGShare, looks there too and for new ones, see ``wrong_hours``.
 
 Others print an evening twice and are a day late from there on, see
 ``repeated_day``. That shows in the listing itself, and is proven the same way.
@@ -22,8 +27,9 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Container, Iterable, Iterator, Mapping
+from dataclasses import dataclass, replace
+from typing import Any
 from urllib.parse import urlsplit
 
 if __package__:
@@ -46,6 +52,7 @@ class Listing:
     error: int                   # seconds to add to its times
     others: str = r"(?!)"        # IDs of another listing with the same ending and pictures
     zone: int | None = None      # seconds east of Greenwich, where programmes that name their hour prove the error
+    morning: str = r"(?!)"       # and those that name the morning
 
     def holds(self, epg_id: str, picture: str) -> bool:
         return (epg_id.endswith(self.ending) and (urlsplit(picture).hostname or "") in self.pictures
@@ -57,13 +64,16 @@ WRONG_LISTINGS = (
     Listing("mts.rs", ".rs", ("mediasb2c.mts.rs", ""), -HOUR, others=(
         r"\(RS\)|\.HD\.|^(?:Pink\.Movies|Pink\.World\.Cinema|RTV\.Pančevo|Televizija\.V5"
         r"|Kanal\.9|Current\.Time\.\(srb\))\.rs$")),
-    Listing("zee5.com", ".in", ("akamaividz.zee5.com",), 11 * HOUR // 2),
+    Listing("zee5.com", ".in", ("akamaividz.zee5.com",), 11 * HOUR // 2, zone=11 * HOUR // 2,
+            morning=r"(?i)\b(?:morning|breakfast|subah|fajr)\b"),  # "Good Morning MPCG", "Namaz-E-Fajr"
     Listing("france.tv", ".fr", ("www.france.tv",), HOUR),
     # Local times under the American zone of the website that collects them: the news of 7 PM stood at 8 AM.
-    Listing("mytv.com.vn", ".vn", ("s7729.cdn.mytvnet.vn", ""), -13 * HOUR, zone=7 * HOUR),
+    Listing("mytv.com.vn", ".vn", ("s7729.cdn.mytvnet.vn", ""), -13 * HOUR, zone=7 * HOUR, morning="(?i)chào buổi sáng"),
 )
 _NAMED_HOUR = re.compile(
     r"(?<![\w:./-])([01]?\d|2[0-3])(?: ?(?:h|giờ) ?|[:g](?=\d\d))([0-5]\d)?(?!\w|:\d)", re.I)  # "9h", "11 giờ 30", "19g45"
+
+MORNING = range(4 * HOUR, 12 * HOUR)
 
 
 def named_hours_late(programmes: Iterable[Iterable], zone: int) -> int | None:
@@ -77,15 +87,30 @@ def named_hours_late(programmes: Iterable[Iterable], zone: int) -> int | None:
     return seconds if count >= 2 and count >= CONFIRMING_SHARE * sum(late.values()) else None
 
 
+def says_its_hour(programmes: Collection[Iterable], listing: Listing) -> bool | None:
+    """Whether programmes that name their hour or the morning show the listing's error. None without any."""
+    if listing.zone is None:
+        return None
+    if (late := named_hours_late(programmes, listing.zone)) is not None:
+        return late == -listing.error % DAY
+    found = [(start + listing.zone) % DAY for start, _, title, *_ in programmes if re.search(listing.morning, title)]
+    if not found:
+        return None
+    return sum((start + listing.error) % DAY in MORNING for start in found) > sum(start in MORNING for start in found)
+
+
 def clock_errors(
     pictures: Mapping[str, str], others: Callable[[str], Iterable[str]],
     schedule: Callable[[str], Iterable[guide_lengthening.Programme]],
-    listings: Iterable[Listing] = WRONG_LISTINGS,
+    listings: Iterable[Listing] = WRONG_LISTINGS, proven: Container[str] = (),
 ) -> dict[str, tuple[int, frozenset[str], dict[str, int]]]:
     """{listing: (seconds to add, its channels, counts)} for this build.
 
     ``pictures`` holds every channel's picture address, ``others`` names the
     IDs of the same channel. The seconds are 0 where the error isn't confirmed.
+    ``proven`` names the listings whose error was found a few hours ago with all
+    of the source at hand. It holds where the channels here are too few to tell,
+    as long as these don't contradict.
     """
     result = {}
     for listing in listings:
@@ -93,19 +118,18 @@ def clock_errors(
         confirming = compared = 0
         for epg_id in sorted(members):
             own = list(schedule(epg_id))
-            if listing.zone is not None:
-                late = named_hours_late(own, listing.zone)
-                confirming += late == -listing.error % DAY
-                compared += late is not None
-                continue
             found = [guide_lengthening.compare(own, schedule(other))
                      for other in others(epg_id) if own and other not in members]
             if any(item.clock_error == listing.error for item in found):
-                confirming += 1
-                compared += 1
+                shown = True
             elif any(item.same_clock or item.clock_error for item in found):
-                compared += 1
-        confirmed = confirming >= CONFIRMING_CHANNELS and confirming >= CONFIRMING_SHARE * compared
+                shown = False
+            else:
+                shown = says_its_hour(own, listing)
+            confirming += shown is True
+            compared += shown is not None
+        confirmed = confirming >= CONFIRMING_SHARE * compared and (
+            confirming >= CONFIRMING_CHANNELS or listing.name in proven)
         result[listing.name] = (listing.error if confirmed else 0, members, {
             "channels": len(members), "comparedChannels": compared, "confirmingChannels": confirming,
         })
@@ -273,3 +297,123 @@ def late_parts(
                 "movedChannels": len(part) if confirmed else 0,
             })
     return frozenset(late), found
+
+
+# --- Whole listings that stand at another hour, found by themselves ------------
+
+# So many channels of a listing must show the error, four in five of those compared, against so many other listings.
+WRONG_CHANNELS, WRONG_SHARE, WITNESSES = 3, 0.8, 3
+# Titles that two listings must share to tell their difference, and the share of these that must agree on it.
+# One that comes more often than this in a few days says nothing about the hour.
+SHARED_TITLES, AGREEING_TITLES, MOST_SHOWINGS = 4, 0.6, 6
+QUARTER = HOUR // 4
+MOST_HOURS = 16 * HOUR
+
+Titles = Mapping[str, Collection[int]]  # {title: when it begins}
+
+
+def listing_of(epg_id: str, picture: str) -> str:
+    """Where a channel comes from: one of ``WRONG_LISTINGS``, or its country and the host of its picture."""
+    return next((listing.name for listing in WRONG_LISTINGS if listing.holds(epg_id, picture)), _listing(epg_id, picture))
+
+
+def telling_titles(programmes: Iterable[tuple[int, str]]) -> dict[str, tuple[int, ...]]:
+    """What ``differences`` compares."""
+    found: dict[str, list[int]] = defaultdict(list)
+    for start, title in programmes:
+        if len(plain := "".join(filter(str.isalnum, title.casefold()))[:24]) > 3:
+            found[plain].append(start)
+    return {title: tuple(starts) for title, starts in found.items() if len(starts) <= MOST_SHOWINGS}
+
+
+def differences(one: Titles, other: Titles) -> tuple[int, ...]:
+    """Seconds by which the other listing may have the same programmes later; none if they share too little.
+
+    There is more than one where a channel shows the same every day: 13 hours earlier is 11 hours later.
+    """
+    common = one.keys() & other.keys()
+    if len(common) < SHARED_TITLES:
+        return ()
+    found: Counter[int] = Counter()
+    for title in common:
+        found.update({round((theirs - own) / QUARTER) * QUARTER for own in one[title] for theirs in other[title]})
+    enough = max(SHARED_TITLES, AGREEING_TITLES * len(common))
+    return tuple(seconds for seconds, count in found.items() if count >= enough and abs(seconds) <= MOST_HOURS)
+
+
+@dataclass(frozen=True)
+class WrongHours:
+    seconds: int              # to add to its times
+    channels: frozenset[str]  # all of the listing's, without those that are right
+    right: tuple[str, ...]
+    confirming: int
+    compared: int
+
+
+def wrong_hours(
+    titles: Mapping[str, Titles], names: Mapping[str, str], listings: Mapping[str, str],
+) -> dict[str, WrongHours]:
+    """{listing: its error} for listings that are wrong as a whole.
+
+    ``names`` says which IDs are one channel, in whatever country, and
+    ``listings`` where an ID comes from (``listing_of``). On 1 January 2027
+    Luxembourg's listing stood an hour late: 125 of its channels against the
+    same channels in 59 others, which agree among themselves. The most obvious
+    one is taken first, and the rest is judged with its times put right.
+    """
+    channels: dict[str, list[str]] = defaultdict(list)
+    for epg_id in titles:
+        channels[names[epg_id]].append(epg_id)
+    pairs = [(one, other, seconds) for ids in channels.values() for index, one in enumerate(ids) for other in ids[index + 1:]
+             if listings[one] != listings[other] for seconds in differences(titles[one], titles[other])]
+    errors: dict[str, int] = {}
+    counts: dict[str, tuple[int, int]] = {}
+
+    def left(one: str, other: str, seconds: int) -> int:
+        return seconds + errors.get(listings[other], 0) - errors.get(listings[one], 0)
+
+    while True:
+        seen: dict[str, dict[int, set[tuple[str, str]]]] = defaultdict(lambda: defaultdict(set))
+        for one, other, seconds in pairs:
+            seen[listings[one]][left(one, other, seconds)].add((names[one], listings[other]))
+            seen[listings[other]][-left(one, other, seconds)].add((names[other], listings[one]))
+        best = (0, 0, "", 0)
+        for listing, found in seen.items():
+            if listing in errors:
+                continue
+            shown = {seconds: {name for name, _ in against} for seconds, against in found.items()}
+            compared = len(set().union(*shown.values()))
+            for seconds, against in found.items():
+                confirming = len(shown[seconds] - shown.get(0, set())) if seconds else 0
+                if (confirming >= max(WRONG_CHANNELS, WRONG_SHARE * compared)
+                        and len({witness for _, witness in against}) >= WITNESSES):
+                    best = max(best, (confirming, compared, listing, seconds))
+        confirming, compared, listing, seconds = best
+        if not listing:
+            break
+        errors[listing], counts[listing] = seconds, (confirming, compared)
+
+    right: set[str] = set()   # channels of a wrong listing that agree with a right one as they are
+    wrong: set[str] = set()
+    for one, other, seconds in pairs:
+        for own, theirs, later in ((one, other, seconds), (other, one, -seconds)):
+            if listings[own] in errors and listings[theirs] not in errors:
+                (right if later == 0 else wrong if later == errors[listings[own]] else set()).add(own)
+    members: dict[str, set[str]] = defaultdict(set)
+    for epg_id, listing in listings.items():
+        if listing in errors:
+            members[listing].add(epg_id)
+    return {listing: WrongHours(seconds, frozenset(members[listing] - (right - wrong)), tuple(sorted(
+        members[listing] & (right - wrong))), *counts[listing]) for listing, seconds in errors.items()}
+
+
+def to_check(errors: Mapping[str, Mapping[str, Any]]) -> tuple[Listing, ...]:
+    """The listings for a build to look at: the known ones, and those that the daily job found with ``wrong_hours``."""
+    known = {listing.name: listing for listing in WRONG_LISTINGS}
+    found = {}
+    for name, error in errors.items():
+        ending, _, host = name.partition(" ")
+        listing = known.get(name, Listing(name, ending, (host,), 0))
+        right = (f"^{re.escape(epg_id)}$" for epg_id in error.get("right", ()))
+        found[name] = replace(listing, error=error["seconds"], others="|".join((*right, listing.others)))
+    return tuple((known | found).values())
