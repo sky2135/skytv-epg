@@ -3,7 +3,7 @@
 
     python scripts/trial_known_works.py <folder> <questions a second> <minutes> <languages: en,de:20,...>
 """
-import base64, collections, concurrent.futures as cf, gzip, json, lzma, os, pathlib, random, shutil, sqlite3, sys, time, urllib.request
+import base64, collections, concurrent.futures as cf, gzip, http.client, json, lzma, os, pathlib, random, shutil, sqlite3, sys, time, urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import title_reading
 import title_search
@@ -43,7 +43,7 @@ def download(pub):
             try:
                 with urllib.request.urlopen(BASE + name, timeout=120) as answer:
                     path.write_bytes(answer.read())
-            except OSError:
+            except (OSError, http.client.HTTPException):
                 time.sleep(3)
         raise SystemExit(f"{name} can't be read.")
     index = json.loads(get("index.json").read_bytes())

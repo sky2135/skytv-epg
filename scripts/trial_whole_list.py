@@ -5,7 +5,7 @@
 
 "own" asks only about titles that were published without a work, with all three lists as the store.
 """
-import base64, collections, concurrent.futures as cf, gzip, json, lzma, os, pathlib, random, sys, time, urllib.request
+import base64, collections, concurrent.futures as cf, gzip, http.client, json, lzma, os, pathlib, random, sys, time, urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import playlist_titles as P
 import title_search
@@ -25,7 +25,7 @@ def get(name):
         try:
             with urllib.request.urlopen(BASE + name, timeout=120) as answer:
                 path.write_bytes(answer.read())
-        except OSError:
+        except (OSError, http.client.HTTPException):
             time.sleep(3)
     raise SystemExit(f"{name} can't be read.")
 
