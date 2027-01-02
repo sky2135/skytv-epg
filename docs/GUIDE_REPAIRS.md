@@ -102,6 +102,10 @@ Many names have no call sign, or no network:
   programmes show that the station left the network, and the table's station has
   it, that one is taken. The networks' own programmes are learned from these
   stations as well, so a list of twelve names knows them like one of ten thousand.
+* A city in Mexico at the border receives the stations of its American neighbour: `(MX)
+  (IZ) ABC Aereo (Tijuana)` is San Diego's KGTV. Ensenada belongs to San Diego as well,
+  Mexicali to Yuma, Nogales to Tucson and Ciudad Juárez to El Paso. `ABC (Victoria)` stays
+  empty, because nobody there receives one.
 * Public television has the name of its state or its area: `PBS Arkansas` is KETS,
   `Blue Ridge PBS Roanoke` is WBRA. These names stand in the same table.
 * `KTLA 5 Los Angeles` and `Reno, NV KNSN IND 21` name one call sign among other

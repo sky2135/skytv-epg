@@ -378,6 +378,8 @@ class MatcherIntegrityTests(unittest.TestCase):
             ('homeCountrySha256', 'scripts/home_country.py'),
             ('initialsSha256', 'scripts/initials.py'),
             ('otherWordsSha256', 'scripts/other_words.py'),
+            ('networkNamesSha256', 'scripts/network_names.py'),
+            ('listedStationsSha256', 'scripts/listed_stations.py'),
             ('channelNamesSha256', 'config/channel_names.csv'),
             ('americanStationsSha256', 'config/american_stations.csv'),
             ('secondGuideSourceSha256', 'scripts/second_guide_source.py'),

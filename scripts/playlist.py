@@ -90,7 +90,7 @@ def _found(content: bytes, categories: bytes | None, left_out: Counter[str]) -> 
     start = content[:1 << 20].lstrip()
     if start[:1] in (b"{", b"[") and start[:10].lower() != b"[playlist]" or _WARNING.match(start):
         found = _answer(_json(content), _json(categories) if categories else [], left_out)
-    elif re.search(rb"#EXTINF\b|#EXTM3U\b", start, re.I):
+    elif is_m3u(content):
         found = _m3u(content, left_out)
     elif start[:1] == b"<":
         found = _media_player(content, left_out)
@@ -162,37 +162,67 @@ _KINDS = frozenset("movie movies vod film films series serie tvshow tvshows epis
 _FILM = re.compile(r"/(?:movies?|series|vod)/|\.(?:mp4|mkv|avi|mov|wmv|m4v|webm|divx|vob)\Z", re.I)
 
 
-def _m3u(content: bytes, left_out: Counter[str]) -> Iterator[Channel]:
-    entry: list[str] = []  # an #EXTINF line, and the text behind it up to its address: a name can have a line break
+class Entry(NamedTuple):
+    """What a playlist has for one stream."""
+
+    lines: Sequence[str]  # the #EXTINF line, and the text behind it up to the address: a name can have a line break
+    group: str  # of an #EXTGRP line
+    address: str  # nothing, if the list was cleaned of them
+
+    @property
+    def path(self) -> str:
+        """In a cleaned list it is that of the text that stands for the address."""
+        return _path(self.address or (self.lines[-1] if len(self.lines) > 1 else ""))
+
+    def told(self) -> tuple[dict[str, str], str, str]:
+        """The attributes, the name and the address, which can be glued to the name."""
+        attributes, name = _extinf(" ".join(self.lines) if self.address else self.lines[0])
+        if not (self.address or name or attributes.get("tvg-name")):
+            attributes, name = _extinf(" ".join(self.lines))
+        if glued := _ADDRESS.search(name):
+            return attributes, name[:glued.start()].strip(), name[glued.start():]
+        return attributes, name, self.address
+
+
+def entries(content: bytes) -> Iterator[Entry]:
+    """Every stream of a playlist, movies and shows too. An address without a name has no lines."""
+    lines: list[str] = []
     group = ""
     if content.count(b"#EXTINF") > content.count(b"\n"):  # all in one line
         content = content.replace(b"#EXTINF", b"\n#EXTINF")
     for line in _parts(content):
         opening = line[:7].upper()
         if opening == "#EXTINF":
-            if entry:  # the one before has no address, as in a list that was cleaned of them
-                yield from _cleaned_entry(entry, group, left_out)
+            if lines:  # the one before has no address
+                yield Entry(lines, group, "")
                 group = ""
-            entry = [line]
+            lines = [line]
         elif opening == "#EXTGRP":
             group = line.partition(":")[2].strip()
         elif line[0] == "#":
             continue
         elif not _ADDRESS.match(line):
-            if 0 < len(entry) < MOST_LINES:
-                entry.append(line)
+            if 0 < len(lines) < MOST_LINES:
+                lines.append(line)
         else:
-            if not entry:
-                left_out["an address without a name"] += 1
-            elif _FILM.search(_path(line)):
-                left_out["a movie or show"] += 1
-            elif (channel := _entry(" ".join(entry), group, line)) is None:
-                left_out["a movie or show"] += 1
-            else:
-                yield channel
-            entry, group = [], ""
-    if entry:
-        yield from _cleaned_entry(entry, group, left_out)
+            yield Entry(lines, group, line)
+            lines, group = [], ""
+    if lines:
+        yield Entry(lines, group, "")
+
+
+def is_m3u(content: bytes) -> bool:
+    return bool(re.search(rb"#EXTINF\b|#EXTM3U\b", content[:1 << 20], re.I))
+
+
+def _m3u(content: bytes, left_out: Counter[str]) -> Iterator[Channel]:
+    for entry in entries(content):
+        if not entry.lines:
+            left_out["an address without a name"] += 1
+        elif channel := _channel(entry):
+            yield channel
+        else:
+            left_out["a movie or show"] += 1
 
 
 def _parts(content: bytes) -> Iterator[str]:
@@ -209,31 +239,18 @@ def _parts(content: bytes) -> Iterator[str]:
         yield from filter(None, map(str.strip, _DIRECTIVE.split(line)))
 
 
-def _cleaned_entry(entry: Sequence[str], group: str, left_out: Counter[str]) -> Iterator[Channel]:
-    """An entry without an address. The text behind it is what stands for one, unless it is the only name."""
-    channel = None if len(entry) > 1 and _FILM.search(_path(entry[-1])) else _entry(entry[0], group, "")
-    if channel and not channel.name:
-        channel = _entry(" ".join(entry), group, "")
-    if channel:
-        yield channel
-    else:
-        left_out["a movie or show"] += 1
-
-
-def _entry(text: str, group: str, address: str) -> Channel | None:
+def _channel(entry: Entry) -> Channel | None:
     """The channel of ``#EXTINF:-1 tvg-id="a" group-title="b",Name``, or None for a movie."""
-    attributes, name = _extinf(text)
-    if glued := _ADDRESS.search(name):
-        name, address = name[:glued.start()].strip(), name[glued.start():]
-        if _FILM.search(_path(address)):
-            return None
+    if _FILM.search(entry.path):  # A list can have a million of them, so nothing else of them is read.
+        return None
+    attributes, name, address = entry.told()
 
     def first(*keys: str) -> str:
         return next((value for key in keys if (value := attributes.get(key))), "")
-    if {first("tvg-type").casefold(), first("type").casefold()} & _KINDS:
+    if _FILM.search(_path(address)) or {first("tvg-type").casefold(), first("type").casefold()} & _KINDS:
         return None
     return Channel(
-        _stream_number(address), name or first("tvg-name"), first("group-title", "group") or group,
+        _stream_number(address), name or first("tvg-name"), first("group-title", "group") or entry.group,
         first("tvg-id", "epg-id", "channel-id"), first("tvg-chno", "channel-number", "ch-number"),
         country=first("tvg-country", "country"))
 
@@ -364,9 +381,14 @@ def _words(key: str) -> set[str]:
     return set(re.findall(r"[^\W_]+", key.casefold()))
 
 
+def folder_names(folders: Sequence[_Record]) -> dict[str, str]:
+    """By the number that the channels give."""
+    return {number: _said(values, "category_name", "title", "name") for values, _ in folders
+            if (number := _said(values, "category_id", "id"))}
+
+
 def _answer(records: Sequence[_Record], folders: Sequence[_Record], left_out: Counter[str]) -> Iterator[Channel]:
-    names = {number: _said(values, "category_name", "title", "name") for values, _ in folders
-             if (number := _said(values, "category_id", "id"))}
+    names = folder_names(folders)
     for values, within in records:  # some servers answer both questions at once
         if not _said(values, *_NAME) and (number := _said(values, "category_id")):
             names.setdefault(number, _said(values, "category_name"))

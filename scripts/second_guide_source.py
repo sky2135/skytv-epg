@@ -55,6 +55,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import borrowed_listings
 import guide_lengthening
+import listed_stations
 import listing_clocks
 import provider_guide_owner
 import provider_list_profile
@@ -119,6 +120,10 @@ AREAS: Mapping[str, tuple[str, ...]] = {
     **dict.fromkeys(("latin", "latino", "lat", "latam"), ("hn", "gt", "bo", "py", "ve", "pr")),
     **dict.fromkeys(("caribbean", "carribean", "carribbean", "carib"), ("tt",)),
     **dict.fromkeys(("exyu", "ex yu", "balkan"), ("si", "mk", "me")),
+    # French-speaking Africa gets one offer, Canal+'s; the site has its guide for the Ivory Coast and for Senegal.
+    **dict.fromkeys(("afrique", "benin", "burkina", "burkina faso", "cameroon", "cameroun", "central african republic", "chad",
+                     "congo", "dr congo", "gabon", "guinee", "mali", "niger", "tchad", "togo"), ("ci", "sn")),
+    "dstv afrique": ("za", "ng", "ke"), "azam": ("tz", "ug"),
 }
 # No other guide lists Pakistan's channels. These programmes are on at one hour, two of them by their name:
 # seconds from UTC to the country's clock, and each programme's hour there.
@@ -540,13 +545,17 @@ def named_listings(
     what else a channel is called (``register_names``); those come last: Norway's Viasport 1 is V Sport 1.
     """
     profiles = provider_list_profile.profiles_by_server(rows, catalog)
+    stations = listed_stations.ListedStations.of(listings)
 
     def named(row: Row) -> tuple[str, ...]:
         server_id, name, category = row
         profile = profiles[server_id]
         reading = profile.read(name, category)
+        if reading.markets == ("us",) and not reading.no_guide and (own := stations.named(name)):
+            return own
         # "LAT - TVC" in "|AM| HONDURAS" is not Colombia's TVC, although only Colombia lists one.
-        country = {*reading.preferred, *reading.home} if reading.preferred else None
+        country = {*reading.preferred, *reading.home} if reading.preferred else {
+            *reading.markets} if profile.known_in_its_area(reading, names) else None  # "Carib LOVE TV": not America's LOVE
 
         def first(epg_ids: Iterable[str]) -> list[str]:
             return [epg_id for epg_id in epg_ids if epg_id in listings and (

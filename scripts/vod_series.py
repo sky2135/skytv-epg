@@ -65,8 +65,10 @@ CACHE_KEYS = LEGACY_CACHE_KEYS | INVENTORY_KEYS | {"sound", "bareLists"}
 
 
 def _integer(value: Any, *, minimum: int = 0, maximum: int = 100_000) -> int | None:
-    if isinstance(value, bool):
+    if value is None or isinstance(value, bool):
         return None
+    if type(value) is int:  # Every build reads each saved episode again.
+        return value if minimum <= value <= maximum else None
     text = str(value).strip()
     if not re.fullmatch(r"\d{1,12}", text):
         return None
@@ -97,12 +99,14 @@ def _timestamp(value: Any) -> str | None:
 
 
 def _duration(row: Mapping[str, Any], info: Mapping[str, Any]) -> int | None:
-    for source in (info, row):
+    for source in filter(None, (info, row)):
         for key in ("durationSeconds", "duration_secs", "duration_seconds", "runtime_seconds"):
             result = _integer(source.get(key), maximum=7 * 24 * 3600)
             if result is not None:
                 return result
-        text = str(source.get("duration", "")).strip()
+        if not source.get("duration"):
+            continue
+        text = str(source["duration"]).strip()
         parts = text.split(":")
         if len(parts) in {2, 3} and all(re.fullmatch(r"\d{1,4}", part) for part in parts):
             values = [int(part) for part in parts]
@@ -134,6 +138,11 @@ def _episode(row: Mapping[str, Any], season_hint: Any, config: vod.ServerConfig 
     return None
 
 
+def _without_addresses(text: str) -> str:
+    """Descriptive text is not a place for provider URLs or playback instructions."""
+    return re.sub(r"https?://\S+", "", text, flags=re.I).strip() if "://" in text else text.strip()
+
+
 def _episode_facts(row: Mapping[str, Any], season_hint: Any, config: vod.ServerConfig | None) -> dict[str, Any] | None:
     episode_id = vod.normalize_item_id(row.get("id", row.get("stream_id", row.get("episode_id"))))
     season = _integer(row.get("seasonNumber", row.get("season", row.get("season_number", season_hint))))
@@ -145,11 +154,9 @@ def _episode_facts(row: Mapping[str, Any], season_hint: Any, config: vod.ServerC
     extension = vod.clean_text(row.get("containerExtension", row.get("container_extension")), 20).casefold()
     if not re.fullmatch(r"[a-z0-9]{1,8}", extension):
         extension = None
-    title = vod.clean_text(row.get("title", row.get("name")), 300)
-    overview = vod.clean_text(info.get("plot", info.get("overview", row.get("overview", row.get("plot")))), 2000)
-    # Descriptive text is not a place for provider URLs or playback instructions.
-    title = re.sub(r"https?://\S+", "", title, flags=re.I).strip()
-    overview = re.sub(r"https?://\S+", "", overview, flags=re.I).strip()
+    title = _without_addresses(vod.clean_text(row.get("title", row.get("name")), 300))
+    overview = info.get("plot", info.get("overview", row.get("overview", row.get("plot"))))
+    overview = _without_addresses(vod.clean_text(overview, 2000)) if overview else ""
     hostname = urlsplit(config.base_url).hostname or "" if config is not None else ""
     artwork = info.get("movie_image", info.get("still_path", info.get("cover_big", row.get("stillUrl", row.get("stream_icon")))))
     result = {

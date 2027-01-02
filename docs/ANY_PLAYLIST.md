@@ -37,7 +37,8 @@ portal, tables, and the channel files of satellite receivers and media players. 
 takes what real lists look like: names with commas and quotes, attributes without
 quotes, folders on a line of their own, packed files, and broken lines, which cost
 only themselves. `scripts/list_text.py` finds out the encoding. Movies and shows are
-left out while reading, so that a file with a million of them takes seconds.
+left out while reading, so that a file with a million of them takes seconds:
+[another command](ANY_PLAYLIST_TITLES.md) makes theirs.
 
 Only a stream's number is taken from its address. The address itself, which can
 hold a password, is never kept, and no output or message has it.

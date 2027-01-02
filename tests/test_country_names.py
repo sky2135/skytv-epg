@@ -48,7 +48,7 @@ class CountryNameTests(unittest.TestCase):
                 self.assertEqual(place.code, channel_countries._Folder(f"{place.name} | Sports").country)
                 market = {"GB": "uk", "XK": "al", "BY": "cis", "KZ": "cis"}.get(
                     place.code, "ae" if place.code in channel_countries.ARAB else place.code.casefold())
-                self.assertIn(profile.known_markets(key), ((), (market,)))
+                self.assertIn(profile.known_markets(key), ((), (market,), second_guide_source.AREAS.get(key)))  # Mali has Senegal's guide
 
     def test_no_name_stands_for_two_places(self):
         seen = {}
