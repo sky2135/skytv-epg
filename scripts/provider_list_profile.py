@@ -1811,9 +1811,19 @@ class ListProfile:
         if (len(words) > 1 and (label_key(labels[0]) if labels else "", words[0]) in self._fronts
                 and not self._a_kind(words[1:]) and not self.catalog.markets(words) and not self._edition_of_an_area(words)):
             words = words[1:]
-        if len(words) > 1 and self._ending(labels, words) in self._endings and not self.catalog.markets(words):
+        if len(words) > 1 and self._ending(labels, words) in self._endings and not (
+                self.catalog.markets(words) or self._edition_of_a_city(words)):
             words = words[:-1]
         return words
+
+    def _edition_of_a_city(self, words: Sequence[str]) -> bool:
+        """Whether the city behind a network's name matters: "Las Estrellas (Tijuana)" is two hours later than elsewhere.
+
+        "Canal 6 (METRO)" has a listing, and "Canal 6" without a city has none.
+        """
+        known = self.catalog.markets_also_named(words)
+        return station_names.on_another_clock(words) or bool(known) and known.isdisjoint(
+            self.catalog.markets(words[:-1]) | self.catalog.markets_also_named(words[:-1]))
 
     @staticmethod
     def _a_kind(words: Sequence[str]) -> bool:

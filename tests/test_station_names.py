@@ -344,6 +344,25 @@ class WorldwideChannelTests(NamesTestCase):
         self.assertEqual([learned.candidates(learned.read(*row)) for row in rows], [
             ("Canal.9.de.México.(XEQ-TDT).mx",), ("Canal.9.de.México.(XEQ-TDT).mx",), (), ()])
 
+    def test_a_city_that_a_list_puts_behind_every_channel_still_counts_for_a_network(self):
+        """"Golden (Tijuana)" has the country's hours and needs no city; "Las Estrellas (Tijuana)" comes two hours later."""
+        others = ("Golden", "Golden Edge", "De Película", "Unicable", "Distrito Comedia", "Bandamax", "TLNovelas", "Ritmoson",
+                  "Telehit", "Telehit Urbano")
+        country, later = "Canal.2.de.México.(Canal.Las.Estrellas.-.XEW).mx", "Canal.de.las.Estrellas.-2.Horas.-.México.(XEW).mx"
+        catalog = profile.GuideCatalog.from_ids(
+            (*(name.replace(" ", ".") + ".mx" for name in others), country, later, "Canal.6.CDMX.mx", "El.Nu9ve.mx"))
+        rows = [(f"(MX) {name} ({city})", "Latin") for city in ("Tijuana", "METRO", "Altamira")
+                for name in (*others, "Las Estrellas", "Canal 6", "Nu9ve")]
+        learned = profile.ListProfile(rows, catalog)
+        found = {name: learned.candidates(learned.read(name, folder)) for name, folder in rows}
+        self.assertEqual(found["(MX) Golden (Tijuana)"], ("Golden.mx",))
+        self.assertEqual([found[f"(MX) Las Estrellas ({city})"] for city in ("Tijuana", "METRO", "Altamira")],
+                         [(later,), (country,), (country,)])
+        self.assertEqual([found[f"(MX) Canal 6 ({city})"] for city in ("Tijuana", "METRO", "Altamira")],
+                         [(), ("Canal.6.CDMX.mx",), ()])
+        self.assertEqual([found[f"(MX) Nu9ve ({city})"] for city in ("Tijuana", "METRO", "Altamira")],
+                         [(), ("El.Nu9ve.mx",), ("El.Nu9ve.mx",)])  # nobody lists the edition of Tijuana
+
     def test_every_name_belongs_to_one_channel(self):
         listed = [name for channel in worldwide_channels._CHANNELS for name in channel.names]
         self.assertEqual(len(listed), len(set(listed)))

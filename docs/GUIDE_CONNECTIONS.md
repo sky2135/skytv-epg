@@ -211,6 +211,10 @@ Tijuana gets Azteca Uno's feed "-2 Horas", and Canal Once from its own station
 and Chihuahua get none. The source lists some of their stations at Mexico City's
 hours, but it does the same for Azteca 7 in Tijuana, which comes two hours later.
 
+A list that puts its city behind every channel (`Golden (Tijuana)`) is read without
+it, but not for a network of this table: `Las Estrellas (Tijuana)` takes the feed
+"-2 Horas". Azteca 7 and Nu9ve get none there, because nobody lists their later feed.
+
 ## Letters of another table
 
 Letters that were read with the wrong table on the way (`TÃ©lÃ©`) are put right

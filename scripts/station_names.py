@@ -165,6 +165,9 @@ _MEXICO = (
     "veracruz|victoria|villahermosa|xalapa|zacatecas|zapopan"
 )
 _BAJA_CALIFORNIA = "ensenada|mexicali|tecate|tijuana"
+_LATER_IN_BAJA_CALIFORNIA = frozenset(
+    ("azteca uno|azteca 1|tv azteca uno|azteca 7|azteca siete|tv azteca 7|las estrellas|canal de las estrellas|"
+     "canal once|once tv|nu9ve|nueve|canal nueve|imagen tv|imagen television").split("|"))
 _REGIONS: Sequence[tuple[str, Mapping[str, str], str]] = (
     ("uk", {"itv1": "itv|itv 1"},
      "anglia|border|border scotland|carlton|central|central west|channel|channel islands|cymru wales|granada|"
@@ -443,6 +446,11 @@ def _as_read(name: str) -> tuple[str, ...]:
 
 
 _NAMES = _names_by_id()
+
+
+def on_another_clock(words: Sequence[str]) -> bool:
+    """Whether the place at the end gets the network later than Mexico City: "Azteca 7 (Tijuana)", "Nu9ve (Mexicali)"."""
+    return words[-1] in _BAJA_CALIFORNIA.split("|") and " ".join(words[:-1]) in _LATER_IN_BAJA_CALIFORNIA
 
 
 def _listed(words: Sequence[str]) -> str:
