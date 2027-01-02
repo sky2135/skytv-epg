@@ -8,6 +8,9 @@ listing,shows,looked_at
 2023.Alkass.6.English.qa,another channel of Al Kass,2027-01-02
 2023.Alkass.7.Arabic.qa,another channel of Al Kass,2027-01-02
 2023.Alkass.7.English.qa,another channel of Al Kass,2027-01-02
+"ABC.Miami,.FL.us",WPLG after it left ABC,2027-01-02
+"ABC.Palm.Springs,.CA.us",CBS,2027-01-02
+ABC.St..Louis..MO.us,KDNL after it left ABC,2027-01-02
 Abu.Dhabi.ae,its own,2027-01-01
 Abu.Dhabi.Sports.2.ae,its own,2027-01-01
 Abu.Dhabi.Sports.2.Arabic.ae,its own,2027-01-01
@@ -68,17 +71,33 @@ beIN.SPORTS.NEWS.qa,its own,2027-01-02
 beIN.SPORTS.qa,its own,2027-01-02
 Bloom.ae,its own,2027-01-01
 Bloom.Arabic.ae,its own,2027-01-01
+BOUNCE.KHOU-DT2.HOUSTON.TX.us,a shopping channel,2027-01-02
 CBC.ae,its own,2027-01-01
 CBC.Drama.ae,its own,2027-01-01
 CBC.Sofra.ae,its own,2027-01-01
+"CBS.Albuquerque,.NM.us",Fox,2027-01-02
+"CBS.Atlanta,.GA.us",WANF after it left CBS,2027-01-02
+"CBS.Bismarck,.ND.us",The CW,2027-01-02
+"CBS.HD.Glendive,.MT.us",Montana PBS,2027-01-02
 CBS.MIAMI.WFOR.jm,sermons and paid programmes,2027-01-02
+"CBS.Minot,.ND.us",The CW,2027-01-02
+"CBS.Roswell,.NM.us",Fox,2027-01-02
+"CBS.Sitka,.AK.us",MeTV,2027-01-02
+"CBS.Victoria,.TX.us",Antenna TV,2027-01-02
+"CBS.Williston,.ND.us",The CW,2027-01-02
 CGTN.Arabic.ae,its own,2027-01-01
+Charge.KUBE-DT4.HOUSTON.TX.us,a shopping channel,2027-01-02
 Cima.ae,unsure,2027-01-02
 CNBC.Arabiya.Arabic.ae,its own,2027-01-01
 CNN.jm,HLN,2027-01-02
 Colors.Arabic.ae,its own,2027-01-01
 Colors.Bangla.Arabic.ae,its own,2027-01-01
 Colors.Kannada.Arabic.ae,its own,2027-01-01
+Comet.KIAH-DT3.HOUSTON.TX.us,The Nest,2027-01-02
+"Comet.TV.Little.Rock,.AR.us",Charge!,2027-01-02
+"Court.TV.Providence,.RI.us",Bounce,2027-01-02
+"Cozi.TV.Springfield,.MO.us",The CW,2027-01-02
+CoziTV.KCEN-DT2.Temple.TX.us,KTBU in Houston,2027-01-02
 Cricbuzz.1.Arabic.ae,its own,2027-01-01
 Cricbuzz.2.Arabic.ae,its own,2027-01-01
 DMC.ae,its own,2027-01-01
@@ -459,12 +478,36 @@ CTV.TIMMINS.HD.CITO.ca,its own,2027-01-01
 CTV.TORONTO.HD.CFTO.ca,its own,2027-01-01
 CTV.VANCOUVER.BC.HD.CIVT.ca,its own,2027-01-01
 CTV.YORKTON.HD.CICC.ca,its own,2027-01-01
+"CW+.Fairbanks,.AK.us",Fox,2027-01-02
+"CW+.HD.Bozeman,.MT.us",a station without The CW,2027-01-02
+"CW.Asheville,.NC.us",a station without The CW,2027-01-02
+"CW.Bessemer,.AL.us",a station without The CW,2027-01-02
+"CW.Billings,.MT.us",a station without The CW,2027-01-02
+"CW.Charlotte,.NC.us",WCCB after it left The CW,2027-01-02
+"CW.Cleveland,.OH.us",WUAB after it left The CW,2027-01-02
+CW.KMVT-DT2.Twin.Falls.ID.us,ABC,2027-01-02
+"CW.Missoula,.MT.us",a station without The CW,2027-01-02
+"CW.Oklahoma.City,.OK.us",KOCB after it left The CW,2027-01-02
+"CW.Phoenix,.AZ.us",a station without The CW,2027-01-02
+CW.WSEE-DT2.ERIE.PA.us,Erie News Now,2027-01-02
+"DABL.Cedar.Rapids,.IA.us",Charge!,2027-01-02
+"DABL.Dayton,.OH.us",Charge!,2027-01-02
+Dabl.KMYS.SAN.ANTONIO.TX.us,Charge!,2027-01-02
+"DABL.Nashville,.TN.us",Charge!,2027-01-02
 DAYSTAR.TV.ca,its own,2027-01-01
+Decades.WVAH.CHARLESTON.WV.us,Charge!,2027-01-02
 DISNEY.CHANNEL.WEST.ca,unsure,2027-01-01
+"Estrella.Las.Vegas,.NV.us",Charge!,2027-01-02
 Fairchild.Vancouver.VCHILD.ca,its own,2027-01-01
 FAITH.TV.ca,its own,2027-01-01
 FEVA.TV.ca,its own,2027-01-01
 FILMY.ca,unsure,2027-01-01
+"FOX.Chico,.CA.us",Charge!,2027-01-02
+"FOX.Eureka,.CA.us",Charge!,2027-01-02
+"FOX.Fairbanks,.AK.us",The CW,2027-01-02
+"FOX.HD.Pocatello,.ID.us",MeTV,2027-01-02
+"FOX.Lead,.SD.us",ABC,2027-01-02
+"FOX.Minneapolis,.MN.us",FOX 9+,2027-01-02
 FOX.SPORTS.RACING.ca,its own,2027-01-01
 fubo.Sports.Network.10.ca,its own,2027-01-01
 fubo.Sports.Network.3.ca,its own,2027-01-01
@@ -482,6 +525,8 @@ Global.Quebec.HD.CKMI.ca,its own,2027-01-01
 GMA.Life.TV.ca,RTP Internacional,2027-01-01
 GMA.News.ca,a Russian channel for children,2027-01-01
 GOLF.CHANNEL.HD.ca,its own,2027-01-01
+Grit.KPXB-DT3.HOUSTON.TX.us,Laff,2027-01-02
+"Grit.TV.San.Francisco,.CA.us",Estrella TV,2027-01-02
 HISTORY.2.ca,its own,2027-01-01
 History.Canada.HD.West.ca,its own,2027-01-01
 "ICI.(CBHFT).Halifax,.NS.HD.ca",its own,2027-01-01
@@ -508,12 +553,20 @@ Ici.Télé.Ontario.HDTV.ca,its own,2027-01-01
 "ICI.Vancouver,.BC.ca",its own,2027-01-01
 India.Today.ca,its own,2027-01-01
 InUltra.CA.ca,its own,2027-01-01
+"ION.Cookeville,.TN.us",WNPX without Ion,2027-01-02
+"ION.Fayetteville,.NC.us",Bounce,2027-01-02
+"ION.Tampa,.FL.us",WXPX without Ion,2027-01-02
 Kapatid.TV5.ca,a Brazilian channel,2027-01-01
 La.Chaine.Disney.ca,Radio-Canada,2027-01-01
 LCN.ca,a channel for documentaries,2027-01-01
 LifeStyle.Network.ca,a Peruvian channel,2027-01-01
 MAtv.ca,its own,2027-01-01
+meTV.KAZT-DT2.Phoenix.AZ.us,AZTV,2027-01-02
+"MeTV.Las.Vegas,.NV.us",NTD,2027-01-02
+"MeTV.West.Palm.Beach,.FL.us",Ion Plus,2027-01-02
 MLB.Network.Canada.ca,its own,2027-01-01
+"MNT.Bakersfield,.CA.us",KTBU in Houston,2027-01-02
+"MNT.South.Bend,.IN.us",Heroes & Icons,2027-01-02
 NAT.GEO.ca,its own,2027-01-01
 NBA.League.Pass.1.ca,NHL Centre Ice,2027-01-01
 NBA.League.Pass.HD.2.ca,NHL Centre Ice,2027-01-01
@@ -521,6 +574,9 @@ NBA.League.Pass.HD.3.ca,NHL Centre Ice,2027-01-01
 NBA.League.Pass.HD.4.ca,NHL Centre Ice,2027-01-01
 NBA.TV.Canada.TV.HD.ca,its own,2027-01-01
 NBC.BOSTON.ca,its own,2027-01-01
+"NBC.Elko,.NV.us",Charge!,2027-01-02
+"NBC.Mobile,.AL.us",Charge!,2027-01-02
+"NBC.Reno,.NV.us",Charge!,2027-01-02
 NCAA.College.Sports.Package.1.ca,its own,2027-01-01
 NCAA.College.Sports.Package.2.ca,its own,2027-01-01
 NCAA.College.Sports.Package.4.ca,its own,2027-01-01
@@ -562,6 +618,7 @@ QMJHL.-.Saint.John.Sea.Dogs.ca,its own,2027-01-01
 QMJHL.-.Shawinigan.Cataractes.ca,its own,2027-01-01
 QMJHL.-.Sherbrooke.Phœnix.ca,its own,2027-01-01
 RDI.ca,a classical music channel,2027-01-01
+Roar.WUTB.Baltimore.MD.us,Charge!,2027-01-02
 "Rogers.Keswick,.ON.ca",its own,2027-01-01
 Rogers.TV.Barrie.ca,its own,2027-01-01
 Rogers.TV.Bathurst.ca,its own,2027-01-01
@@ -614,7 +671,10 @@ TVA.RIVIERE.DU.LOUP.ca,its own,2027-01-01
 TVA.TROIS.RIVIERES.ca,its own,2027-01-01
 TVO.TORONTO.CICADT.ca,its own,2027-01-01
 TÉLÉ.QUÉBEC.ca,its own,2027-01-01
+"UNI.Portland,.OR.us",KUNP in English,2027-01-02
 UNICAN.ca,its own,2027-01-01
+"UniMás.Brownsville,.TX.us",Univision,2027-01-02
+"UniMás.Oklahoma.City,.OK.us",Univision,2027-01-02
 V.TÉLÉ.ca,its own,2027-01-01
 W.Network.West.ca,its own,2027-01-01
 WBBZ.Catchy.Comedy.ca,its own,2027-01-01

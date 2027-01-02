@@ -123,6 +123,13 @@ another channel than the one they stand beside, and the site took those names:
 stand in the same table since 2 January 2027, and 16 plain ones of beIN's sports channels
 as right (`beIN.SPORTS.1.qa`).
 
+America's file names stations after a network and a city (`NBC.Mobile,.AL.us`). Stations change
+their networks, and the name stays: that one has had Charge!'s programmes since NBC went to
+another station's second channel. 60 such listings stand in the table since 2 January 2027. To
+find more, look for the network's own evening programmes: a listing with none of them, while the
+network's others have them, is not that network's. A listing that is named by its call sign only
+(`WSFL`) is right whatever it shows.
+
 `copied_days` leaves out listings that print one day again and again. In Qatar's file
 84 of 143 did: the page that they come from had no programmes for tomorrow, so beIN's film
 and series channels got the same day for every day, three hours late. News, music and prayer
