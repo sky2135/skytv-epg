@@ -147,8 +147,9 @@ def choose(title: Title, named: Mapping[str, Sequence[Named]], usual: Usual | No
         if found is None:
             continue
         work, how, is_certain = found
-        if position and (how not in ("year", "episodes") or work.is_adult):  # Another way to read a title needs the better proof.
-            continue
+        is_whole = not year and name == f"{reading.name} {reading.year}"  # "Death Race 2000", which is of 1975
+        if position and (how not in ("year", "episodes") and not is_whole or work.is_adult):
+            continue  # Another way to read a title needs the better proof.
         if not is_certain:
             if usual is None:
                 continue
@@ -278,8 +279,10 @@ class Store:
         try:
             version, = connection.execute("SELECT schema_version FROM title_store").fetchone() or (None,)
         except sqlite3.DatabaseError as exc:
+            connection.close()
             raise StoreError("The title store is damaged.") from exc
         if version != SCHEMA_VERSION:
+            connection.close()
             raise StoreError("The title store is of another version. Make it again.")
         return cls(connection)
 

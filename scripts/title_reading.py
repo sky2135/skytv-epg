@@ -42,7 +42,7 @@ except ImportError:
     from vod_series_language import language_word
     from vod_title_cleanup import COPY_WORDS, PART_WORDS, RELEASE_WORD
 
-LONGEST = 1000  # characters that are looked at
+LONGEST = 500  # characters that are looked at
 
 # --- Characters --------------------------------------------------------------
 _INVISIBLE = re.compile("[\u00ad\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufe00-\ufe0f\ufeff]")
@@ -89,7 +89,7 @@ def plain(text: str) -> str:
 # --- What a word can be ------------------------------------------------------
 PLACE, PICTURE, SOUND, SERVICE, SORT, EXTRA, NUMBER = "place picture sound service sort extra number".split()
 _LOOKS = rf"(?:{RELEASE_WORD}|HQ\d{{3,4}}p?|\d{{3,4}}p)"
-_RELEASE = re.compile(_LOOKS, re.I)
+_RELEASE, _LOOKS_AT_THE_END = re.compile(_LOOKS, re.I), re.compile(rf"(?<![^\W_]){_LOOKS}$", re.I)
 _SOUNDS = frozenset((
     "audio dub dubs dubbed dubbing dublado dublat doblada doblado sub subs subbed subtitle subtitles subtitled subtitulada "
     "subtitulado legendado legendada legenda napisy lektor vost vostfr vosta vose vosi vo vos vf vff vfq vfi vfstfr truefrench "
@@ -150,9 +150,9 @@ def told_by(text: str, is_bracketed: bool = False) -> frozenset[str]:
     text = text.strip(" -–—_:.")
     if text.casefold() in _SERVICES:
         return frozenset((SERVICE,))
-    if _RELEASE.fullmatch(text):  # "WEB-DL"
-        return frozenset((PICTURE,))
     told = {_sort_of(word, is_bracketed) for word in _words(text)}
+    if SOUND not in told and _RELEASE.fullmatch(text):  # "WEB-DL", but not "Multi Audio"
+        return frozenset((PICTURE,))
     if None in told or NUMBER in told and not told - {NUMBER, PLACE, SERVICE}:  # "TN 07 AL", "11 22 63"
         return frozenset()
     return frozenset(told - {NUMBER})  # type: ignore[arg-type]
@@ -222,9 +222,6 @@ _SEASON_ALONE = re.compile(
     rf"{_STARTS}(?:(?:complete|the\s+complete|full)\s+)?(?:{_SEASON}{_GAP}(?P<season>\d{{1,4}})|s(?P<short>\d{{1,2}})"
     rf"|(?P<number>\d{{1,2}})(?:st|nd|rd|th|ª|º)?[\s.]*{_SEASON})"
     rf"(?:\s*(?:[-–—&+]|to|bis|a|à)\s*(?:{_SEASON}\s*|s)?(?P<last>\d{{1,2}}))?{_ENDS}(?:\s*(?:complete|completa|complète|komplett))?", re.I)
-# One evening of a show that is called by its day: "WWE Raw 2025-08-01", "Die Sendung 05.03.2024"
-_DAY = re.compile(rf"{_STARTS}(?:(?P<year>{_YEAR})[-./](?P<month>\d\d?)[-./](?P<day>\d\d?)"
-                  rf"|(?P<first>\d\d?)[-./](?P<second>\d\d?)[-./](?P<last>{_YEAR})){_ENDS}")
 
 
 class Place(NamedTuple):
@@ -520,7 +517,10 @@ def read(title: str, habits: Habits = NO_HABITS, *, kind: str | None = None) -> 
     of_file = _YEAR_OF_FILE.fullmatch(text)
     if of_file and _can_be_year(of_file["year"]) and not _ASKS_FOR_NUMBER.search(of_file["name"]):
         told = "".join(f"[{word}] " for word in of_file["told"].split())
-        text = f"{of_file['name']} ({of_file['year']}) {told}[{of_file['release']}]"
+        release = of_file["release"]
+        if not _LOOKS_AT_THE_END.search(release):
+            release = re.sub(r"-[^\W_]+$", "", release)  # who made the file: "x264-GRP"
+        text = f"{of_file['name']} ({of_file['year']}) {told}[{release}]"
     else:
         of_file = None
 

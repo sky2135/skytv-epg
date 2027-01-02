@@ -40,7 +40,7 @@ import build_skytvplayer_catalog as app_catalog
 import build_vod_catalogs as vod
 from category_language import (CategoryLanguage, CategoryLanguageResolver, ProviderLanguageProfile, _abbreviation_languages, _fold,
                                _mode, _tokens)
-from list_language import Audience, NATIVE, words
+from list_language import Audience, NATIVE, way, words
 import playlist
 from side_by_side import for_each, side_by_side
 import title_reading
@@ -300,7 +300,7 @@ def shows_of(episodes: Sequence[Line], store: title_store.Store | None = None) -
 
 
 # --- Answers of an Xtream server -------------------------------------------------
-_OWN_FIELDS = frozenset("name title stream_display_name category_id category_ids category_name num".split())
+_OWN_FIELDS = frozenset("name title stream_display_name stream_id vod_id series_id category_id category_ids category_name num".split())
 
 
 def _rows(content: bytes | None) -> list[Mapping[str, Any]]:
@@ -366,11 +366,17 @@ def identify(items: Sequence[Item], kind: str, store: title_store.Store) -> None
 _COUNTRY = re.compile(r"[A-Z]{2}")
 _OF_SUBTITLES = re.compile(r"(?<![^\W_])[a-z]{2,3}[ -]subs?(?![^\W_])", re.I)
 _SEVERAL = re.compile(r"(?<![^\W_])(?:multi|dual)", re.I)
-_MOSTLY_SUBTITLED = re.compile(r"(?<![^\W_])(?:anime|manga|donghua|k-?drama|doramas?)(?![^\W_])", re.I)
+_MOSTLY_SUBTITLED = re.compile(r"(?<![^\W_])(?:animes?|manga|donghua|k-?dramas?|doramas?)(?![^\W_])", re.I)
 
 
 # So many works of a folder have to be known, and so large a share made in one language.
 FEW_WORKS, NEARLY_ALL = 10, 0.9
+
+
+def _way(text: str, otherwise: str = "market") -> str:
+    """Whether copies are dubbed or subtitled, in the words that the builder knows and in those of other languages."""
+    told = {_mode(_fold(text), None), way(text)} - {"market", None}
+    return ("mixed" if len(told) > 1 else told.pop()) if told else otherwise
 
 
 def _is_code(label: str) -> bool:
@@ -468,7 +474,7 @@ class Spoken:
                 is_exact = is_exact or code == spelled  # "ES" is Spanish and "MX" a country.
             if code and code not in codes:
                 codes.append(code)
-        return (CategoryLanguage(tuple(codes), _mode(_fold(label), "dub" if is_exact else None), "title"), is_exact) if codes else None
+        return (CategoryLanguage(tuple(codes), _way(label, "dub" if is_exact else "market"), "title"), is_exact) if codes else None
 
     def _said_by_name(self, folder: str) -> CategoryLanguage | None:
         name = self.plain[folder]
@@ -490,13 +496,15 @@ class Spoken:
     def _folder(self, folder: str) -> CategoryLanguage | None:
         of_builder = self.of_builder.resolve(folder) or self.of_builder.words(folder)
         if (code := self._short_for(folder)) and not (of_builder and code in of_builder.codes):
-            return CategoryLanguage((code,), _mode(_fold(folder), None), "learned")
+            return CategoryLanguage((code,), _way(folder), "learned")
         if of_builder:
             return None
         if said := self._said_by_name(folder):
-            return said
-        if code := self.audience.language(folder):
-            return CategoryLanguage((code,), _mode(_fold(folder), "mixed" if _MOSTLY_SUBTITLED.search(folder) else None), "word")
+            return replace(said, mode=_way(folder, said.mode))
+        if languages := self.audience.language(folder):
+            codes = tuple(languages.split("+"))
+            mode = _way(folder, "mixed" if _MOSTLY_SUBTITLED.search(folder) else "market")
+            return CategoryLanguage(codes, "shared" if len(codes) > 1 and mode != "dub" else mode, "word")
         made_in = self.made_in[folder]  # Nearly all films of "Kollywood 2024" are Tamil, so one that nobody knows is as well.
         code, count = made_in.most_common(1)[0] if made_in else (None, 0)
         if code not in (None, "en") and made_in.total() >= FEW_WORKS and count >= NEARLY_ALL * made_in.total():
@@ -522,8 +530,10 @@ def shown(reading: Reading, is_settled: bool = True) -> str:
     look: list[str] = []
     for position, label in enumerate(reading.labels):
         told = title_reading.told_by(label, True)
-        look.extend(word for word in title_reading.words_of(label, title_reading.PICTURE) if not _OF_FILES.fullmatch(word))
+        picture = title_reading.words_of(label, title_reading.PICTURE)
+        look.extend(word for word in picture if not _OF_FILES.fullmatch(word))
         if (position < reading.fronts or title_reading.says_nothing(label) or told and told <= _SHOWN_ELSEWHERE
+                or picture and not told and not reading.is_part  # "1080p WEB DDP5 1-GRP", the end of a file's name
                 or is_settled and told & {title_reading.PLACE, title_reading.SOUND} and not _SEVERAL.search(label)):
             continue
         title += f" [{label}]" if told & {title_reading.PLACE, title_reading.SOUND} else f" ({label})"
