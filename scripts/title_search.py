@@ -34,12 +34,13 @@ import vod_tmdb
 # How much each sign speaks for a work: 2.3 makes it ten times as likely. "in brackets" is a guess, because few titles have that.
 WEIGHTS = {
     "movie": {"a name": -0.1, "votes": 0.5, "language": 0.7, "same year": 5.9, "near year": 3.3, "no year": 2.3, "other article": -3.4,
-              "a piece": -4.4, "in brackets": -2.3, "short film": -2.9, "poster": 6},
+              "a piece": -4.4, "in brackets": -2.3, "short film": -2.9, "far better known": 2, "poster": 6},
     "series": {"a name": 1.8, "long name": 1.8, "language": 0.6, "same year": 1.7, "other year": -2.5, "other article": -3.1,
                "a piece": -4.4, "in brackets": -2.3, "same episodes": 2.4, "episodes fit": 1.4, "too many episodes": -0.9, "station": 0.6, "poster": 6},
 }
-SURE = 0.9
+SURE, SURE_EARLY = 0.9, 0.97  # enough when nothing is left to ask, and before that
 SHORT_FILM = 45  # minutes; lists have few that are shorter
+FAR_BETTER = 30  # times the votes
 LOOKS, NEAR_LOOKS = 3, 1  # so many works are looked at closely for one title: those of its name, and those that only look like it
 WORTH_A_LOOK = 0.05  # chance of a work
 TOGETHER = 8  # titles
@@ -140,16 +141,18 @@ class _Search:
         number = self.title.tmdb_id or self.title.reading.tmdb_id
         if number and number not in self.works and (found := self._by_number(number)):
             return found
-        for name, year in self._questions():
+        questions = self._questions()
+        while questions:
+            name, year = questions.pop(0)
             self._add(self._asked(self.client.works_named(self.kind, name, year, language_to_ask(name, self.spoken))))
-            if found := self._decide():
+            if found := self._decide(SURE_EARLY if questions else SURE):
                 return found
         return None
 
-    def _questions(self) -> Iterator[tuple[str, str | None]]:
+    def _questions(self) -> list[tuple[str, str | None]]:
         """The names to ask for. Of each answer only 20 works come, so the year stands in the first."""
         name, _year = self.readings[0]
-        yield from dict.fromkeys((self.readings[0], (name, None), *self.readings[1:]))
+        return list(dict.fromkeys((self.readings[0], (name, None), *self.readings[1:])))
 
     @staticmethod
     def _asked(answer: Any) -> Any:
@@ -189,11 +192,11 @@ class _Search:
         candidate.minutes = facts["runtimeMinutes"] or 0
         candidate.add_names(about["names"])
 
-    def _decide(self) -> Answer | None:
+    def _decide(self, sure: float) -> Answer | None:
         """The work that is nearly certain, after a closer look at as many as it takes."""
         while True:
             chances = self._chances()
-            if chances and chances[0][0] >= SURE and chances[0][1].is_known:
+            if chances and chances[0][0] >= sure and chances[0][1].is_known:
                 return Answer(Found(chances[0][1].work, "search"), chances[0][1].facts)
             likely = next((known for chance, known in chances if chance >= WORTH_A_LOOK and not known.is_known), None)
             if likely and self.looks:
@@ -217,12 +220,22 @@ class _Search:
 
     def _chances(self) -> list[tuple[float, _Candidate]]:
         """How likely the title means each work of its name, the likeliest first."""
-        weights = WEIGHTS[self.kind]
-        weighed = [(math.exp(sum(weights[sign] * value for sign, value in signs.items())), number, candidate)
-                   for number, candidate in self.candidates.items() if (signs := self._signs(candidate))]
+        weights, told = WEIGHTS[self.kind], {number: signs for number, candidate in self.candidates.items()
+                                              if (signs := self._signs(candidate))}
+        if self.kind == "movie" and (number := self._far_better_known(told)):
+            told[number]["far better known"] = 1
+        weighed = [(math.exp(sum(weights[sign] * value for sign, value in signs.items())), number, self.candidates[number])
+                   for number, signs in told.items()]
         total = 1 + sum(weight for weight, _number, _candidate in weighed)
         return [(weight / total, candidate) for weight, _number, candidate in sorted(
             weighed, key=lambda one: (-one[0], int(one[1])))]
+
+    def _far_better_known(self, told: Mapping[str, Mapping[str, float]]) -> str | None:
+        """Of several films of one name and year the one that nearly everybody means: "Trap (2024)" is the one of 3,000 votes."""
+        votes = sorted(((self.candidates[number].work.votes, number) for number, signs in told.items() if signs["same year"]), reverse=True)
+        if len(votes) > 1 and votes[0][0] >= max(title_store.KNOWN_VOTES, FAR_BETTER * (votes[1][0] + 1)):
+            return votes[0][1]
+        return None
 
     def _signs(self, candidate: _Candidate) -> dict[str, float]:
         """What speaks for a work and against it, or nothing if it has no name of the title."""

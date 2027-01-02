@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Trial: a published list as if nobody had seen it, with the other two as the store and TMDB for the rest.
 
-    python scripts/trial_whole_list.py <folder> <server> unseen|own <questions a second> <minutes>
+    python scripts/trial_whole_list.py <folder> <server> unseen|own <questions a second> <minutes> [<share of the open titles to ask for>]
 
 "own" asks only about titles that were published without a work, with all three lists as the store.
 """
-import base64, collections, concurrent.futures as cf, gzip, json, lzma, os, pathlib, sys, time, urllib.request
+import base64, collections, concurrent.futures as cf, gzip, json, lzma, os, pathlib, random, sys, time, urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import playlist_titles as P
 import title_search
@@ -73,12 +73,23 @@ listed = P.read_server(*said["movie"], *said["series"], details=details, store=s
 print("read", round(time.monotonic() - started), "s;", len(listed.movies), "movies,", len(listed.shows), "shows", flush=True)
 tmdb = title_search.Clients(work / "cache", os.environ.get("TMDB_READ_ACCESS_TOKEN", ""), os.environ.get("TMDB_API_KEY", ""), per_second=rate, minutes=minutes)
 lists = (("movie", listed.movies), ("series", listed.shows))
+share, skipped, search = float(sys.argv[6]) if len(sys.argv) > 6 else 1, set(), title_search.search
+
+
+def only_some(asked, kind, *more):
+    """The answers for titles picked at random."""
+    picked = [one for one in asked if random.random() < share]
+    skipped.update({id(title.reading) for title, _spoken in asked} - {id(title.reading) for title, _spoken in picked})
+    answers = {id(title.reading): answer for (title, _spoken), answer in zip(picked, search(picked, kind, *more))}
+    return [answers.get(id(title.reading)) for title, _spoken in asked]
+
+
 if mode == "unseen":
+    random.seed(1)
+    title_search.search = only_some
     told = P.make(listed, store, work / f"out_{server}", tmdb=tmdb)
     print(json.dumps(told, ensure_ascii=False), flush=True)
 else:
-    search = title_search.search
-
     def only_unpublished(asked, kind, *more):
         """Published works are in the store already, and the question here is what TMDB says about the others."""
         wanted = [(title, spoken) for title, spoken in asked if id(title.reading) in unknown]
@@ -96,7 +107,7 @@ counts, answers = collections.Counter(), []
 for kind, items in lists:
     for item in items:
         right, found = published[kind, item.item_id], item.found
-        way = "nothing" if found is None else "tmdb" if item.told or found.how == "search" else "store"
+        way = "not asked" if found is None and id(item.reading) in skipped else "nothing" if found is None else "tmdb" if item.told or found.how == "search" else "store"
         counts[kind, way, "unpublished" if not right else "" if not found else "right" if found.work.tmdb_id == right else "other"] += 1
         if way == "tmdb" or mode == "unseen" and way == "nothing" and right:
             answers.append([kind, item.item_id] if found is None else [

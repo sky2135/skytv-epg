@@ -38,6 +38,5 @@ jobs:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         run: |
           T="$RUNNER_TEMP/trial"
-          timeout --signal=TERM --kill-after=30s 10m python -u scripts/trial_whole_list.py "$T" server_2 own 25 0 || echo "stopped"
-          timeout --signal=TERM --kill-after=30s 40m python -u scripts/trial_second_look.py "$T" 30 25 0 || echo "stopped"
-          timeout --signal=TERM --kill-after=30s 40m python -u scripts/trial_open_titles.py "$T" 8 || echo "stopped"
+          timeout --signal=TERM --kill-after=30s 50m python -u scripts/trial_known_works.py "$T" 25 27 en,de:20,fr:20,es:20,pl:20 || echo "stopped"
+          timeout --signal=TERM --kill-after=30s 50m python -u scripts/trial_whole_list.py "$T" server_3 unseen 25 25 0.25 || echo "stopped"
