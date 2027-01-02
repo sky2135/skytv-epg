@@ -199,9 +199,58 @@ class ChooseTests(unittest.TestCase):
         for count, found in ((5, None), (20, ("1", "name")), (31, ("1", "name")), (40, None)):
             self.assertEqual(self.choose("Divorced", ("Divorced", 1, "2016", {"episodes": 30}), kind="series", episodes=count, usual=usual), found)
 
+    def test_shows_of_one_name_by_the_station_of_their_folder(self):
+        """"About Face" among the shows of ITV is the comedy of 1989, and not the one about surgeons."""
+        usual = Usual()
+        for station, folder in (("ITV1", "ITV Hub"), *((station, "US") for station in ("Bravo", "NBC", "ABC", "CBS", "FOX", "HBO", "AMC", "Syfy", "TNT"))):
+            for _number in range(20):
+                usual.add((f"folder {folder}",), made_in("en", stations=frozenset({station})))
+        comedy = "About Face", 1, "1989", {"episodes": 12, "stations": frozenset({"ITV1"})}
+        surgeons = "About Face", 2, "2025", {"episodes": 6, "stations": frozenset({"Bravo"})}
+        for folder, episodes, found in (("ITV Hub", 10, ("1", "station")), ("ITV Hub", 1, None), ("ITV Hub", 90, None), ("US", 10, None), ("", 10, None)):
+            self.assertEqual(self.choose("About Face", comedy, surgeons, kind="series", usual=usual, folder=folder, episodes=episodes),
+                             found, (folder, episodes))
+
+    def test_a_show_does_not_vouch_for_its_own_station(self):
+        usual = Usual()
+        for number in range(40):
+            usual.add(("folder Syndication" if number < 9 else "folder US",), made_in("en", stations=frozenset({"CBS"})))
+        canal = made_in("fr", stations=frozenset({"Canal+"}))
+        usual.add(("folder Syndication",), canal)
+        self.assertLessEqual(usual.at_home(("folder Syndication",), canal), 1)
+
     def test_what_a_title_stands_with(self):
         for title, told in (("EN - Dark", ("folder X", "said en")), ("QX - Dark (Hindi)", ("folder X", "said hi")), ("Dark", ("folder X",))):
             self.assertEqual(groups(Title(read(title), "X")), told)
+
+
+class Known:
+    """A store in memory: its works by the key of their name."""
+
+    def __init__(self, works):
+        self.by_key = {key(name): [Named(work)] for name, work in works.items()}
+
+    def named(self, _kind, keys):
+        return {spelled: self.by_key[spelled] for spelled in keys if spelled in self.by_key}
+
+    def pictured(self, _kind, _paths):
+        return {}
+
+    works = pictured
+
+
+class WholeListTests(unittest.TestCase):
+    def test_a_show_of_a_station_that_is_strange_in_its_folder(self):
+        """"Before We Die" among the shows of Channel 4 is not the Swedish one, if the store knows no other."""
+        of = {"Channel4": "Channel 4", "Nordic": "SVT1"}
+        shows = {f"{station} show number {number}": Work(f"{number}{station[-1]}", "2020", 900, "en", episodes=6, stations=frozenset({station}))
+                 for station in of.values() for number in range(60)}
+        swedish = Work("1", "2017", 900, "sv", episodes=18, stations=frozenset({"SVT1"}))
+        asked = [Title(read(name, kind="series"), folder, episodes=6) for folder, station in of.items() for name in shows if name.startswith(station)]
+        before = [Title(read("Before We Die", kind="series"), folder, episodes=12) for folder in of]
+        *_, among_others, at_home = title_store.identify([*asked, *before], "series", Known({**shows, "Before We Die": swedish}))
+        self.assertIsNone(among_others)
+        self.assertEqual(at_home.work, swedish)
 
 
 class FileTests(StoreTestCase):
@@ -223,6 +272,12 @@ class FileTests(StoreTestCase):
         self.assertEqual(self.found(store, "Beast", tmdb_id="32"), [("32", "number")])
         self.assertEqual(self.found(store, "Beast {tmdb-32}"), [("32", "number")])
         self.assertEqual(self.found(store, "Something else (1972)", tmdb_id="32"), [None])
+
+    def test_the_stations_of_a_show(self):
+        with_stations = {**DARK, "originalPlatforms": [{"name": "Netflix", "type": "streaming_service"}, {"name": "ZDF, neo", "type": "network"}]}
+        store = self.store(self.catalog("other", said={**SAID, ("series", "7"): with_stations}))
+        self.assertEqual(store.works("series", ["70"])["70"].stations, {"Netflix", "ZDF, neo"})
+        self.assertEqual(self.store().works("series", ["70"])["70"].stations, frozenset())
 
     def test_the_facts_are_those_of_the_lookup(self):
         facts = self.store().facts("movie", ["238", "404"])

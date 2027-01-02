@@ -70,6 +70,7 @@ class Work(NamedTuple):
     is_adult: bool = False
     episodes: int = 0
     is_documentary: bool = False
+    stations: frozenset[str] = frozenset()  # and services that a show was made for
 
 
 class Named(NamedTuple):
@@ -89,7 +90,7 @@ class Title(NamedTuple):
 
 class Found(NamedTuple):
     work: Work
-    how: str  # "picture", "number", "year", "episodes", "listed year", "next year" or "name"
+    how: str  # "picture", "number", "year", "episodes", "station", "listed year", "next year" or "name"
 
 
 # So many letters make a name that hardly two works share, and so few one that many do.
@@ -99,13 +100,17 @@ KNOWN_VOTES = 50
 FEW_EPISODES, MANY_EPISODES = 4, 7
 # A name that several works have is taken for one if its language is at least this usual where the title stands.
 USUAL = {(True, True): 0.03, (True, False): 0.1, (False, True): 0.003, (False, False): 0.01}  # is short, is widely known
+# So many times as usual is a show's station where the show is at home, and so many at most where it is not.
+AT_HOME, ELSEWHERE = 7.5, 1.7
+# A station so unusual for its folder is a sign that another show of the name is meant, if little else proves it.
+STRANGE = {"name": 1 / 7.5, "episodes": 1 / 20}
 
 
 class Usual:
-    """In which languages the works of a folder were made, and those with one label or code.
+    """In which languages and for which stations the works of a folder were made, and those with one label or code.
 
     "Beast (2022)" in a folder of Indian films is the Tamil one, and nothing else in the title says so. "The Visit (2015)"
-    among documentaries is not the horror film.
+    among documentaries is not the horror film, and "About Face" in "ITV Hub" is the comedy that ITV showed.
     """
 
     WEIGHT = 5  # what the whole list says counts like so many titles of the folder
@@ -114,17 +119,34 @@ class Usual:
         self.whole: Counter[str | None] = Counter()
         self.groups: defaultdict[str, Counter[str | None]] = defaultdict(Counter)
         self.documentaries: Counter[str] = Counter()
+        self.stations: defaultdict[str, Counter[str]] = defaultdict(Counter)  # of each group, and in "" of the whole list
+        self.with_station: Counter[str] = Counter()
 
     def add(self, groups: Iterable[str], work: Work) -> None:
         self.whole[work.language] += 1
         for group in groups:
             self.groups[group][work.language] += 1
             self.documentaries[group] += work.is_documentary
+        for group in ("", *groups) if work.stations else ():
+            self.stations[group].update(work.stations)
+            self.with_station[group] += 1
 
     def allows(self, groups: Iterable[str], work: Work, least: float) -> bool:
         """Whether a work can be expected there."""
         return self.share(groups, work.language) >= least and (work.is_documentary or not any(
             2 * self.documentaries[group] > self.groups[group].total() >= self.WEIGHT for group in groups if group in self.groups))
+
+    def at_home(self, groups: Collection[str], work: Work) -> float:
+        """How many times as usual its station is there as in the whole list. 1 if nobody knows the station."""
+        return max((self._times(groups, station) for station in work.stations), default=1.0)
+
+    def _times(self, groups: Collection[str], station: str) -> float:
+        whole, times = (self.stations[""][station] + 0.5) / (self.with_station[""] + 20), 1.0
+        for group in groups:
+            if (count := self.with_station[group]) >= self.WEIGHT:
+                times *= (self.stations[group][station] + self.WEIGHT * whole) / (count + self.WEIGHT) / whole
+        is_proved = any(self.stations[group][station] >= self.WEIGHT for group in groups)  # Fewer can be chance, or the title itself.
+        return times if is_proved else min(times, 1.0)
 
     def share(self, groups: Iterable[str], language: str | None) -> float:
         whole = share = (self.whole[language] + 0.5) / (self.whole.total() + 20)
@@ -159,6 +181,8 @@ def choose(title: Title, named: Mapping[str, Sequence[Named]], usual: Usual | No
         works = _called(name, named)
         found = _by_episodes(works, year, title.episodes) or (
             _by_year(works, year, len(spelled)) if year else _without_year(works, title, named, len(spelled)))
+        if usual is not None and not year and (found is None or not found[2]):
+            found = _by_station(works, title, named, usual) or found
         if found is None:
             continue
         work, how, is_certain = found
@@ -194,6 +218,19 @@ def _by_episodes(works: Sequence[Named], year: str | None, episodes: int) -> tup
     return same[0], "episodes", len(of_year) == 1 or episodes >= MANY_EPISODES
 
 
+def _by_station(works: Sequence[Named], title: Title, named: Mapping[str, Sequence[Named]], usual: Usual,
+                ) -> tuple[Work, str, bool] | None:
+    """The only show of a name that was made for the station whose shows stand in the folder."""
+    where = groups(title)
+    times = sorted(((usual.at_home(where, known.work), known.work) for known in works), reverse=True)
+    if not title.episodes or not times or times[0][0] < AT_HOME or len(times) > 1 and times[1][0] > ELSEWHERE:
+        return None
+    work = times[0][1]
+    if work.is_adult or not _has_second_name(work, title, named):
+        return None
+    return (work, "station", False) if 0.2 * work.episodes <= title.episodes <= 1.5 * work.episodes else None
+
+
 def _by_year(works: Sequence[Named], year: str, length: int) -> tuple[Work, str, bool] | None:
     of_year = [known.work for known in works if known.work.year == year]
     if of_year:  # Two films of one name and year are not told apart here.
@@ -219,10 +256,13 @@ def _without_year(works: Sequence[Named], title: Title, named: Mapping[str, Sequ
         least, most = (0.1, 1.5) if length >= LONG else (0.3, 1.1) if work.votes >= KNOWN_VOTES else (0.6, 1.1)
         if not least * work.episodes <= title.episodes <= most * work.episodes + 1:
             return None
-    second = title.reading.second  # "Trap (Tuzak)" is no work that nobody calls Tuzak.
-    if second and work not in {known.work for known in named.get(key(second), ())}:
-        return None
-    return work, "name", length >= LONG
+    return (work, "name", length >= LONG) if _has_second_name(work, title, named) else None
+
+
+def _has_second_name(work: Work, title: Title, named: Mapping[str, Sequence[Named]]) -> bool:
+    """Whether a work has the second name of a title, if there is one: "Trap (Tuzak)" is none that nobody calls Tuzak."""
+    second = title.reading.second
+    return not second or work in {known.work for known in named.get(key(second), ())}
 
 
 def identify(titles: Sequence[Title], kind: str, store: Store) -> list[Found | None]:
@@ -242,8 +282,13 @@ def identify(titles: Sequence[Title], kind: str, store: Store) -> list[Found | N
         elif certain:
             usual.add(groups(title), certain.work)
         found.append(certain)
-    return [known or (None if title.reading.is_part else choose(title, named, usual))
-            for title, known in zip(titles, found, strict=True)]
+    for position, title in enumerate(titles):
+        if found[position] is None and not title.reading.is_part:
+            found[position] = choose(title, named, usual)
+        known = found[position]
+        if known and known.how in STRANGE and usual.at_home(groups(title), known.work) < STRANGE[known.how]:
+            found[position] = None
+    return found
 
 
 def _names(title: Title) -> Iterator[str]:
@@ -278,12 +323,12 @@ SCHEMA_VERSION = 1
 _SCHEMA = """
 CREATE TABLE title_store (schema_version INTEGER, made_at INTEGER, titles INTEGER);
 CREATE TABLE works (kind TEXT, tmdb_id TEXT, year TEXT, votes INTEGER, language TEXT, adult INTEGER, episodes INTEGER,
-    documentary INTEGER, PRIMARY KEY (kind, tmdb_id)) WITHOUT ROWID;
+    documentary INTEGER, stations TEXT, PRIMARY KEY (kind, tmdb_id)) WITHOUT ROWID;
 CREATE TABLE facts (number INTEGER PRIMARY KEY, packed BLOB);
 CREATE TABLE names (kind TEXT, key TEXT, tmdb_id TEXT, written TEXT, PRIMARY KEY (kind, key, tmdb_id)) WITHOUT ROWID;
 CREATE TABLE pictures (kind TEXT, path TEXT, tmdb_id TEXT, PRIMARY KEY (kind, path, tmdb_id)) WITHOUT ROWID;
 """
-_COLUMNS = "w.tmdb_id, w.year, w.votes, w.language, w.adult, w.episodes, w.documentary"
+_COLUMNS = "w.tmdb_id, w.year, w.votes, w.language, w.adult, w.episodes, w.documentary, w.stations"
 AT_ONCE = 500  # values in one question to the database
 
 
@@ -363,8 +408,8 @@ def _number(kind: str, tmdb_id: str) -> int:
 
 
 def _work(row: Sequence[Any]) -> Work:
-    number, year, votes, language, adult, episodes, documentary = row
-    return Work(number, year, votes, language, bool(adult), episodes, bool(documentary))
+    number, year, votes, language, adult, episodes, documentary, stations = row
+    return Work(number, year, votes, language, bool(adult), episodes, bool(documentary), frozenset(filter(None, stations.split("\n"))))
 
 
 # --- Making it -----------------------------------------------------------------
@@ -401,7 +446,8 @@ def add_names(connection: sqlite3.Connection, kind: str, names: Mapping[tuple[st
 
 def add_works(connection: sqlite3.Connection, kind: str, entries: Iterable[Entry]) -> None:
     for entry in entries:
-        connection.execute("INSERT OR IGNORE INTO works VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (kind, *entry.work))
+        *of_work, stations = entry.work
+        connection.execute("INSERT OR IGNORE INTO works VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", (kind, *of_work, "\n".join(sorted(stations))))
         connection.execute("INSERT OR IGNORE INTO facts VALUES (?, ?)", (_number(kind, entry.work.tmdb_id), entry.facts))
         if entry.picture:
             connection.execute("INSERT OR IGNORE INTO pictures VALUES (?, ?, ?)", (kind, entry.picture, entry.work.tmdb_id))
@@ -415,7 +461,8 @@ def entry_of(item: Mapping[str, Any]) -> Entry | None:
     return Entry(
         item["title"], facts["originalTitle"] or "",
         Work(facts["tmdbId"], (facts["releaseDate"] or "")[:4] or None, facts["voteCount"] or 0, facts["originalLanguage"],
-             item.get("adult") is True, facts["episodeCount"] or 0, "documentary" in (facts["genres"] or ())),
+             item.get("adult") is True, facts["episodeCount"] or 0, "documentary" in (facts["genres"] or ()),
+             frozenset(station["name"] for station in facts["originalPlatforms"] or () if station.get("name"))),
         poster_identity(item), zlib.compress(json.dumps(facts, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), 6))
 
 

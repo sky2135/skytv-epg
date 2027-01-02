@@ -23,7 +23,7 @@ from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import closing
 import csv
 from dataclasses import dataclass, field, replace
-from functools import partial
+from functools import lru_cache, partial
 import hashlib
 import io
 import json
@@ -376,7 +376,8 @@ def identify(items: Sequence[Item], kind: str, store: title_store.Store) -> None
 
 # --- Languages -----------------------------------------------------------------------
 _COUNTRY = re.compile(r"[A-Z]{2}")
-_OF_SUBTITLES = re.compile(r"(?<![^\W_])[a-z]{2,3}[ -]subs?(?![^\W_])", re.I)
+_OF_SUBTITLES = re.compile(r"(?<![^\W_])[^\W\d_]{2,12}[ -]sub(?:s|bed|titles?|titled)?(?![^\W_])", re.I)
+_BREAK = re.compile(r"[^\w]+|_")
 _SEVERAL = re.compile(r"(?<![^\W_])(?:multi|dual)", re.I)
 _MOSTLY_SUBTITLED = re.compile(r"(?<![^\W_])(?:animes?|manga|donghua|k-?dramas?|doramas?)(?![^\W_])", re.I)
 
@@ -389,6 +390,15 @@ def _way(text: str, otherwise: str = "market") -> str:
     """Whether copies are dubbed or subtitled, in the words that the builder knows and in those of other languages."""
     told = {_mode(_fold(text), None), way(text)} - {"market", None}
     return ("mixed" if len(told) > 1 else told.pop()) if told else otherwise
+
+
+@lru_cache(maxsize=4096)
+def _begins_language(mark: str) -> str | None:
+    """The only language whose name begins with three capitals that no standard knows: "TAG", "ROM"."""
+    if not re.fullmatch(r"(?!CAN|MAN)[A-Z]{3}", mark) or title_reading.told_by(mark, True):  # Canada, and a word
+        return None
+    codes = {code for name, code in vod.LANGUAGE_NAMES.items() if name.startswith(mark.casefold())}
+    return codes.pop() if len(codes) == 1 else None
 
 
 def _is_code(label: str) -> bool:
@@ -451,7 +461,8 @@ class Spoken:
         behind = [told for label in item.reading.behind_it if not (front and label == code)
                   and not (is_country and _COUNTRY.fullmatch(label)) and (told := self._label(label))]
         exact = [said for said, is_exact in behind if is_exact]
-        if exact:  # "[Hindi] [Tamil]"
+        if exact:  # "[Hindi] [Tamil]", "[Chinese] English Subtitles"
+            exact = [said for said in exact if said.mode != "sub"] or exact
             return replace(exact[0], codes=tuple(dict.fromkeys(code for said in exact for code in said.codes)))
         said = front or next((said for said, _is_exact in behind), None) or self._spoken(item.spoken) or self._folder(item.folder)
         if said and said.mode in {"market", "mixed"} and len(said.codes) == 1 and any(
@@ -479,11 +490,13 @@ class Spoken:
         """What a label says, and whether it names the sound and not only a country: "Türkçe Dublaj", "[HIN+ENG]", "(CZ)"."""
         codes: list[str] = []
         is_exact = False
-        names_sound = "audio" in words(label) or _way(label) == "dub"  # "GR-AUDIO", "Bg.Audio"
         spoken = _OF_SUBTITLES.sub(" ", label)  # "Korean ENG-SUB" is spoken in Korean.
-        for word in re.split(r"[^\w]+|_", spoken if any(map(language_word, spoken.split())) else label):
+        if any(map(language_word, _BREAK.split(spoken))):
+            label = spoken
+        names_sound = "audio" in words(label) or _way(label) == "dub"  # "GR-AUDIO", "Bg.Audio"
+        for word in _BREAK.split(label):
             spelled = "".join(words(word))
-            code = self.marks.get(word) or NATIVE.get(spelled) or (language_word(word) if len(word) > 2 else None)
+            code = self.marks.get(word) or NATIVE.get(spelled) or (language_word(word) or _begins_language(word) if len(word) > 2 else None)
             if code:
                 is_exact = True
             elif word.isupper() or names_sound and len(word) < 4:

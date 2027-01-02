@@ -52,8 +52,10 @@ A title is that work whose poster or TMDB number the list gives, if the name or 
 agrees. Otherwise the name and the year decide, then the number of episodes. A name without
 a year counts if only one work has it, and it is long or that work widely known. Two works
 of the same name are told apart by what the folder holds: "Beast (2022)" between Indian films
-is the Tamil one. If that is not enough, the title stays unknown. A wrong film is worse than
-none.
+is the Tamil one, and "About Face" between the shows of ITV is the comedy that ITV made. A
+short name needs its article, because "Ride" is not "The Ride", and a folder of documentaries
+holds no feature film of the same name. If all that is not enough, the title stays unknown. A
+wrong film is worse than none.
 
 What the store doesn't know is looked up at TMDB, if the environment has
 `TMDB_READ_ACCESS_TOKEN` or `TMDB_API_KEY`. `--tmdb-requests` limits how often, and
@@ -75,7 +77,7 @@ The first of these that says something decides:
    well. English words prove nothing, because lists for everybody use them.
 
 Subtitled copies and countries that don't dub keep the original language first, as in our
-own lists.
+own lists. A copy that calls itself dubbed loses it: `BG - Josephine (2013) BG AUDIO`.
 
 ## Titles for adults
 
@@ -120,10 +122,10 @@ the other two, and compared with what is published for it.
 
 | | found in the store | of these another work than published |
 | --- | --- | --- |
-| movies of servers 1, 2, 3 | 65 %, 74 %, 54 % | 0.3 %, 0.3 %, 0.6 % |
-| shows of servers 1, 2, 3 | 54 %, 63 %, 53 % | 1.0 %, 1.1 %, 0.4 % |
+| movies of servers 1, 2, 3 | 65 %, 74 %, 54 % | 0.2 %, 0.3 %, 0.5 % |
+| shows of servers 1, 2, 3 | 54 %, 63 %, 52 % | 0.8 %, 0.8 %, 0.4 % |
 
-The languages were the same for 96 % of the movies found on server 2 and for 99.7 % on server
+The languages were the same for 96 % of the movies found on server 2 and for 99.6 % on server
 3. Where they differ, most name one of the two languages more or less.
 
 **Time.** Server 2 as a playlist of 485,000 lines took 84 seconds and 1.5 GB of memory, and

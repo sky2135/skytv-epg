@@ -272,11 +272,13 @@ _NUMERALS = re.compile(r"(?:(?:part|pt|teil|parte|partie|chapter|vol(?:ume)?)\.?
 # A word that says how the copy looks, standing at the end of a name in capitals or with a digit: "Alien 4K", "Leo HDCAM".
 _PICTURE_BEHIND = re.compile(
     rf"(?P<name>.*\S)[\s_.-]+(?:(?-i:{_LOOKS})|\d{{3,4}}p|4k|8k|(?-i:VOST(?:FR|A)?|VOSE|VO|SUBFR))\s*$", re.I)
-# "Brahmastra Hindi Dubbed", "Dune English Audio"
-_SOUND_BEHIND = re.compile(r"(?P<name>.*\w)[\s_.-]+(?P<languages>[^\W\d_]{2,12}(?:\s?[-/+&]\s?[^\W\d_]{2,12})*)[\s_.-]+"
+# "Brahmastra Hindi Dubbed", "Dune English Audio", "Parasite with English Subtitles"
+_SOUND_BEHIND = re.compile(r"(?P<name>.*\w(?<!\bwith))(?:[\s_.-]+with)?[\s_.-]+(?P<languages>[^\W\d_]{2,12}(?:\s?[-/+&]\s?[^\W\d_]{2,12})*)[\s_.-]+"
                            r"(?:dub(?:bed)?|audio|sub(?:s|bed|titles)?)\s*$", re.I)
 # "مسلسل" says series, "فيلم" film, "مدبلج" dubbed and "مترجم" subtitled, "مدبلج للدارجة المغربية" in Moroccan Arabic.
 _SORT_IN_FRONT = re.compile(r"(?:(?:ال)?(?:مسلسل|فيلم|فلم|مسرحية|برنامج|انمي|أنمي))[\s.:]+(?=\S)")
+# "HDCAM فيلم الست": in front of a name in other letters it is no part of it.
+_PICTURE_IN_FRONT = re.compile(rf"(?P<label>{_LOOKS}|4K|8K|TC)\s+(?=[^\W\d_a-zA-Z\u00c0-\u024f])")
 _ARABIC_SOUND = re.compile(r"(?P<name>.*\S)[\s.]+(?:مدبلجة?|مترجمة?)(?:\s+(?:(?:لل|بال)\S+\s+)?\S+)?\s*$")
 # "Case Closed Dubbed (2001)", "Duna Dublado": no known work's own name ends so.
 _DUBBED_BEHIND = re.compile(r"(?P<name>.*\S)[\s_.-]+(?:dub|dubbed|dubbing|dublad[oa]|doblad[oa]|dublat|dublaj|lektor|subbed|"
@@ -289,6 +291,8 @@ _YEAR_OF_FILE = re.compile(rf"(?P<name>[^|()\[\]{{}}]*[^\s|()\[\]{{}}])[\s_-]+(?
 _DOTTED = re.compile(rf"(?P<name>\S+?[._]{_YEAR})\s+(?P<rest>\S.*)")
 # "(GR-SUB 2022)", "[2022 Hindi]"
 _YEAR_AND_LABEL = re.compile(rf"(?P<label>.*[^\W\d].*?)[\s,/|-]+(?P<year>{_YEAR})|(?P<first>{_YEAR})[\s,/|-]+(?P<second>.*[^\W\d].*)")
+# "Thirupathi 2006 Kannada Film 2006 (2006)"
+_FILM_OF_YEAR = re.compile(rf"(?P<name>.*\S)\s+(?P<year>{_YEAR})\s+(?P<label>(?:[^\W\d_]+\s+)?film)(?:\s+(?P=year))?", re.I)
 # "SALGIRAH 1969 Urdu"
 _LABEL_BEHIND_YEAR = re.compile(rf"(?P<name>.*\S)\s+(?P<year>{_YEAR})\s+(?P<label>\S+(?:\s\S+)?)")
 # "Godfather, The", but "China, IL" is a name.
@@ -598,6 +602,8 @@ def _take_front(pieces: list[_Piece], habits: Habits, labels: list[str]) -> str:
                 end, sort = rank.end(), rank[0].strip()
             elif word := _SORT_IN_FRONT.match(text):
                 end, sort = word.end(), word[0].strip(" .:")
+            elif look := _PICTURE_IN_FRONT.match(text):
+                label, end = look["label"], look.end()
             elif (colon := _COLON.match(text)) and (habits.knows(colon["label"]) or _is_code(colon["label"]) and (
                     habits.has_colons or colon["label"].casefold() not in _WORDS_AND_CODES)):
                 label, end = colon["label"], colon.end()
@@ -718,6 +724,10 @@ def _named(pieces: list[_Piece], labels: list[str], sort: str, place: Place, end
                     name, year = short, number
                     continue
                 others.append((short, number))
+        if (found := _FILM_OF_YEAR.fullmatch(name)) and found["year"] == year and _is_label(found["label"]):
+            labels.append(found["label"])
+            name = found["name"]
+            continue
         if year is None and (found := _LABEL_BEHIND_YEAR.fullmatch(name)) and _is_label(found["label"], True):
             labels.append(found["label"])
             name = f"{found['name']} {found['year']}"
@@ -737,6 +747,8 @@ def _named(pieces: list[_Piece], labels: list[str], sort: str, place: Place, end
     while year and name.endswith(f" {year}") and any(map(str.isalpha, name[:-4])):  # "Kanasugara 2001 2001 (2001)"
         name = _trimmed(name[:-4])
         others.append((f"{name} {year}", year))
+    if not sort and (found := _SORT_IN_FRONT.match(name)) and any(map(str.isalnum, name[found.end():])):  # "(2022) مسرحية كنز الدنيا"
+        name, sort = name[found.end():], found[0].strip(" .:")
     if name != whole:
         others.append((whole, year))
     if found := _ARTICLE_BEHIND.fullmatch(name):

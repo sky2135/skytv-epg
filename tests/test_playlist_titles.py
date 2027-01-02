@@ -160,6 +160,12 @@ class LanguageTests(unittest.TestCase):
     def test_subtitles_are_not_the_sound(self):
         self.assertEqual(self.of("Parasite (2019) (Korean ENG-SUB)"), ["ko"])
         self.assertEqual(self.of("Inception (2010) Türkçe Altyazılı", original="en"), ["en", "tr"])
+        self.assertEqual(self.of("EN - Maharaja - Hindi English Subtitles (2024)", original="ta"), ["hi"])
+        self.assertEqual(self.of("EN - A Legend [Chinese] English Subtitles (2024)", original="en"), ["zh"])
+        self.assertEqual(self.of("EN - Blackwater English Subs (2023)", original="sv"), ["sv", "en"])
+
+    def test_three_letters_that_no_standard_knows(self):
+        self.assertEqual([self.of(f"Dune (2021) [{mark}]") for mark in ("TAG", "ROM", "CAN", "MAL")], [["tl"], ["ro"], [], ["ml"]])
 
     def test_a_dubbed_copy_has_lost_the_original_sound(self):
         for title, languages in (("GR - Dune (2021)GR-AUDIO", ["el"]), ("GR - Dune (2021) (GR dubbed)", ["el"]), ("BG - Dune (2021) Bg.Audio", ["bg"]),
