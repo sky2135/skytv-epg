@@ -6,6 +6,7 @@ number of an episode or its whole story into the title:
     Love \\u0026 Translation           Love & Translation
     Barbie w \\"Dziadku do Orzechów\\    Barbie w "Dziadku do Orzechów"
     S0E187 - Për Tim Bir              Për Tim Bir
+    News Live (?)                     News Live
 
 Both readers of XMLTV files call this where they read a programme, so the app,
 TiviMate and the sports feed all have the plain words. Nothing is looked up or
@@ -51,6 +52,7 @@ def _code(found: re.Match[str]) -> str:
 
 def words(title: str, subtitle: str = "", description: str = "") -> Words:
     """The title of a programme by itself, and what else stood in it."""
+    title = title.removesuffix("(?)").rstrip() or title          # Australia's place for an age that it doesn't know
     if title.startswith("..") and title[2:3].isalpha():          # "..programmes start at 7.00pm"
         title = title[2].upper() + title[3:]
     if found := _EPISODE_FIRST.match(title):
