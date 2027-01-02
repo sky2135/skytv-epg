@@ -592,7 +592,8 @@ def _with_countries(
         if (len(label.key) < 4) in habits or not _another_country(folder, market) and not _is_a_local_channel(label, market) and (
                 label.key in sure or find is _label_behind and market in known and not whole and not (
                     label.key in _ALSO_A_STATE and "us" in known)):
-            keep = whole and (market in whole and not label.in_brackets or market not in known)  # "CNN Portugal"
+            own = market in whole and len(label.key) > 3 and not label.in_brackets  # "CNN Portugal", but not "AXN BG"
+            keep = whole and (own or market not in known)
             return _Name(label.key.upper() if as_it_is else country, name.text if keep else label.rest)
         return name
 

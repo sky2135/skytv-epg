@@ -179,10 +179,12 @@ class CountryTests(unittest.TestCase):
     def test_a_local_channel_of_a_network(self):
         """Its name has the country in it, for the first two also in a list that writes countries behind all names."""
         catalog = profile.GuideCatalog.from_ids((
-            "CNN.pt", "CNN.Portugal.HD.pt", "NDTV.in", "NDTV.India.in", "CNBC.id", "RCTI.id", "Euronews.bg", "BTV.bg", "CNA.sg",
+            "CNN.pt", "CNN.Portugal.HD.pt", "AXN.pt", "AXN.PT.pt", "NDTV.in", "NDTV.India.in", "CNBC.id", "RCTI.id", "Euronews.bg",
+            "BTV.bg", "CNA.sg",
             *ids(("RTP 1", "SIC", "TVI", "Hollywood", "Sport TV 1"), "pt")))
         for behind, name, read_as in (
-                (" Portugal", "CNN Portugal", "Portugal: CNN Portugal"), (" Portugal", "NDTV India", "India: NDTV India"),
+                (" Portugal", "CNN Portugal", "Portugal: CNN Portugal"), (" PT", "AXN PT", "Portugal: AXN"),
+                (" Portugal", "NDTV India", "India: NDTV India"),
                 ("", "CNBC Indonesia", "CNBC Indonesia"), ("", "Euronews Bulgaria", "Bulgaria: Euronews"),
                 ("", "CNA (Singapore)", "Singapore: CNA")):
             among = [(f"{known}{behind}", "Live") for known in ("RTP 1", "SIC", "TVI", "Hollywood")]
