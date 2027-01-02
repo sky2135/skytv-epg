@@ -32,6 +32,8 @@ each piece whether it is a label: a language, a country, a service, the picture,
 The rest is the name. A label that nobody knows gives itself away, because a list puts it in
 front of many names. `QXA - ` in front of 200 films is a label, and `Rebel Moon - ` in front
 of one is part of its name. So no provider's code stands in any table.
+The same goes for words in brackets behind the name. They can be a second name, as in
+`Trap (Tuzak)`, and if several names have the same ones, they are none: `(Hum TV)`, `(Full Drama)`.
 
 Some titles can be read in two ways: `IT: Chapter Two`, `PL - LEKTOR (2008)`,
 `Wonder Woman 1984 1080p`. The reading keeps the other names, and the store below decides.
@@ -54,8 +56,9 @@ a year counts if only one work has it, and it is long or that work widely known.
 of the same name are told apart by what the folder holds: "Beast (2022)" between Indian films
 is the Tamil one, and "About Face" between the shows of ITV is the comedy that ITV made. A
 short name needs its article, because "Ride" is not "The Ride", and a folder of documentaries
-holds no feature film of the same name. If all that is not enough, the title stays unknown. A
-wrong film is worse than none.
+holds no feature film of the same name. A show can't have more episodes than there are, unless
+TMDB has barely begun to count them: it knows one episode of many Pakistani shows that have 40.
+If all that is not enough, the title stays unknown. A wrong film is worse than none.
 
 ## Asking TMDB for the rest
 
@@ -68,15 +71,18 @@ often under its name in another language. So everything that the list tells is w
   folder, and for a show as many episodes as the list has, or its station. A poster or a number
   that the list gives proves it nearly alone.
 * against it: its name is only a piece of the title ("Dexter" for "Dexter: New Blood"), another
-  article in front, a film of less than 45 minutes, far fewer episodes than the list has.
+  article in front, a film of less than 45 minutes that hardly anybody knows, far fewer episodes
+  than the list has.
+* Of several films of one name and year nearly everybody means the one that is far better known:
+  "Trap (2024)" has 3,000 votes, and the others of that year two or three.
 
 `WEIGHTS` says how much each of these counts. That the title means none of the works has a weight
 too, and a work is taken if all others together are less likely than one to nine. The weights
 were not set by hand but learned (`learn.py` in the project's files) from 3,200 titles of our
 lists which a store without them didn't know.
 
-The questions are a name with its year, the name alone, and the other ways to read the title. Up
-to three works of the name are looked at closely, because only a work's own page has all its
+The questions are a name with its year, the name alone, and the other ways to read the title. A
+work that is at least 97 % certain ends them early. Up to three works of the name are looked at closely, because only a work's own page has all its
 names, its length and the number of its episodes. That makes about two questions for a title.
 
 Eight titles are asked for at a time, and 20 questions a second for all of them (`--tmdb-rate`;

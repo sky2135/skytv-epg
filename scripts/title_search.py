@@ -220,20 +220,19 @@ class _Search:
 
     def _chances(self) -> list[tuple[float, _Candidate]]:
         """How likely the title means each work of its name, the likeliest first."""
-        weights, told = WEIGHTS[self.kind], {number: signs for number, candidate in self.candidates.items()
-                                              if (signs := self._signs(candidate))}
-        if self.kind == "movie" and (number := self._far_better_known(told)):
-            told[number]["far better known"] = 1
-        weighed = [(math.exp(sum(weights[sign] * value for sign, value in signs.items())), number, self.candidates[number])
-                   for number, signs in told.items()]
-        total = 1 + sum(weight for weight, _number, _candidate in weighed)
-        return [(weight / total, candidate) for weight, _number, candidate in sorted(
+        signs = {number: told for number, candidate in self.candidates.items() if (told := self._signs(candidate))}
+        if number := self._far_better_known(signs):
+            signs[number]["far better known"] = 1
+        weights = WEIGHTS[self.kind]
+        weighed = [(math.exp(sum(weights[sign] * value for sign, value in told.items())), number) for number, told in signs.items()]
+        total = 1 + sum(weight for weight, _number in weighed)
+        return [(weight / total, self.candidates[number]) for weight, number in sorted(
             weighed, key=lambda one: (-one[0], int(one[1])))]
 
-    def _far_better_known(self, told: Mapping[str, Mapping[str, float]]) -> str | None:
+    def _far_better_known(self, signs: Mapping[str, Mapping[str, float]]) -> str | None:
         """Of several films of one name and year the one that nearly everybody means: "Trap (2024)" is the one of 3,000 votes."""
-        votes = sorted(((self.candidates[number].work.votes, number) for number, signs in told.items() if signs["same year"]), reverse=True)
-        if len(votes) > 1 and votes[0][0] >= max(title_store.KNOWN_VOTES, FAR_BETTER * (votes[1][0] + 1)):
+        votes = sorted(((self.candidates[number].work.votes, number) for number, told in signs.items() if told["same year"]), reverse=True)
+        if self.kind == "movie" and len(votes) > 1 and votes[0][0] >= max(title_store.KNOWN_VOTES, FAR_BETTER * (votes[1][0] + 1)):
             return votes[0][1]
         return None
 

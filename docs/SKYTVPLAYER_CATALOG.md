@@ -761,7 +761,9 @@ What is still open then is looked for like the titles of anybody's playlist
 ([how](ANY_PLAYLIST_TITLES.md#asking-tmdb-for-the-rest)). `scripts/vod_open_titles.py` reads the
 titles as the servers write them, learns from the identified ones which languages are usual in each
 category, and takes a work that is nearly certain by its name, its year, its votes, its language and the
-number of its episodes.
+number of its episodes. A work whose language is strange in the category is left out, unless its name is
+long. The steps before have found nearly all that TMDB has, so it is a namesake more often than not:
+"Por (2024)" between Albanian films is not the Tamil one.
 
 What speaks against a name in the step above does so here too: the length of the file, a release
 after the server got the title, a category of another time. A season takes the description and no ID,
