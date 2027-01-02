@@ -62,6 +62,10 @@ _GARBLED = {"cp1252": re.compile("[ÃÂÐÑØÙÎÏåäæçèéàáâ][\u0080-\u
             "mac_roman": re.compile("√[^\\s\\w]|√[äåçéèêëíìîïñóòôöõúùûüßæøÄÅÇÉÑÖÜ]|¬[^\\s\\w]")}
 
 
+# "BGAUDiO", but "Claudio" is a name.
+_GLUED_SOUND = re.compile(r"(?<![^\W_])(?!claudio)([a-z]{2,3})(?=audio(?![^\W_]))", re.I)
+
+
 def _repaired(text: str) -> str:
     for encoding, garbled in _GARBLED.items():
         if garbled.search(text):
@@ -85,7 +89,7 @@ def plain(text: str) -> str:
         text = unicodedata.normalize("NFKC", text)
         text = "".join("|" if letter in _BARS or unicodedata.category(letter) in ("So", "Co", "Cn", "Cs")
                        and letter not in _PART_OF_A_NAME else letter for letter in text)
-    return " ".join(_ORNAMENT.sub("|", text).split())
+    return " ".join(_ORNAMENT.sub("|", _GLUED_SOUND.sub(r"\1 ", text)).split())
 
 
 # --- What a word can be ------------------------------------------------------
@@ -271,9 +275,12 @@ _PICTURE_BEHIND = re.compile(
 # "Brahmastra Hindi Dubbed", "Dune English Audio"
 _SOUND_BEHIND = re.compile(r"(?P<name>.*\w)[\s_.-]+(?P<languages>[^\W\d_]{2,12}(?:\s?[-/+&]\s?[^\W\d_]{2,12})*)[\s_.-]+"
                            r"(?:dub(?:bed)?|audio|sub(?:s|bed|titles)?)\s*$", re.I)
-# "مسلسل" says series, "فيلم" film, "مدبلج" dubbed and "مترجم" subtitled.
+# "مسلسل" says series, "فيلم" film, "مدبلج" dubbed and "مترجم" subtitled, "مدبلج للدارجة المغربية" in Moroccan Arabic.
 _SORT_IN_FRONT = re.compile(r"(?:(?:ال)?(?:مسلسل|فيلم|فلم|مسرحية|برنامج|انمي|أنمي))[\s.:]+(?=\S)")
-_ARABIC_SOUND = re.compile(r"(?P<name>.*\S)[\s.]+(?:مدبلجة?|مترجمة?)(?:\s+\S+)?\s*$")
+_ARABIC_SOUND = re.compile(r"(?P<name>.*\S)[\s.]+(?:مدبلجة?|مترجمة?)(?:\s+(?:(?:لل|بال)\S+\s+)?\S+)?\s*$")
+# "Case Closed Dubbed (2001)", "Duna Dublado": no known work's own name ends so.
+_DUBBED_BEHIND = re.compile(r"(?P<name>.*\S)[\s_.-]+(?:dub|dubbed|dubbing|dublad[oa]|doblad[oa]|dublat|dublaj|lektor|subbed|"
+                            r"legendad[oa]|subtitulad[oa]|napisy|altyaz[ıi]l[ıi])\s*$", re.I)
 
 
 # "Transfusion 2023 German DL 1080p BluRay x264-GRP": the year of a file's name, and what only files say behind it.
@@ -717,7 +724,8 @@ def _named(pieces: list[_Piece], labels: list[str], sort: str, place: Place, end
             continue
         found = _PICTURE_BEHIND.fullmatch(name) or _ARABIC_SOUND.fullmatch(name)
         if found is None and (found := _SOUND_BEHIND.fullmatch(name)) and not _is_label(found["languages"], True):
-            break
+            found = None
+        found = found or _DUBBED_BEHIND.fullmatch(name)
         if found is None or key(found["name"]) in _ARTICLES:
             break
         labels.append(_trimmed(name[found.end("name"):]))

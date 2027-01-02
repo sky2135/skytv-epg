@@ -453,7 +453,11 @@ class Spoken:
         exact = [said for said, is_exact in behind if is_exact]
         if exact:  # "[Hindi] [Tamil]"
             return replace(exact[0], codes=tuple(dict.fromkeys(code for said in exact for code in said.codes)))
-        return front or next((said for said, _is_exact in behind), None) or self._spoken(item.spoken) or self._folder(item.folder)
+        said = front or next((said for said, _is_exact in behind), None) or self._spoken(item.spoken) or self._folder(item.folder)
+        if said and said.mode in {"market", "mixed"} and len(said.codes) == 1 and any(
+                _way(label) == "dub" for label in item.reading.behind_it):
+            return replace(said, mode="dub")  # "AR - Case Closed Dubbed (2001)"
+        return said
 
     def _code(self, reading: Reading) -> str | None:
         """The label in front of a name that can be a code for a language: "DE" in "4K | DE - Dark"."""
@@ -472,20 +476,22 @@ class Spoken:
         return self.profile.categories.resolve(f"[{code}]")  # Too few titles have it for the list to show what it means.
 
     def _label(self, label: str) -> tuple[CategoryLanguage, bool] | None:
-        """What a label says, and whether it names a language and not only a country: "Türkçe Dublaj", "[HIN+ENG]", "(CZ)"."""
+        """What a label says, and whether it names the sound and not only a country: "Türkçe Dublaj", "[HIN+ENG]", "(CZ)"."""
         codes: list[str] = []
         is_exact = False
+        names_sound = "audio" in words(label) or _way(label) == "dub"  # "GR-AUDIO", "Bg.Audio"
         spoken = _OF_SUBTITLES.sub(" ", label)  # "Korean ENG-SUB" is spoken in Korean.
         for word in re.split(r"[^\w]+|_", spoken if any(map(language_word, spoken.split())) else label):
             spelled = "".join(words(word))
             code = self.marks.get(word) or NATIVE.get(spelled) or (language_word(word) if len(word) > 2 else None)
             if code:
                 is_exact = True
-            elif word.isupper():
+            elif word.isupper() or names_sound and len(word) < 4:
                 _is_tag, code, _implied = self.profile.categories._tag_code(spelled)
                 is_exact = is_exact or code == spelled  # "ES" is Spanish and "MX" a country.
             if code and code not in codes:
                 codes.append(code)
+        is_exact = is_exact or names_sound
         return (CategoryLanguage(tuple(codes), _way(label, "dub" if is_exact else "market"), "title"), is_exact) if codes else None
 
     def _spoken(self, languages: str) -> CategoryLanguage | None:

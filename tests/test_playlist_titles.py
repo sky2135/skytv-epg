@@ -161,6 +161,12 @@ class LanguageTests(unittest.TestCase):
         self.assertEqual(self.of("Parasite (2019) (Korean ENG-SUB)"), ["ko"])
         self.assertEqual(self.of("Inception (2010) Türkçe Altyazılı", original="en"), ["en", "tr"])
 
+    def test_a_dubbed_copy_has_lost_the_original_sound(self):
+        for title, languages in (("GR - Dune (2021)GR-AUDIO", ["el"]), ("GR - Dune (2021) (GR dubbed)", ["el"]), ("BG - Dune (2021) Bg.Audio", ["bg"]),
+                                 ("AR - Dune Dubbed (2021)", ["ar"]), ("BG - Dune (2021) BGAUDiO", ["bg"]), ("BG - Dune (2021) Dual-Audio", ["en", "bg"]),
+                                 ("PL - Dune (2021) DUBBING + NAPISY", ["en", "pl"]), ("BG - Dune (2021)", ["en", "bg"])):
+            self.assertEqual(self.of(title, "LEKTOR / NAPISY" if title.startswith("PL") else "X", "en"), languages, title)
+
     def test_what_the_list_says_in_an_attribute(self):
         """It goes before the folder, and behind what the title itself says."""
         items = [Item("1", title_reading.read(title), "FILME [DE]", spoken="French;English")
