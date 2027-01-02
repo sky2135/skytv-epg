@@ -15,7 +15,7 @@ what the provider sends now.
 from __future__ import annotations
 
 import csv
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
@@ -46,19 +46,25 @@ def with_written_down(names: profile.TodaysNames, table: Iterable[Mapping[str, s
     """The register's names after those of ``WRITTEN_DOWN``, whose rows say: this country, this name, listed as that.
 
     A star stands for the rest of a name: "SS *" is listed as "SuperSport *".
+    "ABC EAST" says nothing of a row that is only called "ABC".
     """
     listed: dict[tuple[str, tuple[str, ...]], list[tuple[str, ...]]] = defaultdict(list)
-    brands = dict(names.brands)
+    brands, eastern = dict(names.brands), set()
     for row in table:
         key = row["country"], _tokens(row["name"].removesuffix("*"))
+        if row["name"].casefold().endswith(" east"):
+            eastern.add(key)
         if row["name"].endswith("*"):
             brands[key] = _words(row["listed_as"].removesuffix("*"))
         else:
             listed[key].append(_words(row["listed_as"]))
     result = dict(names)
+    written = Counter(name for _, name in listed)
     for key, (first, *more) in listed.items():
-        known = names.get(key, profile.TodaysName((), False))
-        result[key] = known._replace(words=first, further=tuple(filter(None, (*more, known.words, *known.further))))
+        alone = written[key[1]] == 1 and names.countries_of(key[1]) <= {key[0]}  # nobody else is called "SAUDIA SBC"
+        known = names.get(key, profile.TodaysName((), alone))
+        result[key] = known._replace(words=first, further=tuple(filter(None, (*more, known.words, *known.further))),
+                                     eastern=key in eastern)
     return profile.TodaysNames(
         result, countries=names.countries, brands=brands, kinds=names.kinds, plus_one=names.plus_one)
 
