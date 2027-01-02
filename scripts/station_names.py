@@ -165,6 +165,9 @@ _MEXICO = (
     "veracruz|victoria|villahermosa|xalapa|zacatecas|zapopan"
 )
 _BAJA_CALIFORNIA = "ensenada|mexicali|tecate|tijuana"
+_LATER_IN_BAJA_CALIFORNIA = frozenset(
+    ("azteca uno|azteca 1|tv azteca uno|azteca 7|azteca siete|tv azteca 7|las estrellas|canal de las estrellas|"
+     "canal once|once tv|nu9ve|nueve|canal nueve|imagen tv|imagen television").split("|"))
 _REGIONS: Sequence[tuple[str, Mapping[str, str], str]] = (
     ("uk", {"itv1": "itv|itv 1"},
      "anglia|border|border scotland|carlton|central|central west|channel|channel islands|cymru wales|granada|"
@@ -220,7 +223,12 @@ _REGIONS: Sequence[tuple[str, Mapping[str, str], str]] = (
     ("mx", {"canal11demexico": "canal once|once tv", "canal14demexico": "canal catorce|canal 14",
             "canal22demexico": "canal 22", "adnnoticia": "adn 40|adn noticias", "canalforotv": "n plus foro|foro tv"},
      _MEXICO),
+    ("mx", {"canal9demexicoxeqtdt": "nu9ve|nueve|canal nueve", "elnu9ve": "nu9ve|nueve|canal nueve"}, _MEXICO),
     ("mx", {"xhtjb": "canal once|once tv", "xewt": "canal 12 de tijuana"}, "tijuana"),
+    # Multimedios makes its own news and shows in each city. The one called Plus shows Mexico City's.
+    ("mx", {"canal6cdmx": "canal 6|multimedios", "canalmultimediosplus": "canal 6|multimedios",
+            "multimediosplus": "canal 6|multimedios"},
+     "cdmx|chimalhuacan|ciudad de mexico|ecatepec|ixtapaluca|melchor ocampo|metro"),
     ("mx", {"xewt": "canal 12 de tijuana"}, "|ensenada"),
     # Imagen Televisión stands only among the stations that American viewers receive.
     # Monterrey and Reynosa have the same programmes at the same moment, Tijuana and
@@ -241,9 +249,18 @@ _FRANCE_3: Mapping[str, str] = {
     "picardie": "picardie", "poitoucharentes": "poitou charentes|poitou char",
     "provencealpes": "provence alpes|prov alpes", "rhonealpes": "rhone alpes",
 }
+_CINESTAR: Mapping[str, str] = {  # by the names that they had before there was a second one
+    "cinestartv1": "cinestar tv", "cinestartvpremiere1": "cinestar tv premiere|cinestar premiere",
+    "cinestartvcomedyandfamily": "cinestar tv comedy|cinestar comedy",
+}
+_SPORT_KLUB: Mapping[str, str] = {f"sportklub{n}": f"sk {n}" for n in "123456"}
 _CHANNELS: Mapping[str, Mapping[str, str]] = {
-    "fr": {f"france3{listed}": "|".join(f"{network} {name}" for network in ("f3", "fr3") for name in names.split("|"))
+    "fr": {
+        **{f"france3{listed}": "|".join(f"{network} {name}" for network in ("f3", "fr3") for name in names.split("|"))
            for listed, names in _FRANCE_3.items()},
+        "tcmcinema": "tcm", "13emerue": "13 rue", "ocs": "cine plus ocs",
+        "lcpanps": "lcp public senat|lcp ps", "lcp": "lcp public senat|lcp ps",  # two channels that share one place
+    },
     "uk": {
         "itv1": "itv", "stvcentral": "stv central west|stv west|stv glasgow|stv edinburgh",
         "stvnorth": "stv aberdeen|stv dundee|stv grampian",
@@ -251,8 +268,15 @@ _CHANNELS: Mapping[str, Mapping[str, str]] = {
         "bbconeeasthd": "bbc one cambridge", "bbconesth": "bbc one oxford",
         "bbconeyandl": "bbc one yk li|bbc one yorkshire and lincolnshire|bbc one yorks and lincs|bbc one hull",
         "hummasala": "hum news",  # took over the place of Hum Masala on 7 January 2026
+        "humeurope": "hum tv|hum tv uk|hum tv europe", "channel4": "c4", "channel5": "5", "5": "5|channel 5",
+        "skycinemascifiandhorror": "sky cinema sci fi|sky cinema scifi|sky cinema sci fi horror|sky cinema scifi horror",
+        "talkradiotalktv": "talktv|talk tv|talk", "talk": "talktv|talk tv",
     },
-    "de": {"swrsr": "sr|sr fernsehen|swr saarland"},  # Saarland's edition, not that of Stuttgart or Mainz
+    "de": {
+        "swrsr": "sr|sr fernsehen|swr saarland",  # Saarland's edition, not that of Stuttgart or Mainz
+        "swrbadenwurttemberg": "swr|swr fernsehen", "brfernsehensud": "br|br fernsehen|bayerisches fernsehen",
+        "one": "one", "prosiebenmaxx": "pro7 maxx", "folxmusictelevision": "folx|folx tv", "rtlzwei": "rtl 2|rtl ii",
+    },
     "us": {
         "metvnetwork": "metv", "roartv": "roar|tbd", "worldchannel": "world",  # TBD became Roar in 2025
         "telemundosatellitefeed": "telemundo", "telemundosatellitefeedpacific": "telemundo west",
@@ -266,27 +290,73 @@ _CHANNELS: Mapping[str, Mapping[str, str]] = {
         "azteca7xhlatnuevolaredomx": "azteca 7|azteca siete|tv azteca 7", "canal11demexico": "canal once|once tv",
         "canal14demexico": "canal catorce", "canal22demexico": "canal 22", "adnnoticia": "adn 40|adn noticias",
         "canalforotv": "n plus foro", "xhctnl": "imagen tv|imagen television",
+        "canal9demexicoxeqtdt": "nu9ve|nueve|el nu9ve|canal nueve", "elnu9ve": "nu9ve|nueve|canal nueve",
+        "canalaplus": "a mas|azteca a mas", "aplus": "a mas|azteca a mas",
+        "canaltvaztecamundo": "azteca mundo", "tvaztecamundo": "azteca mundo",
     },
     "pl": {
         "tvp3gorzowwielkopolski": "tvp 3 gorzow|tvp 3 gorzow wlkp",
         # By the names they have now, and two by their former ones.
         "polsatsport": "polsat sport 1", "polsatsportextra": "polsat sport 2", "polsatsportnews": "polsat sport 3",
+        "polsatjimjam": "jimjam|jim jam",
+        **{f"tvp3{city}": f"tvp {city}" for city in (  # until 2013 and again in lists
+            "bialystok bydgoszcz gdansk katowice kielce krakow lodz lublin olsztyn opole poznan rzeszow szczecin "
+            "warszawa wroclaw").split()},
         "wpolscepl": "wpolsce24", "canalpluskuchnia": "kuchnia plus", "canalplusdomo": "domo plus",
         "tvrepublika": "tele republika|telewizja republika", "polsatviasathistory": "viasat history",
         "polsatviasatexplore": "viasat explore", "polsatviasatnature": "viasat nature",
     },
-    "be": {"playfictie": "play 5", "playactie": "play 6", "playreality": "play 7", "play": "play 4"},  # until 2025
+    "be": {
+        "playfictie": "play 5", "playactie": "play 6", "playreality": "play 7", "play": "play 4",  # until 2025
+        "vtm2": "q2", "vtm3": "vitaya", "vtm4": "caz",  # until 2020
+        "brffernsehen": "brf tv", **{f"voosportworld{n}": f"voo sport {n}|voosport {n}" for n in "123"},
+    },
     "at": {
         "pro7maxx": "pro7 max|pro7 max austria", "kabel1doku": "kabel doku|kabel doku austria", "orfsport": "orf sport plus",
+        "one": "one", "skysportaustria1": "sky sport austria", "rtlzwei": "rtl 2|rtl ii",
     },
+    "ch": {
+        "one": "one", "rtlzwei": "rtl 2|rtl ii", "7plusnickelodeon": "7 plus", "7plusnickch": "7 plus",  # one channel, Nickelodeon by day
+        "sat1": "sat 1 schweiz", "prosieben": "prosieben schweiz|pro7 schweiz", "canalalphane": "canal alpha",
+    },
+    "nl": {"l1tv": "l1|l1mburg|l1mburg tv"},
     "dk": {"tvmidtvest": "tv2 midtvest", "tvsyd": "tv2 syd", "kosmopol": "tv2 kosmopol|tv2 lorry"},
     "es": {
         "laligatvhypermotion": "laliga 123|laliga smartbank", "tvgeuropa": "television de galicia europa",
-        "esport3": "esport 3 catalunya",
+        "esport3": "esport 3 catalunya", "la1": "tve 1|tve la 1", "33": "33|el 33|canal 33",
+    },
+    "pt": {
+        "newsnow": "now", "tracebrasil": "trace brazuca",
+        # Numbered until 2019
+        "tvcinetop": "tvcine 1|tv cine 1", "tvcineedition": "tvcine 2|tv cine 2",
+        "tvcineemotion": "tvcine 3|tv cine 3", "tvcineaction": "tvcine 4|tv cine 4",
+    },
+    "br": {
+        "rbstvportoalegre": "rbs tv", "timesexclusivocnbc": "times brasil|times brasil cnbc|cnbc brasil",
+        "tracebrasil": "trace brazuca",
+    },
+    "ar": {"ciudadmagazine": "magazine|magazine tv|canal magazine", "quiero": "quiero musica|quiero musica en mi idioma",
+           "argentinisimasatelital": "argentinisima", "tn": "todo noticias"},
+    "pe": {"liga1max": "l1 max"},
+    "ec": {"canaltctelevision": "tc|tc tv", "canalgamavision": "gama|gama tv"},
+    "uy": {"canal12": "la tele canal 12|teledoce", "canal10": "saeta|saeta canal 10"},
+    "pa": {"canal2depanamatvn2": "tvn"},
+    "gt": {
+        "canal7televisiete": "canal 7|televisiete", "canal11teleonce": "canal 11|teleonce",
+        "canal13trecevision": "canal 13|trecevision",
+    },
+    "cr": {"canal7decostaricateletica": "teletica 7",
+           **{f"canal{n}decostarica": f"repretel {n}|repretel canal {n}" for n in ("4", "6", "11")}},
+    "do": {
+        "canal7deantenalatina": "antena latina|antena 7|antena latina 7", "canal9decolorvision": "color vision|canal 9",
+        "canal29deteleuniverso": "teleuniverso|canal 29", "canal37derepublicadominicanacdn": "cdn 37",
+        "canal15digitalquincetelemicro": "digital 15|canal 15", "canaltelesistema11": "telesistema",
+        "telesistema11": "telesistema",
     },
     "it": {
         "iris": "iris mediaset", "cine34": "cine 34 mediaset", "tgcom": "tgcom 24|mediaset tgcom 24",
         "dmax": "sky dmax", "realtime": "sky real time", "acisporttv": "aci sport|sky aci sport tv",
+        "20mediaset": "20|mediaset 20", "20": "20|20 mediaset|mediaset 20",
     },
     "jm": {  # Jamaica's listing has the editions that all English-speaking islands get
         "espncaribbean": "espn|espn1|espn 1", "espn2caribbean": "espn2|espn 2", "betcaribbean": "bet",
@@ -295,6 +365,27 @@ _CHANNELS: Mapping[str, Mapping[str, str]] = {
         "calaclassics": "cala classic", "calawesterns": "cala western",
     },
     "bb": {"cbc": "cbc barbados", "rushsports": "rush", "rushprime": "rush sports prime"},
+    # Listed by nothing but a number or a word that many channels have: "3HD.th", "360.tr", "Plus.cy".
+    "cy": {"plus": "plus cyprus|plus tv|plus tv cyprus"},
+    "th": {"3": "channel 3|ch 3|ch3", "7": "channel 7|ch 7|ch7", "one": "one 31|one31|gmm one|gmm one 31"},
+    "tr": {"360": "360|360 tv|tv 360", "24tv": "24 tv|kanal 24"},
+    "cz": {"ctd": "decko|ct decko"},
+    "sk": {"jednotka": "stv 1|rtvs 1|stvr 1", "dvojka": "stv 2|rtvs 2|stvr 2", "24": "rtvs 24|stvr 24"},
+    "hu": {"spektrumhome": "spektrum otthon"},
+    "ro": {"mtveurope": "mtv|mtv romania", "mtveuro": "mtv|mtv romania"},
+    "gr": {"ant1": "antenna|antenna tv", **{f"cosmotesport{n}": f"ote sport {n}" for n in "123456789"}},
+    "rs": {
+        **_CINESTAR, **_SPORT_KLUB, "n1": "n1 srbija", "b92": "tv b92",
+        "redtvpink2": "pink 2", "vestipink3info": "pink 3|pink 3 info",
+    },
+    "hr": {**_CINESTAR, **_SPORT_KLUB, "n1": "n1 hrvatska", "mrezazg": "mreza tv|mreza"},
+    "ba": {**_SPORT_KLUB, "n1": "n1 bih", "bn": "bn tv|tv bn|rtv bn", "tvsarajevo": "tvsa|tv sa"},
+    "si": {
+        **_SPORT_KLUB, **{f"slo{n}": f"tv slovenija {n}|rtv slovenija {n}" for n in "123"},
+        "tvveseljakgolica": "golica|golica tv|tv golica|veseljak tv|tv veseljak",
+    },
+    "mk": {"тв24": "24 vesti"},
+    "al": {"rtv21": "tv 21", "tvdukagjini": "rtv dukagjini", "tvbesa": "rtv besa", "peacetv": "peace tv albania"},
     "in": {  # News channels of one language whose names don't say it
         "tv5kannada": "tv5 news kannada|tv5 kannada news",
         "twentyfournews": "24 malayalam|24 news malayalam|24 malayalam news|news 24 malayalam|news malayalam 24",
@@ -302,6 +393,7 @@ _CHANNELS: Mapping[str, Mapping[str, str]] = {
     "bg": {  # In Cyrillic letters, and two by the names they had until 2018
         "бнт1": "bnt 1", "бнт2": "bnt 2", "бнт": "bnt 3", "бнтсвят": "bnt 4|bnt world",
         "българияонеър": "bulgaria on air|bg on air|bon air", "еврокомнктв": "evrokom|evrokom tv|eurocom",
+        "btvstory": "btv lady",
     },
 }
 # The source's own name for these is another channel's name: "ICI.Tele.ca2" is
@@ -311,6 +403,7 @@ _CHANNELS: Mapping[str, Mapping[str, str]] = {
 _MISLEADING: Mapping[str, frozenset[str]] = {
     "ca": frozenset({"icitele"}), "ae": frozenset({"cnninternational", "skynews"}), "uk": frozenset({"hummasala"}),
     "il": frozenset({"ערוץ24בשידורחי"}),  # Spain's TVE
+    "bg": frozenset({"евроком"}),  # Evrokom once more, with rounded hours; the one called НКТВ has them to the minute
 }
 
 
@@ -353,6 +446,11 @@ def _as_read(name: str) -> tuple[str, ...]:
 
 
 _NAMES = _names_by_id()
+
+
+def on_another_clock(words: Sequence[str]) -> bool:
+    """Whether the place at the end gets the network later than Mexico City: "Azteca 7 (Tijuana)", "Nu9ve (Mexicali)"."""
+    return words[-1] in _BAJA_CALIFORNIA.split("|") and " ".join(words[:-1]) in _LATER_IN_BAJA_CALIFORNIA
 
 
 def _listed(words: Sequence[str]) -> str:

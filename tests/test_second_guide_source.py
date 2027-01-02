@@ -17,6 +17,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import build_epg_streaming as builder
 import provider_list_profile
+import register_names
 import second_guide_source as second
 from tests.test_build_epg_streaming import _mapping_bytes, _mapping_row
 from tests.test_guide_times import HOUR, NOW, SHOWS, guide
@@ -121,7 +122,7 @@ class JobTests(unittest.TestCase):
         with mock.patch("builtins.print"):
             about, text = second.build(channels, list(shared), lambda: io.BytesIO(xmltv(shared)), self.site(files, late), NOW)
         rows = [channel.row for channel in channels]
-        taken = second.choose(rows, rows, about["listings"], list(shared))
+        taken, _ = second.choose(rows, rows, about["listings"], list(shared))
         about["chosen"] = {number: taken[row].removesuffix(".openepg") for number, row in enumerate(rows) if row in taken}
         return about, second.etree.fromstring(text)
 
@@ -453,11 +454,11 @@ class GuideTests(unittest.TestCase):
         self.connection = builder.create_database(self.folder / "guides.sqlite3")
         self.addCleanup(self.connection.close)
 
-    def rows(self, *channels):
+    def rows(self, *channels, category="|EU| RUSSIA"):
         raws = []
         for stream_id, name, epg_id in channels:
             raw = _mapping_row(
-                server_id="server_3", stream_id=stream_id, channel_name=name, category_name="|EU| RUSSIA",
+                server_id="server_3", stream_id=stream_id, channel_name=name, category_name=category,
                 epg_id=epg_id or "Generic.Dummy.us", source="epgshare01" if epg_id else "dummy",
                 epg_feed="ALL_SOURCES1" if epg_id else "DUMMY_CHANNELS")
             raw["action"] = "AUTO_EPGSHARE" if epg_id else "AUTO_DUMMY"
@@ -472,11 +473,11 @@ class GuideTests(unittest.TestCase):
         (self.folder / second.LISTINGS).write_bytes(gzip.compress(xmltv(
             {second.listing_id(epg_id): programmes for epg_id, programmes in listings.items()})))
 
-    def take(self, rows, shared_ids=("Known.ru",)):
+    def take(self, rows, shared_ids=("Known.ru",), **options):
         with mock.patch("builtins.print"):
             return builder.take_second_source(
                 rows, self.connection, second=second.read_kept(self.folder), catalog_ids=shared_ids,
-                window_start=NOW - 24 * HOUR, now_epoch=NOW)
+                window_start=NOW - 24 * HOUR, now_epoch=NOW, **options)
 
     def test_only_a_channel_without_a_guide_takes_the_listing(self):
         builder._add_programmes(self.connection, "epgshare01", "Known.ru", [(*row, "", "", "[]", 0, "{}") for row in guide(count=60)])
@@ -490,6 +491,55 @@ class GuideTests(unittest.TestCase):
         self.assertEqual(rows[3:], found[3:])
         self.assertEqual({"server_3": {"connectedChannels": 2}}, counts)
         self.assertEqual("second-source", found[0].metadata_evidence["guideConnection"]["method"])
+
+    def test_a_channel_under_another_of_its_names(self):
+        """Viasat's channels in Russia are called viju today. A listing under the channel's own name goes first."""
+        names = register_names.with_written_down(
+            register_names.today([]), [{"country": "ru", "name": "Viasat *", "listed_as": "viju *"}])
+        rows = self.rows(("1", "RUS - VIASAT SERIAL", ""), ("2", "RUS - VIASAT SPORT", ""), ("3", "RUS - VIASAT NATURE", ""))
+        self.keep({"viju.Serial.ru": other(), "Viasat.Sport.ru": other(1), "viju.Sport.ru": other(2)}, unusable=["viju.Nature.ru"])
+        self.assertEqual({"server_3": {"connectedChannels": 1}}, self.take(rows)[1])
+        found, _ = self.take(rows, names=names)
+        self.assertEqual(["OPEN_EPG::viju.Serial.ru.openepg", "OPEN_EPG::Viasat.Sport.ru.openepg", rows[2].schedule_key],
+                         [row.schedule_key for row in found])
+
+    def test_a_channel_that_several_countries_of_its_area_list(self):
+        """"Carib TCM" stands in Jamaica's file and in Trinidad's. Their programmes tell whether that is one channel."""
+        since_yesterday = guide(-20, 40)
+        builder._add_programmes(self.connection, "epgshare01", "HGTV.jm", [(*row, "", "", "[]", 0, "{}") for row in other(3)])
+        self.keep({
+            "TCM.jm": guide(), "TCM.tt": guide(), "TCM.do": other(1),  # the Dominican Republic gets it in Spanish
+            "CNN.jm": guide(), "CNN.tt": other(1),
+            "AXN.jm": since_yesterday[:20], "AXN.tt": since_yesterday,  # the one is over, but showed the same until then
+            "HLN.jm": guide(-20, 20, titles=PLAYS), "HLN.tt": since_yesterday,
+            "OWN.tt": guide(), "HGTV.tt": other(3), "TVJ.Sports.Network.tt": guide()},
+            unusable=["OWN.jm", "A&E.jm", "A&E.tt", "TVJ.Sports.jm"])
+        names = "TCM", "CNN", "AXN", "HLN", "OWN", "HGTV", "A&E", "TVJ SPORTS NETWORK"
+        rows = self.rows(*((str(at), f"CARIB: {name}", "") for at, name in enumerate(names)), category="AFRICA | CARIBBEAN")
+        found, counts = self.take(rows, shared_ids=("HGTV.jm", "Known.ru"))
+        listing = "OPEN_EPG::{}.openepg".format
+        self.assertEqual(
+            [listing("TCM.jm"), rows[1].schedule_key, listing("AXN.tt"), rows[3].schedule_key, listing("OWN.tt"),
+             "ALL_SOURCES1::HGTV.jm", rows[6].schedule_key, listing("TVJ.Sports.Network.tt")], [row.schedule_key for row in found])
+        self.assertEqual({"server_3": {"connectedChannels": 5}}, counts)
+        self.assertEqual("same-in-the-area", found[0].metadata_evidence["guideConnection"]["method"])
+
+    def test_any_listing_of_a_country_can_confirm_another_countrys(self):
+        """EPGShare's Serbian and Bosnian listings of Pink's channels write the titles in two ways: "Džo Kid", "Joe Kidd"."""
+        for epg_id, programmes in (("Pink.Kids.rs", guide()), ("Pink.Kids.ba", other())):
+            builder._add_programmes(self.connection, "epgshare01", epg_id, [(*row, "", "", "[]", 0, "{}") for row in programmes])
+        self.keep({"Pink.Kids.rs": other(1), "Pink.Kids.ba": guide()})
+        rows = self.rows(("1", "EX-YU: PINK KIDS", ""), category="EUROPE | EX-YU")
+        found, _ = self.take(rows, shared_ids=("Pink.Kids.rs", "Pink.Kids.ba"))
+        self.assertEqual(["ALL_SOURCES1::Pink.Kids.rs"], [row.schedule_key for row in found])
+
+    def test_one_country_alone_proves_nothing_outside_the_islands(self):
+        self.keep({"Cinestar.rs": guide(), "Cinestar.ba": guide(), "Hayat.hr": guide(), "Hayat.ba": [],
+                   "TVN.cl": guide(), "TVN.co": guide()})
+        rows = self.rows(("1", "EX-YU: CINESTAR", ""), ("2", "EX-YU: HAYAT", ""), category="EUROPE | EX-YU")
+        self.assertEqual(["OPEN_EPG::Cinestar.rs.openepg", rows[1].schedule_key], [row.schedule_key for row in self.take(rows)[0]])
+        rows = self.rows(("1", "LAT - TVN", ""), category="|AM| PANAMA")  # a channel of its own in Panama
+        self.assertEqual(rows, self.take(rows)[0])
 
     def test_channels_of_events_and_around_the_clock_ask_for_nothing(self):
         rows = self.rows(("1", "RUS - DOM KINO", ""), ("2", "RUS - DOM KINO 24/7", ""), ("3", "RUS - DOM KINO EVENT", ""))

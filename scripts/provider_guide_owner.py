@@ -165,7 +165,7 @@ def id_name(epg_id: str) -> str:
     text = str(epg_id or "").strip()
     if _OPAQUE_ID.fullmatch(text) or _STAND_IN.search(text):
         return ""
-    text = _ID_SUFFIX.sub("", _ID_COUNTRY.sub("", text))
+    text = _ID_SUFFIX.sub("", _ID_COUNTRY.sub("", profile.without_feed_marks(text)))
     return re.sub(r"[._]+", " ", text).strip()
 
 
