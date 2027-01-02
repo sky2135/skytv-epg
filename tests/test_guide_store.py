@@ -5,6 +5,7 @@ import contextlib
 import gzip
 import io
 import json
+import os
 import sqlite3
 import sys
 import tempfile
@@ -47,6 +48,7 @@ class StoreTestCase(unittest.TestCase):
     def store(self, **options):
         """Build the store from ``self.source`` and a second source with one listing."""
         (self.folder / "all.xml.gz").write_bytes(gzip.compress(xmltv(self.source), mtime=0))  # the same file each time
+        os.utime(self.folder / "all.xml.gz", (NOW, NOW))  # the store notes when it was changed
         (self.folder / "all.txt").write_text("".join(f"{epg_id}\n" for epg_id in self.source), encoding="utf-8")
         (self.folder / second.CHANNELS).write_text(json.dumps({
             "schemaVersion": second.SCHEMA_VERSION, "fetchedAt": NOW, "wrongHours": {},
