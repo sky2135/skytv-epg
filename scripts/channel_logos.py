@@ -21,9 +21,11 @@ from typing import TYPE_CHECKING, Iterable, Mapping, Sequence
 
 try:
     from . import channel_countries, provider_list_profile as profile
+    from .side_by_side import for_each
 except ImportError:  # run as a script
     import channel_countries
     import provider_list_profile as profile
+    from side_by_side import for_each
 
 if TYPE_CHECKING:
     from logo_enrichment import RegistryLogoIndex
@@ -64,27 +66,30 @@ def read_names(
     for row in rows:
         by_server[row["server_id"]].append(row)
     catalog = profile.GuideCatalog.from_ids(tuple(guide_ids))
-    found: dict[tuple[str, str], ListedName] = {}
-    for server_id, members in by_server.items():
-        names = [(row.get("channel_name", ""), row.get("category_name", "")) for row in members]
-        learned = profile.ListProfile(names, catalog)
-        lands = channel_countries.CountryReader(names, learned)
-        for row, (name, category) in zip(members, names):
-            reading = learned.read(name, category)
-            countries = lands.country(name, category)
-            if not countries and reading.markets == ("ae",):  # Arabic channels rarely say which country's they are
-                countries = tuple(sorted(channel_countries.ARAB))
-            area, carried_from = (), ""
-            if not countries and len(reading.markets) > 1:
-                area, carried_from = _AREAS.get(reading.markets[0], (area, carried_from))
-            if reading.no_guide or not reading.words or not (countries or area):
-                continue
-            found[server_id, row["stream_id"]] = ListedName(
-                " ".join(reading.words), countries,
-                # "FR (C+CAR) TF1" runs hours later, but it is TF1.
-                learned.candidates(replace(reading, resold=(), sold_to="")) if countries else (),
-                " ".join(reading.joined[:len(reading.joined) - len(reading.words)]), area, carried_from)
-    return found
+    names = {server_id: [(row.get("channel_name", ""), row.get("category_name", "")) for row in members]
+             for server_id, members in by_server.items()}
+    lists = {server_id: profile.ListProfile(members, catalog) for server_id, members in names.items()}
+    lands = {server_id: channel_countries.CountryReader(members, lists[server_id]) for server_id, members in names.items()}
+
+    def read(row: Mapping[str, str]) -> ListedName | None:
+        learned, name = lists[row["server_id"]], (row.get("channel_name", ""), row.get("category_name", ""))
+        reading = learned.read(*name)
+        countries = lands[row["server_id"]].country(*name)
+        if not countries and reading.markets == ("ae",):  # Arabic channels rarely say which country's they are
+            countries = tuple(sorted(channel_countries.ARAB))
+        area, carried_from = (), ""
+        if not countries and len(reading.markets) > 1:
+            area, carried_from = _AREAS.get(reading.markets[0], (area, carried_from))
+        if reading.no_guide or not reading.words or not (countries or area):
+            return None
+        return ListedName(
+            " ".join(reading.words), countries,
+            # "FR (C+CAR) TF1" runs hours later, but it is TF1.
+            learned.candidates(replace(reading, resold=(), sold_to="")) if countries else (),
+            " ".join(reading.joined[:len(reading.joined) - len(reading.words)]), area, carried_from)
+
+    channels = [row for members in by_server.values() for row in members]
+    return {(row["server_id"], row["stream_id"]): own for row, own in zip(channels, for_each(read, channels)) if own}
 
 
 def in_many_countries(names: Iterable[ListedName]) -> dict[str, int]:

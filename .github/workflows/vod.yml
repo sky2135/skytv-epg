@@ -82,7 +82,8 @@ jobs:
         env:
           # Offline tests must not load a production cache restored later.
           SKYTV_CHANNEL_REGISTRY_DIR: ""
-        run: python scripts/run_tests.py
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/regression_tests.sh
 
       - name: Restore encrypted last-good provider inventories
         continue-on-error: true

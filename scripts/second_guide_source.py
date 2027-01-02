@@ -59,6 +59,7 @@ import listing_clocks
 import provider_guide_owner
 import provider_list_profile
 import same_programmes
+from side_by_side import for_each
 import worldwide_channels
 from xmltv_programmes import parse_xmltv_time
 
@@ -530,17 +531,18 @@ def named_listings(
     ``rows`` are all channels of a server, because a list teaches how it writes its names.
     """
     profiles = provider_list_profile.profiles_by_server(rows, catalog)
-    found = {}
-    for row in asking:
+
+    def named(row: Row) -> tuple[str, ...]:
         server_id, name, category = row
         profile = profiles[server_id]
         reading = profile.read(name, category)
         # "LAT - TVC" in "|AM| HONDURAS" is not Colombia's TVC, although only Colombia lists one.
         country = {*reading.preferred, *reading.home} if reading.preferred else None
-        if named := tuple(epg_id for epg_id in profile.candidates(reading) if epg_id in listings and (
-                country is None or provider_list_profile.guide_market(epg_id) in country)):
-            found[row] = named
-    return found
+        return tuple(epg_id for epg_id in profile.candidates(reading) if epg_id in listings and (
+            country is None or provider_list_profile.guide_market(epg_id) in country))
+
+    asking = list(asking)
+    return {row: found for row, found in zip(asking, for_each(named, asking)) if found}
 
 
 def read_catalog(listings: Iterable[str], shared_ids: Iterable[str]) -> provider_list_profile.GuideCatalog:

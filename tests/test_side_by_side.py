@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import traceback
 import unittest
 from unittest import mock
@@ -18,11 +19,13 @@ for directory in (ROOT / "scripts", ROOT / "tests"):
         sys.path.insert(0, str(directory))
 
 import app_catalog_closure as closure  # noqa: E402
+import build_epg_streaming as guide  # noqa: E402
 import build_skytvplayer_catalog as catalog  # noqa: E402
 import build_vod_catalogs as vod  # noqa: E402
 import library_files as library  # noqa: E402
-from side_by_side import side_by_side  # noqa: E402
+from side_by_side import for_each, side_by_side  # noqa: E402
 import test_app_catalog_closure  # noqa: E402
+import test_audit_live_enrichment  # noqa: E402
 import test_library_files  # noqa: E402
 from test_skytvplayer_catalog import NOW, FakeTmdbClient, app_source  # noqa: E402
 
@@ -59,6 +62,51 @@ class SideBySideTests(unittest.TestCase):
         error = error_of(side_by_side, worker, [1, 2, -3, 4])
         self.assertEqual((ValueError, "part -3"), (type(error), str(error)))
         self.assertEqual("worker", traceback.extract_tb(error.__traceback__)[-1].name)
+
+    def test_the_work_and_its_parts_stay_where_they_are(self):
+        large = {"a lock can't be sent": threading.Lock(), "names": list(range(1000))}
+        self.assertEqual([0, 7, 14], side_by_side(lambda part: part["names"][7] * part["times"], [
+            {**large, "times": times} for times in range(3)]))
+
+    def test_a_process_that_is_ended_costs_no_answer(self):
+        here = os.getpid()
+        self.assertEqual([1, 4, 9], side_by_side(
+            lambda part: part * part if os.getpid() == here else os._exit(9), [1, 2, 3]))
+
+    def test_many_items_go_together(self):
+        answers = for_each(worker, list(range(10)), together=3)
+        self.assertEqual([n * n for n in range(10)], [answer for answer, _process in answers])
+        for start in range(0, 10, 3):
+            self.assertEqual(1, len({process for _answer, process in answers[start:start + 3]}))
+        self.assertEqual([(4, os.getpid())], for_each(worker, [2]))
+        self.assertEqual([], for_each(worker, []))
+
+
+class GuideTests(unittest.TestCase):
+    def test_the_files_of_a_server_are_the_same_wherever_they_are_written(self):
+        files = []
+        for many in (0, 1_000):
+            with self.subTest(many=many), tempfile.TemporaryDirectory() as folder, (
+                    mock.patch.object(guide, "MANY_CHANNELS", many)):
+                public = test_audit_live_enrichment.fixture(Path(folder))
+                files.append({str(path.relative_to(public)): path.read_bytes()
+                              for path in public.rglob("*") if path.is_file()})
+        self.assertGreater(len(files[0]), 10)
+        self.assertEqual(files[1], files[0])
+
+    def test_every_process_opens_the_listings_itself(self):
+        with tempfile.TemporaryDirectory() as folder:
+            connection = guide.create_database(Path(folder) / "listings.sqlite3")
+            self.addCleanup(connection.close)
+            connection.execute("CREATE TABLE answers (number INTEGER)")
+            connection.execute("INSERT INTO answers VALUES (42)")  # and nobody has saved it yet
+            listings = guide.listings_anywhere(connection)
+            self.assertIs(connection, listings())
+
+            def look(_part: int) -> tuple[int, bool]:
+                return listings().execute("SELECT number FROM answers").fetchone()[0], listings() is connection
+
+            self.assertEqual([(42, False)] * 2, side_by_side(look, [1, 2]))
 
 
 class CatalogueChecksTests(unittest.TestCase):

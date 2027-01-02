@@ -17,7 +17,10 @@ import re
 import shutil
 import sys
 import zlib
+from functools import partial
 from pathlib import Path
+
+from side_by_side import side_by_side
 
 SCHEMA_VERSION = 1
 SHARD_COUNT = 64
@@ -160,8 +163,7 @@ def main(argv=None):
             servers = sorted(match[1] for path in args.epg_dir.iterdir() if (match := SERVER_FILE.fullmatch(path.name)))
             if not servers:
                 raise SummaryError("There is no rich guide to read.")
-            for server_id in servers:
-                manifest = write_server(args.epg_dir, server_id)
+            for server_id, manifest in zip(servers, side_by_side(partial(write_server, args.epg_dir), servers)):
                 sizes = [entry["bytes"] for entry in manifest["files"]]
                 print(f"{server_id}: {manifest['summaryCount']} summaries, {sum(sizes)} bytes, largest file {max(sizes)}")
         print(f"Summary sets checked: {validate(args.epg_dir)}")

@@ -14,12 +14,15 @@ import sqlite3
 from collections import defaultdict
 from collections.abc import Sequence
 from datetime import datetime
+from typing import Any
 from zoneinfo import ZoneInfo
 
 if __package__:
     from . import live_sports_feed
+    from .side_by_side import for_each
 else:
     import live_sports_feed
+    from side_by_side import for_each
 
 HOUR = 3600
 # The women's and the men's team of a club meet the same opponent on one day, and
@@ -73,25 +76,30 @@ def listings_of(
         f"{column} LIKE '{pattern}'"
         for column in ("title", "subtitle") for pattern in live_sports_feed.MATCHUP_PATTERNS
     )
-    for source, channel, start, stop, title, subtitle, categories, details in connection.execute(
+    programmes = connection.execute(
         "SELECT source_key, channel_key, start_epoch, stop_epoch, title, subtitle, categories_json, details_json "
         f"FROM programmes WHERE start_epoch BETWEEN ? AND ? AND source_key NOT LIKE 'synthetic:%' AND ({wanted})",
         (first, last),
-    ):
+    ).fetchall()
+
+    def games_in(programme: tuple[Any, ...]) -> tuple[list[int], live_sports_feed.Candidate] | None:
+        source, channel, start, stop, title, subtitle, categories, details = programme
         teams = live_sports_feed.listed_teams(title, subtitle, categories)
         same = [] if teams is None else [
             index for index in {index for word in live_sports_feed.team_words(*teams) for index in by_word.get(word, ())}
             if live_sports_feed.same_teams(teams, (games[index].home, games[index].away))
         ]
         if not same:
-            continue
+            return None
         listing = live_sports_feed.classify_guide_programme(
             {**json.loads(details), "start": int(start), "stop": int(stop), "title": title, "subtitle": subtitle,
              "categories": json.loads(categories)},
             live_sports_feed.FeedChannel(stream_id="", name="", genre="sports", schedule=f"{source}:{channel}"),
             reference_epoch=int(start),
         )
-        if listing is not None:
-            for index in same:
-                found[index].append(listing)
+        return None if listing is None else (same, listing)
+
+    for same, listing in filter(None, for_each(games_in, programmes, together=2_000)):
+        for index in same:
+            found[index].append(listing)
     return found

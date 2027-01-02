@@ -48,6 +48,7 @@ import guide_repair  # noqa: E402
 import provider_list_profile  # noqa: E402
 import register_names  # noqa: E402
 import west_feeds  # noqa: E402
+from side_by_side import for_each  # noqa: E402
 from matcher_alias_index import install_alias_index  # noqa: E402
 from epg_selection_spool import EpgSelectionSpoolWriter, SpoolError  # noqa: E402
 from skytv_epg_auto_match_v1 import (  # noqa: E402
@@ -1397,13 +1398,16 @@ def learned_list_connection_ids(
     finders = guide_repair.finders_by_server(
         (channel[:3] for channel in listed), catalog_ids, names=names,
         own_ids=(channel for channel, action in zip(listed, actions) if action == "KEEP_PANEL"))
-    wanted: set[str] = set()
-    channels: dict[int, west_feeds.ListedChannel] = {}
-    for index, ((server_id, name, category, epg_id), action) in enumerate(zip(listed, actions)):
-        finder = finders[server_id]
-        channels[index] = west_feeds.ListedChannel(finder.profile, name, category, epg_id)
-        if action in {"", "AUTO_DUMMY", "REVIEW", "AUTO_EPGSHARE", "KEEP_PANEL"}:
-            wanted.update(finder.reserve(name, category, epg_id, native=action == "KEEP_PANEL"))
+    channels = {index: west_feeds.ListedChannel(finders[server_id].profile, name, category, epg_id)
+                for index, (server_id, name, category, epg_id) in enumerate(listed)}
+
+    def reserved(row: tuple[tuple[str, ...], str]) -> Iterable[str]:
+        (server_id, name, category, epg_id), action = row
+        if action not in {"", "AUTO_DUMMY", "REVIEW", "AUTO_EPGSHARE", "KEEP_PANEL"}:
+            return ()
+        return finders[server_id].reserve(name, category, epg_id, native=action == "KEEP_PANEL")
+
+    wanted = set().union(*for_each(reserved, list(zip(listed, actions))))
     for feed in west_feeds.find(channels, frozenset(catalog_ids), names).values():
         wanted.update((*feed.own, *feed.east))
     return frozenset(wanted)

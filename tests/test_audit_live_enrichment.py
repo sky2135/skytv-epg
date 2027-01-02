@@ -39,8 +39,8 @@ def fixture(root: Path) -> Path:
                                    source_key="epgshare01", wanted_ids={"Alpha.in"}, window_start=NOW)
         builder.insert_synthetic_guides(connection=connection, rows=rows,
                                         window_start=NOW, window_end=NOW + 7200, reference_epoch=NOW)
-        _, app = builder.build_server(
-            server_id="server_1", rows=rows, connection=connection,
+        (_, app), = builder.build_servers(
+            ["server_1"], rows=rows, connection=connection,
             schedule_stats=builder.load_schedule_stats(connection, NOW), staging_public=public,
             generated_at=NOW, xml_window_start=NOW, app_window_start=NOW,
             app_window_end=NOW + 7200, icon_overrides=builder.empty_icon_overrides(),

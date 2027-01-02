@@ -108,7 +108,7 @@ class ProviderPresentationBuildTests(unittest.TestCase):
                 (public / "epg").mkdir(parents=True)
                 (public / "EPG").mkdir(exist_ok=True)
                 with self.assertRaisesRegex(runner.BuildError, "coverage 0.00%"):
-                    runner.build_server(server_id="server_3", rows=[branded, ordinary],
+                    runner.build_servers(["server_3"], rows=[branded, ordinary],
                         connection=connection, schedule_stats=schedules, staging_public=public,
                         generated_at=NOW, xml_window_start=NOW,
                         app_window_start=NOW, app_window_end=NOW + 86400,

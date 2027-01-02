@@ -100,7 +100,7 @@ class PiecesTests(unittest.TestCase):
                 good.replace("News", "Tom & Jerry"), good.replace("News", "&secret;"), good.replace("tv", "guide"), "", "no XML"),
             "not an XMLTV": ("<html><body/></html>",),
             "unknown element": (document("<secret/>", channels=""), document(programme("One.uk", 0), "<secret/>", programme("One.uk", 1))),
-            "channel after its programmes": (document(programme("One.uk", 0), '<channel id="secret"/>', programme("One.uk", 1)),),
+            "channel after programmes began": (document(programme("One.uk", 0), '<channel id="secret"/>', programme("One.uk", 1)),),
             "too many elements": (document(programme("One.uk", 0, "<title>News</title>" + "<credits/>" * 10_001)),),
         }
         for message, texts in faults.items():

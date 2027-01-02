@@ -27,7 +27,7 @@ import stat
 import sys
 import time
 import unicodedata
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
@@ -42,7 +42,8 @@ if str(SCRIPT_DIR) not in sys.path:
 
 import borrowed_listings  # noqa: E402
 import build_epg_streaming as streaming  # noqa: E402
-import programme_text  # noqa: E402
+import xmltv_programmes  # noqa: E402
+from xmltv_programmes import Programme  # noqa: E402
 
 
 CATALOG_STREAM_VERSION = "1.0"
@@ -1144,6 +1145,98 @@ def _gate_results(
     return MappingProxyType(results)
 
 
+class _IconCatalog:
+    """The names and pictures of every channel element, for ``generate_missing_icon_overrides.py``."""
+
+    def __init__(self) -> None:
+        self.records: list[dict[str, Any]] = []
+        self._text_bytes = self._names = 0
+
+    def add(self, element: etree._Element, epg_id: str, icon_url: str) -> None:
+        # Even a nameless-ID source record can make a display name's logo ambiguous. Preserve this name-only evidence.
+        names = [str(child.text) for child in element if streaming.local_name(child.tag) == "display-name" and child.text]
+        lengths = [len(name.encode("utf-8")) for name in names]
+        if len(names) > ICON_CATALOG_MAX_NAMES_PER_RECORD or sum(lengths) > ICON_CATALOG_MAX_NAME_TEXT_BYTES:
+            raise CatalogStreamError("One XMLTV channel has too much icon-catalog text.")
+        self._names += len(names)
+        self._text_bytes += sum(lengths) + len(epg_id.encode("utf-8")) + len(icon_url.encode("utf-8"))
+        if (self._text_bytes > ICON_CATALOG_MAX_TEXT_BYTES or self._names > ICON_CATALOG_MAX_TOTAL_NAMES
+                or len(self.records) >= ICON_CATALOG_MAX_RECORDS):
+            raise CatalogStreamError("The XMLTV icon catalog exceeds its text limit.")
+        self.records.append({"epg_id": epg_id, "display_names": names, "icon_url": icon_url})
+
+    def write(self, destination: Path, source: _BoundXmlSource, source_base_url: str) -> None:
+        if destination.resolve() == source.path.resolve():
+            raise CatalogStreamError("The icon catalog must not overwrite its XMLTV source.")
+        payload = {
+            "schema_version": ICON_CATALOG_SCHEMA_VERSION,
+            "source_sha256": source.source_sha256,
+            "source_bytes": source.source_bytes,
+            "source_base_url": source_base_url,
+            "channel_records": self.records,
+        }
+        payload["logical_sha256"] = hashlib.sha256(
+            json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest()
+        rendered = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        if len(rendered.encode("utf-8")) > ICON_CATALOG_MAX_BYTES:
+            raise CatalogStreamError("The serialized icon catalog exceeds its size limit.")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_name(destination.name + ".tmp")
+        try:
+            temporary.write_text(rendered, encoding="utf-8")
+            temporary.replace(destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def _read_channels(
+    root: etree._Element, stats: CatalogStreamStats, source_base_url: str, maximum: int, icons: _IconCatalog | None,
+) -> dict[str, _ChannelAggregate]:
+    """The names and pictures of each channel ID, in the source's order."""
+    stats.channel_elements = len(root)
+    if stats.channel_elements > maximum:
+        raise CatalogStreamError("ALL_SOURCES1 exceeds its channel-element limit.")
+    aggregates: dict[str, _ChannelAggregate] = {}
+    for element in root:
+        epg_id = _strict_xmltv_id(element.get("id") or "", label="Channel XMLTV ID")
+        icon_url = streaming.first_channel_icon(element, source_base_url)
+        if icons is not None:
+            icons.add(element, epg_id, icon_url)
+        if not epg_id:
+            continue
+        aggregate = aggregates.setdefault(epg_id, _ChannelAggregate(epg_id=epg_id))
+        aggregate.occurrences += 1
+        if aggregate.occurrences > MAX_DUPLICATE_CHANNEL_RECORDS_PER_ID:
+            raise CatalogStreamError("One XMLTV channel ID occurs too many times in ALL_SOURCES1.")
+        for values, value, what in (
+            (aggregate.display_names, streaming.preferred_child_text(element, "display-name"), "display-name"),
+            (aggregate.icon_urls, icon_url, "icon"),
+        ):
+            if value:
+                values.add(value)
+            if len(values) > MAX_CHANNEL_VALUE_VARIANTS:
+                raise CatalogStreamError(f"One XMLTV channel has too many {what} variants.")
+    stats.unique_channel_ids = len(aggregates)
+    stats.duplicate_channel_ids = sum(aggregate.occurrences - 1 for aggregate in aggregates.values())
+    return aggregates
+
+
+def _observe(gate: _GateAccumulator, programme: Programme, *, now_epoch: int, gate_end: int) -> bool:
+    """Count a programme as evidence for its channel's guide. False for one whose times can't be true."""
+    start, stop = programme.start_epoch, programme.stop_epoch
+    if (stop <= now_epoch or start >= gate_end or '"stopInferred":true' in programme.details_json
+            or not informative_programme_title(programme.title)):
+        return True
+    if stop - start > MAX_GATE_PROGRAMME_DURATION_SECONDS or stop > gate_end + MAX_GATE_PROGRAMME_DURATION_SECONDS:
+        return False
+    if len(gate.signatures) < MAX_GATE_SIGNATURES_PER_ID:
+        gate.signatures.add((start, stop))
+    gate.first_start = start if gate.first_start is None else min(gate.first_start, start)
+    gate.latest_stop = stop if gate.latest_stop is None else max(gate.latest_stop, stop)
+    return True
+
+
 def stream_catalog_and_programmes_once(
     *,
     path: Path,
@@ -1162,6 +1255,7 @@ def stream_catalog_and_programmes_once(
     gate_minimum_programmes: int = DEFAULT_GATE_MINIMUM_PROGRAMMES,
     gate_minimum_future_seconds: int = DEFAULT_GATE_MINIMUM_FUTURE_SECONDS,
     gate_maximum_initial_gap_seconds: int = DEFAULT_GATE_MAXIMUM_INITIAL_GAP_SECONDS,
+    processes: int | None = None,
 ) -> OnePassCatalogResult:
     """Parse one ALL_SOURCES1 file exactly once and return catalog/gate evidence.
 
@@ -1169,9 +1263,9 @@ def stream_catalog_and_programmes_once(
     first programme body is parsed. It must be pure with respect to the XML
     source: Google Sheet writes belong after this function returns successfully.
     The caller may nevertheless retain its own provisional decision objects in
-    the callback closure.
+    the callback closure. Several processes parse the programmes
+    (``xmltv_programmes.BigFile``), and the sinks get them in the file's order.
     """
-    source_path = Path(path)
     if maximum_channel_elements < 1 or maximum_channel_elements > 1_000_000:
         raise CatalogStreamError("The catalog channel-element limit is invalid.")
     if minimum_unique_channels < 1 or minimum_unique_channels > maximum_channel_elements:
@@ -1186,364 +1280,90 @@ def stream_catalog_and_programmes_once(
         raise CatalogStreamError("The programme-gate initial-gap window is invalid.")
 
     fixed_ids = _normalize_requested_ids(fixed_wanted_ids, label="fixed_wanted_ids")
-    bound_source = _BoundXmlSource.open(source_path)
-    source_sha256 = bound_source.source_sha256
+    bound_source = _BoundXmlSource.open(Path(path))
     stats = CatalogStreamStats(source_bytes=bound_source.source_bytes)
-    aggregates: dict[str, _ChannelAggregate] = {}
-    icon_records: list[dict[str, Any]] = []
-    icon_catalog_text_bytes = 0
-    icon_catalog_name_count = 0
-    catalog: CatalogSnapshot | None = None
-    provisional_ids: tuple[str, ...] = ()
-    actual_to_target: dict[str, str] = {}
-    requested_id_aliases: dict[str, str] = {}
-    unresolved: tuple[str, ...] = ()
-    gates: dict[str, _GateAccumulator] = {}
-    marks: dict[str, tuple[int, int]] = {}
-    selector_called = False
-    root_element: etree._Element | None = None
-    active_top_level: etree._Element | None = None
-    active_child_elements = 0
-    programme_phase_started = False
+    icons = _IconCatalog() if icon_catalog_path is not None else None
     started = time.monotonic()
 
-    def freeze_and_select() -> None:
-        nonlocal catalog, provisional_ids, actual_to_target, unresolved, selector_called, requested_id_aliases
-        if selector_called:
-            return
-        catalog = _freeze_catalog(
-            aggregates,
-            stats.duplicate_channel_ids,
-            source_sha256,
-        )
+    def select(catalog: CatalogSnapshot) -> tuple[str, ...]:
         if len(catalog.channels) < int(minimum_unique_channels):
-            raise CatalogStreamError(
-                "ALL_SOURCES1 is below its catalog completeness floor."
-            )
+            raise CatalogStreamError("ALL_SOURCES1 is below its catalog completeness floor.")
         try:
             selected = select_provisional_ids(catalog)
         except CatalogStreamError:
             raise
         except Exception as exc:
             raise CatalogStreamError("The catalog selector failed.") from exc
-        provisional_ids = _normalize_requested_ids(
-            selected, label="select_provisional_ids result"
-        )
-        missing_provisional = [
-            epg_id for epg_id in provisional_ids if catalog.exact(epg_id) is None
-        ]
-        if missing_provisional:
-            raise CatalogStreamError(
-                "The catalog selector returned an ID not present exactly in the catalog."
-            )
-        actual_to_target, unresolved, requested_id_aliases = _resolve_requested_ids(
-            catalog, fixed_ids, provisional_ids
-        )
-        selected_keys = set(actual_to_target.values())
-        gates.update({channel_key: _GateAccumulator() for channel_key in selected_keys})
-        marks.update(dict.fromkeys(aggregates, (0, 0)))  # in the source's order
-        if channel_sink is not None:
-            for actual_id, channel_key in sorted(
-                actual_to_target.items(), key=lambda item: (item[1].casefold(), item[1])
-            ):
-                channel_sink(channel_key, catalog._by_exact[actual_id])
-        selector_called = True
+        provisional = _normalize_requested_ids(selected, label="select_provisional_ids result")
+        if any(catalog.exact(epg_id) is None for epg_id in provisional):
+            raise CatalogStreamError("The catalog selector returned an ID not present exactly in the catalog.")
+        return provisional
 
     try:
         streaming.reject_unsafe_xml_prefix_handle(bound_source.handle)
         bound_source.verify_path_and_descriptor()
-        with streaming.open_limited_xml_handle(
-            bound_source.handle,
-            maximum_expanded_bytes,
-        ) as source:
-            context = etree.iterparse(
-                source,
-                events=("start", "end"),
-                recover=False,
-                huge_tree=False,
-                load_dtd=False,
-                no_network=True,
-                resolve_entities=False,
-                remove_comments=True,
-                remove_pis=True,
-            )
-            for event, element in context:
-                if event == "start":
-                    if root_element is None:
-                        root_element = element
-                        streaming.reject_parsed_doctype(element)
-                        if streaming.local_name(element.tag) != "tv":
-                            raise CatalogStreamError(
-                                "ALL_SOURCES1 is not an XMLTV <tv> document."
-                            )
-                    elif element.getparent() is root_element:
-                        name = streaming.local_name(element.tag)
-                        if name not in {"channel", "programme"}:
-                            raise CatalogStreamError(
-                                f"ALL_SOURCES1 contains unsupported top-level <{name}>."
-                            )
-                        if name == "channel" and programme_phase_started:
-                            raise CatalogStreamError(
-                                "ALL_SOURCES1 contains a channel after programmes began."
-                            )
-                        if name == "programme" and not programme_phase_started:
-                            freeze_and_select()
-                            programme_phase_started = True
-                        active_top_level = element
-                        active_child_elements = 0
-                    elif active_top_level is not None:
-                        active_child_elements += 1
-                        if active_child_elements > streaming.MAX_RECORD_CHILD_ELEMENTS:
-                            raise CatalogStreamError(
-                                "An ALL_SOURCES1 XMLTV record exceeds the child limit."
-                            )
-                    continue
-
-                if root_element is None or element.getparent() is not root_element:
-                    continue
-                name = streaming.local_name(element.tag)
-                stats.total_elements += 1
-                if stats.total_elements > streaming.MAX_SOURCE_ELEMENTS:
-                    raise CatalogStreamError(
-                        "ALL_SOURCES1 exceeds its top-level element limit."
-                    )
-                if name == "channel":
-                    stats.channel_elements += 1
-                    if stats.channel_elements > int(maximum_channel_elements):
-                        raise CatalogStreamError(
-                            "ALL_SOURCES1 exceeds its channel-element limit."
-                        )
-                    epg_id = _strict_xmltv_id(
-                        element.get("id") or "", label="Channel XMLTV ID"
-                    )
-                    icon_url = streaming.first_channel_icon(element, source_base_url)
-                    if icon_catalog_path is not None:
-                        # Even a nameless-ID source record can make a display
-                        # name's logo ambiguous. Preserve this name-only evidence.
-                        display_names = [
-                            str(child.text) for child in element
-                            if streaming.local_name(child.tag) == "display-name" and child.text
-                        ]
-                        icon_catalog_name_count += len(display_names)
-                        if (len(display_names) > ICON_CATALOG_MAX_NAMES_PER_RECORD
-                                or sum(len(value.encode("utf-8")) for value in display_names) > ICON_CATALOG_MAX_NAME_TEXT_BYTES):
-                            raise CatalogStreamError("One XMLTV channel has too much icon-catalog text.")
-                        icon_catalog_text_bytes += sum(
-                            len(value.encode("utf-8")) for value in (epg_id, icon_url, *display_names)
-                        )
-                        if (icon_catalog_text_bytes > ICON_CATALOG_MAX_TEXT_BYTES
-                                or icon_catalog_name_count > ICON_CATALOG_MAX_TOTAL_NAMES
-                                or len(icon_records) >= ICON_CATALOG_MAX_RECORDS):
-                            raise CatalogStreamError("The XMLTV icon catalog exceeds its text limit.")
-                        icon_records.append({
-                            "epg_id": epg_id, "display_names": display_names, "icon_url": icon_url,
-                        })
-                    if epg_id:
-                        aggregate = aggregates.get(epg_id)
-                        if aggregate is None:
-                            aggregate = _ChannelAggregate(epg_id=epg_id)
-                            aggregates[epg_id] = aggregate
-                            stats.unique_channel_ids += 1
-                        else:
-                            stats.duplicate_channel_ids += 1
-                        aggregate.occurrences += 1
-                        if aggregate.occurrences > MAX_DUPLICATE_CHANNEL_RECORDS_PER_ID:
-                            raise CatalogStreamError(
-                                "One XMLTV channel ID occurs too many times in ALL_SOURCES1."
-                            )
-                        display_name = streaming.preferred_child_text(
-                            element, "display-name"
-                        )
-                        if display_name:
-                            aggregate.display_names.add(display_name)
-                            if len(aggregate.display_names) > MAX_CHANNEL_VALUE_VARIANTS:
-                                raise CatalogStreamError(
-                                    "One XMLTV channel has too many display-name variants."
-                                )
-                        if icon_url:
-                            aggregate.icon_urls.add(icon_url)
-                            if len(aggregate.icon_urls) > MAX_CHANNEL_VALUE_VARIANTS:
-                                raise CatalogStreamError(
-                                    "One XMLTV channel has too many icon variants."
-                                )
-                    streaming.release_top_level(element)
-                else:
-                    stats.programme_elements += 1
-                    source_channel_id = _strict_xmltv_id(
-                        element.get("channel") or "", label="Programme XMLTV ID"
-                    )
-                    if source_channel_id in marks:
-                        count, mark = marks[source_channel_id]
-                        marks[source_channel_id] = count + 1, hash(
-                            (mark, element.get("start"), element.findtext("title")))
-                    channel_key = actual_to_target.get(source_channel_id, "")
-                    if channel_key:
-                        start_epoch = streaming.parse_xmltv_time(element.get("start"))
-                        stop_epoch = streaming.parse_xmltv_time(element.get("stop"))
-                        original_stop_is_valid = bool(
-                            start_epoch is not None
-                            and stop_epoch is not None
-                            and stop_epoch > start_epoch
-                        )
-                        title = streaming.preferred_child_text(element, "title")
-                        if start_epoch is None:
-                            stats.invalid_start += 1
-                        elif not title:
-                            stats.blank_title += 1
-                        else:
-                            if stop_epoch is None or stop_epoch <= start_epoch:
-                                stop_epoch = start_epoch + 3600
-                                stats.synthesized_stop += 1
-                            if stop_epoch <= int(window_start):
-                                stats.outside_window += 1
-                            else:
-                                title, subtitle, description, episode = programme_text.words(
-                                    title,
-                                    streaming.preferred_child_text(element, "sub-title"),
-                                    streaming.preferred_child_text(element, "desc"),
-                                )
-                                categories = tuple(
-                                    streaming.child_texts(element, "category")
-                                )
-                                details = streaming.xmltv_programme_details(
-                                    element,
-                                    source_base_url=source_base_url,
-                                    stop_inferred=not original_stop_is_valid,
-                                )
-                                if episode:
-                                    details.setdefault(
-                                        "episode", [{"system": "onscreen", "value": episode}])
-                                record = ProgrammeRecord(
-                                    channel_key=channel_key,
-                                    source_channel_id=source_channel_id,
-                                    start_epoch=int(start_epoch),
-                                    stop_epoch=int(stop_epoch),
-                                    title=title,
-                                    subtitle=subtitle,
-                                    description=description,
-                                    categories=categories,
-                                    quality=streaming.programme_quality(
-                                        title, subtitle, description, categories
-                                    ),
-                                    details_json=streaming.details_json(details),
-                                )
-                                if programme_sink is not None:
-                                    programme_sink(record)
-                                stats.selected_programmes += 1
-
-                                gate_end = int(now_epoch) + int(
-                                    gate_horizon_seconds
-                                )
-                                if (
-                                    original_stop_is_valid
-                                    and
-                                    stop_epoch > int(now_epoch)
-                                    and start_epoch < gate_end
-                                    and informative_programme_title(title)
-                                ):
-                                    duration = int(stop_epoch) - int(start_epoch)
-                                    maximum_gate_stop = (
-                                        gate_end + MAX_GATE_PROGRAMME_DURATION_SECONDS
-                                    )
-                                    if (
-                                        duration <= 0
-                                        or duration > MAX_GATE_PROGRAMME_DURATION_SECONDS
-                                        or stop_epoch > maximum_gate_stop
-                                    ):
-                                        stats.implausible_gate_programmes += 1
-                                    else:
-                                        accumulator = gates[channel_key]
-                                        signature = (
-                                            int(start_epoch),
-                                            int(stop_epoch),
-                                        )
-                                        if (
-                                            signature in accumulator.signatures
-                                            or len(accumulator.signatures)
-                                            < MAX_GATE_SIGNATURES_PER_ID
-                                        ):
-                                            accumulator.signatures.add(signature)
-                                        accumulator.first_start = (
-                                            int(start_epoch)
-                                            if accumulator.first_start is None
-                                            else min(
-                                                accumulator.first_start,
-                                                int(start_epoch),
-                                            )
-                                        )
-                                        accumulator.latest_stop = (
-                                            int(stop_epoch)
-                                            if accumulator.latest_stop is None
-                                            else max(
-                                                accumulator.latest_stop,
-                                                int(stop_epoch),
-                                            )
-                                        )
-                    streaming.release_top_level(element)
-
-                active_top_level = None
-                active_child_elements = 0
-                if stats.total_elements % streaming.PROGRESS_EVERY_ELEMENTS == 0:
-                    elapsed = max(0.001, time.monotonic() - started)
-                    print(
-                        "ALL_SOURCES1 one-pass: "
-                        f"{stats.total_elements:,} records, "
-                        f"{stats.selected_programmes:,} selected "
-                        f"({stats.total_elements / elapsed:,.0f} records/s)",
-                        flush=True,
-                    )
-            del context
+        with streaming.open_limited_xml_handle(bound_source.handle, maximum_expanded_bytes) as source:
+            file = xmltv_programmes.BigFile(source)
+            streaming.reject_parsed_doctype(file.root)
+            aggregates = _read_channels(file.root, stats, source_base_url, int(maximum_channel_elements), icons)
+            catalog = _freeze_catalog(aggregates, stats.duplicate_channel_ids, bound_source.source_sha256)
+            provisional_ids = select(catalog)
+            actual_to_target, unresolved, aliases = _resolve_requested_ids(catalog, fixed_ids, provisional_ids)
+            if channel_sink is not None:
+                for actual_id, channel_key in sorted(
+                    actual_to_target.items(), key=lambda item: (item[1].casefold(), item[1])
+                ):
+                    channel_sink(channel_key, catalog._by_exact[actual_id])
+            gates = {channel_key: _GateAccumulator() for channel_key in actual_to_target.values()}
+            marks = dict.fromkeys(aggregates, (0, 0))  # in the source's order
+            counts: Counter[str] = Counter()
+            told = 0
+            reading = xmltv_programmes.Reading(
+                int(window_start), actual_to_target, source_base_url=source_base_url, marks=True)
+            for piece in file.read(reading, processes=processes):
+                counts.update(piece.counts)
+                if stats.channel_elements + counts["programme_elements"] > streaming.MAX_SOURCE_ELEMENTS:
+                    raise CatalogStreamError("ALL_SOURCES1 exceeds its top-level element limit.")
+                for source_id, (programmes, mark) in piece.marks.items():
+                    if source_id in marks:
+                        marks[source_id] = marks[source_id][0] + programmes, marks[source_id][1] + mark
+                    else:
+                        _strict_xmltv_id(source_id, label="Programme XMLTV ID")
+                for channel_key, programme in piece.programmes:
+                    if programme_sink is not None:
+                        programme_sink(ProgrammeRecord(
+                            channel_key, channel_key, *programme[:5], tuple(json.loads(programme.categories_json)),
+                            programme.quality, programme.details_json))
+                    if not _observe(gates[channel_key], programme, now_epoch=int(now_epoch),
+                                    gate_end=int(now_epoch) + int(gate_horizon_seconds)):
+                        stats.implausible_gate_programmes += 1
+                if (reached := counts["programme_elements"] // streaming.PROGRESS_EVERY_ELEMENTS) > told:
+                    told = reached
+                    print(f"ALL_SOURCES1 one-pass: {counts['programme_elements']:,} programmes, "
+                          f"{counts['selected_programmes']:,} selected "
+                          f"({counts['programme_elements'] / max(0.001, time.monotonic() - started):,.0f} a second)", flush=True)
+            for name in ("programme_elements", "selected_programmes", "invalid_start", "blank_title",
+                         "synthesized_stop", "outside_window"):
+                setattr(stats, name, counts[name])
+            stats.total_elements = stats.channel_elements + stats.programme_elements
             stats.expanded_bytes = source.count
         bound_source.verify_path_and_descriptor(verify_hash=True)
+        if icons is not None:
+            icons.write(Path(icon_catalog_path), bound_source, source_base_url)
     except CatalogStreamError:
         raise
-    except streaming.BuildError as exc:
+    except (streaming.BuildError, xmltv_programmes.XmltvError) as exc:
         raise CatalogStreamError(str(exc)) from exc
-    except (etree.XMLSyntaxError, gzip.BadGzipFile, EOFError, OSError) as exc:
-        raise CatalogStreamError(
-            "ALL_SOURCES1 XMLTV input is malformed or truncated."
-        ) from exc
+    except (gzip.BadGzipFile, EOFError, OSError) as exc:
+        raise CatalogStreamError("ALL_SOURCES1 XMLTV input is malformed or truncated.") from exc
     finally:
         bound_source.close()
 
-    if root_element is None:
-        raise CatalogStreamError("ALL_SOURCES1 XMLTV input is empty.")
-    if not selector_called:
-        freeze_and_select()
-    assert catalog is not None
-    if icon_catalog_path is not None:
-        destination = Path(icon_catalog_path)
-        if destination.resolve() == source_path.resolve():
-            raise CatalogStreamError("The icon catalog must not overwrite its XMLTV source.")
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        temporary = destination.with_name(destination.name + ".tmp")
-        payload = {
-            "schema_version": ICON_CATALOG_SCHEMA_VERSION,
-            "source_sha256": source_sha256,
-            "source_bytes": stats.source_bytes,
-            "source_base_url": source_base_url,
-            "channel_records": icon_records,
-        }
-        payload["logical_sha256"] = hashlib.sha256(
-            json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest()
-        rendered = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-        if len(rendered.encode("utf-8")) > ICON_CATALOG_MAX_BYTES:
-            raise CatalogStreamError("The serialized icon catalog exceeds its size limit.")
-        try:
-            temporary.write_text(
-                rendered,
-                encoding="utf-8",
-            )
-            temporary.replace(destination)
-        finally:
-            temporary.unlink(missing_ok=True)
-    selected_keys = tuple(sorted(set(actual_to_target.values())))
     return OnePassCatalogResult(
-        source_sha256=source_sha256,
+        source_sha256=bound_source.source_sha256,
         catalog=catalog,
         programme_gates=_gate_results(
-            selected_keys,
+            tuple(sorted(gates)),
             gates,
             now_epoch=int(now_epoch),
             minimum_programmes=int(gate_minimum_programmes),
@@ -1555,7 +1375,7 @@ def stream_catalog_and_programmes_once(
         resolved_source_ids=MappingProxyType(dict(actual_to_target)),
         unresolved_requested_ids=unresolved,
         stats=stats,
-        requested_id_aliases=MappingProxyType(dict(requested_id_aliases)),
+        requested_id_aliases=MappingProxyType(dict(aliases)),
         repeated_listings=borrowed_listings.repeating_feeds(marks),
     )
 

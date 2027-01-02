@@ -24,6 +24,7 @@ import sqlite3
 import stat
 import tempfile
 import time
+from contextlib import closing
 from dataclasses import asdict, dataclass, is_dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -31,12 +32,14 @@ from typing import Any, Iterable, Mapping, Sequence
 
 if __package__:
     from .epg_programme_details import parse_details_json
+    from .side_by_side import side_by_side
 else:
     from epg_programme_details import parse_details_json
+    from side_by_side import side_by_side
 
 
 SPOOL_SCHEMA_VERSION = "4"
-SPOOL_WRITER_VERSION = "4.0"
+SPOOL_WRITER_VERSION = "4.1"
 SPOOL_SOURCE_KEY = "epgshare01"
 MAX_SPOOL_BYTES = 6 * 1024 * 1024 * 1024
 MINIMUM_FREE_BYTES_AFTER_COPY = 512 * 1024 * 1024
@@ -45,6 +48,7 @@ MAX_PROGRAMME_ROWS = 20_000_000
 DEFAULT_MAXIMUM_EXPANDED_BYTES = 4 * 1024 * 1024 * 1024
 MAX_TEXT_BYTES = 32 * 1024
 SQLITE_BATCH_SIZE = 2_000
+PART_PROGRAMMES = 50_000  # are read and hashed by one process
 MAXIMUM_SPOOL_AGE_SECONDS = 6 * 60 * 60
 MAXIMUM_CLOCK_SKEW_SECONDS = 5 * 60
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -257,8 +261,60 @@ def _digest_record(digest: Any, section: str, values: Sequence[object]) -> None:
         _digest_field(digest, value)
 
 
+def _limit_cells(connection: sqlite3.Connection) -> None:
+    """Apply limits before reading any untrusted cell value.
+
+    Legitimate spool fields are at most 32 KiB, so 1 MiB leaves generous headroom.
+    """
+    if hasattr(connection, "setlimit"):
+        connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 1024 * 1024)
+        connection.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, 1024 * 1024)
+        connection.setlimit(sqlite3.SQLITE_LIMIT_COLUMN, 100)
+        connection.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
+    connection.execute("PRAGMA trusted_schema=OFF")
+
+
+def _programme_digests(path: Path, *, check: bool) -> list[tuple[str, str, int, str]]:
+    """The first and last channel, the number and the digest of each part of the programmes, a process for every part.
+
+    The spool has nearly a gigabyte, and every cell of it is looked at when it is written and when it is read.
+    """
+    def opened() -> sqlite3.Connection:
+        connection = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
+        _limit_cells(connection)
+        return connection
+
+    parts: list[list[Any]] = []
+    with closing(opened()) as connection:
+        for channel, count in connection.execute(
+            "SELECT channel_key, COUNT(*) FROM programmes WHERE source_key = ? "
+            "GROUP BY channel_key ORDER BY channel_key COLLATE BINARY", (SPOOL_SOURCE_KEY,)
+        ):
+            if not parts or parts[-1][2] >= PART_PROGRAMMES:
+                parts.append([channel, channel, 0])
+            parts[-1][1:] = channel, parts[-1][2] + count
+
+    def read(part: Sequence[Any]) -> tuple[str, str, int, str]:
+        first, last, _ = part
+        digest, count = hashlib.sha256(), 0
+        with closing(opened()) as connection:
+            for row in connection.execute(
+                "SELECT source_key, channel_key, start_epoch, stop_epoch, title, subtitle, description, categories_json, "
+                "quality, details_json FROM programmes WHERE source_key = ? AND channel_key BETWEEN ? AND ? "
+                "ORDER BY channel_key COLLATE BINARY, start_epoch, stop_epoch, title COLLATE BINARY",
+                (SPOOL_SOURCE_KEY, first, last),
+            ):
+                if check:
+                    _check_programme(row[4:])
+                _digest_record(digest, "programme", row)
+                count += 1
+        return first, last, count, digest.hexdigest()
+
+    return side_by_side(read, parts)
+
+
 def _logical_sha256(
-    connection: sqlite3.Connection, seal_fields: Mapping[str, str]
+    connection: sqlite3.Connection, seal_fields: Mapping[str, str], programmes: Sequence[tuple[str, str, int, str]]
 ) -> str:
     digest = hashlib.sha256()
     for key in sorted(seal_fields):
@@ -279,17 +335,12 @@ def _logical_sha256(
             "SELECT source_key, source_channel_id FROM source_channel_ids "
             "ORDER BY source_key COLLATE BINARY, source_channel_id COLLATE BINARY",
         ),
-        (
-            "programme",
-            "SELECT source_key, channel_key, start_epoch, stop_epoch, title, "
-            "subtitle, description, categories_json, quality, details_json FROM programmes "
-            "ORDER BY source_key COLLATE BINARY, channel_key COLLATE BINARY, "
-            "start_epoch, stop_epoch, title COLLATE BINARY",
-        ),
     )
     for section, query in queries:
         for row in connection.execute(query):
             _digest_record(digest, section, tuple(row))
+    for part in programmes:
+        _digest_record(digest, "programmes", part)
     return digest.hexdigest()
 
 
@@ -591,7 +642,8 @@ class EpgSelectionSpoolWriter:
             "repeated_listings_json": json.dumps(
                 repeated_listings or {}, ensure_ascii=False, separators=(",", ":"), sort_keys=True),
         }
-        logical_hash = _logical_sha256(self._connection, seal_fields)
+        logical_hash = _logical_sha256(
+            self._connection, seal_fields, _programme_digests(self._temporary, check=False))
         manifest = {**seal_fields, "logical_sha256": logical_hash}
         self._connection.executemany(
             "INSERT INTO epg_spool_manifest VALUES (?, ?)", sorted(manifest.items())
@@ -809,8 +861,40 @@ def _bounded_int(value: object, *, label: str, minimum: int, maximum: int) -> in
     return number
 
 
+def _check_programme(row: Sequence[Any]) -> None:
+    """What the builder relies on in a programme's title, subtitle, description, categories, quality and details."""
+    title = _clean_text(row[0], label="spool programme title", maximum_bytes=8_000)
+    if not title:
+        raise SpoolError("The selection spool contains a blank programme title.")
+    _clean_text(row[1], label="spool programme subtitle", maximum_bytes=8_000)
+    _clean_text(row[2], label="spool programme description", maximum_bytes=16_000)
+    categories_text = _clean_text(
+        row[3], label="spool programme categories", maximum_bytes=MAX_TEXT_BYTES
+    )
+    try:
+        categories = json.loads(categories_text)
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise SpoolError("The selection spool contains invalid categories.") from exc
+    if (
+        not isinstance(categories, list)
+        or len(categories) > 64
+        or any(
+            not isinstance(item, str) or len(item.encode("utf-8")) > 1_200
+            for item in categories
+        )
+    ):
+        raise SpoolError("The selection spool contains invalid categories.")
+    if isinstance(row[4], bool) or not isinstance(row[4], int) or not 0 <= row[4] <= 10_000:
+        raise SpoolError("The selection spool contains an invalid quality score.")
+    try:
+        parse_details_json(row[5])
+    except (TypeError, ValueError) as exc:
+        raise SpoolError("The selection spool contains invalid programme details.") from exc
+
+
 def _validate_database_content(
     connection: sqlite3.Connection,
+    path: Path,
     *,
     manifest: Mapping[str, str],
     expected_source_sha256: str,
@@ -964,37 +1048,6 @@ def _validate_database_content(
         _clean_identifier(row[0], label="spool channels")
         _clean_text(row[1], label="spool channel display name", maximum_bytes=8_000)
         _clean_text(row[2], label="spool channel icon URL", maximum_bytes=8_000)
-    for row in connection.execute(
-        "SELECT title, subtitle, description, categories_json, quality, details_json FROM programmes"
-    ):
-        title = _clean_text(row[0], label="spool programme title", maximum_bytes=8_000)
-        if not title:
-            raise SpoolError("The selection spool contains a blank programme title.")
-        _clean_text(row[1], label="spool programme subtitle", maximum_bytes=8_000)
-        _clean_text(row[2], label="spool programme description", maximum_bytes=16_000)
-        categories_text = _clean_text(
-            row[3], label="spool programme categories", maximum_bytes=MAX_TEXT_BYTES
-        )
-        try:
-            categories = json.loads(categories_text)
-        except (TypeError, json.JSONDecodeError) as exc:
-            raise SpoolError("The selection spool contains invalid categories.") from exc
-        if (
-            not isinstance(categories, list)
-            or len(categories) > 64
-            or any(
-                not isinstance(item, str) or len(item.encode("utf-8")) > 1_200
-                for item in categories
-            )
-        ):
-            raise SpoolError("The selection spool contains invalid categories.")
-        if isinstance(row[4], bool) or not isinstance(row[4], int) or not 0 <= row[4] <= 10_000:
-            raise SpoolError("The selection spool contains an invalid quality score.")
-        try:
-            parse_details_json(row[5])
-        except (TypeError, ValueError) as exc:
-            raise SpoolError("The selection spool contains invalid programme details.") from exc
-
     expected_requests = _bounded_int(
         manifest["requested_count"],
         label="request count",
@@ -1061,8 +1114,11 @@ def _validate_database_content(
     seal_fields = {
         key: value for key, value in manifest.items() if key != "logical_sha256"
     }
+    programmes = _programme_digests(path, check=True)
+    if sum(count for _, _, count, _ in programmes) != programme_count:
+        raise SpoolError("The selection spool contains inconsistent selected rows.")
     if not _valid_sha256(manifest["logical_sha256"]) or _logical_sha256(
-        connection, seal_fields
+        connection, seal_fields, programmes
     ) != manifest["logical_sha256"]:
         raise SpoolError("The selection spool logical-content seal is invalid.")
     return stats, frozenset(requested), MappingProxyType(aliases)
@@ -1090,14 +1146,7 @@ def copy_and_open_verified_spool(
     connection: sqlite3.Connection | None = None
     try:
         connection = sqlite3.connect(destination_path)
-        # Apply limits before reading any untrusted cell value.  Legitimate
-        # spool fields are at most 32 KiB, so 1 MiB leaves generous headroom.
-        if hasattr(connection, "setlimit"):
-            connection.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 1024 * 1024)
-            connection.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, 1024 * 1024)
-            connection.setlimit(sqlite3.SQLITE_LIMIT_COLUMN, 100)
-            connection.setlimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
-        connection.execute("PRAGMA trusted_schema=OFF")
+        _limit_cells(connection)
         connection.execute("PRAGMA query_only=ON")
         quick_check = connection.execute("PRAGMA quick_check").fetchall()
         if quick_check != [("ok",)]:
@@ -1122,6 +1171,7 @@ def copy_and_open_verified_spool(
         manifest = _load_manifest(connection)
         stats, requested, aliases = _validate_database_content(
             connection,
+            destination_path,
             manifest=manifest,
             expected_source_sha256=source_hash,
             expected_source_bytes=int(expected_source_bytes),
