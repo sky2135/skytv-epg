@@ -64,6 +64,8 @@ reads a list it has never met, without touching the Sheet or the site, run
 `scripts/playlist_guide.py` makes the whole guide of such a list, for TiviMate and
 for the app, from a store of every listing that `scripts/guide_store.py` fills
 once. See [the guide of any playlist](docs/ANY_PLAYLIST.md).
+`scripts/playlist_titles.py` does the same for its
+[movies and shows](docs/ANY_PLAYLIST_TITLES.md).
 
 Channels named after a single game get their guide from that name, and a stream
 whose name changes starts again as a new channel. See

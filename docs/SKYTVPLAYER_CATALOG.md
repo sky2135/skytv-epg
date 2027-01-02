@@ -858,7 +858,9 @@ dubbing markets (German, French, Spanish, Italian, Polish, Indian languages
 publish both, so `EN - Squid Game` is found by viewers of English and of Korean.
 A title in a dubbing market can say itself that it was not dubbed, with the word
 for subtitles in that language (`VOSTFR`, `VOSE`, `NAPISY`, `OmU`): `FR - Sardar
-Udham (VOSTFR)` is Hindi and French.
+Udham (VOSTFR)` is Hindi and French. Elsewhere it can say that it was (`BG
+AUDIO`, `DUBBING`, `Dubbed`, `مدبلج`): `BG - Josephine (2013) BG AUDIO` is
+Bulgarian only, so no viewer of French is offered it.
 A show nobody could identify in `TURKISH ALBANIAN SUB` is Turkish and Albanian.
 Series take `provider_audio` (one language) or `provider_multilingual` (two),
 never a complete list. Codes and tags for languages the lists cannot show (`IS`,
