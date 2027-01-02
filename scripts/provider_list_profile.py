@@ -2839,17 +2839,24 @@ def behind_empty_ones(
         found = dict.fromkeys((*profiles[profile].candidates(reading), *profiles[profile].renamed(reading, names)))
         if own := tuple(epg_id for epg_id in found if (parsed := parse_guide_id(epg_id, by_capitals=True))
                         and any(parsed[0] == market for market, _ in listed)
-                        and any(_same_in_another_spelling(*parsed, name) for name in called)):
+                        and any(_same_in_another_spelling(parsed[1], name) for name in called)):
             result[key] = own
     return result
 
 
-def _same_in_another_spelling(market: str, words: Sequence[str], name: Sequence[str]) -> bool:
-    """"CTV Comedy" and "CTV.COMEDY.CHANNEL", "MBC Drama+" and "MBC+.Drama"; not "Weather Channel" and "Weather Network"."""
+def _same_in_another_spelling(words: Sequence[str], name: Sequence[str]) -> bool:
+    """"CTV Comedy" and "CTV.COMEDY.CHANNEL", "MBC Drama+" and "MBC+.Drama"; not "Weather Channel" and "Weather Network".
+
+    A word may be left out or be spelled another way, not both: "Stars TV" isn't Star Channel. A country's name says
+    more than that: Sky Sport Austria 3 isn't Sky Sport 3.
+    """
     one, other = shortened_names.tokens(words), shortened_names.tokens(name)
-    return _alphabetical(one) == _alphabetical(other) or shortened_names.same_channel(
-        one, other, generic=(), spare=_LEFT_OUT[1] | _AT_HOME.get(market, frozenset())) and not any(
-        "channel" in first and "network" in second for first, second in ((one, other), (other, one)))
+    if _alphabetical(one) == _alphabetical(other) or shortened_names.same_channel(one, other, generic=()):
+        return True
+    if any("channel" in first and "network" in second for first, second in ((one, other), (other, one))):
+        return False
+    bare = ["".join(word for word in tokens if word not in _LEFT_OUT[1]) for tokens in (one, other)]
+    return bool(bare[0]) and bare[0] == bare[1]
 
 
 # A build asks five times for the same lists, and a profile reads every name once.
