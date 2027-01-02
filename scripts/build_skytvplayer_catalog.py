@@ -1360,12 +1360,16 @@ def make_home(server_id: str, movies: list[dict], series: list[dict],
     def safe(items):
         return [item for item in items if item["adult"] is False
                 and ("providerSeriesId" not in item or is_home_series(item))]
+    def lately(items, key):
+        return [item for item in items if item.get(key) and recent_cutoff <= item[key] <= now]
     def recent(items, key):
         """Newest first. The copy that is new stands for its work."""
-        return each_work_once(sorted([item for item in items if item.get(key) and recent_cutoff <= item[key] <= now],
-                                     key=lambda item: (item[key], item["contentId"]), reverse=True))
+        return each_work_once(sorted(lately(items, key), key=lambda item: (item[key], item["contentId"]), reverse=True))
     def popular(items):
         return sorted(items, key=lambda item: (-vod_popularity.of(item), item["contentId"]))
+    def by_day(items, key):
+        """The newest day first, and of one day what people know best."""
+        return sorted(popular(lately(items, key)), key=lambda item: item[key][:10], reverse=True)
     def trending(items, kind):
         ranks = trends.get(kind, {})
         return sorted([item for item in safe(items) if item.get("tmdbId") in ranks],
@@ -1377,7 +1381,7 @@ def make_home(server_id: str, movies: list[dict], series: list[dict],
             selected[item["contentId"]] = home_preview(item)
         return {"id": row_id, "title": title, "source": source,
                 "itemIds": [item["contentId"] for item in items], **extra}
-    def by_language(items, prefix, dubbed_last=False):
+    def by_language(items, prefix, dubbed_last=False, new_by=None):
         members: dict[str, list] = {}
         for item in items:
             for code in item["languages"]:
@@ -1386,6 +1390,13 @@ def make_home(server_id: str, movies: list[dict], series: list[dict],
         if dubbed_last:  # The order of the apps' own language rows.
             for code, titles in members.items():
                 titles.sort(key=lambda item: item.get("originalLanguage") not in (None, code))
+        if new_by:  # The newest first. A copy that got nothing for a week more can't stand for its work.
+            def day(item):
+                return datetime.fromisoformat(item[new_by][:10])
+            for code, titles in members.items():
+                newest: dict[str, datetime] = {}
+                members[code] = [item for item in titles if timedelta(days=7)
+                                 > newest.setdefault(item.get("tmdbId") or item["contentId"], day(item)) - day(item)]
         return {code: row(f"{prefix}_{code}", code, members[code], limit=HOME_LANGUAGE_ITEMS, language=code)
                 for code in sorted(members)}
     def by_service(items, prefix):
@@ -1413,7 +1424,10 @@ def make_home(server_id: str, movies: list[dict], series: list[dict],
                   row("services", "Streaming Services", rows=by_service(movies, "service")),
                   row("browseAll", "Browse All", dataset="vod-movies")]
     series_rows = [row("upNext", "Up Next", source="local"),
-                   row("newEpisodes", "New Episodes", recent(proven(series), "latestEpisodeAddedAt")),
+                   # Twenty for all languages together leave next to nothing of one language.
+                   row("newEpisodes", "New Episodes", recent(proven(series), "latestEpisodeAddedAt"),
+                       byLanguage=by_language(by_day(proven(series), "latestEpisodeAddedAt"), "newEpisodes",
+                                              new_by="latestEpisodeAddedAt")),
                    row("newSeries", "New Series",
                        sorted([item for item in proven(series) if recent_series_release(item, now)],
                               key=lambda item: (item["releaseDate"], item["contentId"]), reverse=True),
@@ -2248,7 +2262,7 @@ def _validate_server(output: Path, metadata_version: int | None, epg_dir: Path |
                     raise vod.CatalogBuildError("App Home contains an invalid discovery title.")
                 item = all_items[content_id]
                 if "providerSeriesId" in item and not (
-                        has_series_inventory(item) if row["id"] in {"newEpisodes", "newSeries"}
+                        has_series_inventory(item) if row["id"].startswith(("newEpisodes", "newSeries"))
                         else is_home_series(item)):
                     raise vod.CatalogBuildError("App Home series lacks provider episode inventory.")
                 if row["id"] == "newSeries" and not recent_series_release(item, home["generatedAt"]):
