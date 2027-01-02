@@ -866,6 +866,40 @@ class ReadingOfNamesTests(unittest.TestCase):
             ("CA: ARTE VIE", "CANADA", "ARTV.ca"), ("CA: ARTEVIE", "CANADA", ""),  # two channels' letters
             ("CA: MATV", "CANADA", "")), names)  # too few letters to tell
 
+    def test_a_station_listed_by_its_number_and_its_country(self):
+        self.assertGuides((
+            "Canal.7.de.Costa.Rica.(Teletica).cr", "Canal.11.de.Costa.Rica.cr", "Canal.Extra.TV.42.de.Costa.Rica.cr",
+            "Canal.13.de.Chile.cl", "Canal.24.Horas.(Chile).cl", "Canal.37.de.República.Dominicana.(CDN).do",
+            "Canal.4.de.Guadalajara.(México).mx"), (
+            ("CR: TELETICA HD", "COSTA RICA", "Canal.7.de.Costa.Rica.(Teletica).cr"),
+            ("CR: CANAL 7", "COSTA RICA", "Canal.7.de.Costa.Rica.(Teletica).cr"),
+            ("CR: CANAL 11", "COSTA RICA", "Canal.11.de.Costa.Rica.cr"),
+            ("CR: EXTRA TV 42", "COSTA RICA", "Canal.Extra.TV.42.de.Costa.Rica.cr"),
+            ("CL: CANAL 13 HD", "CHILE", "Canal.13.de.Chile.cl"), ("CL: CANAL 24", "CHILE", ""),
+            ("DO: CDN", "REPUBLICA DOMINICANA", "Canal.37.de.República.Dominicana.(CDN).do"),
+            ("MX: CANAL 4", "MEXICO", "")))  # Guadalajara's is no channel of the whole country
+
+    def test_canal_or_an_article_in_front_that_one_side_leaves_out(self):
+        with second_guide_source.with_its_countries():
+            self.assertGuides((
+                "RCN.co", "El.Trece.py", "El.Garage.ar", "Le.Figaro.TV.fr", "La.1.es", "El.Tiempo.co", "Plus.fr", "Sur.es",
+                "Canal.Sur.es", "El.Mundo.pt", "Mundo.mx"), (
+                ("CO: CANAL RCN", "COLOMBIA", "RCN.co"), ("PY: TRECE HD", "PARAGUAY", "El.Trece.py"),
+                ("AR: GARAGE TV", "ARGENTINA", "El.Garage.ar"), ("FR: FIGARO TV", "FRANCE", "Le.Figaro.TV.fr"),
+                ("ES: CANAL 1", "SPAIN", ""), ("FR: CANAL PLUS", "FRANCE", ""), ("ES: CANAL SUR", "SPAIN", "Canal.Sur.es")))
+
+    def test_the_balkans_in_latin_letters(self):
+        with second_guide_source.with_its_countries():
+            self.assertGuides((
+                "Сител.mk", "Канал.5.mk", "МРТ.1.mk", "Наша.ТВ.mk", "Алфа.mk", "Планета.Фолк.bg", "Диема.Фемили.bg",
+                "Нова.телевизия.bg", "Magic.TV.Cyrillic.bg", "Тянков.Фолк.bg", "Канал.5.ua"), (
+                ("MK: SITEL HD", "MACEDONIA", "Сител.mk"), ("MK: KANAL 5", "MACEDONIA", "Канал.5.mk"),
+                ("MK: MRT 1", "MACEDONIA", "МРТ.1.mk"), ("MK: NASHA TV", "MACEDONIA", "Наша.ТВ.mk"),
+                ("MK: NASA TV", "MACEDONIA", "Наша.ТВ.mk"), ("MK: ALFA TV", "MACEDONIA", "Алфа.mk"),
+                ("BG: PLANETA FOLK", "BULGARIA", "Планета.Фолк.bg"), ("BG: DIEMA FAMILY", "BULGARIA", "Диема.Фемили.bg"),
+                ("BG: NOVA TV", "BULGARIA", "Нова.телевизия.bg"), ("BG: MAGIC TV", "BULGARIA", "Magic.TV.Cyrillic.bg"),
+                ("BG: TYANKOV FOLK", "BULGARIA", "Тянков.Фолк.bg")))
+
     def test_the_countries_of_an_area_that_share_a_language(self):
         """Slovenia's HBO has other programmes than its neighbours' one, and what the Dominican Republic gets is in Spanish."""
         rows = [("EX-YU: HBO 2", "EUROPE | EX-YU"), ("CARIB: TCM", "AFRICA | CARIBBEAN"), ("CARIB: ESPN", "AFRICA | CARIBBEAN"),

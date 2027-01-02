@@ -29,6 +29,9 @@ applies to every list; a provider's private code never stands in a table.
 | The words are parted in another way | `Z TELE` is Ztélé, which the guide calls `Z.ca2`. At least five letters, and only one channel may have them | `TodaysNames` in `scripts/provider_list_profile.py` |
 | No rule can know it | `OTE Cinema 2` is `Magenta.Cinema.2.HD.gr`, `SuperSport Football` is `SS.Football.za` | [`config/channel_names.csv`](#names-that-are-written-down) |
 | A word stands before nearly every name | `Punjabi` is `ATN.Punjabi.ca`, `HISTORIA` is `Canal.HISTORIA.es` | learned |
+| A station is listed by its number and its country | `TELETICA` and `CANAL 7` in Costa Rica are `Canal.7.de.Costa.Rica.(Teletica).cr` | `_behind_its_number` in `scripts/provider_list_profile.py` |
+| One side leaves out "canal" or an article | `CANAL RCN` is `RCN.co`, `TRECE` is `El.Trece.py`; in countries with a Romance language, when nothing else fits | `_ROMANCE` there |
+| The guide writes Cyrillic letters, the list Latin ones | `MK: NASHA TV` is `Наша.ТВ.mk` | [see below](#names-in-cyrillic-letters) |
 | The first of several has no number | `Super Écran 1` is `Super.Écran.ca2`, beside `Super.Écran.2` | learned |
 | A note says for whom a feed is made | `BBC News` is `BBC.News.(North.America).ca2` in Canada | learned |
 | A whole area is listed under one of its countries | `Carib ESPN` is `ESPN.Caribbean.jm` | `_AREA_WORDS` in `scripts/provider_list_profile.py` |
@@ -191,8 +194,8 @@ Croatia, Bosnia and Montenegro without Slovenia, whose HBO shows something else,
 Jamaica, Barbados and Trinidad without the Dominican Republic, which gets its
 channels in Spanish. These three islands get the same channels: 38 of the 45 that
 two of them listed on 1 January 2027 showed the same. So `Carib OWN` takes
-Trinidad's listing when Jamaica's says nothing. CNN, HLN, TNT, ESPN2, Zee TV and BET
-Gospel differed and have no guide.
+Trinidad's listing when Jamaica's says nothing. CNN, HLN, TNT and Zee TV differed and
+have no guide.
 
 A general word names no channel, `EX-YU: FILM`, but it does behind a brand in the
 label: `EX-YU PINK: FILM` is Pink Film.
@@ -200,9 +203,9 @@ label: `EX-YU PINK: FILM` is Pink Film.
 ## Stations of a network
 
 `scripts/station_names.py` names the networks and their regions. A station with
-hours of programmes of its own is left out (Record's in Brazil, SWR in
-Stuttgart, for which the source only has Saarland's edition), and so is a place
-whose clock differs from the network's, unless the source has the feed it gets:
+hours of programmes of its own is left out (Record's in Brazil, Multimedios'
+Canal 6 in all cities but Mexico City, whose edition is the only one listed), and so
+is a place whose clock differs from the network's, unless the source has the feed it gets:
 Tijuana gets Azteca Uno's feed "-2 Horas", and Canal Once from its own station
 (`XHTJB`), an hour after Mexico City. Ciudad Juárez, Nogales, Cancún, Hermosillo
 and Chihuahua get none. The source lists some of their stations at Mexico City's
@@ -244,9 +247,12 @@ name. `Animal Planet` in Russia is another edition than Britain's.
 A genre in front of a name, `RU: Kids,Мульт HD`, is no part of it. It is learned:
 at least three known channels must stand behind the word.
 
-Bulgaria's public channels are written in Cyrillic letters too. `BNT 3` and `BNT 4`
-are the names that BNT HD and BNT World have since 2018, and the source still uses
-the old ones.
+North Macedonia's listings are all in Cyrillic letters, and a part of Bulgaria's and
+Serbia's. There each letter has one sound, so the names are simply written in Latin
+letters as well, without marks and as English does: `Наша ТВ` is `NASA TV` and
+`NASHA TV`. The second source adds `Cyrillic` to some, which is no part of the name.
+`BNT 3` and `BNT 4` are the names that BNT HD and BNT World have since 2018, and
+EPGShare still uses the old ones.
 
 ## Names in Hebrew letters
 
