@@ -112,6 +112,8 @@ isn't Astro Premier League.
 
 On a public playlist of 11,211 channels that names no country the engine found
 351 guides before this, and about 1,720 with it, 97 in 100 of the right country.
+[A list that never names a country](ANY_PLAYLIST.md#a-list-that-never-names-a-country)
+can also tell it by its guide IDs, or as a whole.
 
 ## Marks that are no part of the name
 

@@ -32,7 +32,7 @@ from typing import Any, NamedTuple
 
 try:
     from .category_language import _script_language
-    from .channel_countries import _BY_NAME, _CODES
+    from .channel_countries import _BY_NAME, CODES
     from .vod_copies import KNOWN_VOTES, LONG_NAME, _at_home, _speaks_only, identified, name_is_enough
     from .vod_file_lengths import _fits, _letters, _NoAnswer, _year
     from .vod_first_days import ARTICLE, OWN_LETTERS, Wanted, _is_same_text, _numbers, _plain
@@ -46,7 +46,7 @@ try:
     from .vod_tmdb import DOMINANT_MATCH_MIN_VOTES, DOMINANT_MATCH_RATIO, DUBBING_FAMILY
 except ImportError:
     from category_language import _script_language
-    from channel_countries import _BY_NAME, _CODES
+    from channel_countries import _BY_NAME, CODES
     from vod_copies import KNOWN_VOTES, LONG_NAME, _at_home, _speaks_only, identified, name_is_enough
     from vod_file_lengths import _fits, _letters, _NoAnswer, _year
     from vod_first_days import ARTICLE, OWN_LETTERS, Wanted, _is_same_text, _numbers, _plain
@@ -130,7 +130,7 @@ def _in_each_script(text: str) -> list[str]:
 
 def _country(label: str) -> str | None:
     if re.fullmatch(r"[A-Z]{2,3}", label):
-        return _CODES.get(label.casefold())
+        return CODES.get(label.casefold())
     return _BY_NAME.get(label.casefold())
 
 

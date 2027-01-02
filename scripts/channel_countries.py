@@ -21,14 +21,14 @@ except ImportError:  # run as a script
     from channel_metadata_enrichment import COUNTRY_REGIONS
 
 # English names and the countries' own, for folders such as "|EU| ISRAEL".
-_NAMES: Mapping[str, str] = {
+NAMES: Mapping[str, str] = {
     "AE": "emirates,uae", "AF": "afghanistan", "AL": "albania,shqiperi", "AM": "armenia", "AO": "angola",
     "AR": "argentina", "AT": "austria,osterreich", "AU": "australia", "AZ": "azerbaijan", "BA": "bosnia,bosna",
     "BB": "barbados", "BD": "bangladesh", "BE": "belgium,belgie,belgique", "BF": "burkina", "BG": "bulgaria",
     "BH": "bahrain", "BJ": "benin", "BO": "bolivia", "BR": "brazil,brasil", "BW": "botswana", "BY": "belarus",
     "CA": "canada", "CD": "congo", "CH": "switzerland,swiss,suisse,schweiz", "CI": "ivory coast,cote d ivoire",
     "CL": "chile", "CM": "cameroon,cameroun", "CN": "china", "CO": "colombia", "CR": "costa rica", "CU": "cuba",
-    "CV": "cape verde,cabo verde", "CY": "cyprus", "CZ": "czech,czechia,cesko,ceska", "DE": "germany,deutschland",
+    "CV": "cape verde,cabo verde", "CY": "cyprus", "CZ": "czechia,czech republic,czech,cesko,ceska", "DE": "germany,deutschland",
     "DK": "denmark,danmark", "DO": "dominican republic,dominicana", "DZ": "algeria,algerie", "EC": "ecuador",
     "EE": "estonia,eesti", "EG": "egypt", "ER": "eritrea", "ES": "spain,espana", "ET": "ethiopia", "FI": "finland,suomi",
     "FR": "france", "GA": "gabon", "GB": "united kingdom,england,britain", "GE": "georgia", "GH": "ghana",
@@ -51,10 +51,10 @@ _NAMES: Mapping[str, str] = {
     "UG": "uganda", "US": "usa,united states", "UY": "uruguay", "UZ": "uzbekistan", "VE": "venezuela",
     "VN": "vietnam", "XK": "kosovo", "YE": "yemen", "ZA": "south africa", "ZM": "zambia", "ZW": "zimbabwe",
 }
-_BY_NAME = {name: code for code, names in _NAMES.items() for name in names.split(",")}
+_BY_NAME = {name: code for code, names in NAMES.items() for name in names.split(",")}
 ARAB = frozenset("AE BH DZ EG IQ JO KW LB LY MA MR OM PS QA SA SD SY TN YE".split())
-_CODES = {
-    **{code.casefold(): code for code in _NAMES},
+CODES = {
+    **{code.casefold(): code for code in NAMES},
     "uk": "GB", "usa": "US", "can": "CA", "aus": "AU", "ger": "DE", "deu": "DE", "fra": "FR", "ita": "IT", "esp": "ES",
     "por": "PT", "prt": "PT", "nld": "NL", "ned": "NL", "swe": "SE", "nor": "NO", "den": "DK", "dnk": "DK", "fin": "FI",
     "pol": "PL", "rom": "RO", "rou": "RO", "bul": "BG", "bgr": "BG", "hun": "HU", "gre": "GR", "grc": "GR", "tur": "TR",
@@ -65,7 +65,7 @@ _CODES = {
 # These also stand for a language, a continent or a kind of radio: Arabic, Africa, AM.
 _DOUBTFUL = frozenset("ar af sv la am na my ml pa mt tg mr et".split())
 # What a channel speaks doesn't tell where it is from: "PB: PRIME ASIA TV - CANADA".
-_SPOKEN = frozenset(
+SPOKEN = frozenset(
     "en eng english hi hin hindi pb pjb pun punjabi ta tam tamil te tel telugu mal malayalam kan kannada mar marathi "
     "guj gujarati ben bgl bengali bangla ur urd urdu arabic".split())
 
@@ -75,7 +75,12 @@ _CODE_AND_MARK = re.compile(r"\W*([A-Z]{2,3}) *[(\[]([^)\]]+)[)\]] *\w")  # "RU 
 
 def is_country(name: str) -> bool:
     """Whether these small letters without accents are a country's name or code: "south africa", "usa"."""
-    return name in _BY_NAME or name in _CODES
+    return name in _BY_NAME or name in CODES
+
+
+def code_of(name: str) -> str:
+    """"south africa" and "za" are "ZA"."""
+    return _BY_NAME.get(name) or CODES.get(name, "")
 
 
 def _iso(market: str) -> str:
@@ -89,13 +94,13 @@ def _in_order(code: str, word: str) -> bool:
 
 def _short_for(code: str, country: str) -> bool:
     """"IS" for Israel, "CR" for Croatia."""
-    return any(_in_order(code, name) for name in _NAMES.get(country, "").split(","))
+    return any(_in_order(code, name) for name in NAMES.get(country, "").split(","))
 
 
 def _writes(word: str, country: str) -> bool:
     """"TUNISA" and "AZERBAYCAN" are misspelled countries, not words of their own."""
     return any(word.startswith(name) or SequenceMatcher(None, word, name).ratio() >= 0.8
-               for name in _NAMES.get(country, "").split(",") if name)
+               for name in NAMES.get(country, "").split(",") if name)
 
 
 class _Folder:
@@ -117,7 +122,7 @@ class _Folder:
         """"AZ" is AZAM NETWORK, "DM" DRAMA PLAY and "SV" SHAHID VIP."""
         for part in self.parts:
             words = [] if part == label else part.split()
-            if any(_writes(word, _CODES.get(label, "")) for word in words):
+            if any(_writes(word, CODES.get(label, "")) for word in words):
                 return False
             if "".join(word[0] for word in words).startswith(label) or any(
                     len(word) > 3 and _in_order(label, word) and not any(word.startswith(name) for name in _BY_NAME)
@@ -147,11 +152,11 @@ class CountryReader:
         for name in {name for name, _ in rows}:
             front, _tail, marks, _words = self._labels(name)
             for before, label in zip(("", *front, *marks), (*front, *marks)):
-                if before not in _CODES:
+                if before not in CODES:
                     alone[label] += 1
                     continue
                 behind[label][before] += 1
-                if label in _CODES:
+                if label in CODES:
                     ahead[before].add(label)
         self._marks = frozenset(label for label, countries in behind.items()
                                 if len(countries) > 1 and 3 * sum(countries.values()) >= alone[label])
@@ -164,7 +169,7 @@ class CountryReader:
         front, tail, notes = ([profile.label_key(label) for label in labels] for labels in (front, tail, notes))
         if not front and (found := _CODE_AND_MARK.match(name)):  # a code too rare in this list to be learned
             code, mark = found.group(1).casefold(), profile.label_key(found.group(2))
-            if code in _CODES and mark in self._marks:
+            if code in CODES and mark in self._marks:
                 return [code], tail, [mark], words
         return front, tail, notes, words
 
@@ -180,11 +185,11 @@ class CountryReader:
 
     def _meaning(self, label: str, folder: _Folder, *, behind: bool = False) -> tuple[str, str]:
         """(the one country the list means by a label, else "area", "none" or "" where it doesn't tell)."""
-        if label in _SPOKEN or "+" in label:
+        if label in SPOKEN or "+" in label:
             return "", "area" if label == "arabic" else ""
         if label in _BY_NAME:
             return _BY_NAME[label], ""
-        code = _CODES.get(label, "")
+        code = CODES.get(label, "")
         proof = self._proof(self._reader.pairs.get((label, folder.key)), code) if code else None
         if folder.country and not proof and (code == folder.country or _short_for(label, folder.country)):
             return folder.country, ""
@@ -197,7 +202,7 @@ class CountryReader:
             return "", "area"
         market = _iso(found[0]) if found else ""
         if market and market != code and any(
-                _CODES.get(word) == market or _short_for(word, market) for word in label.split()):
+                CODES.get(word) == market or _short_for(word, market) for word in label.split()):
             return market, ""
         if label in self._areas or label in self._marks or not behind and folder.spells_out(label):
             return "", "none"
@@ -214,7 +219,7 @@ class CountryReader:
                 said.setdefault(label, country)
             area = area or other == "area" and not behind
             if other == "none":
-                misread.add(_CODES.get(label, label.upper()))
+                misread.add(CODES.get(label, label.upper()))
         if len(said) > 1:
             for country in said.values():  # "CA (PH) GMA Life" in PHILIPPINES
                 if country == folder.country or any(_writes(word, country) for word in folder.words):
@@ -238,7 +243,7 @@ class CountryReader:
         for label in folder.parts:
             country, other = ("", "none") if label in self._areas else self._meaning(label, folder)
             if other == "none" or resold and country:
-                misread.add(_CODES.get(label, label.upper()))
+                misread.add(CODES.get(label, label.upper()))
             elif country and not area:
                 return (country,)
             area = area or other == "area"
@@ -246,5 +251,5 @@ class CountryReader:
         if len(known) != 1 or not area or known[0] in map(_BY_NAME.get, words):
             return known
         around = ARAB if reading.markets == ("ae",) else {COUNTRY_REGIONS.get(_iso(market)) for market in reading.markets}
-        written = {_CODES.get(word) for word in folder.words if word not in self._areas}  # "|AR| BEIN SPORTS (UK)"
+        written = {CODES.get(word) for word in folder.words if word not in self._areas}  # "|AR| BEIN SPORTS (UK)"
         return known if {known[0], COUNTRY_REGIONS.get(known[0])} & {*around, *written} else ()

@@ -6,11 +6,13 @@
     python3 scripts/read_provider_list.py --guide-catalog epg_ripper_ALL_SOURCES1.txt --benchmark
 
 ``--list`` takes an M3U playlist, an Xtream ``get_live_streams`` JSON file
-(with ``--categories`` for ``get_live_categories``) or a CSV with name and
-category columns. Nothing is written to the Sheet or the site, and stream
-addresses, which can hold passwords, are never read into the output.
+(with ``--categories`` for ``get_live_categories``) or a table with name and
+category columns, see ``playlist.py``. Nothing is written to the Sheet or the
+site, and stream addresses, which can hold passwords, are never read into the
+output. Where a list never names a country, ``unnamed_countries.py`` finds out
+where its channels are from. ``playlist_guide.py`` makes the list's whole guide.
 
-``--benchmark`` writes the same known channels the way twelve different
+``--benchmark`` writes the same known channels the way fourteen different
 providers might and reports how many are recognised. The names come from the
 catalog, so it measures only how well labels and layouts are read; use a real
 list with ``--list`` to see how a provider's own spellings do. Run it before and
@@ -22,45 +24,22 @@ import argparse
 import csv
 import json
 import random
-import re
 import sys
 from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import playlist  # noqa: E402
 import provider_list_profile as profile  # noqa: E402
+import unnamed_countries  # noqa: E402
 
 Row = tuple[str, str]  # channel name, category
-_GROUP = re.compile(r'group-title="([^"]*)"')
 
 
-def read_list(path: Path, categories: Path | None = None) -> list[Row]:
-    text = path.read_text(encoding="utf-8-sig", errors="replace")
-    if "#EXTINF" in text[:100_000]:
-        rows = []
-        for line in text.splitlines():
-            if not line.startswith("#EXTINF"):
-                continue
-            group = _GROUP.search(line)
-            # The name follows the comma after the last quoted attribute.
-            name = line[line.rfind('"') + 1:].partition(",")[2]
-            rows.append((name.strip(), group.group(1).strip() if group else ""))
-        return rows
-    if text.lstrip()[:1] in "[{":
-        names = {}
-        if categories is not None:
-            names = {str(item.get("category_id", "")): str(item.get("category_name", "") or "")
-                     for item in json.loads(categories.read_text(encoding="utf-8-sig"))}
-        return [(str(item.get("name", "") or ""),
-                 str(item.get("category_name") or names.get(str(item.get("category_id", "")), "")))
-                for item in json.loads(text) if isinstance(item, dict)]
-    rows = []
-    for item in csv.DictReader(text.splitlines()):
-        lowered = {str(key or "").strip().casefold(): str(value or "") for key, value in item.items()}
-        rows.append((lowered.get("channel_name") or lowered.get("name", ""),
-                     lowered.get("category_name") or lowered.get("category") or lowered.get("group", "")))
-    return rows
+def read_list(path: Path, categories: Path | None = None) -> list[unnamed_countries.Listed]:
+    found = playlist.read(path.read_bytes(), categories.read_bytes() if categories else None)
+    return [unnamed_countries.Listed(channel.name, channel.category, channel.guide_id) for channel in found.channels]
 
 
 def read_catalog(path: Path) -> profile.GuideCatalog:
@@ -68,15 +47,17 @@ def read_catalog(path: Path) -> profile.GuideCatalog:
     return profile.GuideCatalog.from_ids(line for line in lines if line and not line.startswith("--"))
 
 
-def refine(rows: Sequence[Row], catalog: profile.GuideCatalog) -> list[dict[str, str]]:
-    learned = profile.ListProfile(rows, catalog)
+def refine(channels: Sequence[unnamed_countries.Listed], catalog: profile.GuideCatalog) -> list[dict[str, str]]:
+    folders = unnamed_countries.folders(channels, catalog)
+    learned = profile.ListProfile([(channel.name, folder) for channel, folder in zip(channels, folders)], catalog)
     output = []
-    for name, category in rows:
-        reading = learned.read(name, category)
+    for channel, folder in zip(channels, folders):
+        reading = learned.read(channel.name, folder)
         found = learned.candidates(reading)
         output.append({
-            "channel_name": name, "category": category, "clean_name": " ".join(reading.words),
-            "country": "/".join(reading.preferred or reading.markets), "country_from": reading.evidence,
+            "channel_name": channel.name, "category": channel.folder, "clean_name": " ".join(reading.words),
+            "country": "/".join(reading.preferred or reading.markets),
+            "country_from": reading.evidence if folder == channel.folder else "guide-id-or-whole-list",
             "guide": found[0] if found else "", "other_guides": " ".join(found[1:4]),
         })
     return output
@@ -119,7 +100,9 @@ def _private(market: str) -> str:
     return f"Q{chr(65 + index)}X"
 
 
-STYLES: dict[str, Callable[[str, str, str], Row]] = {
+_KINDS = ("Sports", "Movies", "General", "News", "Kids")
+ALONE = "Name HD, one country, never named"
+STYLES: dict[str, Callable[[str, str, str], tuple[str, ...]]] = {  # name, category and guide ID
     "GBR| Name HD": lambda n, m, q: (f"{_COUNTRIES[m][0]}| {n} {q}", _COUNTRIES[m][1]),
     "┃UK┃ Name HD": lambda n, m, q: (f"┃{m.upper()}┃ {n} {q}", f"┃{m.upper()}┃ GENERAL"),
     "[Turkey] Name HD": lambda n, m, q: (f"[{_COUNTRIES[m][1]}] {n} {q}", "General"),
@@ -132,6 +115,8 @@ STYLES: dict[str, Callable[[str, str, str], Row]] = {
     "uk.name_hd": lambda n, m, q: (f"{m}.{n.lower().replace(' ', '_')}_{q.lower()}", "general"),
     "HD - UK - Name": lambda n, m, q: (f"{q} - {m.upper()} - {n}", "General"),
     "014. Name, country category": lambda n, m, q: (f"{random.randint(1, 999):03d}. {n} {q}", _COUNTRIES[m][1]),
+    "Name HD, country only in the ID": lambda n, m, q: (f"{n} {q}", random.choice(_KINDS), f"{n.replace(' ', '')}.{m}@{q}"),
+    ALONE: lambda n, m, q: (f"{n} {q}", random.choice(_KINDS)),
 }
 
 
@@ -144,17 +129,19 @@ def benchmark(catalog: profile.GuideCatalog, *, per_country: int = 40, seed: int
         for market in _COUNTRIES
     }
     for style, write in STYLES.items():
-        rows, truth = [], []
-        for market, names in channels.items():
-            for name in random.sample(names, min(per_country, len(names))):
-                rows.append(write(name, market, random.choice(("HD", "FHD", "SD"))))
-                truth.append(market)
-        learned = profile.ListProfile(rows, catalog)
-        counts = Counter({"channels": len(rows), "right": 0, "missed": 0, "wrong country": 0})
-        for row, market in zip(rows, truth):
-            found = learned.candidates(learned.read(*row))
-            counts["missed" if not found else "right" if profile.guide_market(found[0]) == market
-                   else "wrong country"] += 1
+        written = {
+            market: [unnamed_countries.Listed(*write(name, market, random.choice(("HD", "FHD", "SD"))))
+                     for name in random.sample(names, min(per_country, len(names)))]
+            for market, names in channels.items()}
+        counts = Counter({"channels": 0, "right": 0, "missed": 0, "wrong country": 0})
+        # One provider has them all, or each country has one of its own.
+        for markets in ([market] for market in written) if style == ALONE else [list(written)]:
+            rows = [row for market in markets for row in written[market]]
+            truth = [market for market in markets for _ in written[market]]
+            for market, found in zip(truth, refine(rows, catalog)):
+                counts["channels"] += 1
+                counts["missed" if not found["guide"] else "right" if profile.guide_market(found["guide"]) == market
+                       else "wrong country"] += 1
         results[style] = dict(counts)
     return results
 

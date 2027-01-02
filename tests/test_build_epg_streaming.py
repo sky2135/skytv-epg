@@ -2483,7 +2483,7 @@ class MappingContractTests(unittest.TestCase):
             source.write_text(
                 '<!DOCTYPE tv SYSTEM "xmltv.dtd"><tv/>', encoding="utf-8"
             )
-            for source_key in ("epgshare01", "panel:server_1", "panel:server_4"):
+            for source_key in ("epgshare01", "panel:server_1"):
                 with self.subTest(source_key=source_key):
                     connection = runner.create_database(
                         root / f"{source_key.replace(':', '-')}.sqlite3"
@@ -2491,7 +2491,7 @@ class MappingContractTests(unittest.TestCase):
                     try:
                         with self.assertRaisesRegex(
                             runner.BuildError,
-                            "restricted to Server 2/3 native panel inputs",
+                            "restricted to native panel inputs, but never Server 1's",
                         ):
                             runner.ingest_xmltv_source(
                                 connection=connection,

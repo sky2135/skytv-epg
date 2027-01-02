@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
@@ -67,18 +68,29 @@ class FileTests(unittest.TestCase):
         self.assertIsNone(second.file_clock([])[0])
 
 
+class CountryTests(unittest.TestCase):
+    def test_its_countries_are_known_only_while_its_guides_are_looked_for(self):
+        """Every label is read with them, so a list would be read otherwise depending on what came before."""
+        def read():
+            rows = [("ZW - ZTV", "AF | ZIMBABWE"), ("PL - TVN", "EU | POLAND")]
+            profile = provider_list_profile.ListProfile(rows, provider_list_profile.GuideCatalog.from_ids(("TVN.pl", "ZTV.zw")))
+            return [provider_list_profile.known_markets(word) for word in ("moldova", "zimbabwe", "poland")], [
+                profile.read(*row).markets for row in rows]
+        before = read()
+        self.assertEqual([("cis",), (), ("pl",)], before[0])
+        with self.assertRaises(ZeroDivisionError), second.with_its_countries():
+            self.assertEqual([("md",), ("zw",), ("pl",)], read()[0])
+            raise ZeroDivisionError
+        self.assertEqual(before, read())
+
+
 class JobTests(unittest.TestCase):
     """The day's work, with a site that has a right, a late and a wrong file."""
 
     KNOWN = ("Alfa", "Bravo", "Charlie", "Delta")
 
     def setUp(self):
-        tables = ("_COUNTRY_WORDS", "_MARKET_ALIASES", "_AREA_WORDS", "_NO_FEED_WORDS", "_COUNTRY_INDEX", "_LABELS_BY_MARKET")
-        for name in tables:
-            patch = mock.patch.object(provider_list_profile, name, getattr(provider_list_profile, name))
-            patch.start()
-            self.addCleanup(patch.stop)
-        provider_list_profile.read_more_countries(second.COUNTRY_WORDS, aliases=second.MARKET_ALIASES, areas=second.AREAS)
+        self.enterContext(second.with_its_countries())
         self.asked = []
 
     def site(self, files, late=()):
@@ -97,75 +109,86 @@ class JobTests(unittest.TestCase):
                                        late=HOUR if country in late else 0))
         return get
 
-    def build(self, channels, files, late=(), shared=None):
-        shared = shared or {f"{name}.{code}": guide(count=60) for code in ("ru", "pl", "co") for name in self.KNOWN}
-        with mock.patch("builtins.print"):
-            choices, text = second.build(
-                [second.Channel("server_3", str(number), *channel) for number, channel in enumerate(channels)],
-                list(shared), lambda: io.BytesIO(xmltv(shared)), self.site(files, late), NOW)
-        return choices, second.etree.fromstring(text)
+    def own(self, name, **options):
+        """The programmes of a channel that EPGShare has too."""
+        turn = 3 * (ord(name[0]) - ord("A"))
+        return guide(**{"count": 60, "titles": [*SHOWS[turn:], *SHOWS[:turn]], **options})
 
-    def test_channels_without_a_guide_take_the_listing_of_their_name(self):
-        known = {name: guide(count=60) for name in self.KNOWN}
+    def build(self, channels, files, late=(), shared=None):
+        """What the job says, and the listings; ``chosen`` has what a build then takes for each of the channels."""
+        shared = shared or {f"{name}.{code}": self.own(name) for code in ("ru", "pl", "co") for name in self.KNOWN}
+        channels = [second.Channel("server_3", *channel) for channel in channels]
+        with mock.patch("builtins.print"):
+            about, text = second.build(channels, list(shared), lambda: io.BytesIO(xmltv(shared)), self.site(files, late), NOW)
+        rows = [channel.row for channel in channels]
+        taken = second.choose(rows, rows, about["listings"], list(shared))
+        about["chosen"] = {number: taken[row].removesuffix(".openepg") for number, row in enumerate(rows) if row in taken}
+        return about, second.etree.fromstring(text)
+
+    def test_channels_take_the_listing_of_their_name(self):
+        known = {name: self.own(name) for name in self.KNOWN}
         channels = [("RUS - DOM KINO", "|EU| RUSSIA"), ("RUS - VIJU SERIAL FHD", "|EU| RUSSIA"),
-                    ("PL - TELE LAS", "|EU| POLAND"), ("PL - TELE GORY", "|EU| POLAND"), ("PL - TELE RZEKA", "|EU| POLAND"),
-                    ("RUS - ALFA", "|EU| RUSSIA", tuple(guide(count=80)))]
-        choices, listings = self.build(channels, {
+                    ("PL - TELE LAS", "|EU| POLAND"), ("PL - TELE GORY", "|EU| POLAND"), ("PL - TELE RZEKA", "|EU| POLAND")]
+        about, listings = self.build(channels, {
             "russia": ("ru", {**known, "Dom Kino": other(), "viju Serial": other(1), "Not Ours": other(2)}),
             "poland": ("pl", {**dict.fromkeys(known, other(3)), "Tele Las": other(4), "Tele Gory": other(5), "Tele Rzeka": other(6)})})
         # Poland's file shows other programmes than we know of its channels.
-        self.assertEqual({"0": ["RUS - DOM KINO", "|EU| RUSSIA", "Dom.Kino.ru.openepg"],
-                          "1": ["RUS - VIJU SERIAL FHD", "|EU| RUSSIA", "viju.Serial.ru.openepg"]}, choices["channels"]["server_3"])
-        self.assertEqual((0, None), tuple(choices["files"][country]["movedSeconds"] for country in ("russia", "poland")))
-        self.assertEqual({"Dom.Kino.ru.openepg", "viju.Serial.ru.openepg"}, {channel.get("id") for channel in listings.iter("channel")})
+        self.assertEqual({0: "Dom.Kino.ru", 1: "viju.Serial.ru"}, about["chosen"])
+        self.assertEqual((0, None), tuple(about["files"][country]["movedSeconds"] for country in ("russia", "poland")))
+        # Every listing of a proven file is kept, whoever may ask for it one day.
+        usable = {f"{name}.ru.openepg" for name in (*self.KNOWN, "Dom.Kino", "viju.Serial", "Not.Ours")}
+        self.assertEqual(usable, {channel.get("id") for channel in listings.iter("channel")})
+        self.assertEqual(usable, {second.listing_id(epg_id) for epg_id, can_be_used in about["listings"].items() if can_be_used})
+        self.assertEqual(14, len(about["listings"]))
         self.assertEqual(stamp(NOW - 0), min(row.get("start") for row in listings.iter("programme")))
         self.assertEqual(len(self.asked), len(set(self.asked)))
 
     def test_a_file_that_is_an_hour_late_is_moved(self):
-        known = {name: guide(count=60) for name in self.KNOWN}
-        choices, listings = self.build(
+        known = {name: self.own(name) for name in self.KNOWN}
+        about, listings = self.build(
             [("RUS - DOM KINO", "|EU| RUSSIA"), ("RUS - VIJU SERIAL", "|EU| RUSSIA")],
             {"russia": ("ru", {**known, "Dom Kino": other(), "viju Serial": other(1)})}, late=("russia",))
-        self.assertEqual(-HOUR, choices["files"]["russia"]["movedSeconds"])
+        self.assertEqual(-HOUR, about["files"]["russia"]["movedSeconds"])
         self.assertEqual({(stamp(start), title) for start, stop, title in other() if stop > NOW}, {
             (row.get("start"), row.findtext("title")) for row in listings.iter("programme")
             if row.get("channel") == "Dom.Kino.ru.openepg"})
 
     def test_a_country_that_epgshare_writes_many_hours_late(self):
         """Vietnam's stands 13 hours late there, as "Bản tin 9h" shows. The site's is right."""
-        def news(late=0):
+        def news(name, late=0):
             return [(start + late, stop + late, title if n % 5 else f"Bản tin {(start // HOUR + 7) % 24}h")
-                    for n, (start, stop, title) in enumerate(guide(count=60))]
+                    for n, (start, stop, title) in enumerate(self.own(name))]
 
-        shared = {f"{name}.vn": news(late=13 * HOUR) for name in self.KNOWN}
+        shared = {f"{name}.vn": news(name, late=13 * HOUR) for name in self.KNOWN}
         shared["QuangNgaiTV2.vn"] = second.moved(other(2), 13 * HOUR)
-        choices, listings = self.build(
+        about, listings = self.build(
             [("VN - CAN THO", "|AS| VIETNAM"), ("VN - TRA VINH", "|AS| VIETNAM"), ("VN - KON TUM", "|AS| VIETNAM")],
-            {"vietnam": ("vn", {**{name: news() for name in self.KNOWN}, "Can Tho": other(), "Tra Vinh": other(1), "KonTum TV": other(2)})},
+            {"vietnam": ("vn", {**{name: news(name) for name in self.KNOWN}, "Can Tho": other(), "Tra Vinh": other(1), "KonTum TV": other(2)})},
             shared=shared)
-        self.assertEqual(0, choices["files"]["vietnam"]["movedSeconds"])
-        self.assertEqual({"0", "1"}, set(choices["channels"]["server_3"]))  # Kon Tum has Quảng Ngãi's programmes
+        self.assertEqual(0, about["files"]["vietnam"]["movedSeconds"])
+        self.assertEqual({0, 1}, set(about["chosen"]))  # Kon Tum has Quảng Ngãi's programmes
+        self.assertEqual({"KonTum.TV.vn": "QuangNgaiTV2.vn"}, about["leftOut"])
         self.assertIn(next((stamp(start), title) for start, _, title in other() if start >= NOW), {
             (row.get("start"), row.findtext("title")) for row in listings.iter("programme")})
 
     def test_a_listing_of_epgshare_that_stands_at_a_wrong_hour(self):
         """Lithuania's stood two hours early on 1 January 2027. The same channels elsewhere tell, and the site's is right."""
-        shared = {f"{name}.{code}": guide(count=60, late=-2 if code == "lt" else 0)
+        shared = {f"{name}.{code}": self.own(name, late=-2 if code == "lt" else 0)
                   for code in ("lt", "lv", "pl", "se") for name in self.KNOWN}
         shared["Kita.lt"] = second.moved(other(2), -2 * HOUR)
-        choices, listings = self.build(
+        about, listings = self.build(
             [("LT - TV MAGIJA", "|EU| LITHUANIA"), ("LT - TV DZUKIJA", "|EU| LITHUANIA"), ("LT - TV ZARA", "|EU| LITHUANIA")],
-            {"lithuania": ("lt", {**{name: guide(count=60) for name in self.KNOWN},
+            {"lithuania": ("lt", {**{name: self.own(name) for name in self.KNOWN},
                                   "TV Magija": other(), "TV Dzukija": other(1), "TV Zara": other(2)})}, shared=shared)
-        self.assertEqual({".lt": {"seconds": 2 * HOUR, "confirming": 4, "compared": 4, "right": []}}, choices["wrongHours"])
-        self.assertEqual(0, choices["files"]["lithuania"]["movedSeconds"])
-        self.assertEqual({"0", "1"}, set(choices["channels"]["server_3"]))  # TV Zara has Kita's programmes
+        self.assertEqual({".lt": {"seconds": 2 * HOUR, "confirming": 4, "compared": 4, "right": []}}, about["wrongHours"])
+        self.assertEqual(0, about["files"]["lithuania"]["movedSeconds"])
+        self.assertEqual({0, 1}, set(about["chosen"]))  # TV Zara has Kita's programmes
 
     def test_each_websites_listings_in_a_file_have_their_own_clock(self):
         """What begins at the same hour was taken from the same website."""
-        first = {name: guide(count=60) for name in self.KNOWN}
-        second_site = {name: guide(first=-5, count=60, late=1) for name in ("Echo", "Foxtrot", "Golf")}
-        shared = {f"{name}.pl": guide(first=-8, count=70) for name in (*first, *second_site)}
+        first = {name: self.own(name) for name in self.KNOWN}
+        second_site = {name: self.own(name, first=-5, late=1) for name in ("Echo", "Foxtrot", "Golf")}
+        shared = {f"{name}.pl": self.own(name, first=-8, count=70) for name in (*first, *second_site)}
         channels = [("PL - TELE LAS", "|EU| POLAND"), ("PL - TELE GORY", "|EU| POLAND")]
         gory = [(start + HOUR, stop + HOUR, title) for start, stop, title in guide(first=-5, count=60, titles=PLAYS)]
 
@@ -173,42 +196,41 @@ class JobTests(unittest.TestCase):
             return self.build(channels, {"poland": ("pl", {**first, "Tele Las": other(1), "Tele Gory": gory, **second_site, **late})},
                               shared=shared)
 
-        choices, listings = build()
-        self.assertEqual({"0": 1, "-3600": 1}, choices["files"]["poland"]["clocks"])
+        about, listings = build()
+        self.assertEqual({"0": 5, "-3600": 4}, about["files"]["poland"]["clocks"])
         self.assertEqual({stamp(start) for start, stop, _ in guide(first=-5, count=60) if stop > NOW}, {
             row.get("start") for row in listings.iter("programme") if row.get("channel") == "Tele.Gory.pl.openepg"})
         # Two of three are not enough, and one that stands at another hour is no reason to take the file's.
-        right = guide(first=-5, count=60)
-        for late in ({"Golf": right}, {"Foxtrot": other(3), "Golf": other(4)}):
-            self.assertEqual({"0"}, set(build(**late)[0]["channels"]["server_3"]))
+        for late in ({"Golf": self.own("Golf", first=-5)}, {"Foxtrot": other(3), "Golf": other(4)}):
+            self.assertEqual({0}, set(build(**late)[0]["chosen"]))
 
     def test_the_name_in_other_countries_tells_when_enough_agree(self):
-        known = {name: guide(count=60) for name in self.KNOWN}
+        known = {name: self.own(name) for name in self.KNOWN}
         kids = guide(first=1, count=60, titles=[*SHOWS[20:], *SHOWS[:20]])
         for countries, moved in ((("fr", "de", "it"), 3 * HOUR), (("fr", "de"), None), (("fr",), 0)):
             shared = {f"{name}.tr": rows for name, rows in known.items()} | {f"Planeta.Kids.{code}": kids for code in countries}
-            choices, _ = self.build([("TR - PLANETA KIDS", "|AS| TURKEY"), ("TR - TELE ADA", "|AS| TURKEY")], {
+            about, _ = self.build([("TR - PLANETA KIDS", "|AS| TURKEY"), ("TR - TELE ADA", "|AS| TURKEY")], {
                 "turkey": ("tr", {**known, "Planeta Kids": second.moved(kids, -3 * HOUR), "Tele Ada": other(1)})}, shared=shared)
-            clocks = {"0": 2} if moved == 0 else {"0": 1} if moved is None else {"0": 1, str(moved): 1}
-            self.assertEqual(clocks, choices["files"]["turkey"]["clocks"])
+            clocks = {"0": 6} if moved == 0 else {"0": 5} if moved is None else {"0": 5, str(moved): 1}
+            self.assertEqual(clocks, about["files"]["turkey"]["clocks"])
 
     def test_programmes_on_every_hour_prove_no_clock_without_titles(self):
         """Egypt's drama channels were two hours early, and in Arabic letters that fitted as well as the right hour."""
         names = ("Nahar Drama", "Cairo Drama", "Nile Drama")
         arabic = [(start, stop, "زلزال" if number % 2 else "بكار") for number, (start, stop, _) in enumerate(guide(count=60))]
         quarters = [(start + 900 * (number % 3), stop, title) for number, (start, stop, title) in enumerate(arabic)]
-        for programmes, clocks in ((arabic, {}), (quarters, {"0": 2})):
-            choices, _ = self.build([("EG - TELE NIL", "|AR| EGYPT"), ("EG - TELE ASWAN", "|AR| EGYPT")], {
+        for programmes, clocks in ((arabic, {}), (quarters, {"0": 5})):
+            about, _ = self.build([("EG - TELE NIL", "|AR| EGYPT"), ("EG - TELE ASWAN", "|AR| EGYPT")], {
                 "egypt": ("eg", {**dict.fromkeys(names, programmes), "Tele Nil": other(1), "Tele Aswan": other(2)})},
                 shared={f"{name}.ae": [(*times[:2], title) for times, (*_, title) in zip(programmes, guide(count=60))]
                         for name in names})
-            self.assertEqual(clocks, choices["files"]["egypt"]["clocks"])
+            self.assertEqual(clocks, about["files"]["egypt"]["clocks"])
 
     def test_another_country_with_the_name_is_not_enough(self):
-        known = {name: guide(count=60) for name in self.KNOWN}
+        known = {name: self.own(name) for name in self.KNOWN}
         channels = [("LAT - TVC HD", "|AM| HONDURAS"), ("LAT - CANAL UNO", "|AM| COLOMBIA"), ("LAT - TELE ISLAS", "|AM| COLOMBIA")]
-        choices, _ = self.build(channels, {"colombia": ("co", {**known, "TVC": other(), "Canal Uno": other(1), "Tele Islas": other(2)})})
-        self.assertEqual({"1", "2"}, set(choices["channels"]["server_3"]))
+        about, _ = self.build(channels, {"colombia": ("co", {**known, "TVC": other(), "Canal Uno": other(1), "Tele Islas": other(2)})})
+        self.assertEqual({1, 2}, set(about["chosen"]))
 
     def test_a_listing_that_is_no_valid_xml_is_left_out(self):
         self.assertIn(b'channel="A.B.ru.openepg"', second.listing_text("A.B.ru", [(NOW, NOW + HOUR, "", b"<title>News</title>")], NOW))
@@ -216,7 +238,7 @@ class JobTests(unittest.TestCase):
         self.assertEqual(b"", second.listing_text("A.B.ru", [(NOW - HOUR, NOW, "", b"<title>News</title>")], NOW))
 
     def test_a_country_that_fails_does_not_stop_the_others(self):
-        known = {name: guide(count=60) for name in self.KNOWN}
+        known = {name: self.own(name) for name in self.KNOWN}
         channels = [("RUS - DOM KINO", "|EU| RUSSIA"), ("RUS - VIJU SERIAL", "|EU| RUSSIA"),
                     ("PL - TELE LAS", "|EU| POLAND"), ("PL - TELE GORY", "|EU| POLAND"),
                     ("LAT - CANAL UNO", "|AM| COLOMBIA"), ("LAT - TELE ISLAS", "|AM| COLOMBIA")]
@@ -231,8 +253,8 @@ class JobTests(unittest.TestCase):
             content = whole(path, limit)
             return content[:900] if path == "/files/colombia.xml.gz" else content
         with mock.patch.object(self, "site", return_value=get):
-            choices, _ = self.build(channels, files)
-        self.assertEqual((["russia"], {"0", "1"}), (list(choices["files"]), set(choices["channels"]["server_3"])))
+            about, _ = self.build(channels, files)
+        self.assertEqual((["russia"], {0, 1}), (list(about["files"]), set(about["chosen"])))
 
     def test_channels_that_show_the_same_in_other_countries_prove_a_file(self):
         """EPGShare has none of the country's channels, but some of their names elsewhere."""
@@ -243,15 +265,15 @@ class JobTests(unittest.TestCase):
         channels = [("PK - DUNYA MOVIES", "|AS| PAKISTAN"), ("PK - ARY DIGITAL", "|AS| PAKISTAN")]
         files = {"pakistan": ("pk", {**named, "Sindh Star": other(), "Dunya Movies": other(1), "ARY Digital": other(2)})}
         for late, moved in (((), 0), (("pakistan",), -HOUR)):
-            choices, _ = self.build(channels, files, late, shared)
-            self.assertEqual((moved, 4, 4), tuple(choices["files"]["pakistan"][key] for key in ("movedSeconds", "compared", "same")))
-            self.assertEqual({"0", "1"}, set(choices["channels"]["server_3"]))
+            about, _ = self.build(channels, files, late, shared)
+            self.assertEqual((moved, 4, 4), tuple(about["files"]["pakistan"][key] for key in ("movedSeconds", "compared", "same")))
+            self.assertEqual({0, 1}, set(about["chosen"]))
         del named["Hum Pashto"], named["Wasaib"]  # two are not enough
         shared = {epg_id: rows for epg_id, rows in shared.items() if epg_id.startswith(("Geo", "Aplus", "Sindh"))}
-        self.assertEqual({}, self.build(channels, files, (), shared)[0]["channels"]["server_3"])
+        self.assertEqual({}, self.build(channels, files, (), shared)[0]["chosen"])
 
     def test_a_listing_with_another_channels_programmes_is_left_out(self):
-        known = {name: guide(count=60) for name in self.KNOWN}
+        known = {name: self.own(name) for name in self.KNOWN}
         channels = [(f"CA - {name}", "|AM| CANADA") for name in (
             "DISNEY XD", "COTTAGE LIFE", "MAKEFUL", "BNN BLOOMBERG", "FX", "BOOMERANG", "ICI ONTARIO", "FAMILY JR")]
         listings = {
@@ -261,12 +283,12 @@ class JobTests(unittest.TestCase):
             "Boomerang": other(3), "Cartoonito": other(3),            # one channel, renamed
             "ICI Ontario": other(4), "CBLFT": other(4),               # its station
             "Family Jr": guide(count=60, titles=["Botched"] * 9 + ["Talk"])}
-        shared = {f"{name}.ca2": guide(count=60) for name in self.KNOWN} | {
+        shared = {f"{name}.ca2": self.own(name) for name in self.KNOWN} | {
             "Cottage.Life.HD.ca2": other(), "BNN.Bloomberg.ca2": other(1), "Cartoonito.uk": other(3), "CBLFT-DT.us_locals1": other(4),
             "E!.Entertainment.ca2": listings["Family Jr"], "Makeful.us2": guide(count=60)}
-        choices, _ = self.build(channels, {"canada": ("ca", {**known, **listings})}, shared=shared)
+        about, _ = self.build(channels, {"canada": ("ca", {**known, **listings})}, shared=shared)
         self.assertEqual({"BNN.Bloomberg.ca", "FX.ca", "Boomerang.ca", "ICI.Ontario.ca", "Cottage.Life.ca"},
-                         {choice[2].removesuffix(".openepg") for choice in choices["channels"]["server_3"].values()})
+                         set(about["chosen"].values()))
 
     def wrong(self, twins, **countries):
         return second.wrong_listings({epg_id: "" for epg_id in twins} | countries, twins)
@@ -336,16 +358,15 @@ class JobTests(unittest.TestCase):
             "Star.Gold.us": ["ATN.Movies.us2"], "Ciné+.Premier.fr": ["OCS.fr"]}))
 
     def test_what_we_know_of_one_listing_counts_more_than_its_file(self):
-        known = {name: guide(count=60, titles=[show + name for show in SHOWS]) for name in self.KNOWN}
+        known = {name: self.own(name) for name in self.KNOWN}
         channels = [("PL - ALFA", "|EU| POLAND", tuple(known["Alfa"][:30])), ("PL - ALFA SD", "|EU| POLAND"),
                     ("PL - BRAVO", "|EU| POLAND", tuple(known["Bravo"][:30])), ("PL - TELE LAS", "|EU| POLAND")]
         late = [(start + HOUR, stop + HOUR, title) for start, stop, title in known["Bravo"]]
-        choices, listings = self.build(channels, {
+        about, listings = self.build(channels, {
             "poland": ("pl", {**known, "Bravo": late, "Charlie": other(), "Delta": other(1), "Tele Las": other(2)})},
             shared={f"{name}.pl": rows for name, rows in known.items()})
-        self.assertIsNone(choices["files"]["poland"]["movedSeconds"])
-        self.assertEqual({"0": "Alfa.pl.openepg", "1": "Alfa.pl.openepg", "2": "Bravo.pl.openepg"},
-                         {stream: choice[2] for stream, choice in choices["channels"]["server_3"].items()})
+        self.assertIsNone(about["files"]["poland"]["movedSeconds"])
+        self.assertEqual({0: "Alfa.pl", 1: "Alfa.pl", 2: "Bravo.pl"}, about["chosen"])
         self.assertEqual({stamp(start) for start, stop, _ in known["Bravo"] if stop > NOW}, {
             row.get("start") for row in listings.iter("programme") if row.get("channel") == "Bravo.pl.openepg"})
 
@@ -358,26 +379,28 @@ class JobTests(unittest.TestCase):
             "PTV Global": day_of({3: "Khabarnama(Live)", 20: "Nizaam", 21: "Khabarnama(Live)"}),
             "PTV Sports": day_of({9: "Kick Off (21-11-2025)", 20: "Game On (21-11-2025)", 21: "The Ashes"})})}
         channels = [("PK - ARY DIGITAL", "|AS| PAKISTAN"), ("PK - PTV GLOBAL", "|AS| PAKISTAN"), ("PK - PTV SPORTS", "|AS| PAKISTAN")]
-        choices, _ = self.build(channels, files)
-        self.assertEqual((0, {"0", "1"}), (choices["files"]["pakistan"]["movedSeconds"], set(choices["channels"]["server_3"])))
-        self.assertEqual({}, self.build(channels, files, late=("pakistan",))[0]["channels"]["server_3"])
+        about, _ = self.build(channels, files)
+        self.assertEqual((0, {0, 1}), (about["files"]["pakistan"]["movedSeconds"], set(about["chosen"])))
+        self.assertEqual({}, self.build(channels, files, late=("pakistan",))[0]["chosen"])
 
     def test_a_channel_listed_in_both_alphabets_is_one(self):
-        known = {name: guide(count=60) for name in self.KNOWN}
-        choices, _ = self.build([("RUS - DOM KINO", "|EU| RUSSIA"), ("RUS - KINOSERIJA", "|EU| RUSSIA")], {
+        known = {name: self.own(name) for name in self.KNOWN}
+        about, _ = self.build([("RUS - DOM KINO", "|EU| RUSSIA"), ("RUS - KINOSERIJA", "|EU| RUSSIA")], {
             "russia": ("ru", {**known, "Дом кино": other(), "Dom Kino": other(), "Киносерия": other(1), "KinoSeriya": other(1)})})
-        self.assertEqual({"0", "1"}, set(choices["channels"]["server_3"]))
+        self.assertEqual({0, 1}, set(about["chosen"]))
 
     def test_the_builds_learn_which_listings_stand_at_a_wrong_hour(self):
         errors = {"zee5.com": {"seconds": 19800, "confirming": 4, "compared": 4}}
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             self.assertEqual({}, second.read_wrong_hours(path, NOW))
-            (path / second.CHANNELS).write_text(json.dumps({"schemaVersion": 1, "fetchedAt": NOW, "wrongHours": errors}), encoding="utf-8")
+            about = {"schemaVersion": second.SCHEMA_VERSION, "fetchedAt": NOW, "wrongHours": errors}
+            (path / second.CHANNELS).write_text(json.dumps(about), encoding="utf-8")
             self.assertEqual(errors, second.read_wrong_hours(path, NOW + 30 * HOUR))
             self.assertEqual({}, second.read_wrong_hours(path, NOW + 40 * HOUR))  # the websites may have changed
-            (path / second.CHANNELS).write_text(json.dumps({"schemaVersion": 1, "fetchedAt": NOW}), encoding="utf-8")
+            (path / second.CHANNELS).write_text(json.dumps({**about, "schemaVersion": 1}), encoding="utf-8")
             self.assertEqual({}, second.read_wrong_hours(path, NOW))
+            self.assertEqual({}, second.read_kept(path).listings)
 
     def test_the_site_is_asked_once_a_day(self):
         noon = int(datetime(2026, 12, 26, 12, 37, tzinfo=second.DAYS_IN).timestamp())
@@ -425,46 +448,60 @@ class GuideTests(unittest.TestCase):
             raws.append(raw)
         return list(builder.parse_mapping_csv(_mapping_bytes(raws), {"server_3"}, require_enabled_servers=False))
 
-    def keep(self, choices, listings):
-        (self.folder / second.CHANNELS).write_text(json.dumps({"schemaVersion": 1, "fetchedAt": NOW, "channels": {
-            "server_3": {stream_id: list(choice) for stream_id, choice in choices.items()}}}))
-        (self.folder / second.LISTINGS).write_bytes(gzip.compress(xmltv(listings)))
+    def keep(self, listings, unusable=()):
+        """What the daily job kept: {listing: its programmes}, and the names of those that can't be used."""
+        (self.folder / second.CHANNELS).write_text(json.dumps({
+            "schemaVersion": second.SCHEMA_VERSION, "fetchedAt": NOW, "wrongHours": {},
+            "listings": {**dict.fromkeys(listings, True), **dict.fromkeys(unusable, False)}}))
+        (self.folder / second.LISTINGS).write_bytes(gzip.compress(xmltv(
+            {second.listing_id(epg_id): programmes for epg_id, programmes in listings.items()})))
 
-    def take(self, rows):
+    def take(self, rows, shared_ids=("Known.ru",)):
         with mock.patch("builtins.print"):
             return builder.take_second_source(
-                rows, self.connection, directory=self.folder, window_start=NOW - 24 * HOUR, now_epoch=NOW)
+                rows, self.connection, second=second.read_kept(self.folder), catalog_ids=shared_ids,
+                window_start=NOW - 24 * HOUR, now_epoch=NOW)
 
     def test_only_a_channel_without_a_guide_takes_the_listing(self):
         builder._add_programmes(self.connection, "epgshare01", "Known.ru", [(*row, "", "", "[]", 0, "{}") for row in guide(count=60)])
-        rows = self.rows(("1", "RUS - DOM KINO", ""), ("2", "RUS - KNOWN", "Known.ru"), ("3", "RUS - EMPTY", "Empty.ru"),
-                         ("4", "RUS - NEW NAME", ""), ("5", "RUS - NOTHING ON", ""), ("6", "RUS - NOT CHOSEN", ""))
-        listing = "Dom.Kino.ru.openepg"
-        self.keep({**{row.stream_id: (row.channel_name, row.category_name, listing) for row in rows[:3]},
-                   "4": ("RUS - OLD NAME", "|EU| RUSSIA", listing), "5": ("RUS - NOTHING ON", "|EU| RUSSIA", "Silent.ru.openepg")},
-                  {listing: other(), "Silent.ru.openepg": [(start, stop, "No Game Today") for start, stop, _ in guide()]})
+        rows = self.rows(("1", "RUS - DOM KINO", ""), ("2", "RUS - KNOWN", "Known.ru"), ("3", "RUS - DOM KINO HD", "Empty.ru"),
+                         ("4", "RUS - NOTHING ON", ""), ("5", "RUS - WRONG HOUR", ""), ("6", "RUS - NOT LISTED", ""))
+        self.keep({"Dom.Kino.ru": other(), "Known.ru": other(1),
+                   "Nothing.On.ru": [(start, stop, "No Game Today") for start, stop, _ in guide()]}, unusable=["Wrong.Hour.ru"])
         found, counts = self.take(rows)
-        self.assertEqual([f"OPEN_EPG::{listing}", "ALL_SOURCES1::Known.ru", f"OPEN_EPG::{listing}"], [row.schedule_key for row in found[:3]])
+        listing = "OPEN_EPG::Dom.Kino.ru.openepg"
+        self.assertEqual([listing, "ALL_SOURCES1::Known.ru", listing], [row.schedule_key for row in found[:3]])
         self.assertEqual(rows[3:], found[3:])
         self.assertEqual({"server_3": {"connectedChannels": 2}}, counts)
         self.assertEqual("second-source", found[0].metadata_evidence["guideConnection"]["method"])
 
+    def test_channels_of_events_and_around_the_clock_ask_for_nothing(self):
+        rows = self.rows(("1", "RUS - DOM KINO", ""), ("2", "RUS - DOM KINO 24/7", ""), ("3", "RUS - DOM KINO EVENT", ""))
+        rows[0] = replace(rows[0], metadata=replace(rows[0].metadata, channel_role="event"))
+        self.keep({"Dom.Kino.ru": other()})
+        self.assertEqual((rows, {}), self.take(rows))
+
+    def test_a_channel_one_hour_later_has_a_listing_of_its_own(self):
+        rows = self.rows(("1", "RUS - DOM KINO +1", ""), ("2", "RUS - DOM KINO", ""))
+        self.assertEqual("timeshift", rows[0].metadata.channel_role)
+        self.keep({"Dom.Kino.+1.ru": other()})
+        found, _ = self.take(rows)
+        self.assertEqual(["OPEN_EPG::Dom.Kino.+1.ru.openepg", rows[1].schedule_key], [row.schedule_key for row in found])
+
     def test_the_last_hours_of_a_file_count_until_the_next_one(self):
         """On 26 December 2026 20 channels had no guide from 9 AM on, though the site's file went on until 2:30 PM."""
         rows = self.rows(("1", "RUS - ROSSIYA 24", ""), ("2", "RUS - ENDS NOW", ""))
-        self.keep({row.stream_id: (row.channel_name, row.category_name, epg_id) for row, epg_id in zip(rows, ("R.ru.openepg", "E.ru.openepg"))},
-                  {"R.ru.openepg": [(NOW - HOUR, NOW + HOUR, "News"), (NOW + HOUR, NOW + 2 * HOUR, "Weather")],
-                   "E.ru.openepg": [(NOW - HOUR, NOW + HOUR // 4, "News"), (NOW + HOUR // 4, NOW + HOUR // 2, "Weather")]})
+        self.keep({"Rossiya.24.ru": [(NOW - HOUR, NOW + HOUR, "News"), (NOW + HOUR, NOW + 2 * HOUR, "Weather")],
+                   "Ends.Now.ru": [(NOW - HOUR, NOW + HOUR // 4, "News"), (NOW + HOUR // 4, NOW + HOUR // 2, "Weather")]})
         found, _ = self.take(rows)
-        self.assertEqual(["OPEN_EPG::R.ru.openepg", rows[1].schedule_key], [row.schedule_key for row in found])
+        self.assertEqual(["OPEN_EPG::Rossiya.24.ru.openepg", rows[1].schedule_key], [row.schedule_key for row in found])
 
     def test_a_guide_that_ends_soon_goes_on_with_the_same_programmes_only(self):
         for name, titles in (("Same.ru", SHOWS), ("Different.ru", [f"{show} Live" for show in PLAYS])):
             builder._add_programmes(self.connection, "epgshare01", name, [
                 (*row, "", "", "[]", 0, "{}") for row in guide(count=12, titles=titles)])
         rows = self.rows(("1", "RUS - SAME", "Same.ru"), ("2", "RUS - DIFFERENT", "Different.ru"))
-        self.keep({row.stream_id: (row.channel_name, row.category_name, "Listed.ru.openepg") for row in rows},
-                  {"Listed.ru.openepg": guide(count=60)})
+        self.keep({"Same.ru": guide(count=60), "Different.ru": guide(count=60)})
         found, counts = self.take(rows)
         self.assertEqual(rows, found)
         self.assertEqual({"server_3": {"lengthenedGuides": 1, "addedProgrammes": 26, "differentProgrammes": 1}}, counts)
@@ -474,16 +511,27 @@ class GuideTests(unittest.TestCase):
     def test_without_the_files_nothing_changes(self):
         rows = self.rows(("1", "RUS - DOM KINO", ""))
         self.assertEqual((rows, {}), self.take(rows))
-        self.keep({"1": ("RUS - DOM KINO", "|EU| RUSSIA", "Dom.Kino.ru.openepg")}, {"Dom.Kino.ru.openepg": other()})
+        self.keep({"Dom.Kino.ru": other()})
         (self.folder / second.LISTINGS).write_bytes(b"<html>")
         self.assertEqual((rows, {}), self.take(rows))
         (self.folder / second.LISTINGS).unlink()
         self.assertEqual((rows, {}), self.take(rows))
 
+    def test_the_listings_of_a_guide_store_stand_in_the_database(self):
+        for source_key in (second.SOURCE, "epgshare01"):
+            self.connection.execute("INSERT INTO channels VALUES (?, 'Other.ru.openepg', 'Other.ru.openepg', 'Other', '')", (source_key,))
+        self.connection.execute("INSERT INTO channels VALUES (?, 'Dom.Kino.ru.openepg', 'Dom.Kino.ru.openepg', 'Dom Kino', '')", (second.SOURCE,))
+        builder._add_programmes(self.connection, second.SOURCE, "Dom.Kino.ru.openepg", [(*row, "", "", "[]", 0, "{}") for row in other()])
+        rows = self.rows(("1", "RUS - DOM KINO", ""))
+        found, counts = builder.take_second_source(
+            rows, self.connection, second=second.Kept({"Dom.Kino.ru": True}), catalog_ids=("Known.ru",), window_start=NOW - 24 * HOUR, now_epoch=NOW)
+        self.assertEqual("OPEN_EPG::Dom.Kino.ru.openepg", found[0].schedule_key)
+        self.assertEqual({"server_3": {"connectedChannels": 1}}, counts)
+        self.assertEqual(60, len(builder._schedule(self.connection, "epgshare01", "Dom.Kino.ru.openepg")))
+
     def test_the_app_and_tivimate_get_the_listing(self):
         rows = {"1": ("RUS - DOM KINO", "Дом.кино.ru.openepg"), "2": ("RUS - KNOWN", "")}
-        self.keep({stream: (name, "|EU| RUSSIA", epg_id) for stream, (name, epg_id) in rows.items() if epg_id},
-                  {"Дом.кино.ru.openepg": other()})
+        self.keep({"Дом.кино.ru": other()})
         mapping, source = self.folder / "mapping.csv", self.folder / "source.xml.gz"
         raws = [_mapping_row(server_id="server_3", stream_id=stream, channel_name=name, category_name="|EU| RUSSIA",
                              **({"epg_id": "Synthetic.Channel.local", "source": "dummy", "epg_feed": "DUMMY_CHANNELS"} if epg_id

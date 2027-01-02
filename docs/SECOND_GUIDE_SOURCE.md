@@ -12,25 +12,25 @@ site renewed its files (8 AM to 12:30 PM). The site asks to fetch a file once a
 day. The start at 6:37 PM is there for a day on which the first one failed. It
 stops by itself when the site was asked on the same day already.
 
-1. It reads the published guides: a channel needs a listing when it has no
-   guide, or one that ends within 48 hours. Event channels and channels that
-   show the same all day are left out.
-2. It reads the site's lists of names (`/merged/<country>.xml.txt`, small) and
-   lets the list reader (`scripts/provider_list_profile.py`) find the listings
-   that a channel's name and category point at. EPGShare's and the site's
-   listings are read as one catalogue, so the same rules decide. A listing of
-   another country than the category's is not taken.
-3. It fetches the files of the countries with something for us, about 80 files
-   and 137 MB, and takes the listings that are proven (next section).
-4. It leaves out listings that show another channel's programmes, listings for
-   other days, and listings with one title only.
-5. It keeps `channels.json` and `listings.xml.gz` in the Actions cache
-   `second-guide-v1-…`. Each live refresh restores the newest one. If there is
+1. It reads the site's lists of names (`/merged/<country>.xml.txt`, small). The
+   list reader (`scripts/provider_list_profile.py`) finds which of EPGShare's
+   listings have the same channel, and which channels of our servers.
+2. It fetches the file of each country, 106 files and about 130 MB.
+3. It judges every listing by itself, whether one of our channels needs it or not:
+   its clock and its programmes must be proven (next section). Listings for other
+   days and those with one title only are left out too. On 1 January 2027 that
+   left 27,830 of 52,057.
+4. It keeps `channels.json`, with every listing and whether it can be used, and
+   `listings.xml.gz`, with the programmes of those that can, in the Actions cache
+   `second-guide-v2-…`. Each live refresh restores the newest one. If there is
    none, those channels show a placeholder as before.
+
+So the job doesn't depend on what is in our lists that day: a channel that came
+an hour ago finds its listing, and so does [anybody's playlist](ANY_PLAYLIST.md).
 
 The site's files stay two days as the run's artifact `second-guide-site`. To
 work with the same files again, start the job with that run's ID in `site_run`.
-Then the site is not asked.
+Then the site is only asked for files that the run doesn't have.
 
 ## Whether a listing is right
 
@@ -122,11 +122,15 @@ titles such as "Game On Hai (21-11-2025)".
 ## In the build
 
 `take_second_source` in `scripts/build_epg_streaming.py` runs after every other
-repair ([order](GUIDE_REPAIRS.md)):
+repair ([order](GUIDE_REPAIRS.md)). For a channel that still has no guide, or one
+that ends within 48 hours, the list reader looks for the listings that its name
+and category point at. EPGShare's and the site's listings are one catalogue for
+that, so the same rules decide, and a listing of another country than the
+category's is not taken. The first of them that can be used is the one. Event
+channels and channels that show the same all day are left out.
 
 * A channel without a guide gets the listing, if something is on now, more
-  follows and it goes on for another hour. Name and category must still be the
-  ones the job read.
+  follows and it goes on for another hour.
 * A guide that ends soon goes on with the listing's later programmes, if both
   show the same ones before.
 * A channel with a guide keeps it.

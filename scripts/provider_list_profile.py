@@ -23,9 +23,11 @@ import html
 import re
 import unicodedata
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from functools import cached_property, lru_cache
+from itertools import pairwise
 from typing import NamedTuple
 
 try:
@@ -1225,24 +1227,31 @@ def _country_index() -> tuple[dict[str, tuple[str, ...]], dict[str, frozenset[st
 _COUNTRY_INDEX, _LABELS_BY_MARKET = _country_index()
 
 
-def read_more_countries(
+@contextmanager
+def more_countries(
     words: Mapping[str, str], *, aliases: Mapping[str, str], areas: Mapping[str, tuple[str, ...]],
-) -> None:
+) -> Iterator[None]:
     """Know these countries as well, for a guide source that lists more of them than EPGShare.
 
-    From here on every label in this process is read that way, so only a program
-    that looks for that source's guides may call it.
+    Every label is read that way meanwhile, so this is only for looking for that source's guides.
     """
     global _COUNTRY_WORDS, _MARKET_ALIASES, _AREA_WORDS, _NO_FEED_WORDS, _COUNTRY_INDEX, _LABELS_BY_MARKET
-    taken = {word for said in words.values() for word in said.split()}  # Moldova is not Belarus's neighbour any more
-    _COUNTRY_WORDS = {market: " ".join(word for word in said.split() if word not in taken)
-                      for market, said in _COUNTRY_WORDS.items()} | dict(words)
-    _MARKET_ALIASES = {**_MARKET_ALIASES, **aliases}
-    _AREA_WORDS = {area: (*markets, *areas.get(area, ())) for area, markets in _AREA_WORDS.items()}
-    _COUNTRY_INDEX, _LABELS_BY_MARKET = _country_index()
-    _NO_FEED_WORDS = _NO_FEED_WORDS - {label for market in words for label in _LABELS_BY_MARKET[market]}
-    known_markets.cache_clear()
-    _split_name.cache_clear()
+    before = _COUNTRY_WORDS, _MARKET_ALIASES, _AREA_WORDS, _NO_FEED_WORDS, _COUNTRY_INDEX, _LABELS_BY_MARKET
+    try:
+        taken = {word for said in words.values() for word in said.split()}  # Moldova is not Belarus's neighbour any more
+        _COUNTRY_WORDS = {market: " ".join(word for word in said.split() if word not in taken)
+                          for market, said in _COUNTRY_WORDS.items()} | dict(words)
+        _MARKET_ALIASES = {**_MARKET_ALIASES, **aliases}
+        _AREA_WORDS = {area: (*markets, *areas.get(area, ())) for area, markets in _AREA_WORDS.items()}
+        _COUNTRY_INDEX, _LABELS_BY_MARKET = _country_index()
+        _NO_FEED_WORDS = _NO_FEED_WORDS - {label for market in words for label in _LABELS_BY_MARKET[market]}
+        known_markets.cache_clear()
+        _split_name.cache_clear()
+        yield
+    finally:
+        _COUNTRY_WORDS, _MARKET_ALIASES, _AREA_WORDS, _NO_FEED_WORDS, _COUNTRY_INDEX, _LABELS_BY_MARKET = before
+        known_markets.cache_clear()
+        _split_name.cache_clear()
 
 
 def states_language(country: str, market: str) -> bool:
@@ -1334,7 +1343,7 @@ class LabelEvidence:
         return self.names >= 3 and self.exclusive >= 2 and self.share >= 0.5 and self.lead <= 0.5
 
 
-def _evidence(names: Mapping[str, frozenset[str]]) -> LabelEvidence:
+def evidence_of(names: Mapping[str, frozenset[str]]) -> LabelEvidence:
     if not names:
         return LabelEvidence()
     weight: Counter[str] = Counter()
@@ -1533,14 +1542,14 @@ class ListProfile:
             for label in labels:
                 by_label[label]["".join(words)] = markets
                 by_pair[(label, category)]["".join(words)] = markets
-        self.labels = {key: _evidence(names) for key, names in by_label.items()}
-        self.pairs = {key: _evidence(names) for key, names in by_pair.items()}
+        self.labels = {key: evidence_of(names) for key, names in by_label.items()}
+        self.pairs = {key: evidence_of(names) for key, names in by_pair.items()}
         by_category: dict[str, dict[str, frozenset[str]]] = defaultdict(dict)
         for (labels, words, _joined), category in split:
             markets = catalog.markets(words)
             if markets and category and not self._label_markets(labels, category)[0]:
                 by_category[category]["".join(words)] = markets
-        self.categories = {key: _evidence(names) for key, names in by_category.items()}
+        self.categories = {key: evidence_of(names) for key, names in by_category.items()}
         # How many of the list's known channels are behind labels of each country.
         self._carried = Counter(
             markets[0] for (labels, words, _joined), category in split
@@ -1556,7 +1565,7 @@ class ListProfile:
                 parts_of[category] = tuple(label_key(part) for part in split_name(category).parts)
             for part in parts_of[category]:
                 by_code[part]["".join(words)] = markets
-        self.category_codes = {key: _evidence(names) for key, names in by_code.items()}
+        self.category_codes = {key: evidence_of(names) for key, names in by_code.items()}
         # "CON - RTG" and "GUI - RTG" are two countries' broadcasters: initials
         # that several unplaced codes share do not say which one the guide is.
         initials: dict[str, set[str]] = defaultdict(set)
@@ -1910,7 +1919,8 @@ class ListProfile:
         receives = not about.isdisjoint(_BANGLADESH) and (not markets or markets == (_INDIA,))
         if receives and not markets:
             markets, evidence = (_INDIA,), "label"
-        named = receives or any(set(known_markets(word)) & set(markets) for word in about)
+        spelled_out = {" ".join(pair) for label in (*labels, category_label) for pair in pairwise(label.split())}
+        named = receives or any(set(known_markets(words)) & set(markets) for words in about | spelled_out)  # "united kingdom"
         opening = {label_key(note) for note in item.opening}  # "US (TUBI) Lone Star" is Lone Star
         return ChannelReading(
             labels, words, joined, markets, evidence, quality,
