@@ -195,6 +195,13 @@ class LanguageTests(unittest.TestCase):
         folders = "ACCIÓN", "ESTRENOS", "CIENCIA FICCIÓN", "Netflix"
         films = [(f"Film number {number} (2020)", folders[number % 4], "en") for number in range(40)]
         self.assertEqual(Counter(map(tuple, self.languages(films))), {("es",): 40})
+        more = self.languages([*films, *(("Some film (2020)", folder, "ja") for folder in ("VOSE", "Anime", "Bollywood", "Inglés"))])[40:]
+        self.assertEqual(more, [["ja", "es"], ["ja", "es"], ["es"], ["ja", "en"]])
+
+    def test_a_list_for_three_countries_with_one_taste(self):
+        folders = "Akcija", "Domaći filmovi", "Crtani", "Sinhronizovani crtani"
+        films = [(f"Film number {number} (2020)", folders[number % 4], "en" if number % 2 else "sr") for number in range(40)]
+        self.assertEqual(self.languages(films)[:4], [["sr"], ["en", "sr", "hr", "bs"], ["sr"], ["sr", "hr", "bs"]])
 
     def test_several_sound_tracks_keep_the_original(self):
         self.assertEqual(self.of("DE - Dune (2021) [Multi Audio]", original="en"), ["en", "de"])
