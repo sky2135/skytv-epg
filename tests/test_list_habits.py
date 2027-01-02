@@ -176,6 +176,19 @@ class CountryTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual([name], names(name, folder="24/7", among=among))
 
+    def test_a_local_channel_of_a_network(self):
+        """Its name has the country in it, for the first two also in a list that writes countries behind all names."""
+        catalog = profile.GuideCatalog.from_ids((
+            "CNN.pt", "CNN.Portugal.HD.pt", "NDTV.in", "NDTV.India.in", "CNBC.id", "RCTI.id", "Euronews.bg", "BTV.bg", "CNA.sg",
+            *ids(("RTP 1", "SIC", "TVI", "Hollywood", "Sport TV 1"), "pt")))
+        for behind, name, read_as in (
+                (" Portugal", "CNN Portugal", "Portugal: CNN Portugal"), (" Portugal", "NDTV India", "India: NDTV India"),
+                ("", "CNBC Indonesia", "CNBC Indonesia"), ("", "Euronews Bulgaria", "Bulgaria: Euronews"),
+                ("", "CNA (Singapore)", "Singapore: CNA")):
+            among = [(f"{known}{behind}", "Live") for known in ("RTP 1", "SIC", "TVI", "Hollywood")]
+            with self.subTest(name=name):
+                self.assertEqual([read_as], names(name, catalog=catalog, among=among))
+
     def test_a_country_inside_a_word(self):
         catalog = profile.GuideCatalog.from_ids(("Le.Figaro.TV.fr", "TF1.fr", "M6.fr", "France.2.fr", "Arte.fr", "W9.fr"))
         among = [(f"{name} France", "Live") for name in ("TF1", "M6", "Arte", "W9")]

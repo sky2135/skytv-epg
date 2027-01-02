@@ -30,7 +30,7 @@ import unicodedata
 if __package__:
     from . import (
         adult_channels, adult_folders, channel_countries, country_names, event_name_clock, provider_event_slots,
-        provider_list_profile as profile, register_names, shortened_names)
+        provider_list_profile as profile, register_names, shortened_names, worldwide_channels)
     from .country_names import Place
 else:
     import adult_channels
@@ -42,6 +42,7 @@ else:
     import provider_list_profile as profile
     import register_names
     import shortened_names
+    import worldwide_channels
     from country_names import Place
 
 # So many names must end with the same words, in a long list MARKED: a few Brazilian channels end with "Campinas". Then
@@ -218,6 +219,7 @@ class _Label(NamedTuple):
     countries: tuple[tuple[str, str], ...]  # what it can mean: (the country's name, its market in the guides)
     rest: str  # the name without it
     usual: bool = False  # the next steps know how it is written: "US SYFY" and "UK-Dave"
+    in_brackets: bool = False
 
 
 # -- one name ---------------------------------------------------------------
@@ -373,7 +375,7 @@ def _label_behind(name: str) -> _Label | None:
     """The country behind a name: "BBC One (UK)", "BBC One UK HD", "TF1 | France", "bbc.one.uk"."""
     bracket = _LAST_BRACKET.search(name)
     if bracket and not _says_more(bracket[2]) and (countries := _meanings(bracket[1])):
-        return _Label(profile.label_key(bracket[1]), countries, _tidy(f"{name[:bracket.start()]} {bracket[2]}"))
+        return _Label(profile.label_key(bracket[1]), countries, _tidy(f"{name[:bracket.start()]} {bracket[2]}"), in_brackets=True)
     notes = _BRACKETS_BEHIND.search(name)
     text, notes = (name[:notes.start()], name[notes.start():]) if notes else (name, "")
     words, signs = list(_WORD.finditer(text)), _signs(text)
@@ -407,6 +409,14 @@ def _label_in_front(name: str) -> _Label | None:
             return _Label(key, countries, _spaced(_tidy(name[words[size].start():])),
                           len(key) < 4 and behind in (" ", "-") and _is_known(key) and written.isupper())
     return None
+
+
+def _is_a_local_channel(label: _Label, market: str) -> bool:
+    """Whether a worldwide network has a channel of its own there that isn't what people call the plain name:
+    "CNBC Indonesia". In Bulgaria "Euronews" is Euronews Bulgaria."""
+    network = "".join(profile._name_words(profile._plain(label.rest)))
+    return len(label.key) > 3 and not label.in_brackets and worldwide_channels.is_one(network) and not (
+        worldwide_channels.has_own_edition(network, market))
 
 
 # -- the names of a list ----------------------------------------------------
@@ -579,10 +589,11 @@ def _with_countries(
         country, market = next((meant for meant in label.countries if meant[0] == means.get(label.key, ("",))[0]), label.countries[0])
         known, whole = guides.markets(label.rest), guides.with_country(name.text, label)
         # Else only this name tells it: "Nickelodeon DE" is Germany's, but "FOX 31 Denver CO" isn't Colombia's.
-        if (len(label.key) < 4) in habits or not _another_country(folder, market) and (
+        if (len(label.key) < 4) in habits or not _another_country(folder, market) and not _is_a_local_channel(label, market) and (
                 label.key in sure or find is _label_behind and market in known and not whole and not (
                     label.key in _ALSO_A_STATE and "us" in known)):
-            return _Name(label.key.upper() if as_it_is else country, name.text if whole and market not in known else label.rest)
+            keep = whole and (market in whole and not label.in_brackets or market not in known)  # "CNN Portugal"
+            return _Name(label.key.upper() if as_it_is else country, name.text if keep else label.rest)
         return name
 
     return [read(at, name, folder) for at, (name, folder) in enumerate(zip(names, folders))]

@@ -42,6 +42,7 @@ class WorldwideTests(unittest.TestCase):
         """"France" in front is no other edition, and what a network has in one country only isn't taken apart."""
         self.assertGuides(("FR| FRANCE MARTINIQUE 1ERE 4K", "REAL 4K | 2160P", "Martinique.1ère.fr"))
         self.assertTrue(worldwide_channels.is_one("cnn"))
+        self.assertTrue(worldwide_channels.is_one("cnbc"))  # "CNBC Indonesia" isn't the CNBC of Indonesia's operators
         self.assertFalse(worldwide_channels.is_one("martinique1ere"))
 
     def test_a_country_with_an_edition_of_its_own(self):

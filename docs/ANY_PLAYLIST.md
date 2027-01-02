@@ -143,6 +143,42 @@ processors. The store took two minutes.
 * **Ways of writing a list**: `scripts/read_provider_list.py --benchmark` writes the
   same channels the way fourteen providers might. Two of them name no country.
 
+On 2 January 2027 with lists that the engine had never seen:
+
+* **The same 3,520 channels of 110 countries, written in 143 ways.** So many of them had
+  a guide without `scripts/list_habits.py` and with it:
+
+  | written as | without | with |
+  | --- | ---: | ---: |
+  | `UK: BBC One HD` in `UK \| General` | 2,607 | 2,621 |
+  | `BBC One UK` | 48 | 2,620 |
+  | `BBC.ONE.UK` | 51 | 2,621 |
+  | `101 BBC One` in `UK` | 101 | 2,592 |
+  | `UNITED KINGDOM BBC ONE` | 176 | 2,626 |
+  | `uk-bbc-one` | 90 | 2,576 |
+  | `UK: BBCOneHD` | 369 | 2,584 |
+  | `UK: BBCONE` | 2,203 | 2,215 |
+  | `GBR\| BBC One` | 2,577 | 2,626 |
+  | `BBC One` in `▬▬▬ UK ▬▬▬` | 2,424 | 2,593 |
+  | six ways mixed in one list | 2,160 | 2,612 |
+
+* **Two public playlists without their guide IDs.** Sorted by country, 3,468 of 12,662
+  channels had a guide (2,951 before), and by kind 2,484 of 11,740 (2,084).
+* **Two looks by someone who knew nothing of the change**, at 164 rows of all these lists.
+  Of 153 new guides 147 were right, two were wrong (both repaired: "CNBC Indonesia" had
+  CNBC Asia's), and four couldn't be told. Of eleven that were gone seven had been wrong.
+* **A list whose makers also say what is on.** 44 guides of Australia and New Zealand could
+  be compared. 37 show the same programmes at the same time. Five are channels of a single
+  show ("Hell's Kitchen") that each service begins at other minutes. One has another city's
+  hours, and "Travel Australia" has the Travel Channel's guide.
+* **Broken files.** Nearly all of 80 odd and broken forms of M3U playlists, server answers
+  and tables are read. 379,000 files with random damage stopped nothing, nor did 8,400 lists
+  with senseless names.
+* **Small and large lists.** With four channels or more a list gets 95 to 100 % of the
+  guides that the same channels get in a long one, with one or two 73 to 90 %. 120,000
+  channels took ten and a half minutes and 4.6 GB of memory. A file of 306 MB with a million
+  movies is read in 5.5 seconds and 64 MB.
+
 ## What it doesn't do
 
 * A list of many countries without any sign of them gets few guides. A wrong guide
