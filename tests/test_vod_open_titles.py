@@ -44,9 +44,10 @@ class OpenTitlesTests(unittest.TestCase):
         self.count += 1
         return Title(f"{server}:{kind}:{self.count}", f"{server}:1", title, title, year, details, **more)
 
-    def find(self, tmdb, *titles, kind="movie", client=None):
+    def find(self, tmdb, *titles, kind="movie", client=None, others=()):
+        known = [*(self.movies if kind == "movie" else ()), *others]
         with mock.patch.object(title_search, "Clients", return_value=tmdb) as clients:
-            found = vod_open_titles.find(kind, [*self.movies, *titles], {title.content_id: title for title in titles}, client or Client())
+            found = vod_open_titles.find(kind, [*known, *titles], {title.content_id: title for title in titles}, client or Client())
         self.clients = clients
         return {title.content_id: (details["tmdbId"], is_part) for title, details, is_part in found}
 
@@ -82,14 +83,73 @@ class OpenTitlesTests(unittest.TestCase):
             title = self.title(f"QXA - {name} (2010)")
             self.assertEqual(self.find(Tmdb(work(about(5, name, 2010, language))), title).get(title.content_id), found, (name, language))
 
+    def test_a_film_in_a_language_that_is_rare_in_the_folder(self):
+        """A namesake is likely there. So the year has to agree, and TMDB has to know most films of the folder."""
+        for language, year, unknown, found in (("en", 2011, 0, True), ("en", 2012, 0, True), ("ta", 2011, 0, True), ("ta", 2012, 0, False),
+                                               ("ta", 2010, 9, False), ("en", 2010, 9, True)):
+            tamil = [self.title(f"QXA - {name} (2001)", details=about(950, name, 2001, "ta")) for name in ("India", "Juliett")]
+            open_ones = [self.title(f"QXA - Nobody Knows {number} (2001)") for number in range(unknown)]
+            title = self.title("QXA - Somewhere (2010)")
+            answers = self.find(Tmdb(work(about(5, "Somewhere", year, language))), title, others=[*tamil, *open_ones])
+            self.assertEqual(title.content_id in answers, found, (language, year, unknown))
+
+    def show(self, name, held, details=vod_tmdb._empty(None), **more):
+        return self.title(name, kind="series", episodes=Episodes({1: held}, None) if held else None, details=details, **more)
+
+    def shows(self, language="hi"):
+        """Those that tell what is usual in the folder: ten are Hindi, and one is in another language."""
+        return [self.show(f"Show {number}", 20, about(700 + number, f"Show {number}", 1980 + 4 * number, "ta" if number == 10 else language,
+                                                      episodeCount=20)) for number in range(11)]
+
+    def test_a_show_in_a_language_that_is_rare_in_the_folder(self):
+        """It has to have about as many episodes, unless TMDB has barely begun it."""
+        for language, held, there_are, unknown, found in (
+                ("hi", 20, 900, 0, True), ("ta", 20, 900, 0, False), ("ta", 20, 22, 0, True), ("ta", 20, 1, 0, True), ("ta", 20, 1, 15, False),
+                ("ta", 20, 22, 15, True)):
+            open_ones = [self.show(f"Nobody Knows {number}", 20) for number in range(unknown)]
+            title = self.show("Somewhere beyond the Ganges", held)
+            tmdb = Tmdb(work(about(5, "Somewhere beyond the Ganges", 2010, language, episodeCount=there_are), kind="series"))
+            answers = self.find(tmdb, title, kind="series", others=[*self.shows(), *open_ones])
+            self.assertEqual(title.content_id in answers, found, (language, held, there_are, unknown))
+
+    def test_a_show_that_has_the_episodes_of_a_namesake(self):
+        """"Chernobyl" was a Russian series of twelve episodes, and the server has the five of the famous one."""
+        russian, famous = (about(number, "Chernobyl", year, language, votes, episodeCount=count)
+                           for number, year, language, votes, count in ((6, 2022, "ru", 7, 12), (7, 2019, "en", 8713, 5)))
+        works = [work(details, kind="series") for details in (russian, famous)]
+        for what, name, held, details, found in (
+                ("the other has as many", "Chernobyl (Hindi)", 5, russian, "7"), ("neither has", "Chernobyl", 8, russian, None),
+                ("it has as many", "Chernobyl", 12, russian, None), ("a year", "Chernobyl (2022)", 5, russian, None),
+                ("many know it", "Chernobyl", 5, {**russian, "voteCount": 300}, None),
+                ("the number is the server's", "Chernobyl", 5, {**russian, "matchStatus": "matched_id"}, None)):
+            title = self.show(name, held, details)
+            tmdb = Tmdb(*works)
+            answers = self.find(tmdb, kind="series", others=[*self.shows("en"), title])
+            self.assertEqual(answers.get(title.content_id), found and (found, False), what)
+            self.assertEqual(bool(tmdb.asked), what in ("the other has as many", "neither has"), what)
+
+    def test_a_show_that_is_far_less_known_is_not_taken_for_another(self):
+        known, unknown = (work(about(number, "Head over Heels", year, "en", votes, episodeCount=count), kind="series")
+                          for number, year, votes, count in ((6, 2025, 121, 12), (7, 1997, 1, 10)))
+        title = self.show("Head over Heels", 10, known[1])
+        self.assertEqual(self.find(Tmdb(known, unknown), kind="series", others=[*self.shows("en"), title]), {})
+
+    def test_the_picture_of_a_namesake_goes_with_it(self):
+        """What the server sent with the wrong show is about that one."""
+        russian, famous = (about(number, "Chernobyl", year, language, votes, episodeCount=count)
+                           for number, year, language, votes, count in ((6, 2022, "ru", 7, 12), (7, 2019, "en", 8713, 5)))
+        tmdb = Tmdb(*(work(details, kind="series") for details in (russian, famous)))
+        details = self.settled(tmdb, self.show("Chernobyl", 5, russian), "series", self.shows("en"))
+        self.assertEqual((details["tmdbId"], details["rejectedIdentity"], details["keepsText"]), ("7", True, False))
+
     def test_parts_are_not_asked_for(self):
         tmdb = Tmdb(work(about(5, "Somewhere", 2010)))
         self.assertEqual(self.find(tmdb, self.title("Somewhere (2010) (Part 2)")), {})
         self.assertEqual(tmdb.asked, [])
 
-    def settled(self, tmdb, title, kind="movie"):
+    def settled(self, tmdb, title, kind="movie", others=()):
         with mock.patch.object(title_search, "Clients", return_value=tmdb), redirect_stdout(io.StringIO()):
-            return settle(kind, [*(self.movies if kind == "movie" else ()), title], Client()).get(title.content_id)
+            return settle(kind, [*(self.movies if kind == "movie" else ()), *others, title], Client()).get(title.content_id)
 
     def test_the_length_of_the_file_speaks_against_a_film(self):
         tmdb = Tmdb(work(about(5, "Somewhere", 2010, runtimeMinutes=100)))

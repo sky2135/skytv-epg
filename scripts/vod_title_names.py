@@ -44,7 +44,7 @@ try:
     from .vod_show_episodes import ALIKE, FEW_EPISODES, Episodes, _alike, _is_counted_otherwise, _Show
     from .vod_show_episodes import Title as Show
     from .vod_title_cleanup import COPY_WORDS, PART_WORDS, _copy_marks
-    from .vod_tmdb import DOMINANT_MATCH_MIN_VOTES, DOMINANT_MATCH_RATIO, DUBBING_FAMILY
+    from .vod_tmdb import DOMINANT_MATCH_MIN_VOTES, DOMINANT_MATCH_RATIO, DUBBING_FAMILY, _empty
 except ImportError:
     from category_language import _script_language
     from channel_countries import _BY_NAME, CODES
@@ -58,7 +58,7 @@ except ImportError:
     from vod_show_episodes import ALIKE, FEW_EPISODES, Episodes, _alike, _is_counted_otherwise, _Show
     from vod_show_episodes import Title as Show
     from vod_title_cleanup import COPY_WORDS, PART_WORDS, _copy_marks
-    from vod_tmdb import DOMINANT_MATCH_MIN_VOTES, DOMINANT_MATCH_RATIO, DUBBING_FAMILY
+    from vod_tmdb import DOMINANT_MATCH_MIN_VOTES, DOMINANT_MATCH_RATIO, DUBBING_FAMILY, _empty
 
 # Where another name begins: "Martyrs (Mártires)", "بیگانه : زمین / Alien: Earth". A bracket within a word belongs to it.
 BREAK = re.compile(r"\s*(?:\||(?<![^\W\d_])[(\[{]|[(\[{](?=[^()\[\]{}]{3})|[)\]}](?![^\W\d_]))\s*|\s+/+\s*|\s*/+\s+")
@@ -566,13 +566,14 @@ def settle(kind: str, titles: Iterable[Title], client: Any) -> dict[str, dict[st
     for title, found in answers:
         details, others, names = found.details, held[title.server, found.tmdb_id], read(title.name)
         # An app joins all titles with the ID of a work to one card and opens only one of them in each language.
+        before = dict(_empty(None, "no_match"), rejectedIdentity=True) if identified(title.details) else title.details
         if found.is_part or names.is_part or names.is_piece or (
                 any(title.as_show.can_hide(other.as_show) for other in others) if kind == "series"
                 else found.numbers and len(numbers[title.server, found.tmdb_id]) > 1):  # "Camille Vol 1" and "Vol 2"
-            settled[title.content_id] = dict(title.details, ofShow={key: details.get(key) for key in OF_SHOW})
+            settled[title.content_id] = dict(before, ofShow={key: details.get(key) for key in OF_SHOW})
             continue
         others.append(title)
-        is_refused = found.is_namesake or bool(title.details.get("rejectedIdentity")) or (
+        is_refused = found.is_namesake or bool(before.get("rejectedIdentity")) or (
             title.tmdb_id not in (None, found.tmdb_id))
         settled[title.content_id] = dict(details, matchStatus="matched_search", rejectedIdentity=is_refused,
                                          keepsText=kind == "series" and not is_refused)
@@ -580,5 +581,5 @@ def settle(kind: str, titles: Iterable[Title], client: Any) -> dict[str, dict[st
     counts = Counter(found.by for _title, found in answers)
     print(f"{kind}: the names in the titles gave {len(settled):,} of {len(unknown):,} their work: "
           + ", ".join(f"{counts[by]:,} by {by}" for by in ("the picture", "the description", "two names", "one name", "the search"))
-          + f"; {waiting:,} wait for TMDB.")
+          + f". {sum(identified(title.details) for title, _found in answers):,} had a namesake; {waiting:,} wait for TMDB.")
     return settled

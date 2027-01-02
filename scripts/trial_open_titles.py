@@ -8,6 +8,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import build_skytvplayer_catalog as app
 import title_reading
 import title_search
+import trial_known_works
 import vod_last_publish
 import vod_open_titles
 import vod_title_names
@@ -19,6 +20,8 @@ from vod_show_episodes import Episodes
 work = pathlib.Path(sys.argv[1])
 vod_open_titles.MINUTES = float(sys.argv[2]) if len(sys.argv) > 2 else vod_open_titles.MINUTES
 pub = work / "pub"
+pub.mkdir(parents=True, exist_ok=True)
+trial_known_works.download(pub)
 index = json.loads((pub / "index.json").read_bytes())
 resolver = CategoryLanguageResolver()
 
@@ -66,10 +69,11 @@ for kind in ("series", "movie"):
     vod_open_titles.find = find
     print(kind, "settled", len(settled), "in", round(time.monotonic() - started), "s; questions so far", client.stats["requests"], flush=True)
     by_search = {title.content_id: details for title, details, _part in asked}
+    before = {title.content_id for title, _details, _part in asked if title.details.get("tmdbId")}
     for content_id in {**by_search, **settled}:
         details = settled.get(content_id) or {}
         known = by_search.get(content_id) or details
-        rows.append([content_id, "search" if content_id in by_search else "names", "id" if details.get("tmdbId") else "ofShow" if details else "refused",
+        rows.append([content_id, "search" if content_id in by_search else "names", ("instead" if content_id in before else "id") if details.get("tmdbId") else "ofShow" if details else "refused",
                      *(known.get(name) for name in ("tmdbId", "originalTitle", "releaseDate", "originalLanguage", "voteCount", "runtimeMinutes",
                                                     "episodeCount")), (known.get("overview") or "")[:90],
                      [one.get("name") for one in known.get("originalPlatforms") or ()][:2]])

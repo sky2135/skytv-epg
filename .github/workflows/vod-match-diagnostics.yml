@@ -38,29 +38,4 @@ jobs:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         run: |
           T="$RUNNER_TEMP/trial"
-          timeout --signal=TERM --kill-after=30s 50m python -u scripts/trial_whole_list.py "$T" server_3 unseen 25 25 0.25
-  lists:
-    name: Lists of known works
-    needs: inspect
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: "3.12"
-      - name: Install pinned metadata client dependency
-        run: |
-          python -m pip install --only-binary=:all: requests==2.32.5
-      - name: Ask TMDB for a sample of published titles
-        env:
-          TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
-          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-        run: |
-          T="$RUNNER_TEMP/trial"
-          timeout --signal=TERM --kill-after=30s 50m python -u scripts/trial_known_works.py "$T" 25 27 en,de:20,fr:20,es:20,pl:20
+          timeout --signal=TERM --kill-after=30s 50m python -u scripts/trial_open_titles.py "$T" 12

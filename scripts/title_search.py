@@ -137,7 +137,7 @@ class _Search:
                 candidate = self.candidates.setdefault(known.work.tmdb_id, _Candidate(known.work, is_known=True))
                 candidate.names[key(name)].update(known.written)
 
-    def answer(self) -> Answer | None:
+    def answer(self, sure: float = SURE) -> Answer | None:
         number = self.title.tmdb_id or self.title.reading.tmdb_id
         if number and number not in self.works and (found := self._by_number(number)):
             return found
@@ -145,7 +145,7 @@ class _Search:
         while questions:
             name, year = questions.pop(0)
             self._add(self._asked(self.client.works_named(self.kind, name, year, language_to_ask(name, self.spoken))))
-            if found := self._decide(SURE_EARLY if questions else SURE):
+            if found := self._decide(SURE_EARLY if questions else sure):
                 return found
         return None
 
@@ -266,10 +266,11 @@ def _times(share: float, least: float, most: float) -> float:
 
 
 def search(titles: Sequence[tuple[Title, str | None]], kind: str, store: title_store.Store, usual: Usual, tmdb: Clients,
-           ) -> list[Answer | None]:
+           sure: float = SURE) -> list[Answer | None]:
     """What TMDB says about each title. With it stands the language of the copy, if the list tells one.
 
-    ``usual`` is what ``title_store.identify`` learned about the folders.
+    ``usual`` is what ``title_store.identify`` learned about the folders. Who knows more about the titles can take a work
+    that is less ``sure``.
     """
     named = store.named(kind, {key(name) for title, _spoken in titles for name in title_store._names(title)})
     works = store.works(kind)
@@ -287,7 +288,7 @@ def search(titles: Sequence[tuple[Title, str | None]], kind: str, store: title_s
             try:
                 if silent >= SILENT:
                     raise Unanswered
-                answers[position] = _Search(title, kind, spoken, named, works, usual, tmdb.mine()).answer()
+                answers[position] = _Search(title, kind, spoken, named, works, usual, tmdb.mine()).answer(sure)
                 silent = 0
             except Unanswered:
                 silent += 1
