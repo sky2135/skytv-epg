@@ -24,6 +24,15 @@ _SOUNDS = str.maketrans({
     "с": "s", "т": "t", "у": "u", "ў": "u", "ф": "f", "х": "h", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sh", "ъ": "",
     "ы": "i", "ь": "", "э": "e", "ю": "iu", "я": "ia", "ј": "i", "љ": "l", "њ": "n", "ћ": "ch", "ђ": "d", "џ": "dz",
 })
+# Macedonia, Serbia and Bulgaria in Latin letters: as they write them themselves, without marks, and as English does.
+_IN_LATIN = tuple(str.maketrans({
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "з": "z", "и": "i", "к": "k", "л": "l", "м": "m",
+    "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "h", "ъ": "a", "ь": "",
+    "ј": "j", "љ": "lj", "њ": "nj", "џ": "dz", "ѓ": "gj", "ќ": "kj", "ђ": "dj", "ѕ": "dz", **others})
+    for others in (
+        {"ж": "z", "ч": "c", "ш": "s", "ц": "c", "ћ": "c", "й": "i", "щ": "st", "ю": "iu", "я": "ia"},
+        {"ж": "zh", "ч": "ch", "ш": "sh", "ц": "ts", "ћ": "ch", "й": "y", "щ": "sht", "ю": "yu", "я": "ya"}))
+_ALSO_WRITTEN = {"телевизия": "tv", "телевизија": "tv", "фемили": "family"}
 _LOOK_ALIKE = str.maketrans("abcehkmoptxy", "авсенкмортху")
 _ONLY_LOOK_ALIKE = re.compile(r"\d*[abcehkmoptxy][abcehkmoptxy\d]*")
 _CYRILLIC = re.compile("[\u0400-\u04ff]")
@@ -59,6 +68,14 @@ _CALLED_TODAY = (
 
 def in_cyrillic(text: str) -> bool:
     return bool(_CYRILLIC.search(text))
+
+
+def in_latin(words: Sequence[str]) -> tuple[tuple[str, ...], ...]:
+    """A name of the Balkans in Latin letters: "Наша ТВ" is "Nasa TV" and "Nasha TV"; () for one without Cyrillic ones."""
+    if not any(map(in_cyrillic, words)):
+        return ()
+    return tuple(dict.fromkeys(
+        tuple(_ALSO_WRITTEN.get(word, word.translate(letters)) for word in words) for letters in _IN_LATIN))
 
 
 def _folded(text: str) -> str:

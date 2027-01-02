@@ -192,5 +192,13 @@ class BuildTests(unittest.TestCase):
             self.assertIn(f'channel="{first}">\n    <title>Время 1</title>', text)
 
 
+class InLatin(unittest.TestCase):
+    def test_as_the_balkans_write_it_and_as_english_does(self):
+        self.assertEqual(cyrillic_names.in_latin(("наша", "тв")), (("nasa", "tv"), ("nasha", "tv")))
+        self.assertEqual(cyrillic_names.in_latin(("нова", "телевизија")), (("nova", "tv"),))
+        self.assertEqual(cyrillic_names.in_latin(("канал", "5")), (("kanal", "5"),))
+        self.assertEqual(cyrillic_names.in_latin(("nova", "sport")), ())
+
+
 if __name__ == "__main__":
     unittest.main()

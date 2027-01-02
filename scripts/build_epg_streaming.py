@@ -4936,19 +4936,10 @@ def apply_learned_guide_connections(
             "SELECT start_epoch, stop_epoch, title FROM programmes "
             "WHERE source_key='epgshare01' AND channel_key=? AND stop_epoch > ?", (channel, now_epoch)))
 
-    def alike(listed: Sequence[Sequence[str]]) -> str | None:
-        """The first country's guide, when at least two have one and all of them show the same programmes."""
-        guides = [guide for ids in listed if (guide := next((epg_id for epg_id in ids if epg_id in usable), None))]
-        if len(guides) < 2:
-            return None
-        own, *others = map(schedule, guides)
-        return guides[0] if all(guide_lengthening.same_broadcast(own, other) or guide_lengthening.repeats(own, other)
-                                for other in others) else None
-
     output = list(rows)
     for position, kind, (found, stays, siblings) in candidates:
-        selected = _first_readable([epg_id for epg_id in found if epg_id in usable], schedule) or alike(
-            in_every_country.get(position, ()))
+        selected = _first_readable([epg_id for epg_id in found if epg_id in usable], schedule) or _shown_in_every_country(
+            [[epg_id for epg_id in ids if epg_id in usable] for ids in in_every_country.get(position, ())], usable, schedule)
         if kind == "ownListingRows" and selected:
             present = output[position].schedule_channel_key
             if _first_readable((present, selected), schedule) == present and guide_lengthening.same_broadcast(
@@ -4992,6 +4983,30 @@ def apply_learned_guide_connections(
         )
         stats[kind] += 1
     return output, stats
+
+
+def _shown_in_every_country(
+    listed: Iterable[Sequence[str]], usable: Collection[str], schedule: Callable[[str], Sequence[Sequence[Any]]],
+) -> str | None:
+    """Of a name's listings in several countries the first ``usable`` one that each country has: then it is one channel.
+
+    One country's alone proves nothing. Only the English-speaking islands of the Caribbean get the same channels, so
+    there it is enough that none of them lists something else.
+    """
+    countries = [ids for ids in listed if ids]
+    islands = provider_list_profile.ISLANDS.issuperset(
+        provider_list_profile.guide_market(second_guide_source.source_id(epg_id)) for ids in countries for epg_id in ids)
+
+    def same(own: str, other: str) -> bool:
+        shown, there = schedule(own), schedule(other)
+        return guide_lengthening.same_broadcast(shown, there) or guide_lengthening.repeats(shown, there) or (
+            islands and guide_lengthening.compare(shown, there).same_clock)
+
+    if len(countries) < 2 and not islands:
+        return None
+    first_source_first = sorted((epg_id for ids in countries for epg_id in ids if epg_id in usable), key=second_guide_source.is_listing)
+    return next((own for own in first_source_first if all(
+        own in ids or any(same(own, other) for other in ids) for ids in countries)), None)
 
 
 def with_country_of_its_list(row: MappingRow, reader: channel_countries.CountryReader) -> ChannelMetadata:
@@ -5573,11 +5588,14 @@ def connect_by_programmes(
 def take_second_source(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *, second: second_guide_source.Kept,
     catalog_ids: Iterable[str], window_start: int, now_epoch: int, maximum_expanded_bytes: int = MAX_SOURCE_EXPANDED_BYTES,
+    names: provider_list_profile.TodaysNames = provider_list_profile.NO_NAMES,
 ) -> tuple[list[MappingRow], dict[str, dict[str, int]]]:
     """Use the second guide source where everything else left a channel without a guide.
 
-    ``second_guide_source`` chooses a listing by each channel's name and category. Its daily
-    job has proven the clock of all that can be chosen. A channel that has a guide keeps it.
+    ``second_guide_source`` chooses a listing by each channel's name and category, or by another
+    of its ``names``. Its daily job has proven the clock of all that can be chosen. Where several
+    countries of a channel's area list the name, they must show the same (``_shown_in_every_country``),
+    also in the hours before now. A channel that has a guide keeps it.
     When that ends soon, it goes on with the listing's later programmes, if both show the same
     ones before.
     """
@@ -5602,26 +5620,40 @@ def take_second_source(
                 short.append(row)
         elif _channel_placeholder(row) or _replaceable_guide(row):
             empty[position] = row
-    chosen = second_guide_source.choose(
-        [named(row) for row in rows], [named(row) for row in (*empty.values(), *short)], second.listings, catalog_ids)
+    chosen, in_area = second_guide_source.choose(
+        [named(row) for row in rows], [named(row) for row in (*empty.values(), *short)], second.listings, catalog_ids,
+        names)
+    without = {*map(named, empty.values())}
+    in_area = {row: countries for row, countries in in_area.items() if row in without}
     guides: dict[tuple[str, str], tuple[str, str]] = {}
     for row in short:
         if epg_id := chosen.get(named(row)):
             guides.setdefault((row.source_key, row.schedule_channel_key), (row.server_id, epg_id))
     output = list(rows)
-    if not chosen:
+    if not (chosen or in_area):
         return output, {}
+    listed = {*chosen.values(), *(epg_id for countries in in_area.values() for ids in countries for epg_id in ids)}
     try:
-        _bring_second_listings(connection, second, {*chosen.values()}, window_start, maximum_expanded_bytes)
+        _bring_second_listings(connection, second, listed, window_start, maximum_expanded_bytes)
     except (BuildError, OSError) as exc:  # the guides simply stay as they are
         print(f"WARNING: The second guide source could not be read: {exc}", flush=True)
         return output, {}
     result: dict[str, Counter[str]] = defaultdict(Counter)
     # The site has a new file once a day. Until then the last hours of the old one are better than nothing.
-    usable = usable_epgshare_schedule_ids(connection, chosen.values(), now_epoch=now_epoch, lasting=3600)
+    usable = usable_epgshare_schedule_ids(connection, listed, now_epoch=now_epoch, lasting=3600)
+    schedule = lru_cache(maxsize=None)(partial(_schedule, connection, "epgshare01"))
+
+    def says_something(epg_id: str) -> bool:  # be it over by now
+        return epg_id in usable or len(schedule(epg_id)) >= guide_lengthening.TWIN_PROGRAMMES
+
     for position, row in empty.items():
-        if (epg_id := chosen.get(named(row))) in usable:
-            output[position] = _on_listing(row, epg_id, second_guide_source.FEED, "second-source")
+        epg_id, method = chosen.get(named(row)), "second-source"
+        if epg_id is None and named(row) in in_area:
+            epg_id, method = _shown_in_every_country(
+                [list(filter(says_something, ids)) for ids in in_area[named(row)]], usable, schedule), "same-in-the-area"
+        if epg_id in usable:
+            output[position] = _on_listing(
+                row, epg_id, second_guide_source.FEED if second_guide_source.is_listing(epg_id) else "ALL_SOURCES1", method)
             result[row.server_id]["connectedChannels"] += 1
     for guide, (server_id, epg_id) in guides.items():
         own, other = _schedule(connection, *guide), _schedule(connection, "epgshare01", epg_id)
@@ -9413,7 +9445,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             if source.second:
                 rows, second = take_second_source(
                     rows, connection, second=source.second, catalog_ids=catalog_ids, window_start=xml_window_start,
-                    now_epoch=generated_at, maximum_expanded_bytes=args.max_expanded_bytes)
+                    now_epoch=generated_at, maximum_expanded_bytes=args.max_expanded_bytes, names=todays_names)
                 source_provenance["secondGuideSource"] = second
                 print("Took from the second guide source: " + json_compact(second), flush=True)
             rows, shared_link_rows = provider_guide_links.apply_shared_playlist_aliases(rows, provider_links)
