@@ -13,7 +13,7 @@ import provider_list_profile as profile
 import read_provider_list as reader
 import register_names
 import second_guide_source
-from unnamed_countries import Listed
+from playlist import Channel
 from tests.test_build_epg_streaming import _mapping_bytes, _mapping_row
 
 NOW = 1_800_000_000
@@ -559,6 +559,12 @@ class CompanyInFrontTests(unittest.TestCase):
         self.assertEqual(found["EL GOURMET"], "Canal.Elgourmet.ar")
         self.assertNotIn("", found.values())
         self.assertEqual(learned.read(*rows[0]).words, ("claro", "axn"))  # the name itself stays as it is
+
+    def test_a_row_without_a_name_changes_nothing(self):
+        """In a very large list one stood in such a folder."""
+        rows = [(f"(AR) Claro {name}", "Argentina") for name in self.NAMES] + [("HD", "Argentina")]
+        learned = profile.ListProfile(rows, self.CATALOG)
+        self.assertEqual(learned.candidates(learned.read(*rows[0])), ("Canal.AXN.(Argentina).ar",))
 
     def test_one_name_among_others_is_no_company(self):
         learned = profile.ListProfile([("(AR) Claro AXN", "Argentina"), ("(AR) HBO", "Argentina")], self.CATALOG)
@@ -1295,7 +1301,7 @@ class ReaderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / name
             path.write_text(text, encoding="utf-8")
-            return [(channel.name, channel.folder) for channel in reader.read_list(path)]
+            return [(channel.name, channel.category) for channel in reader.read_list(path)]
 
     def test_reads_common_list_formats_without_stream_addresses(self):
         row = ("TR: Kanal D, HD", "TURKEY, ULUSAL")
@@ -1308,7 +1314,7 @@ class ReaderTests(unittest.TestCase):
 
     def test_refined_list_and_benchmark(self):
         catalog = profile.GuideCatalog.from_ids(CATALOG)
-        refined = reader.refine([Listed(*row) for row in names(TURKEY, lambda n: f"QX7: {n} HD")], catalog)
+        refined = reader.refine([Channel("", *row) for row in names(TURKEY, lambda n: f"QX7: {n} HD")], catalog)
         self.assertEqual({row["country"] for row in refined}, {"tr"})
         self.assertEqual(reader.scorecard(refined)["guide exists"], "12 (100.0%)")
         for style, counts in reader.benchmark(catalog).items():

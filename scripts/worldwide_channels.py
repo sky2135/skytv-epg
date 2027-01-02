@@ -353,7 +353,8 @@ _CHANNELS = (
     *(Worldwide(frozenset(), _joined(names), area=frozenset(countries.split())) for names, countries in _IN_ASIA),
 )
 _BY_NAME = {name: channel for channel in _CHANNELS for name in channel.names}
-_OF_A_NETWORK = frozenset(name for channel in _CHANNELS[:len(_TABLE)] for name in channel.names)
+# CNBC differs from one part of the world to the next, but "CNBC Indonesia" is a channel of its own as "CNN Indonesia" is.
+_OF_A_NETWORK = frozenset(name for channel in _CHANNELS[:len(_TABLE)] for name in channel.names) | {"cnbc"}
 _EDITION_NAMES = _joined(_WITH_EDITIONS)
 
 

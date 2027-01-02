@@ -32,10 +32,12 @@ begins and gives the pieces to several processes.
 ## The list
 
 `scripts/playlist.py` reads M3U playlists, the answers of an Xtream server
-(`get_live_streams`, with `--categories` for `get_live_categories`) and tables. It
+(`get_live_streams`, with `--categories` for `get_live_categories`) or of a Stalker
+portal, tables, and the channel files of satellite receivers and media players. It
 takes what real lists look like: names with commas and quotes, attributes without
-quotes, folders on a line of their own, other encodings, and broken lines, which
-cost only themselves. Movies and shows are left out, because
+quotes, folders on a line of their own, packed files, and broken lines, which cost
+only themselves. `scripts/list_text.py` finds out the encoding. Movies and shows are
+left out while reading, so that a file with a million of them takes seconds:
 [another command](ANY_PLAYLIST_TITLES.md) makes theirs.
 
 Only a stream's number is taken from its address. The address itself, which can
@@ -49,6 +51,42 @@ Then `scripts/build_epg_streaming.py` does the same steps as for our own lists,
 with the learned labels, the repairs and the placeholders. There is one engine to
 improve.
 
+## A list that writes its names another way
+
+`scripts/provider_list_profile.py` learns a list's codes and reads a country in front
+of a name, or in its folder. Many providers write "BBC One UK", "UNITED KINGDOM BBC
+ONE", "BBC_One_UK", "101 BBC OneHD" or "═══ UK ═══" instead. `scripts/list_habits.py`
+finds out what a list does to its names and takes it back. That is for reading
+only: the guide has the list's own names and folders (`listed_name` and
+`listed_category` in the mapping).
+
+1. **Every name by itself** loses what is no part of it: signs that nobody sees,
+   "(Backup 2)", "- FHD - 50fps - H265", and the picture's quality that is glued to
+   it. Flags become countries, and a text that was read in a wrong encoding becomes
+   right ("РџРµСЂРІС‹Р№" is "Первый").
+2. **Habits** are learned from the whole list: a number for each channel, the
+   provider's address, the same words behind many names, names without spaces
+   ("SkySportsNews"). Words only go where the guides know the names without them.
+3. **The country** can stand behind a name or in front of it without a sign, in a
+   heading above its channels ("##### TURKEY #####"), in `tvg-country`, or in a folder
+   such as "TV/UK/Sports" and "Royaume-Uni | Infos". It can be a code of two or three
+   letters or the name in one of 50 languages (`config/country_names.csv`). A code is
+   a country where that has such a channel, or where most names have one at this
+   place: "FOX 31 Denver CO" isn't Colombia's.
+4. **What the next steps read by themselves stays as it is.** They learn a code from
+   all names that have it, and would learn less if only some of them were changed.
+   Where only the name as it was written leads to a guide, it is kept too.
+5. **A folder for adults** stays one whatever else is read in it, because the app hides
+   its channels. `scripts/adult_folders.py` knows the words of some 30 languages, ages
+   ("FSK 18", "-18"), "🔞" and "A D U L T".
+
+A new habit belongs into a rule there, with an example in `tests/test_list_habits.py`.
+Each of its layouts has to give every channel the same guide as the plainest one.
+
+The countries' names come from the Unicode Common Locale Data Repository, under the
+[Unicode License](../config/country_names.LICENSE.txt). Names that only lists use
+("KSA", "Turkiye") were added by hand.
+
 ## A list that never names a country
 
 Most lists write a country in front of a channel or in its folder. Others have
@@ -60,7 +98,8 @@ a country, `scripts/unnamed_countries.py` asks what the list as a whole tells:
    country and names this channel: `DasErste.de@HD`. Of 3,258 such IDs in a
    provider's list 96 % had the country that the list names, and most others a
    neighbour's. If the folder only names a language, the ID decides too, because
-   Mexico's channels are in "Spanish". The channel's own name counts more:
+   Mexico's channels are in "Spanish". An ID of our own guide sources counts as it does
+   there: `CBC.Sofra.ae` is any Arab country's. The channel's own name counts more:
    "Eurosport 1 Portugal" has the ID `Eurosport1.fr`, after the company. What is
    behind an `@` counts more too: `MTV.us@DK` is MTV's Danish edition, and
    `DW.de@Arabic` and `MTV.us@LatAm` are no single country's.
@@ -107,6 +146,42 @@ processors. The store took two minutes.
   have hardly any programmes in either source.
 * **Ways of writing a list**: `scripts/read_provider_list.py --benchmark` writes the
   same channels the way fourteen providers might. Two of them name no country.
+
+On 2 January 2027 with lists that the engine had never seen:
+
+* **The same 3,520 channels of 110 countries, written in 143 ways.** So many of them had
+  a guide without `scripts/list_habits.py` and with it:
+
+  | written as | without | with |
+  | --- | ---: | ---: |
+  | `UK: BBC One HD` in `UK \| General` | 2,607 | 2,621 |
+  | `BBC One UK` | 48 | 2,620 |
+  | `BBC.ONE.UK` | 51 | 2,621 |
+  | `101 BBC One` in `UK` | 101 | 2,592 |
+  | `UNITED KINGDOM BBC ONE` | 176 | 2,626 |
+  | `uk-bbc-one` | 90 | 2,576 |
+  | `UK: BBCOneHD` | 369 | 2,584 |
+  | `UK: BBCONE` | 2,203 | 2,215 |
+  | `GBR\| BBC One` | 2,577 | 2,626 |
+  | `BBC One` in `▬▬▬ UK ▬▬▬` | 2,424 | 2,593 |
+  | six ways mixed in one list | 2,160 | 2,612 |
+
+* **Two public playlists without their guide IDs.** Sorted by country, 3,468 of 12,662
+  channels had a guide (2,951 before), and by kind 2,484 of 11,740 (2,084).
+* **Two looks by someone who knew nothing of the change**, at 164 rows of all these lists.
+  Of 153 new guides 147 were right, two were wrong (both repaired: "CNBC Indonesia" had
+  CNBC Asia's), and four couldn't be told. Of eleven that were gone seven had been wrong.
+* **A list whose makers also say what is on.** 44 guides of Australia and New Zealand could
+  be compared. 37 show the same programmes at the same time. Five are channels of a single
+  show ("Hell's Kitchen") that each service begins at other minutes. One has another city's
+  hours, and "Travel Australia" has the Travel Channel's guide.
+* **Broken files.** Nearly all of 80 odd and broken forms of M3U playlists, server answers
+  and tables are read. 379,000 files with random damage stopped nothing, nor did 8,400 lists
+  with senseless names.
+* **Small and large lists.** With four channels or more a list gets 95 to 100 % of the
+  guides that the same channels get in a long one, with one or two 73 to 90 %. 120,000
+  channels took ten and a half minutes and 4.6 GB of memory. A file of 306 MB with a million
+  movies is read in 5.5 seconds and 64 MB.
 
 ## What it doesn't do
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 import contextlib
+import gzip
 import io
 import json
 import sys
@@ -105,7 +106,7 @@ class ReadingTests(unittest.TestCase):
         whole = read_playlist(content)
         for size in (500, 3000, 17_001):
             with mock.patch.object(playlist_titles, "PIECE", size):
-                self.assertGreater(len(playlist_titles._cut(content.decode())), 2)
+                self.assertGreater(len(playlist_titles._cut(content)), 2)
                 self.assertEqual(read_playlist(content), whole)
         self.assertEqual(next(movie.folder for movie in whole.movies if movie.item_id == "200"), "Y")
 
@@ -124,6 +125,21 @@ class ReadingTests(unittest.TestCase):
         self.assertEqual((movie.item_id, movie.reading.name, movie.folder, movie.facts), ("1", "Dune", "EN | Movies", {"stream_icon": "x", "added": "1700000000"}))
         self.assertEqual((show.reading.name, show.reading.place.season, show.folder, len(show.episodes)), ("Dark", 2, "Serien", 1))
         self.assertEqual(listed.left_out, {"the same number again": 1, "without a name or number": 1})
+
+    def test_odd_lists(self):
+        """What the reader understands for channels, it does for titles."""
+        name, folder = "Ночной дозор (2004)", "Новое кино"
+        written = m3u((name, folder, "movie", "7.mkv")).decode()
+        for content in (written.encode("cp1251"), written.encode("utf-16"), gzip.compress(written.encode()), written.replace("\n", "\r").encode(),
+                        written.replace("\n#EXTINF", "#EXTINF").encode(), written.replace(" рейс", "\nрейс").encode(),
+                        written.replace(f"{name}\n", f"{name} ").encode()):
+            with self.subTest(content[:60]):
+                movie, = read_playlist(content).movies
+                self.assertEqual((movie.item_id, movie.reading.name, movie.reading.year, movie.folder, movie.facts),
+                                 ("7", "Ночной дозор", "2004", folder, {"container_extension": "mkv"}))
+        answer = b'<b>Warning</b>: slow<br />[{"stream_id": 5, "name": 1917, "category_id": 2, "rating": 8.3}, {"stream_id": 6, "na'
+        movie, = read_server(answer, b'[{"category_id": 2, "category_name": "War"}]').movies
+        self.assertEqual((movie.item_id, movie.reading.name, movie.folder), ("5", "1917", "War"))
 
     def test_lists_without_movies_and_shows(self):
         for content in (m3u(("BBC One", "UK", "live", 1)), b"#EXTM3U\n", b"", b"hello", b"[]", b"\x00\xff" * 50):

@@ -1,10 +1,10 @@
-"""What lists in any language write on movies for adults."""
+"""What lists in any language write on movies and channels for adults."""
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from adult_folders import says_adult
+from adult_folders import channels_for_adults, says_adult
 import title_reading
 
 
@@ -25,6 +25,16 @@ class WordsTests(unittest.TestCase):
             "Top 21", "Romance", "Eros Now", "Pornic", "Adulthood", "Sex Education", "Hot new releases", "18 Wheels",
         ):
             self.assertFalse(says_adult(folder), folder)
+
+    def test_folders_of_channels(self):
+        """There an age says it too. A film that is "FSK 18" can be a horror film."""
+        self.assertFalse(says_adult("FSK 18"))
+        for folder in ("Взрослые", "成人", "FSK 18", "Ü18 | DE", "Ab 18", "Interdit aux moins de 18 ans", "-18", "18 ans et +", "18PLUS",
+                       "A D U L T", "x x x", "Ночные каналы", "SEX", "Sexy TV"):
+            self.assertTrue(channels_for_adults(folder), folder)
+        for folder in ("Adult Swim", "Adult Contemporary", "U-18", "Sub 18", "Season 2017-18", "News18", "Sky Sport+ 18", "HOT",
+                       "Sex and the City", "Ночные новости", "18"):
+            self.assertFalse(channels_for_adults(folder), folder)
 
     def test_a_label_on_a_title(self):
         for title, label in (("XXX | A Name (2020)", "XXX"), ("\U0001f51e A Name (2020)", "18+"), ("A Name (2020) [+18]", "+18"),

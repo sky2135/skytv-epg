@@ -36,6 +36,9 @@ of one is part of its name. So no provider's code stands in any table.
 Some titles can be read in two ways: `IT: Chapter Two`, `PL - LEKTOR (2008)`,
 `Wonder Woman 1984 1080p`. The reading keeps the other names, and the store below decides.
 
+The file is taken apart by the reader of [the channels](ANY_PLAYLIST.md#the-list), so
+broken lines, packed files and old encodings cost as little here.
+
 A playlist writes each episode on a line of its own. `scripts/playlist_titles.py` puts the
 shows together again, also where only the folder has the show's name and the line says
 `EP 02`.

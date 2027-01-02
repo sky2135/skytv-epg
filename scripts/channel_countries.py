@@ -51,7 +51,17 @@ NAMES: Mapping[str, str] = {
     "UG": "uganda", "US": "usa,united states", "UY": "uruguay", "UZ": "uzbekistan", "VE": "venezuela",
     "VN": "vietnam", "XK": "kosovo", "YE": "yemen", "ZA": "south africa", "ZM": "zambia", "ZW": "zimbabwe",
 }
-_BY_NAME = {name: code for code, names in NAMES.items() for name in names.split(",")}
+# Countries with few channels, by their names alone. Their codes mostly stand for something else: "TM" is Tamil, "TL" Telugu.
+_RARE_NAMES: Mapping[str, str] = {
+    "AD": "andorra", "AG": "antigua", "BI": "burundi", "BN": "brunei", "BS": "bahamas", "BT": "bhutan", "BZ": "belize",
+    "CF": "central african republic", "DJ": "djibouti", "DM": "dominica", "FJ": "fiji", "GD": "grenada", "GM": "gambia",
+    "GQ": "equatorial guinea", "GW": "guinea bissau", "KG": "kyrgyzstan", "KM": "comoros", "KN": "st kitts,saint kitts",
+    "LC": "st lucia,saint lucia", "LI": "liechtenstein", "LR": "liberia", "LS": "lesotho", "MC": "monaco", "MO": "macau,macao",
+    "MV": "maldives", "NE": "niger", "PG": "papua new guinea", "SC": "seychelles", "SL": "sierra leone", "SM": "san marino",
+    "SS": "south sudan", "ST": "sao tome", "SZ": "eswatini,swaziland", "TD": "chad", "TJ": "tajikistan",
+    "TL": "timor leste,east timor", "TM": "turkmenistan", "VC": "st vincent,saint vincent",
+}
+_BY_NAME = {name: code for table in (NAMES, _RARE_NAMES) for code, names in table.items() for name in names.split(",")}
 ARAB = frozenset("AE BH DZ EG IQ JO KW LB LY MA MR OM PS QA SA SD SY TN YE".split())
 CODES = {
     **{code.casefold(): code for code in NAMES},
@@ -70,6 +80,10 @@ SPOKEN = frozenset(
     "guj gujarati ben bgl bengali bangla ur urd urdu arabic".split())
 
 
+# Words of nearly every list's folders: "MY | General", "LT | Live TV".
+_KINDS = frozenset(
+    "live tv channel channels general entertainment sport sports movie movies cinema film films series kids music news "
+    "documentary documentaries religion religious lifestyle culture education other others vip premium".split())
 _CODE_AND_MARK = re.compile(r"\W*([A-Z]{2,3}) *[(\[]([^)\]]+)[)\]] *\w")  # "RU (TO) Gulli Girl"
 
 
@@ -103,30 +117,37 @@ def _writes(word: str, country: str) -> bool:
                for name in NAMES.get(country, "").split(",") if name)
 
 
+def _countries_in(words: Sequence[str]) -> set[str]:
+    """The countries with these names, the longest first: "papua new guinea" isn't Guinea."""
+    found, at = set(), 0
+    while at < len(words):
+        size = next((size for size in (3, 2, 1) if " ".join(words[at:at + size]) in _BY_NAME and at + size <= len(words)), 0)
+        if size:
+            found.add(_BY_NAME[" ".join(words[at:at + size])])
+        at += size or 1
+    return found
+
+
 class _Folder:
     """What a category says: "|EU| ISRAEL", "PK | News"."""
 
     def __init__(self, category: str) -> None:
         self.key = profile.label_key(category)
         self.parts = [profile.label_key(part) for part in profile.split_name(category).parts]
-        found = {
-            _BY_NAME[phrase] for part in self.parts for words in (part.split(),)
-            for size in (1, 2, 3) for start in range(len(words) - size + 1)
-            if (phrase := " ".join(words[start:start + size])) in _BY_NAME
-        }
+        found = {code for part in self.parts for code in _countries_in(part.split())}
         self.words = frozenset(profile._words(category))
         self.countries = found
         self.country = next(iter(found)) if len(found) == 1 else ""
 
     def spells_out(self, label: str) -> bool:
-        """"AZ" is AZAM NETWORK, "DM" DRAMA PLAY and "SV" SHAHID VIP."""
+        """"AZ" is AZAM NETWORK, "DM" DRAMA PLAY and "SV" SHAHID VIP. "DO" is DOCUMENTARY, but "GR" isn't GENERAL."""
         for part in self.parts:
             words = [] if part == label else part.split()
             if any(_writes(word, CODES.get(label, "")) for word in words):
                 return False
-            if "".join(word[0] for word in words).startswith(label) or any(
-                    len(word) > 3 and _in_order(label, word) and not any(word.startswith(name) for name in _BY_NAME)
-                    for word in words):
+            if not _KINDS.issuperset(words) and "".join(word[0] for word in words).startswith(label) or any(
+                    len(word) > 3 and (word.startswith(label) if word in _KINDS else _in_order(label, word))
+                    and not any(word.startswith(name) for name in _BY_NAME) for word in words):
                 return True
         return False
 

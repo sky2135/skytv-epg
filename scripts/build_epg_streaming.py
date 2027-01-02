@@ -440,8 +440,10 @@ class MappingRow:
     proven_start_epoch: int | None = None
     # Its name is only a number, in a series whose games the provider names (provider_event_slots).
     is_place_without_a_game: bool = False
-    # Its folder as the list writes it, where category_name says more: "Sports | United Kingdom" (unnamed_countries).
+    # Its folder and name as the list writes them, where category_name and channel_name are written for the steps that
+    # read them: "United Kingdom: BBC One" in "Sports | United Kingdom" (list_habits, unnamed_countries).
     listed_category: str = ""
+    listed_name: str = ""
 
     @property
     def schedule_channel_key(self) -> str:
@@ -1343,6 +1345,7 @@ def parse_mapping_csv(
             notes=clean_text(raw.get("notes", ""), 500),
             metadata=None,  # follows below
             listed_category=clean_text(raw.get("listed_category", ""), 200),
+            listed_name=clean_identifier(raw.get("listed_name", ""), 300),
         )
         if row.enabled and action not in REJECTED_ACTIONS and not row.epg_id:
             raise BuildError(
@@ -3071,7 +3074,7 @@ def insert_synthetic_guides(
                         event, start_epoch=start, event_window_hours=event_hours
                     )
                     if event.start_epoch is None and event.timing_status not in {"no_event", "off_air", "tba", "past"}:
-                        description += f" Provider listing: {row.channel_name}"
+                        description += f" Provider listing: {row.listed_name or row.channel_name}"
                 else:
                     title = regular_title
                     description = (
@@ -9589,6 +9592,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print("Logos at Wikimedia Commons: " + json_compact(copy_commons_logos(
                 rows, connection, icon_overrides, args.logo_copies,
                 staging_public=staging_public, public_base_url=public_base_url)), flush=True)
+        for row in rows:  # everything is read; a player looks for the name in its list
+            row.channel_name = row.listed_name or row.channel_name
         # What a game is shows in the guides of all servers together.
         listed_games = collect_live_sports_candidates(rows=rows, connection=connection, generated_at=generated_at)
         tivimate_builds: list[dict[str, Any]] = []

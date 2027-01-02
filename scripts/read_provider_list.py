@@ -9,8 +9,9 @@
 (with ``--categories`` for ``get_live_categories``) or a table with name and
 category columns, see ``playlist.py``. Nothing is written to the Sheet or the
 site, and stream addresses, which can hold passwords, are never read into the
-output. Where a list never names a country, ``unnamed_countries.py`` finds out
-where its channels are from. ``playlist_guide.py`` makes the list's whole guide.
+output. The list is read as ``playlist_guide.py`` does, which makes its whole guide:
+``list_habits.py`` takes back what the list does to its names, and where it never names
+a country, ``unnamed_countries.py`` finds out where its channels are from.
 
 ``--benchmark`` writes the same known channels the way fourteen different
 providers might and reports how many are recognised. The names come from the
@@ -30,6 +31,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import list_habits  # noqa: E402
 import playlist  # noqa: E402
 import provider_list_profile as profile  # noqa: E402
 import unnamed_countries  # noqa: E402
@@ -37,9 +39,8 @@ import unnamed_countries  # noqa: E402
 Row = tuple[str, str]  # channel name, category
 
 
-def read_list(path: Path, categories: Path | None = None) -> list[unnamed_countries.Listed]:
-    found = playlist.read(path.read_bytes(), categories.read_bytes() if categories else None)
-    return [unnamed_countries.Listed(channel.name, channel.category, channel.guide_id) for channel in found.channels]
+def read_list(path: Path, categories: Path | None = None) -> tuple[playlist.Channel, ...]:
+    return playlist.read(path.read_bytes(), categories.read_bytes() if categories else None).channels
 
 
 def read_catalog(path: Path) -> profile.GuideCatalog:
@@ -47,17 +48,21 @@ def read_catalog(path: Path) -> profile.GuideCatalog:
     return profile.GuideCatalog.from_ids(line for line in lines if line and not line.startswith("--"))
 
 
-def refine(channels: Sequence[unnamed_countries.Listed], catalog: profile.GuideCatalog) -> list[dict[str, str]]:
-    folders = unnamed_countries.folders(channels, catalog)
-    learned = profile.ListProfile([(channel.name, folder) for channel, folder in zip(channels, folders)], catalog)
+def refine(channels: Sequence[playlist.Channel], catalog: profile.GuideCatalog) -> list[dict[str, str]]:
+    read_as = list_habits.to_read(
+        [list_habits.Written(channel.name, channel.category, channel.country) for channel in channels], catalog)
+    folders = unnamed_countries.folders(
+        [unnamed_countries.Listed(name, folder, channel.guide_id)
+         for channel, (name, folder) in zip(channels, read_as)], catalog)
+    learned = profile.ListProfile([(name, folder) for (name, _), folder in zip(read_as, folders)], catalog)
     output = []
-    for channel, folder in zip(channels, folders):
-        reading = learned.read(channel.name, folder)
+    for channel, (name, own_folder), folder in zip(channels, read_as, folders):
+        reading = learned.read(name, folder)
         found = learned.candidates(reading)
         output.append({
-            "channel_name": channel.name, "category": channel.folder, "clean_name": " ".join(reading.words),
+            "channel_name": channel.name, "category": channel.category, "clean_name": " ".join(reading.words),
             "country": "/".join(reading.preferred or reading.markets),
-            "country_from": reading.evidence if folder == channel.folder else "guide-id-or-whole-list",
+            "country_from": reading.evidence if folder == own_folder else "guide-id-or-whole-list",
             "guide": found[0] if found else "", "other_guides": " ".join(found[1:4]),
         })
     return output
@@ -130,7 +135,7 @@ def benchmark(catalog: profile.GuideCatalog, *, per_country: int = 40, seed: int
     }
     for style, write in STYLES.items():
         written = {
-            market: [unnamed_countries.Listed(*write(name, market, random.choice(("HD", "FHD", "SD"))))
+            market: [playlist.Channel("", *write(name, market, random.choice(("HD", "FHD", "SD"))))
                      for name in random.sample(names, min(per_country, len(names)))]
             for market, names in channels.items()}
         counts = Counter({"channels": 0, "right": 0, "missed": 0, "wrong country": 0})

@@ -54,7 +54,7 @@ import vod_tmdb
 
 SERVER = "server_4"  # our own servers are 1 to 3
 MAX_LINES = 3_000_000
-PIECE, TOGETHER = 8_000_000, 10_000  # so many letters of a playlist and so many titles are read in one process
+PIECE, TOGETHER = 8_000_000, 10_000  # so many bytes of a playlist and so many titles are read in one process
 FOLDERS_SHOWN = 12
 SHOWS_FOLDER = "Series"  # of a show that has a folder of its own
 
@@ -82,7 +82,7 @@ class Listed:
 _YES = frozenset(("1", "true", "yes"))
 _EPISODE_KINDS = frozenset("series serie tvshow tvshows episode episodes".split())
 _SHOW_PATH = re.compile(r"/series/", re.I)
-_EXTENSION = re.compile(r"\.([A-Za-z0-9]{2,5})\Z")
+_EXTENSION = re.compile(r"(?:(?<!/)/|\A)[^/]*\.([A-Za-z0-9]{2,5})\Z")  # not that of "http://host.com"
 _HOST = re.compile(r"[a-z][a-z0-9+.-]*://[^/?#:]+", re.I)
 _NUMBER = re.compile(r"(?:tmdb[:=_-]?)?([1-9]\d{0,8})\Z", re.I)
 _TITLES_FOLDER = re.compile(r"(?<![^\W_])(?:vod|movies?|films?|filmes?|pel[ií]culas?|filme|filmy|kino|sinema)(?![^\W_])", re.I)
@@ -115,75 +115,53 @@ def _kind(attributes: Mapping[str, str], title: str, folder: str, path: str) -> 
     if told & _EPISODE_KINDS or _SHOW_PATH.search(path):
         return "episode"
     has_place = bool(title_reading._PLACE_SHORT.search(title) or title_reading._PLACE_WORDS.search(title))
-    if told & playlist._KINDS or playlist._FILM_FILE.search(path) or playlist._FILM_FOLDER.search(path):
+    if told & playlist._KINDS or playlist._FILM.search(path):
         return "episode" if has_place else "movie"
     if has_place:
         return "episode"
     return "movie" if _TITLES_FOLDER.search(folder) and _YEAR_AT_THE_END.search(title) else None
 
 
-def _m3u(text: str) -> tuple[list[Line], int]:
+def _m3u(content: bytes) -> tuple[list[Line], int]:
     """The movies and episodes of a playlist, and how many channels it has."""
     lines: list[Line] = []
     channels = 0
-    told: tuple[dict[str, str], str] | None = None
-    group = ""
-
-    def add(address: str) -> None:
-        nonlocal channels
-        assert told is not None
-        attributes, name = told
+    for entry in playlist.entries(content):
+        if not entry.lines:
+            continue
+        attributes, name, address = entry.told()
         title = playlist._shown(name or attributes.get("tvg-name", ""))
-        folder = playlist._shown(attributes.get("group-title") or attributes.get("group") or group)
-        path = playlist._parts(address)[0]
-        picture = attributes.get("tvg-logo") or attributes.get("logo") or ""
-        if (host := _HOST.match(address)) and picture[:len(host[0])].casefold() == host[0].casefold():
-            picture = ""  # It would tell where the list is from.
+        folder = playlist._shown(attributes.get("group-title") or attributes.get("group") or entry.group)
+        path = entry.path if address == entry.address else playlist._path(address)
         kind = _kind(attributes, title, folder, path)
         if kind is None:
             channels += 1
-            return
+            continue
+        picture = attributes.get("tvg-logo") or attributes.get("logo") or ""
+        if (host := _HOST.match(address)) and picture[:len(host[0])].casefold() == host[0].casefold():
+            picture = ""  # It would tell where the list is from.
         extension = _EXTENSION.search(path)
         number = _NUMBER.fullmatch(attributes.get("tmdb-id") or attributes.get("tmdb") or "")
         is_adult = attributes.get("adult", "").casefold() in _YES or attributes.get("parent-code", "0") not in ("", "0")
         lines.append(Line(playlist._stream_number(address), title, folder, kind == "episode",
                           picture, extension[1].lower() if extension else "", number[1] if number else "",
                           attributes.get("tvg-language", ""), is_adult))
-
-    for raw in text.split("\n"):
-        raw = raw.strip()
-        if not raw:
-            continue
-        opening = raw[:8].upper()
-        if opening.startswith("#EXTINF"):
-            if told:  # The one before has no address.
-                add("")
-                group = ""
-            told = playlist._extinf(raw)
-        elif opening.startswith("#EXTGRP"):
-            group = raw.partition(":")[2].strip()
-        elif raw[0] != "#":
-            if told:
-                add(raw)
-            told, group = None, ""
-    if told:
-        add("")
     return lines, channels
 
 
-def _cut(text: str) -> list[str]:
+def _cut(content: bytes) -> list[bytes]:
     """A long playlist in pieces that can be read side by side. Each ends behind an address."""
     pieces = []
     start = 0
-    while len(text) - start > 1.5 * PIECE:
+    while len(content) - start > 1.5 * PIECE:
         end = start + PIECE
-        while 0 <= (end := text.find("\n#", end + 1)) and text[text.rfind("\n", start, end) + 1] in "#\n":
+        while 0 <= (end := content.find(b"\n#", end + 1)) and content[content.rfind(b"\n", start, end) + 1] in b"#\n":
             pass
         if end < 0:
             break
-        pieces.append(text[start:end])
+        pieces.append(content[start:end])
         start = end + 1
-    return [*pieces, text[start:]]
+    return [*pieces, content[start:]]
 
 
 _COLUMNS = {**playlist._COLUMNS, "stream_id": ("stream_id", "vod_id", "stream", "id"),
@@ -212,16 +190,16 @@ def read_playlist(content: bytes, store: title_store.Store | None = None) -> Lis
 
     A ``store`` tells which words in front of the names are labels: behind them stand works that it knows.
     """
-    text = playlist._decoded(content)
+    content = playlist._text(content)
     listed = Listed()
-    if re.search(r"^\s*#EXT(?:INF|M3U)", text[:1 << 20], re.I | re.M):
-        pieces = _cut(text)
+    if playlist.is_m3u(content):
+        pieces = _cut(content)
         read = side_by_side(_m3u, pieces)
         found: Iterable[Line] = (line for lines, _channels in read for line in lines)
         if channels := sum(channels for _lines, channels in read):
             listed.left_out["a channel"] = channels
     else:
-        found = _table(text)
+        found = _table(content.decode())
     lines: dict[str, Line] = {}
     alike: Counter[tuple[str, str]] = Counter()
     for line in found:
@@ -315,8 +293,8 @@ def shows_of(episodes: Sequence[Line], store: title_store.Store | None = None) -
 _OWN_FIELDS = frozenset("name title stream_display_name stream_id vod_id series_id category_id category_ids category_name num".split())
 
 
-def _rows(content: bytes | None) -> list[Mapping[str, Any]]:
-    return playlist._json(playlist._decoded(content)) if content else []
+def _records(content: bytes | None) -> list[playlist._Record]:
+    return playlist._json(playlist._text(content)) if content else []
 
 
 def read_server(movies: bytes | None = None, movie_folders: bytes | None = None, shows: bytes | None = None,
@@ -329,9 +307,9 @@ def read_server(movies: bytes | None = None, movie_folders: bytes | None = None,
     listed = Listed()
     for kind, content, folders, items in (("movie", movies, movie_folders, listed.movies),
                                           ("series", shows, show_folders, listed.shows)):
-        named = playlist._folders(_rows(folders))
+        named = playlist.folder_names(_records(folders))
         rows = []
-        for row in _rows(content):
+        for row, _within in _records(content):
             item_id = vod.normalize_item_id(playlist._said(row, *(("stream_id", "vod_id") if kind == "movie" else ("series_id",)), "id"))
             title = playlist._shown(playlist._said(row, "name", "title", "stream_display_name"))
             if item_id and title:
