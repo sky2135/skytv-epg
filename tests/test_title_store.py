@@ -203,6 +203,15 @@ class ChooseTests(unittest.TestCase):
         for count, found in ((5, None), (20, ("1", "name")), (31, ("1", "name")), (40, None)):
             self.assertEqual(self.choose("Divorced", ("Divorced", 1, "2016", {"episodes": 30}), kind="series", episodes=count, usual=usual), found)
 
+    def test_a_show_that_tmdb_has_barely_begun(self):
+        """Its page has one episode, and the list all 42. For a show that many know, the page is complete."""
+        usual = Usual()
+        for _turn in range(40):
+            usual.add(("folder ",), Work("9", "2020", 9, "ur"))
+        for votes, count, found in ((0, 1, ("1", "name")), (0, 0, ("1", "name")), (0, 8, None), (900, 1, None)):
+            show = "Ghulam Bashah", 1, "2026", {"episodes": count, "votes": votes, "language": "ur"}
+            self.assertEqual(self.choose("Ghulam Bashah", show, kind="series", episodes=42, usual=usual), found, (votes, count))
+
     def test_shows_of_one_name_by_the_station_of_their_folder(self):
         """"About Face" among the shows of ITV is the comedy of 1989, and not the one about surgeons."""
         usual = Usual()

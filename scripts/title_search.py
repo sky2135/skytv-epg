@@ -3,7 +3,7 @@
 
 To find works is easy: a search gives all that look like a name. Which of them a title means, if any, is weighed here.
 Everything that speaks for a work or against it has a number: its year, the language that is usual in the folder, how many
-episodes the list has. They were learned from 2,800 titles of our own lists, each time from two lists for the third
+episodes the list has. They were learned from 3,200 titles of our own lists that a store without them did not know
 (docs/ANY_PLAYLIST_TITLES.md). That nothing is meant weighs 0, and a work is taken if it is nearly certain.
 
 A list can need tens of thousands of questions. So several are asked at a time, at one pace for all, and no question more
@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 import math
 from pathlib import Path
+import re
 import sys
 import threading
 import time
@@ -46,7 +47,8 @@ SILENT = 40  # titles without an answer, one after the other: then TMDB can't be
 
 _LETTERS_OF_THEIR_OWN = frozenset(
     "am ar be bg bn el fa gu he hi hy ja ka kk km kn ko lo mk ml mn mr my ne pa ps ru sd si sr ta te th ti uk ur zh".split())
-_SAME_LETTERS = {"DEVANAGARI": ("hi", "mr", "ne"), "CYRILLIC": ("ru", "uk", "bg", "sr", "mk", "be", "kk", "mn")}
+_SAME_LETTERS = ((re.compile("[\u0900-\u097f]"), ("hi", "mr", "ne")),
+                 (re.compile("[\u0400-\u04ff]"), ("ru", "uk", "bg", "sr", "mk", "be", "kk", "mn")))  # the usual one first
 
 
 class Answer(NamedTuple):
@@ -111,8 +113,8 @@ def language_to_ask(name: str, spoken: str | None) -> str:
     letters = _script_language(name)
     if letters:
         return letters
-    for script, languages in _SAME_LETTERS.items():
-        if any("\u0400" <= letter <= "\u04ff" if script == "CYRILLIC" else "\u0900" <= letter <= "\u097f" for letter in name):
+    for letter, languages in _SAME_LETTERS:
+        if letter.search(name):
             return spoken if spoken in languages else languages[0]
     return spoken if spoken and spoken not in _LETTERS_OF_THEIR_OWN else "en"  # "Hey Ram" is no name in Tamil letters.
 

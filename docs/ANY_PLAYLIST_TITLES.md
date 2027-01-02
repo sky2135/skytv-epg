@@ -57,9 +57,35 @@ short name needs its article, because "Ride" is not "The Ride", and a folder of 
 holds no feature film of the same name. If all that is not enough, the title stays unknown. A
 wrong film is worse than none.
 
+## Asking TMDB for the rest
+
 What the store doesn't know is looked up at TMDB, if the environment has
-`TMDB_READ_ACCESS_TOKEN` or `TMDB_API_KEY`. `--tmdb-requests` limits how often, and
-`--tmdb-cache` keeps the answers.
+`TMDB_READ_ACCESS_TOKEN` or `TMDB_API_KEY` (`scripts/title_search.py`). A search gives all works
+that look like a name. For 97 % of the titles the right one is among them, but seldom alone, and
+often under its name in another language. So everything that the list tells is weighed:
+
+* for a work: the same year or the one beside it, many votes, a language that is usual in the
+  folder, and for a show as many episodes as the list has, or its station. A poster or a number
+  that the list gives proves it nearly alone.
+* against it: its name is only a piece of the title ("Dexter" for "Dexter: New Blood"), another
+  article in front, a film of less than 45 minutes, far fewer episodes than the list has.
+
+`WEIGHTS` says how much each of these counts. That the title means none of the works has a weight
+too, and a work is taken if all others together are less likely than one to nine. The weights
+were not set by hand but learned (`learn.py` in the project's files) from 3,200 titles of our
+lists which a store without them didn't know.
+
+The questions are a name with its year, the name alone, and the other ways to read the title. Up
+to three works of the name are looked at closely, because only a work's own page has all its
+names, its length and the number of its episodes. That makes about two questions for a title.
+
+Eight titles are asked for at a time, and 20 questions a second for all of them (`--tmdb-rate`;
+TMDB wants no more than about 40). After 90 minutes (`--tmdb-minutes`) the rest stays unknown
+until the next time, and the same command goes on from there, because `--tmdb-cache` keeps the
+answers for 45 days. So it is best to run it twice: without a key the list is ready after one or
+two minutes, and with the key it gets the rest.
+
+Titles for adults are not asked for. TMDB's search leaves such works out.
 
 ## The languages
 

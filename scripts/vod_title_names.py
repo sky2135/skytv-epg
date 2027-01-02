@@ -22,6 +22,7 @@ have one ID to one card.
 """
 from __future__ import annotations
 
+import contextlib
 import re
 import unicodedata
 from collections import Counter, defaultdict
@@ -467,6 +468,14 @@ class _Finder:
         return _Found(entry.work.tmdb_id, details, "one name", self._kind == "movie" and entry.is_evening_of(title),
                       any(entry.has_picture for entry in entries))
 
+    def judge(self, title: Title, details: Mapping[str, Any], is_part: bool) -> _Found | None:
+        """What vod_open_titles found, unless something speaks against it that only the files and the server tell."""
+        work = Work(details["tmdbId"], details["originalTitle"] or "", "", details["releaseDate"] or "",
+                    details["voteCount"] or 0, details["originalLanguage"] or "", (), "", "")
+        if details.get("adult") or self._is_of_another_time(title, work) or self._is_refuted(title, work, details, True):
+            return None
+        return _Found(work.tmdb_id, details, "the search", is_part or self._kind == "movie" and _Entry(work).is_evening_of(title))
+
     def _is_expected(self, title: Title, work: Work) -> bool:
         """Whether a server is likely to have the work of a name and a year, however short the name is."""
         if work.language != "en" and work.language in (title.language, _script_language(title.name)):
@@ -529,6 +538,7 @@ def settle(kind: str, titles: Iterable[Title], client: Any) -> dict[str, dict[st
     # What a server says about a title whose identity was refused belongs to the refused one.
     unknown = [title._replace(picture=None, text="") if title.details.get("rejectedIdentity") else title
                for title in titles if not identified(title.details) and not title.details.get("ofShow")]
+    still_open = {title.content_id: title for title in unknown if not title.is_adult}
     unknown = [title for title in unknown if title.is_worth_asking]
     answers, waiting = [], 0
     for title in sorted(unknown, key=lambda title: (not title.picture, title.is_searched)):
@@ -543,6 +553,12 @@ def settle(kind: str, titles: Iterable[Title], client: Any) -> dict[str, dict[st
             continue
         if found and not (is_part and found.by != "the picture"):
             answers.append((title, found))
+            del still_open[title.content_id]
+    import vod_open_titles  # It needs the builder, and that needs this module.
+    for title, details, is_part in vod_open_titles.find(kind, titles, still_open, client):
+        with contextlib.suppress(_NoAnswer):
+            if found := finder.judge(title, details, is_part):
+                answers.append((title, found))
     numbers: dict[tuple[str, str], set[frozenset[int]]] = defaultdict(set)
     for title, found in answers:
         numbers[title.server, found.tmdb_id] |= {found.numbers} - {frozenset()}
@@ -563,6 +579,6 @@ def settle(kind: str, titles: Iterable[Title], client: Any) -> dict[str, dict[st
         settled[title.content_id].pop("title", None)  # That is the other copy's (see vod_show_episodes).
     counts = Counter(found.by for _title, found in answers)
     print(f"{kind}: the names in the titles gave {len(settled):,} of {len(unknown):,} their work: "
-          + ", ".join(f"{counts[by]:,} by {by}" for by in ("the picture", "the description", "two names", "one name"))
+          + ", ".join(f"{counts[by]:,} by {by}" for by in ("the picture", "the description", "two names", "one name", "the search"))
           + f"; {waiting:,} wait for TMDB.")
     return settled

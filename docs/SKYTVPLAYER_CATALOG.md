@@ -755,6 +755,22 @@ first three builds take all of their five minutes, later ones ask little; answer
 six weeks. Copies of the titles found here take their details right after. Without it nothing is
 searched.
 
+### Titles that no other step finds
+
+What is still open then is looked for like the titles of anybody's playlist
+([how](ANY_PLAYLIST_TITLES.md#asking-tmdb-for-the-rest)). `scripts/vod_open_titles.py` reads the
+titles as the servers write them, learns from the identified ones which languages are usual in each
+category, and takes a work that is nearly certain by its name, its year, its votes, its language and the
+number of its episodes.
+
+What speaks against a name in the step above does so here too: the length of the file, a release
+after the server got the title, a category of another time. A season takes the description and no ID,
+and titles for adults are not asked for.
+
+The step has a pace and a time of its own: 30 questions a second for at most six minutes for the movies
+and as long for the shows. What it doesn't get to waits for the next build, and the answers are kept for
+about six weeks. Without a TMDB key nothing is searched.
+
 ### Descriptions in the language of the title
 
 Details come from TMDB in English. Of works that were hardly seen abroad it often has no English

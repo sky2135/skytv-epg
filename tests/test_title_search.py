@@ -11,9 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import title_search
 from title_search import Clients, language_to_ask
 from title_reading import read
-from title_store import Title, Usual, Work, groups
+from title_store import Title, Usual, Work
 from tests.test_title_store import DARK, StoreTestCase, about
-import vod_tmdb
 
 
 def work(facts, *names, kind="movie", poster="", **in_language):

@@ -98,6 +98,8 @@ LONG, SHORT = 15, 8
 # So many people voted for a work that is widely known.
 KNOWN_VOTES = 50
 FEW_EPISODES, MANY_EPISODES = 4, 7
+# TMDB has often no more than so many episodes of a show that hardly anybody knows, and a list has all.
+BARELY_BEGUN = 3
 # A name that several works have is taken for one if its language is at least this usual where the title stands.
 USUAL = {(True, True): 0.03, (True, False): 0.1, (False, True): 0.003, (False, False): 0.01}  # is short, is widely known
 # If no other work has the name at all, its year is nearly proof enough: 1 of 110 such titles was another work.
@@ -255,9 +257,10 @@ def _without_year(works: Sequence[Named], title: Title, named: Mapping[str, Sequ
     work = works[0].work
     if work.is_adult or length < SHORT and work.votes < KNOWN_VOTES:
         return None
-    if title.episodes and work.episodes:  # A list has hardly more episodes of a show than there are, and seldom a few of many.
+    there_are = work.episodes if work.episodes > BARELY_BEGUN or work.votes >= KNOWN_VOTES else 0
+    if title.episodes and there_are:  # A list has hardly more episodes of a show than there are, and seldom a few of many.
         least, most = (0.1, 1.5) if length >= LONG else (0.3, 1.1) if work.votes >= KNOWN_VOTES else (0.6, 1.1)
-        if not least * work.episodes <= title.episodes <= most * work.episodes + 1:
+        if not least * there_are <= title.episodes <= most * there_are + 1:
             return None
     return (work, "name", length >= LONG) if _has_second_name(work, title, named) else None
 
