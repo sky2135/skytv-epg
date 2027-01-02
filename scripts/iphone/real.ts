@@ -310,6 +310,8 @@ for (const server of servers) {
     }
   }
   await step('Search', async () => { await w.tap('Search'); await w.type('input[type=search]', made ? 'harbour' : 'love'); const { ms, got } = await w.until('results', `return document.querySelectorAll('${FRONT} .poster').length`, [], 60_000); await sleep(1500); await w.picture('search');
+    // Safari's engine alone has no finger that slides.
+    if (!mac && !linux) return `${got} after ${ms} ms`;
     const typing = () => w.ask<boolean>(`return document.activeElement?.type === 'search'`), before = await typing(), { x, y } = w.corner[eyes.now()!.app ? 'app' : 'safari'];
     await finger.slide(200 + x, 380 + y, 200 + x, 240 + y); await sleep(1200); await w.picture('search after a finger'); const after = await typing();
     if (after) throw new Error(`${got} after ${ms} ms, and the keyboard stays when a finger moves what was found`);
