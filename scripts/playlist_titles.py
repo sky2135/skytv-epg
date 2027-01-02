@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import closing
 import csv
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -647,14 +648,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if bool(args.list) == bool(args.movies or args.shows):
         parser.error("Give either --list, or the answers of a server with --movies and --shows.")
-    store = title_store.Store.open(args.store)
-    if args.list:
-        listed = read_playlist(args.list.read_bytes(), store)
-    else:
-        listed = read_server(*(path.read_bytes() if path else None
-                               for path in (args.movies, args.movie_folders, args.shows, args.show_folders)), store=store)
     token, key = os.environ.get("TMDB_READ_ACCESS_TOKEN", ""), os.environ.get("TMDB_API_KEY", "")
-    with tempfile.TemporaryDirectory() as work:
+    store = title_store.Store.open(args.store)
+    with closing(store.connection), tempfile.TemporaryDirectory() as work:
+        if args.list:
+            listed = read_playlist(args.list.read_bytes(), store)
+        else:
+            listed = read_server(*(path.read_bytes() if path else None
+                                   for path in (args.movies, args.movie_folders, args.shows, args.show_folders)), store=store)
         tmdb = vod_tmdb.TmdbClient(args.tmdb_cache or Path(work), token, key, args.tmdb_requests) if token or key else None
         try:
             told = make(listed, store, args.out, tmdb=tmdb)
