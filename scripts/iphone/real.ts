@@ -160,10 +160,14 @@ for (const server of servers) {
     return `${before.join(', ')}. After the finger: ${after.slice(0, 3).join(', ')}. Home begins with ${first}`;
   });
   await step('the page of Sri Harmandir Sahib', async () => {
-    // YouTube's player is a page of its own that ours can't look into. Two pictures tell whether it plays.
-    await w.tap(/Sri Harmandir Sahib/); await sleep(15_000); await w.picture('gurbani'); await sleep(15_000); await w.picture('gurbani later');
-    const said = await w.ask<string>(`return document.querySelector('${FRONT} .about-youtube').innerText + ', ' + document.querySelectorAll('${FRONT} .channel').length + ' channels below it, the player is ' + Math.round(document.querySelector('${FRONT} iframe').getBoundingClientRect().height) + ' high'`);
-    await w.tap('Back'); await sleep(700); return said;
+    // YouTube's player is a page of its own that ours can't look into. Pictures tell whether it plays, by itself and after a touch.
+    await w.tap(/Sri Harmandir Sahib/); const began = Date.now();
+    await w.until('a broadcast', `return !document.querySelector('${FRONT} .youtube .looking')`, [], 40_000).catch(() => undefined); const found = Date.now() - began;
+    await sleep(9000); await w.picture('gurbani');
+    const frame = await w.ask<{ x: number; y: number; high: number }>(`const r = document.querySelector('${FRONT} iframe').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, high: Math.round(r.height) }`), corner = w.corner[eyes.now()!.app ? 'app' : 'safari'];
+    await finger.touch(frame.x + corner.x, frame.y + corner.y); await sleep(12_000); await w.picture('gurbani after a touch'); await sleep(8000); await w.picture('gurbani later');
+    const said = await w.ask<string>(`const src = document.querySelector('${FRONT} iframe').src; return document.querySelector('${FRONT} .about-youtube').innerText + ', ' + (src.includes('live_stream') ? 'the one broadcast that is on' : src.includes('videoseries') ? 'the newest of its list' : 'chosen from its list') + ', ' + document.querySelectorAll('${FRONT} .channel').length + ' channels below it'`);
+    await w.tap('Back'); await sleep(700); return `after ${(found / 1000).toFixed(1)} s: ${said}, the player is ${frame.high} high`;
   });
   await step('a live game from Home', async () => {
     if (!await w.ask(`return !!document.querySelector('${FRONT} .game .live-mark:not(.later)')`)) return 'none is on';
@@ -281,13 +285,17 @@ for (const server of servers) {
         if (!first.ok) { await close().catch(() => undefined); throw new Error(first.words); }
         ways.add(await kind());
         await buttons(); const line = await w.find('Place in the film'); await w.point(line.x, line.y); await sleep(500);
-        const jumped = await look(3, 40_000), at = await w.video(); await close();
+        const jumped = await look(3, 40_000), at = await w.video(); await w.picture(`${what} ${nth + 1} after a jump`); await close();
         if (!jumped.ok) throw new Error(`${first.words}. After a jump: ${jumped.words}`);
         return `${first.words}. After a jump to ${at ? (at.at / at.long * 100).toFixed(0) : '?'} percent: ${jumped.words}`;
       });
     }
   }
-  await step('Search', async () => { await w.tap('Search'); await w.type('input[type=search]', made ? 'harbour' : 'love'); const { ms, got } = await w.until('results', `return document.querySelectorAll('${FRONT} .poster').length`, [], 60_000); await sleep(1500); await w.picture('search'); return `${got} after ${ms} ms`; });
+  await step('Search', async () => { await w.tap('Search'); await w.type('input[type=search]', made ? 'harbour' : 'love'); const { ms, got } = await w.until('results', `return document.querySelectorAll('${FRONT} .poster').length`, [], 60_000); await sleep(1500); await w.picture('search');
+    const typing = () => w.ask<boolean>(`return document.activeElement?.type === 'search'`), before = await typing(), { x, y } = w.corner[eyes.now()!.app ? 'app' : 'safari'];
+    await finger.slide(200 + x, 380 + y, 200 + x, 240 + y); await sleep(1200); await w.picture('search after a finger'); const after = await typing();
+    if (after) throw new Error(`${got} after ${ms} ms, and the keyboard stays when a finger moves what was found`);
+    return `${got} after ${ms} ms, the keyboard ${before ? 'goes away under a finger' : 'was never there'}`; });
   await w.step(`${name}: signs out`, async () => { await w.tap('Home'); await w.tap('Settings'); await sleep(600); await w.picture('settings'); await w.tap('Account'); await w.tap(/^Sign out/); await w.tap('Sign out', { css: '.sheet button' }); await w.sees('Username'); });
   await sleep(4000);
 }
