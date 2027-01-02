@@ -29,16 +29,18 @@ import unicodedata
 
 if __package__:
     from . import (
-        adult_channels, channel_countries, country_names, event_name_clock, provider_event_slots, provider_list_profile as profile,
-        shortened_names)
+        adult_channels, adult_folders, channel_countries, country_names, event_name_clock, provider_event_slots,
+        provider_list_profile as profile, register_names, shortened_names)
     from .country_names import Place
 else:
     import adult_channels
+    import adult_folders
     import channel_countries
     import country_names
     import event_name_clock
     import provider_event_slots
     import provider_list_profile as profile
+    import register_names
     import shortened_names
     from country_names import Place
 
@@ -74,6 +76,9 @@ _GLUED_PICTURE = re.compile(
 _ENDS_IN_A_PICTURE = re.compile(r"(?<=[^\W_])([UF]?HD|SD|[48]K)\s*\Z", re.I)
 _PICTURES_BEHIND = ("HD", "FHD", "UHD", "SD", "4K", "8K")
 _PICTURES = ("", "HDR", "720P", "1080I", "HD", "1080P", "FHD", "2160P", "UHD", "4K", "8K")  # from worst to best
+_A_NUMBER = re.compile(r"(?<![\w.])\d{1,2}(?![\w.])")
+_INITIALS = re.compile(r"(?<![\w.])(?:[^\W\d_]\.)+[^\W\d_](?!\w)(?:\.(?!\w))?")  # "U.K.", "U.S.A"
+_LETTERS_APART = re.compile(r"(?<![^|/])\s*[^\W\d_](?: [^\W\d_])+\s*(?![^|/])")  # "U S A | SPORTS"
 _MISREAD_AS = ("cp1251", "cp1256", "cp1253", "cp1250", "cp1254")  # UTF-8 as one of these: "РџРµСЂРІС‹Р№" is "Первый"
 # What a note says of the stream, not of the channel. Without brackets only what is no name: "Pink: Premium", "MC | Alternative".
 _OF_THE_STREAM = (
@@ -123,6 +128,9 @@ class Guides:
         names = [name for catalog in catalogs for listed in catalog.spelled.values() for name in listed]
         self._words = {word for name in names for word in name}
         self._pairs = {pair for name in names for pair in zip(name, name[1:])}
+        self._written_down: dict[tuple[str, ...], set[str]] = defaultdict(set)
+        for country, name in register_names.read(None):
+            self._written_down[name].add(country)
 
     def markets(self, text: str) -> frozenset[str]:
         """The countries with a channel of this name, or of the one behind its last sign: "SPORT | BBC One"."""
@@ -137,6 +145,18 @@ class Guides:
             self._markets[words] = frozenset().union(*(
                 catalog.markets_like(words) | catalog.markets_also_named(words) for catalog in self._catalogs))
         return self._markets[words]
+
+    def with_country(self, text: str, label: _Label) -> frozenset[str]:
+        """The countries with a channel whose name has the label in it: "MTV India", also in "CARIB | MTV INDIA".
+
+        ``config/channel_names.csv`` knows more such names. What it says of one number counts for the others: beIN's
+        "beIN Sports 1 France" is an Arab channel in French.
+        """
+        behind = text[_signs(text).rfind("|") + 1:]
+        if (said := _without_quality(behind)) == label.key or f" {label.key} " not in f" {said} ":  # "BBC One | UK", "UK SPORT | BBC One"
+            return self.named(text)
+        return self.markets(text) | self._written_down.get(
+            shortened_names.tokens(profile._name_words(profile._plain(_A_NUMBER.sub("1", behind)))), frozenset())
 
     def fit(self, names: Sequence[str], market: str) -> bool | None:
         """Whether these may be channels of that country ("" if no guide has channels of it). False: the guides know most
@@ -170,8 +190,9 @@ class _NextSteps:
 
     def knows_country(self, at: int, market: str = "") -> bool:
         """Whether they know this channel's country, and it is the one with this market."""
-        markets = self._list.read(*self._rows[at]).markets
-        return bool(markets) and (not market or market in markets or profile.near(markets, market))
+        reading = self._list.read(*self._rows[at])
+        return bool(reading.markets) and (not market or any(  # "IN-MY | Sonic Kids": not Malaysia, where it learned that
+            market in markets or profile.near(markets, market) for markets in (reading.home, reading.markets) if markets))
 
     def guide(self, at: int, market: str = "") -> str:
         """The guide they find for this channel, "" if none, or if they don't take the channel for one of that market."""
@@ -236,7 +257,7 @@ def clean(text: str) -> str:
     written = text.upper() if text == text.lower() and len(text.upper()) == len(text) else text
     for glued in reversed([*_GLUED_PICTURE.finditer(written)]):
         text = f"{text[:glued.start()]} {text[glued.start():]}"
-    return text
+    return _INITIALS.sub(lambda letters: letters[0].replace(".", ""), text)
 
 
 @lru_cache(maxsize=100_000)
@@ -520,7 +541,7 @@ def _with_countries(
     proven: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
     elsewhere: Counter[str] = Counter()
     for text, label in labels.items():
-        known, whole = guides.markets(label.rest), guides.named(text)
+        known, whole = guides.markets(label.rest), guides.with_country(text, label)
         for country, market in label.countries:
             if market in known and not whole:
                 proven[label.key][country].add(label.rest.casefold())
@@ -551,7 +572,7 @@ def _with_countries(
         if label is None or as_it_is and (at in known_already or as_written.guide(at)):
             return name
         country, market = next((meant for meant in label.countries if meant[0] == means.get(label.key, ("",))[0]), label.countries[0])
-        known, whole = guides.markets(label.rest), guides.named(name.text)
+        known, whole = guides.markets(label.rest), guides.with_country(name.text, label)
         # Else only this name tells it: "Nickelodeon DE" is Germany's, but "FOX 31 Denver CO" isn't Colombia's.
         if (len(label.key) < 4) in habits or not _another_country(folder, market) and (
                 label.key in sure or find is _label_behind and market in known and not whole and not (
@@ -643,7 +664,8 @@ def _another_country(folder: str, market: str) -> bool:
 def _without_ornaments(folder: str) -> str:
     """"═══ UK ═══" and "★ UK ★" as "UK". Later steps take such signs for a heading."""
     bare = "".join(" " if unicodedata.category(char) == "So" else char for char in folder)
-    return " ".join(_FRAME.sub(" ", bare).split())
+    bare = _LETTERS_APART.sub(lambda letters: f" {letters[0].replace(' ', '')} ", _FRAME.sub(" ", bare))
+    return " ".join(bare.split())
 
 
 @lru_cache(maxsize=10_000)
@@ -758,6 +780,19 @@ def _home(name: _Name, folder: str) -> str:
     return _market(place) if place else ""
 
 
+@lru_cache(maxsize=10_000)
+def _says_adult(folder: str) -> bool:
+    return any(map(adult_folders.channels_for_adults, {folder, profile._plain_text(clean(folder))}))
+
+
+def _is_for_adults(channel: Written, name: str, folder: str) -> bool:
+    """Whether the list says that a channel is for adults, and what is read of it doesn't say so in the later steps' words."""
+    if _says_adult(channel.folder) and not adult_channels.says_adult(folder):
+        return True
+    return ("\U0001f51e" in channel.name or name != channel.name and adult_channels.says_adult(channel.name)) and not (
+        adult_channels.says_adult(f"{folder}\n{name}"))
+
+
 def to_read(channels: Sequence[Written], *catalogs: profile.GuideCatalog) -> list[tuple[str, str]]:
     """The name and the folder to read each channel with.
 
@@ -793,6 +828,5 @@ def to_read(channels: Sequence[Written], *catalogs: profile.GuideCatalog) -> lis
             place = _place(profile.label_key(names[at].country)) if names[at].country else None
             found[at] = channels[at].name, folders[at] if not place or _names_a_country(folders[at]) else (
                 f"{folders[at]} | {place.name}".strip(" |"))
-    for_adults = {channel.folder for channel in channels if adult_channels.says_adult(channel.folder)}
-    return [(name, channel.folder if channel.folder in for_adults and not adult_channels.says_adult(folder) else folder)
-            for channel, (name, folder) in zip(channels, found)]  # whatever else is read in it
+    return [(name, f"{folder} | XXX".strip(" |") if _is_for_adults(channel, name, folder) else folder)
+            for channel, (name, folder) in zip(channels, found)]

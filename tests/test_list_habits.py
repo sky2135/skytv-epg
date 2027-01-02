@@ -71,6 +71,8 @@ LAYOUTS = {
     "UK_BBC_One": lambda c, n, i: (f"{CODES[c]}_{n}".replace(" ", "_"), "Live"),
     "UK/BBC One": lambda c, n, i: (f"{CODES[c]}/{n}", "Live"),
     "UNITED KINGDOM BBC ONE FHD": lambda c, n, i: (f"{NAMES[c]} {n} FHD".upper(), "Live"),
+    "U.K.: BBC One": lambda c, n, i: (f"{'.'.join(CODES[c])}.: {n}", "Live"),
+    "UK SPORTS | BBC One": lambda c, n, i: (f"{CODES[c]} {kind(i).upper()} | {n}", "Live"),
     "GBR - BBC One": lambda c, n, i: (f"{LONG_CODES[c]} - {n}", "Live"),
     # among other marks
     "4K-UK| BBC One": lambda c, n, i: (f"4K-{CODES[c]}| {n}", "Live"),
@@ -100,6 +102,7 @@ LAYOUTS = {
     "SPORTS UK": lambda c, n, i: (n, f"{kind(i).upper()} {CODES[c]}"),
     "Sports;UK": lambda c, n, i: (n, f"{kind(i)};{CODES[c]}"),
     "Royaume-Uni | Sports": lambda c, n, i: (n, f"{HERE[c]} | {kind(i)}"),
+    "U K | Sports": lambda c, n, i: (n, f"{' '.join(CODES[c])} | {kind(i)}"),
     "GBR | Sports": lambda c, n, i: (n, f"{LONG_CODES[c]} | {kind(i)}"),
     "a flag as folder": lambda c, n, i: (n, f"{flag(c)} {kind(i)}"),
     "═══ UK ═══": lambda c, n, i: (n, f"═══ {CODES[c]} ═══"),
@@ -180,6 +183,22 @@ class CountryTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual([name], names(name, catalog=catalog))
 
+    def test_a_country_in_the_name_of_a_channel_elsewhere(self):
+        """Canada has an MTV India, and the Arab countries a beIN Sports 1 France (``config/channel_names.csv``)."""
+        catalog = profile.GuideCatalog.from_ids((
+            "MTV.India.ca", "MTV.in", "beIN.Sports.1.fr", "beIN.Sports.3.fr", "beIN.Sports.1.French.ae", "Canal+.Sport.fr"))
+        for name, folder in (("CARIB | MTV INDIA", "CARIBBEAN"), ("8K | BEIN SPORTS 1 FRANCE", "AR | BEIN"), ("8K | BEIN SPORTS 3 FRANCE", "AR | BEIN")):
+            with self.subTest(name=name):
+                self.assertEqual([name], names(name, folder=folder, catalog=catalog))
+
+    def test_a_code_that_the_next_steps_learn(self):
+        """In this list "MY" behind "IN-" is Malayalam, and they see that it isn't Malaysia."""
+        indian = ("Asianet", "Surya TV", "Mazhavil Manorama", "Flowers TV", "Kairali TV", "Amrita TV", "Media One", "Kaumudy TV")
+        malaysian = ("TV3", "TV9", "8TV", "NTV7", "Astro Ria", "Astro Awani", "Astro Prima", "Astro Oasis", "Astro Ceria", "Astro Citra")
+        catalog = profile.GuideCatalog.from_ids((*ids(indian, "in"), *ids(malaysian, "my")))
+        among = [*((f"IN-MY | {name}", "Malayalam") for name in indian), *((f"MY | {name}", "Malaysia") for name in malaysian)]
+        self.assertEqual(["IN-MY | Bigg Boss 24x7"], names("IN-MY | Bigg Boss 24x7", folder="Malayalam", catalog=catalog, among=among))
+
     def test_a_code_that_is_short_for_a_word(self):
         catalog = profile.GuideCatalog.from_ids((*ids(("Teletica", "Repretel 6", "Canal 8"), "cr"), *ids(("Star 4K", "Willow"), "us")))
         self.assertEqual(["Costa Rica: Teletica", "CRI: Star 4K"], [name for name, _ in list_habits.to_read([
@@ -239,10 +258,12 @@ class NameTests(unittest.TestCase):
 
     def test_a_folder_for_adults_stays_one(self):
         """Whatever else is read in it, because the app hides its channels."""
-        for folder in ("XXX", "18+ | UK", "Yetişkin | Türkiye", "TV/UK/Adults", "★ XXX ★"):
-            with self.subTest(folder=folder):
-                _, found = list_habits.to_read([Written("Dave", folder)], CATALOG)[0]
-                self.assertTrue(adult_channels.says_adult(found), found)
+        for name, folder in (("Dave", "XXX"), ("Dave", "18+ | UK"), ("Dave", "Yetişkin | Türkiye"), ("Dave", "TV/UK/Adults"), ("Dave", "★ XXX ★"),
+                             ("Dave", "Взрослые"), ("Dave", "FSK 18"), ("Dave", "🔞"), ("Dave", "A D U L T"), ("Dave", "🅰🅳🆄🅻🆃"),
+                             ("Dave", "ᴀᴅᴜʟᴛ"), ("🔞 Dave", "UK"), ("Dave (XXX)", "UK")):
+            with self.subTest(name=name, folder=folder):
+                read_as, found = list_habits.to_read([Written(name, folder)], CATALOG)[0]
+                self.assertTrue(adult_channels.says_adult(found) or adult_channels.says_adult(read_as), (read_as, found))
 
     def test_text_that_was_read_in_a_wrong_encoding(self):
         for name, page in (("Первый канал", "cp1251"), ("Ελλάδα", "cp1253"), ("Türkiye", "cp1254")):
