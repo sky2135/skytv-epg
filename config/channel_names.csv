@@ -710,17 +710,15 @@ tt,Paramount,Paramount Network
 tt,Warner Brothers,Warner TV
 tt,IBN TT,IBN
 tt,Trinity,Trinity TV (TCN)
-tt,MY9,MY9 NJ WWOR
 tt,Discovery Home Health,Discovery Home & Health
 jm,HDLN,HLN
 jm,JAMS,BET JAMS HD
-jm,NBTV,NBA TV
 jm,Food,Food Network
 jm,Nick,Nickelodeon
 jm,NBC Golf,Golf HD
 jm,PBS Jamaica,PBC Jamaica
 jm,USA,USA Network
-jm,CBS,CBS Miami WFOR
+tt,CBS,CBSWFORMIAMI
 mx,Golden MPX,Golden Multiplex
 mx,TV Globo,TV Globo Internacional
 mx,Telefe,Telefe Internacional
