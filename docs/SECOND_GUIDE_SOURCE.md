@@ -111,10 +111,18 @@ the programmes are an unrelated channel's, the listing is left out all the same.
 To add one, read its programmes in the site's file, and search the web for a
 title that doesn't explain itself.
 
+The names in Qatar's file are off by one. beIN's own website names its pictures after
+another channel than the one they stand beside, and the site took those names:
+`Star.Movies.2024-200x200-1.Arabic.qa` has Star World's programmes. 45 of its listings
+stand in the same table since 2 January 2027.
+
 A station's call sign ("WYDN-DT", "CHLT.Sherbrooke.ca2") says nothing about its
 programmes, and `RENAMED` holds channels with two names, such as Boomerang and
 Cartoonito. A name in brackets counts too: "Canal.37.de.República.Dominicana.(CDN)"
 is CDN.
+
+`lost_its_letters` leaves out a listing that nobody can read. Korea's file has 231 whose
+titles were read with the wrong table on the way, `吏?援ъ??`.
 
 `is_old` leaves out a listing that was written for other days: PTV Sports has
 titles such as "Game On Hai (21-11-2025)".

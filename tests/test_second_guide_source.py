@@ -515,10 +515,9 @@ class GuideTests(unittest.TestCase):
                          [row.schedule_key for row in found])
 
     def test_an_empty_listing_hides_no_full_one_of_the_same_channel(self):
-        rows = self.rows(("1", "CA: CTV LIFE", ""), ("2", "CA: BOLD", ""), ("3", "CA: WEATHER CHANNEL", ""), category="CANADA")
-        self.keep({"CTV.Life.Channel.ca": other(), "Bold.Gold.ca": other(1), "Weather.Network.ca": other(2)},
-                  unusable=["CTV.Life.ca", "Bold.ca", "Weather.Channel.ca"])
-        found, _ = self.take(rows)
+        rows = self.rows(("1", "CA: CTV LIFE", ""), ("2", "CA: BOLD", ""), ("3", "CA: WEATHER", ""), category="CANADA")
+        self.keep({"CTV.Life.Channel.ca": other(), "Bold.Gold.ca": other(1)}, unusable=["CTV.Life.ca", "Bold.ca", "Weather.ca"])
+        found, _ = self.take(rows, shared_ids=("Known.ru", "WEATHER.TV.ca"))  # one that only EPGShare has
         self.assertEqual(["OPEN_EPG::CTV.Life.Channel.ca.openepg", rows[1].schedule_key, rows[2].schedule_key],
                          [row.schedule_key for row in found])
 

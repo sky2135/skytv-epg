@@ -585,10 +585,12 @@ def behind_empty_ones(
         return () if any(map(listings.get, epg_ids)) else epg_ids
 
     asking = list(asking)
-    return provider_list_profile.behind_empty_ones(
+    found = provider_list_profile.behind_empty_ones(
         {row: (profiles[row[0]], profiles[row[0]].read(*row[1:]), epg_ids)
          for row, epg_ids in zip(asking, for_each(empty_ones, asking)) if epg_ids},
         dict.fromkeys((*shared_ids, *listings)), names)
+    return {row: own for row, epg_ids in found.items()  # what only EPGShare has, the build found before
+            if (own := tuple(epg_id for epg_id in epg_ids if epg_id in listings))}
 
 
 def listed_in_the_area(

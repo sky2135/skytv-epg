@@ -16,6 +16,11 @@ applies to every list; a provider's private code never stands in a table.
 | Australia's free channels exist only per city | `AU 7 MATE` is `7mateSydney.au`; `9 Life` and `9 Rush` differ by city and need one | `scripts/station_names.py` |
 | A channel was renamed, or its listing has another name | `10 Shake` is `NickelodeonSydney.au`, `TBD` is `ROAR.TV.us2`, `Polsat Sport 2` is `Polsat.Sport.Extra.HD.pl` | `scripts/station_names.py` |
 | A network is listed once, its stations differ only in the local news | `ITV Granada` is `ITV1.HD.uk`, `WDR Köln` is `WDR.de` | `scripts/station_names.py` |
+| The listing has a name that lists hardly use | `REDZONE` is `NFL.RedZone.HD.us2`, `NHK G` is `NHK総合1.jp`, `ENCORE ACTION` is `Starz.Encore.Action.HD.us2` | [`scripts/everyday_names.py`](#everyday-names) |
+| The source writes the country's code in front, or a neighbour's behind | `BABY TV` in Indonesia is `ID.-.BabyTV.id`, `DUO DRAMA` in Estonia is `Duo.Drama.EE.ru` | `scripts/edition_names.py` |
+| It says the language of the titles | `HBO` in Hong Kong is `HBO.English.hk`, and `HBO.CJK.hk` behind it | `scripts/edition_names.py` |
+| The plain name means the edition for that part of the world | `CNBC` in South Africa is `CNBC.Africa.za`, when it has no other one | `scripts/edition_names.py` |
+| The list writes the country behind the name | `MNET JAPAN` is `Mnet.HD.jp`, `TV3 GHANA` is `TV3.gh`. `CNN PHILIPPINES` is a channel of its own | `without_land` in `scripts/provider_list_profile.py` |
 | The short form stands in brackets | `CMT` is `Country.Music.Television.(CMT).ca2` | learned |
 | One side writes the letters, the other the words, or both | `US OWN - Oprah Winfrey Network` is `Oprah.Winfrey.Network.HD.us2`, `SNY` is `SNY.SportsNet.New.York.HD.us2`, `APTN` is `Aboriginal.Peoples.Television.Network.HD.ca2` | `scripts/initials.py` |
 | A family of regional channels says more about the place | `SPECTRUM NEWS 1 ALBANY` is `Spectrum.News.-.Albany.Capital.Region.STVA.us2` | `longer` in `scripts/provider_list_profile.py` |
@@ -31,6 +36,7 @@ applies to every list; a provider's private code never stands in a table.
 | A word stands before nearly every name | `Punjabi` is `ATN.Punjabi.ca`, `HISTORIA` is `Canal.HISTORIA.es` | learned |
 | A station is listed by its number and its country | `TELETICA` and `CANAL 7` in Costa Rica are `Canal.7.de.Costa.Rica.(Teletica).cr` | `_behind_its_number` in `scripts/provider_list_profile.py` |
 | One side leaves out "canal" or an article | `CANAL RCN` is `RCN.co`, `TRECE` is `El.Trece.py`; in countries with a Romance language, when nothing else fits | `_ROMANCE` there |
+| The names are written in Chinese, Japanese or Korean letters | `HUNAN TV` is `湖南卫视.cn`, `TVBS NEWS` is `TVBS新聞台.tw` | [see below](#names-in-chinese-japanese-and-korean-letters) |
 | The guide writes Cyrillic letters, the list Latin ones | `MK: NASHA TV` is `Наша.ТВ.mk` | [see below](#names-in-cyrillic-letters) |
 | The first of several has no number | `Super Écran 1` is `Super.Écran.ca2`, beside `Super.Écran.2` | learned |
 | A note says for whom a feed is made | `BBC News` is `BBC.News.(North.America).ca2` in Canada | learned |
@@ -92,6 +98,15 @@ read after everything the register says, and with the same conditions. A row
 belongs in it only when the channel really is the same one, which the
 programmes of both or the broadcaster's own announcement prove. A name that some
 list made up, or a provider's private code, doesn't.
+
+## Everyday names
+
+`scripts/everyday_names.py` holds the names that lists use for 505 listings of 31
+countries, where the listing's own name says something else: Russia's `5 KANAL` is
+`Пятый.канал.ru`, and Norway's `MAX` is called REX since March 2024. They were found by
+writing down the main channels of these countries as lists write them, and looking up
+each one that found no listing. It is a table of public facts, and no list's code is in
+it. A name counts only in its country and behind a channel whose own name it is.
 
 ## A row that names no country
 
@@ -258,6 +273,13 @@ letters as well, without marks and as English does: `Наша ТВ` is `NASA TV`
 `BNT 3` and `BNT 4` are the names that BNT HD and BNT World have since 2018, and
 EPGShare still uses the old ones.
 
+Ukraine gets many channels in an edition for several countries, which its file names:
+`Discovery.Восточная.Европа.[EU].ua`. Where it lists no channel of the plain name,
+that one is meant. One with `(-2)` is for viewers two hours further east and isn't used.
+
+The second source has files for Belarus, Kazakhstan and Kyrgyzstan, so these are
+countries of their own, and `[CIS]` comes after their own listings.
+
 ## Names in Hebrew letters
 
 Israel's list names most channels in Hebrew, provider lists write `KESHET 12`, `YAM
@@ -272,6 +294,22 @@ between. Besides:
 * several channels are listed twice. The listing without the note "live broadcast"
   is taken, its times are to the minute;
 * one name must lead to one channel. `YALDUT` and `Yalduti` are two.
+
+## Names in Chinese, Japanese and Korean letters
+
+Half of the listings of China, Taiwan, Hong Kong, Japan and Korea are written in
+their own letters, and lists write them in several ways. `scripts/east_asian_names.py`
+knows, for each listing,
+
+* the half in the other script: `TLC.旅遊生活頻道.tw` is `TLC` and `旅遊生活頻道`, but only
+  if one channel of the country has that half;
+* the name without the word for "channel" or with it: `年代新聞` and `年代新聞台`;
+* the letters of the mainland and of Taiwan: `东森新闻台` is `東森新聞台`;
+* a word like "news" or "sports" in English and in their letters: `SBS 스포츠`;
+* China's provinces: `HUNAN TV` is `湖南卫视`.
+
+`高清` and `고화질` mean HD. Two letters make a whole name there, `民視`. A plain `CCTV`
+names none of its channels.
 
 ## Names in Greek letters
 
@@ -292,6 +330,13 @@ least three countries were compared over 36 hours, and nearly all of them agree.
 CNBC, Fashion TV, Love Nature or Baby TV don't, and are left out. Some brands
 have an edition of their own in a few countries. There the plain name means
 that edition: `CNN` in Turkey, `Euronews` in Albania, `Sky News` in Australia.
+
+South-East Asia, Hong Kong and Taiwan share the feeds of 37 more channels, AXN,
+HISTORY and Animal Planet among them. On 1 and 2 January 2027 at least three of these
+countries listed each of them, and all of them the same titles at the same minute. So
+`TH: AXN` takes Singapore's listing when Thailand's is empty. Each channel has the
+countries where that is true: Taiwan's Cartoon Network and Indonesia's TLC show
+something else. HBO, Cinemax and Warner TV aren't in the table, because they differ.
 
 ## Free streaming channels
 
@@ -323,6 +368,19 @@ country with an edition of its own doesn't get another country's. `Vevo Pop` in
 The words in front of a name count here. `US Music Choice: Smooth Jazz` is a
 channel of Music Choice, and `24/7: Dr Phil` the provider's own loop. Neither is
 Plex's channel of that name. A note in brackets, `(TB)`, only tells the service.
+
+## An empty listing
+
+The source often has a channel twice, and only one of the listings has programmes:
+`CTV.LIFE.HD.ca` is empty, `CTV.LIFE.CHANNEL.ca2` isn't. When all listings of a
+channel's name are empty, the list is read once more without them
+(`behind_empty_ones`). Only the same name in another spelling counts then. It may leave
+out "TV", "channel" or "network", but not the country: `Sky Sport 3` isn't Sky Sport
+Austria 3, and `Stars.TV.cz` not Star Channel.
+
+Of several listings the whole country's goes first, then the one with titles that more
+people can read, then no 4K feed for an ordinary channel, then the same coast. Canada's
+Sportsnet West isn't Sportsnet Pacific.
 
 ## A guide of another country
 
