@@ -33,6 +33,11 @@ import re
 from collections.abc import Mapping, Sequence
 from itertools import product
 
+try:
+    from scripts import everyday_names
+except ImportError:  # run as a script
+    import everyday_names
+
 _NEIGHBOUR = re.compile(r"(C[B-KYZ][A-Z]{2,3}|X[EH][A-Z]{1,4})(?:-T?DT)?\.us_locals1$")
 _IN_A_CITY = re.compile(r",\.[A-Z]{2}\.us$")
 
@@ -404,7 +409,16 @@ _MISLEADING: Mapping[str, frozenset[str]] = {
     "ca": frozenset({"icitele"}), "ae": frozenset({"cnninternational", "skynews"}), "uk": frozenset({"hummasala"}),
     "il": frozenset({"ערוץ24בשידורחי"}),  # Spain's TVE
     "bg": frozenset({"евроком"}),  # Evrokom once more, with rounded hours; the one called НКТВ has them to the minute
+    "jp": frozenset({"tbs1"}),  # the network TBS, not the pay channel "TBS Channel 1"
+    "cn": frozenset({"cctv"}),  # "CCTV-8K.cn", and a plain "CCTV" is none of its channels
 }
+
+
+# Listings with another channel's programmes, in both sources, looked at on 2 January 2027.
+_SHOWS_ANOTHER = frozenset({
+    "時代劇専門チャンネル.jp", "日本映画専門チャンネル.jp",  # period dramas and Japanese films: each has the other's, the HD ones are right
+    "Al.Hayah.Mosalsalat.ae",  # Nile Drama's, as elcinema.com lists them
+})
 
 
 def _names_by_id() -> dict[str, dict[str, tuple[tuple[str, ...], ...]]]:
@@ -426,6 +440,9 @@ def _names_by_id() -> dict[str, dict[str, tuple[tuple[str, ...], ...]]]:
     for market, stations in _CHANNELS.items():
         for listed, names in stations.items():
             found.setdefault(market, {}).setdefault(listed, []).extend(names.split("|"))
+    for market, channels in everyday_names.by_listing().items():
+        for listed, names in channels.items():
+            found.setdefault(market, {}).setdefault(listed, []).extend(names)
     for market, networks, regions in _REGIONS:
         for listed, names in networks.items():
             stations = found.setdefault(market, {})
@@ -446,6 +463,8 @@ def _as_read(name: str) -> tuple[str, ...]:
 
 
 _NAMES = _names_by_id()
+# Where "SS.Football.za" is SuperSport Football. Anywhere else "SS" is rather Sky Sports.
+_SUPERSPORT = frozenset({"za", "ng", "ke", "gh"})
 
 
 def on_another_clock(words: Sequence[str]) -> bool:
@@ -470,7 +489,8 @@ def in_a_city(epg_id: str) -> bool:
 
 def other_names(market: str, words: Sequence[str]) -> tuple[tuple[str, ...], ...]:
     """What viewers call the channel that the country's source lists under ``words``."""
-    return _NAMES.get(market, {}).get(_listed(words), ())
+    found = _NAMES.get(market, {}).get(_listed(words), ())
+    return (*found, ("supersport", *words[1:])) if market in _SUPERSPORT and tuple(words[:1]) == ("ss",) else found
 
 
 def without_province(market: str, words: Sequence[str]) -> tuple[str, ...]:
@@ -484,6 +504,11 @@ def without_province(market: str, words: Sequence[str]) -> tuple[str, ...]:
                 elsewhere = {place for others in _PROVINCES.values() if others != places for place in others.split("|")}
                 return () if {name[-1], " ".join(name[-2:])} & elsewhere else name  # "CTV Ottawa Quebec"
     return ()
+
+
+def shows_another(epg_id: str) -> bool:
+    """Whether a listing was seen with another channel's programmes."""
+    return epg_id in _SHOWS_ANOTHER
 
 
 def misleading(market: str, words: Sequence[str]) -> bool:

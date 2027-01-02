@@ -9,7 +9,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import provider_list_profile as profile
 import second_guide_source
 import station_names
-import worldwide_channels
 
 CATALOG = (
     # Canada
@@ -331,6 +330,19 @@ class WorldwideChannelTests(NamesTestCase):
                 with self.subTest(channel=name):
                     self.assertEqual(learned.candidates(learned.read(*row)), (epg_id,))
 
+    def test_supersport_is_listed_as_ss_in_africa(self):
+        """And Britain's "SS" is Sky Sports."""
+        listed = ("SS.Variety.1.za", "SS.Variety.1.ng", "[230].SS.Variety.1.ke", "SS.Football.ng", "SuperSport.1.al")
+        with second_guide_source.with_its_countries():
+            catalog = profile.GuideCatalog.from_ids(listed)
+            for name, category, found in (
+                    ("ZA: SUPERSPORT VARIETY 1", "SOUTH AFRICA", "SS.Variety.1.za"), ("NG: SUPERSPORT VARIETY 1", "NIGERIA", "SS.Variety.1.ng"),
+                    ("UK - SUPERSPORT VARIETY 1 HD", "|UK| SPORTS", "SS.Variety.1.za"), ("UK - SS VARIETY 1", "|UK| SPORTS", ""),
+                    ("NG: SUPERSPORT FOOTBALL", "NIGERIA", "SS.Football.ng"), ("AL: SUPERSPORT 1", "ALBANIA", "SuperSport.1.al")):
+                with self.subTest(name=name):
+                    learned = profile.ListProfile([(name, category)], catalog)
+                    self.assertEqual(next(iter(learned.candidates(learned.read(name, category))), ""), found)
+
     def test_multimedios_has_other_programmes_in_each_city(self):
         """Altamira's Canal 6 makes its own news and shows in Tampico; a list that names no city may mean Monterrey's."""
         rows = [(f"(MX) Canal 6{city}", "Latin") for city in (" (Ecatepec)", " (METRO)", " (Altamira)", " (Monterrey)", "")]
@@ -363,9 +375,27 @@ class WorldwideChannelTests(NamesTestCase):
         self.assertEqual([found[f"(MX) Nu9ve ({city})"] for city in ("Tijuana", "METRO", "Altamira")],
                          [(), ("El.Nu9ve.mx",), ("El.Nu9ve.mx",)])  # nobody lists the edition of Tijuana
 
-    def test_every_name_belongs_to_one_channel(self):
-        listed = [name for channel in worldwide_channels._CHANNELS for name in channel.names]
-        self.assertEqual(len(listed), len(set(listed)))
+    def test_a_channel_with_one_feed_for_south_east_asia(self):
+        """A country without a listing of its own takes a neighbour's, and its own one comes first.
+
+        But Vietnam's stand at a wrong hour. A listing in English goes before one with Chinese titles.
+        """
+        listed = ("AXN.sg", "AXN.ph", "AXN.ro", "Cartoon.Network.my", "Cartoon.Network.uk", "TLC.my", "HISTORY.ph",
+                  "DMAX.vn", "DMAX.CJK.hk", "DMAX.English.hk", "Animal.Plannet.HD.vn", "Animal.Planet.sg", "DW-HD.vn",
+                  "DW.English.sg", "VTV1.vn")
+        with second_guide_source.with_its_countries():
+            catalog = profile.GuideCatalog.from_ids(listed)
+            for name, category, guides in (
+                    ("TH: AXN HD", "THAILAND", ("AXN.sg", "AXN.ph")), ("PH: AXN", "PHILIPPINES", ("AXN.ph", "AXN.sg")),
+                    ("VN: AXN ASIA", "VIETNAM", ("AXN.sg", "AXN.ph")), ("VN: HISTORY CHANNEL", "VIETNAM", ("HISTORY.ph",)),
+                    ("MY: DMAX", "MALAYSIA", ("DMAX.English.hk", "DMAX.CJK.hk")), ("VN: DMAX", "VIETNAM", (
+                        "DMAX.English.hk", "DMAX.CJK.hk")), ("VN: ANIMAL PLANET", "VIETNAM", ("Animal.Planet.sg",)),
+                    ("VN: DW", "VIETNAM", ("DW.English.sg",)), ("VN: VTV1", "VIETNAM", ("VTV1.vn",)),
+                    ("TW: CARTOON NETWORK", "TAIWAN", ()),  # has programmes of its own there
+                    ("ID: TLC", "INDONESIA", ()), ("JP: AXN", "JAPAN", ()), ("DE: AXN", "GERMANY", ())):
+                with self.subTest(name=name):
+                    learned = profile.ListProfile([(name, category)], catalog)
+                    self.assertEqual(learned.candidates(learned.read(name, category)), guides)
 
 
 if __name__ == "__main__":

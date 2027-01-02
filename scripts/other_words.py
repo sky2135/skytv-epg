@@ -38,18 +38,22 @@ _IN_ENGLISH = {**_IN_ENGLISH, "at": _IN_ENGLISH["de"], "ch": _IN_ENGLISH["de"], 
 _INTERNATIONAL = frozenset({"international", "internacional", "internationale", "internazionale", "internasional"})
 
 # Without Turkey, whose networks have channels of their own for Europe: "KANAL D EU" is Euro D.
-_EUROPE = frozenset("al at ba be bg ch cis cy cz de dk es fi fr gr hr hu ie is it lt lu lv mt nl no pl pt ro rs ru se sk ua uk".split())
-_REGIONS: Mapping[str, frozenset[str]] = {
-    **dict.fromkeys(("europe", "european", "eu"), _EUROPE),
-    **dict.fromkeys(("ce", "cee"), frozenset({"cz", "sk", "hu", "pl", "ro", "bg"})),
-    "adria": frozenset({"rs", "hr", "ba"}),
-    **dict.fromkeys(("nordic", "scandinavia", "scandinavian"), frozenset({"se", "no", "dk", "fi", "is"})),
-    **dict.fromkeys(("baltic", "baltics"), frozenset({"lt", "lv"})),
+_EUROPE = frozenset(
+    "al at ba be bg by ch cis cy cz de dk ee es fi fr ge gr hr hu ie is it lt lu lv md me mk mt nl no pl pt ro rs ru se "
+    "si sk ua uk".split())
+_LATIN_AMERICA = frozenset((*_LATIN[1:], "bo", "gt", "hn", "py", "ve"))
+REGIONS: Mapping[str, frozenset[str]] = {
+    **dict.fromkeys(("europe", "european", "eu", "europa"), _EUROPE),
+    **dict.fromkeys(("ce", "cee"), frozenset("al ba bg cis cz ee hr hu lt lv md me mk pl ro rs ru si sk ua".split())),
+    "adria": frozenset({"rs", "hr", "ba", "si", "mk", "me"}),
+    **dict.fromkeys(("nordic", "nordics", "scandinavia", "scandinavian"), frozenset({"se", "no", "dk", "fi", "is"})),
+    **dict.fromkeys(("baltic", "baltics"), frozenset({"lt", "lv", "ee"})),
     "benelux": frozenset({"be", "nl", "lu"}),
-    **dict.fromkeys(("asia", "apac"), frozenset({"my", "sg", "id", "ph", "th", "vn", "hk", "jp", "kr"})),
-    **dict.fromkeys(("latam", "latinoamerica", "panregional"), frozenset(_LATIN[1:])),
+    **dict.fromkeys(("asia", "asie", "apac"), frozenset("cn hk id jp kr mn my ph sg th tw vn".split())),
+    **dict.fromkeys(("latam", "latinoamerica"), _LATIN_AMERICA),
+    "panregional": _LATIN_AMERICA | _EUROPE,
     **dict.fromkeys(("mena", "arabia"), frozenset({"ae"})),
-    "africa": frozenset({"za", "ng", "ke"}),
+    **dict.fromkeys(("africa", "afrique"), frozenset("ci gh ke mg mu mw mz ng re sn tz ug za zm zw".split())),
 }
 # One word in several spellings: "DD ODIYA" is "DD.ODIA.in", and "CNBC BAZAR" "CNBC.Bajar.in".
 _SPELLINGS: Mapping[str, tuple[frozenset[str], ...]] = {"in": (
@@ -65,8 +69,8 @@ def variants(market: str, words: Sequence[str]) -> Iterator[tuple[str, ...]]:
     words = tuple(words)
     spoken = _IN_ENGLISH.get(market, {})
     for at, word in enumerate(words):
-        if market in _REGIONS.get(word, ()) and len(words) > 1 and not (
-                _REGIONS[word] is _EUROPE and _ALL_OVER_EUROPE.issuperset(words[:at] + words[at + 1:])):
+        if market in REGIONS.get(word, ()) and len(words) > 1 and not (
+                REGIONS[word] is _EUROPE and _ALL_OVER_EUROPE.issuperset(words[:at] + words[at + 1:])):
             yield words[:at] + words[at + 1:]
         for spellings in _SPELLINGS.get(market, ()):
             if word in spellings and len(words) > 1:

@@ -344,6 +344,34 @@ class JobTests(unittest.TestCase):
         del swapped["TFO.ca"]
         self.assertEqual(swapped.keys(), self.wrong({**swapped, **others}).keys())
 
+    def test_a_listing_that_lost_its_letters_is_left_out(self):
+        """Korea's file has listings in Korean that were read with the wrong table: "吏?援ъ??"."""
+        known = {name: self.own(name) for name in self.KNOWN}
+        broken = [(start, stop, f"吏?援ъ?? {number}") for number, (start, stop, _) in enumerate(other(1))]
+        about, _ = self.build([("RUS - DOM KINO", "|EU| RUSSIA"), ("RUS - LOST", "|EU| RUSSIA")],
+                              {"russia": ("ru", {**known, "Dom Kino": other(), "Lost": broken})})
+        self.assertEqual({0: "Dom.Kino.ru"}, about["chosen"])
+        self.assertIs(False, about["listings"]["Lost.ru"])
+        for titles, lost in ((["Who?", "What now?", "Why?"], False), (["?\ufffd", "a\ufffd", "\ufffdb"], True), (["Is it? No", "News"], False)):
+            self.assertEqual(lost, second.lost_its_letters([(0, 1, title) for title in titles]), titles)
+
+    def test_a_file_that_prints_one_day_again_and_again(self):
+        """Nobody had tomorrow's programmes of beIN's channels, so Qatar's file has today's for every day."""
+        def one_day(turn):
+            return [(start + day * second.DAY, stop + day * second.DAY, title)
+                    for day in range(3) for start, stop, title in other(turn, count=24)]
+        known = {name: self.own(name) for name in self.KNOWN}
+        rows = [("RUS - DOM KINO", "|EU| RUSSIA"), ("RUS - KINO 1", "|EU| RUSSIA")]
+        for copies, chosen in ((len(known) + 1, {0: "Dom.Kino.ru"}),
+                               (2, {0: "Dom.Kino.ru", 1: "Kino.1.ru"})):  # news and music channels have days that are alike
+            about, _ = self.build(rows, {"russia": ("ru", {
+                **known, "Dom Kino": other(), **{f"Kino {turn}": one_day(turn) for turn in range(1, copies + 1)}})})
+            self.assertEqual(chosen, about["chosen"], copies)
+            self.assertIs(1 in chosen, about["listings"]["Kino.1.ru"])
+        self.assertIs(True, second.one_day_again(one_day(1)))
+        self.assertIs(False, second.one_day_again(other(1)))
+        self.assertIsNone(second.one_day_again(other(1, count=24)))
+
     def test_a_look_at_its_programmes_settles_a_doubt(self):
         swapped = {"Disney.XD.Canada.ca": ["Cottage.Life.ca2"], "Makeful.ca": ["BNN.Bloomberg.ca2"], "TFO.ca": ["Super.Ecran.4.ca2"],
                    "ARTV.ca": ["3ABN.Canada.Network.ca2"], "WildBrainTV.ca": ["Aboriginal.Peoples.Television.Network.ca2"]}
@@ -502,6 +530,13 @@ class GuideTests(unittest.TestCase):
         self.assertEqual({"server_3": {"connectedChannels": 1}}, self.take(rows)[1])
         found, _ = self.take(rows, names=names)
         self.assertEqual(["OPEN_EPG::viju.Serial.ru.openepg", "OPEN_EPG::Viasat.Sport.ru.openepg", rows[2].schedule_key],
+                         [row.schedule_key for row in found])
+
+    def test_an_empty_listing_hides_no_full_one_of_the_same_channel(self):
+        rows = self.rows(("1", "CA: CTV LIFE", ""), ("2", "CA: BOLD", ""), ("3", "CA: WEATHER", ""), category="CANADA")
+        self.keep({"CTV.Life.Channel.ca": other(), "Bold.Gold.ca": other(1)}, unusable=["CTV.Life.ca", "Bold.ca", "Weather.ca"])
+        found, _ = self.take(rows, shared_ids=("Known.ru", "WEATHER.TV.ca"))  # one that only EPGShare has
+        self.assertEqual(["OPEN_EPG::CTV.Life.Channel.ca.openepg", rows[1].schedule_key, rows[2].schedule_key],
                          [row.schedule_key for row in found])
 
     def test_a_channel_that_several_countries_of_its_area_list(self):
