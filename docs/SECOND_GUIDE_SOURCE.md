@@ -132,6 +132,11 @@ are tried: Viasat's channels in Russia are called viju today. Where several coun
 of an area list the name, [they must show the same](GUIDE_CONNECTIONS.md#a-channel-of-a-whole-area).
 Event channels and channels that show the same all day are left out.
 
+The site lists American stations by network, call sign and city, side channels too:
+`CW.KTVL-DT2.Medford.OR.us`. `scripts/listed_stations.py` reads these IDs, so `US CW 10
+(KTVL) Medford` gets the CW and not the station's main channel, which is CBS. Before some
+names it writes the country, `CA.-.Gusto.ca`. In Greece's file `CY.-.` marks Cyprus.
+
 * A channel without a guide gets the listing, if something is on now, more
   follows and it goes on for another hour.
 * A guide that ends soon goes on with the listing's later programmes, if both

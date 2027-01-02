@@ -571,7 +571,7 @@ def _alphabetical(name: Sequence[str]) -> tuple[str, ...]:
 
 
 def _is_source(note: str) -> bool:
-    """Whether a note in brackets names a service or is a provider's own code: "(Rakuten)", "(APP)", "(ST)", but not "(NYC)"."""
+    """Whether a note in brackets names a service or is a provider's own code: "(Tubi)", "(APP)", "(ST)", but not "(NYC)"."""
     key = label_key(note)
     return key in FREE_SERVICES or key == "app" or note.isupper() and note.isalpha() and len(note) == 2 and key not in (
         _AMERICAN_STATES | _FOR_EUROPE | _FOR_AMERICA | _COUNTRY_INDEX.keys())
@@ -1561,8 +1561,9 @@ class ChannelReading:
     in_america: tuple[str, ...] = ()  # "PAK - ARY DIGITAL (NA)": the same for North America
     also: tuple[tuple[str, ...], ...] = ()  # further names that the row gives: "OWN - Oprah Winfrey Network"
     last: tuple[str, ...] = ()       # "D2H | AAJ TAK": the name without an unknown mark before it
-    unmarked: tuple[str, ...] = ()   # "US (RK) Grit Xtra", "Real Wild (Rakuten)": without the mark in brackets
+    unmarked: tuple[str, ...] = ()   # "US (RK) Grit Xtra", "Rush Sports (APP)": without the mark in brackets
     folder: tuple[str, ...] = ()     # the words of its category
+    rakuten: bool = False            # "US Real Wild (Rakuten)": what that streams in Europe, and not America's Real Wild
 
 
 class TodaysName(NamedTuple):
@@ -2134,7 +2135,7 @@ class ListProfile:
             in_america=words[:-1] if south_asian and words[-1] in _FOR_AMERICA else (),
             also=(*apart.also, *(((apart.words[-1], *words),) if (  # "MY - AWANI [ASTRO]" is Astro Awani
                 len(words) and [*words] == apart.words[:-1] and len(apart.words[-1]) > 2) else ())),
-            last=apart.last, unmarked=apart.unmarked, folder=folder)
+            last=apart.last, unmarked=apart.unmarked, folder=folder, rakuten="rakuten" in map(label_key, item.notes))
 
     def _sold_to(self, labels: Sequence[str], category: str) -> str:
         """The country that gets India's channel: "US (Hindi) Aaj Tak", "US Asian SUN TV (Tamil)".
@@ -2309,6 +2310,8 @@ class ListProfile:
         streaming = next(filter(None, (
             self.catalog.streaming(words, markets) for words in (names[:1] if reading.branded else names))), ())
         abroad = next(filter(None, (self.catalog.worldwide(words, markets) for words in (*names, reading.carried))), ())
+        if reading.rakuten:
+            own = streaming = ()
         found = tuple(dict.fromkeys((*own, *streaming, *abroad[:_GUIDES_FROM_ABROAD])))
         if not found and reading.named and len(markets) == 1:
             return next(filter(None, (
@@ -2426,7 +2429,7 @@ class ListProfile:
         markets = reading.home or reading.preferred or reading.markets
         if not markets:
             return self.at_home(reading, names)
-        if (reading.no_guide or reading.unique_only or reading.shared_initials or reading.resold
+        if (reading.no_guide or reading.unique_only or reading.shared_initials or reading.resold or reading.rakuten
                 or _of_bangladesh(reading)):  # which no guide source lists
             return ()
         if only := self._its_only_listing(reading, names):
@@ -2592,7 +2595,7 @@ class ListProfile:
         country needs a name that the register has in none of the others:
         Mexico's Antena TV isn't the one in the Czech and the Polish guide.
         """
-        if (reading.no_guide or reading.unique_only or reading.resold or reading.sold_to
+        if (reading.no_guide or reading.unique_only or reading.resold or reading.sold_to or reading.rakuten
                 or reading.home or "east" in reading.quality):  # Canada's Cinelatino and America's Univision East
             return ()
         for words in (reading.joined, reading.words, reading.without_plus, reading.carried, reading.unmarked):

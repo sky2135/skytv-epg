@@ -31,7 +31,8 @@ def says_enough(channel: Sequence[str], general: Collection[str]) -> bool:
     return len(own) > 1 or len(own) == 1 and len(own[0]) >= 6 and own[0] not in _SAYS_LITTLE
 
 
-_SAYS_LITTLE = frozenset({"scares", "screams", "stories"})
+_SAYS_LITTLE = frozenset(  # kinds of programmes, and a part of the world
+    "scares screams stories horror western westerns mystery mysteries thriller thrillers romance reality europe".split())
 
 
 def other_names(words: Sequence[str], general: Collection[str]) -> tuple[tuple[str, ...], ...]:

@@ -89,7 +89,8 @@ _TABLE: tuple[tuple[str, str, str], ...] = (
     ("", "lrt|lrt tv", ""),
     ("", "maria vision", "ba hr it"),
     ("", "nba tv|nbatv", "ca rs tr"),
-    ("peace tv english|peace tv eng", "peace tv", "bd in pk"),
+    # Hong Kong's, in a British folder: "UK - NOW HK NOW SPORTS 1". In Europe NOW is Sky's own service.
+    *((f"now hk now sports {number}", f"now sports {number}", "de ie it uk") for number in range(1, 8)),
     ("", "r9|r9 osterreich", ""),
     ("", "rt documentary|rt documentary channel|rt documentry", "ru"),
     ("", "svt1|svt 1", ""),
