@@ -489,8 +489,34 @@ def _names_of(job: tuple[str, list[str], list[tuple[str, str, str]]]) -> dict[tu
     return names_of(*job)
 
 
-def build(catalogs: Sequence[Path], out: Path, *, now: int | None = None, processes: int | None = None) -> dict[str, int]:
-    """Write the store of everything that these published catalogs identified."""
+def _known(works: Sequence[tuple[bytes, str]]) -> list[tuple[Entry, dict[str, set[str]]]]:
+    """Works as ``known_works.py`` keeps them, each with the articles in front of its names by their keys."""
+    found = []
+    for packed, names in works:
+        facts = json.loads(zlib.decompress(packed))
+        written: dict[str, set[str]] = defaultdict(set)
+        for name in names.split("\n"):
+            if spelled := key(name):
+                written[spelled].add(article(name))
+        found.append((Entry("", "", work_of(facts), poster_identity({"artwork": facts}), packed), dict(written)))
+    return found
+
+
+def add_known(connection: sqlite3.Connection, known: Path, pool: concurrent.futures.Executor) -> None:
+    """Add the works that people know. What a list told about one stays."""
+    with contextlib.closing(sqlite3.connect(f"{known.resolve().as_uri()}?mode=ro", uri=True)) as works:
+        for kind in ("movie", "series"):
+            rows = works.execute("SELECT facts, names FROM works WHERE kind = ? AND facts IS NOT NULL", (kind,)).fetchall()
+            names: dict[tuple[str, str], set[str]] = {}
+            for found in pool.map(_known, (rows[start:start + 2000] for start in range(0, len(rows), 2000))):
+                add_works(connection, kind, (entry for entry, _names in found))
+                names.update(((spelled, entry.work.tmdb_id), articles) for entry, written in found for spelled, articles in written.items())
+            add_names(connection, kind, dict(sorted(names.items())))
+
+
+def build(catalogs: Sequence[Path], out: Path, *, known: Path | None = None, now: int | None = None,
+          processes: int | None = None) -> dict[str, int]:
+    """Write the store of everything that these published catalogs identified, and of the works that people know."""
     parts = []  # (list, kind, folder, shard)
     for folder in catalogs:
         index = json.loads((folder / "index.json").read_bytes())
@@ -515,6 +541,8 @@ def build(catalogs: Sequence[Path], out: Path, *, now: int | None = None, proces
             count = sum(map(len, lists.values()))
             if not count:
                 raise StoreError("The catalogs have no titles.")
+            if known:
+                add_known(connection, known, pool)
             connection.execute("INSERT INTO title_store VALUES (?, ?, ?)", (SCHEMA_VERSION, now or int(time.time()), count))
             connection.commit()
             told = {"titles": count, **{f"{table}{plural}": connection.execute(
@@ -530,15 +558,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--catalog", type=Path, action="append", required=True,
                         help="a folder that the builder or playlist_titles.py wrote, with its index.json; can be repeated")
+    parser.add_argument("--known", type=Path, help="what known_works.py collected")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
-    print(json.dumps(build(args.catalog, args.out), indent=2))
+    print(json.dumps(build(args.catalog, args.out, known=args.known), indent=2))
     return 0
 
 
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (StoreError, vod.CatalogBuildError, OSError) as exc:
+    except (StoreError, vod.CatalogBuildError, sqlite3.DatabaseError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from None
