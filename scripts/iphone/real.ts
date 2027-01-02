@@ -11,9 +11,10 @@
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { promisify } from 'node:util';
 import { APP, SAFARI, SPRINGBOARD, clean, serve, simulator, sleep, walker, type Film, type Finger } from './iphone.ts';
+import { inside } from './inside.ts';
 
 const [mode = 'linux', id = '', desk = '', out = '/tmp/walk', ...rest] = process.argv.slice(2), servers = rest.filter(name => name.startsWith('server_'));
 const mac = mode === 'mac', address = process.env.PAGE ?? 'http://phone.test/', { hostname: host } = new URL(address), FRONT = '.pages > .page:not(.gone)';
@@ -70,6 +71,20 @@ async function look(seconds: number, wait = 40_000) {
 /** What the page asked the server for since the last time, and what it said. Safari's own player asks without telling. */
 const asked = async () => (await w.ask<Array<{ at: number; what: string; part: string; said: string | number; ms?: number; shut?: number; over?: string }>>('return (window.__asked || []).splice(0)').catch(() => []))
   .map(one => `${(one.at / 1000).toFixed(1)} s ${one.what}${one.part ? ` ${one.part}` : ''} = ${one.said}${one.ms === undefined ? '' : ` in ${one.ms} ms`}${one.shut === undefined ? '' : `, shut after ${(one.shut / 1000).toFixed(1)} s`}${one.over ? `, over ${one.over}` : ''}`).join('; ');
+/** A film without pictures, or after which the page says nothing: what the film holds, what the screen shows, and what fell on the Mac. */
+async function dead(film: string) {
+  if (film.startsWith('http')) console.log(`  the film holds: ${await inside(film, 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.5 Mobile/15E148 Safari/604.1').catch(e => `not read: ${(e as Error).message}`)}`);
+  // After "Make it yours" no login stands in the page any more.
+  await picture('without a word from the page').catch(() => undefined);
+  if (!mac) return;
+  const folder = `${process.env.HOME}/Library/Logs/DiagnosticReports`;
+  for (const file of readdirSync(folder).filter(name => name.endsWith('.ips')).slice(-8)) {
+    const text = readFileSync(`${folder}/${file}`, 'utf8'), why = /"exception"\s*:\s*(\{[^}]*\})/.exec(text)?.[1], end = /"termination"\s*:\s*(\{[^}]*\})/.exec(text)?.[1];
+    console.log(`  fell on the Mac: ${file}: ${why ?? ''} ${end ?? ''}`.slice(0, 500));
+  }
+  const said = await run('xcrun', ['simctl', 'spawn', id, 'log', 'show', '--last', '4m', '--style', 'compact', '--predicate', '(process CONTAINS "WebKit" OR process == "MobileSafari" OR process == "Web") AND (eventMessage CONTAINS[c] "terminat" OR eventMessage CONTAINS[c] "jetsam" OR eventMessage CONTAINS[c] "unresponsive" OR eventMessage CONTAINS[c] "crash")'], { timeout: 90_000, maxBuffer: 32e6 }).then(({ stdout }) => stdout, e => String(e.message));
+  for (const line of said.split('\n').slice(-14)) console.log(`    ${line.slice(0, 260)}`);
+}
 const top = `return document.querySelector('${FRONT}')?.innerText.replace(/\\s+/g, ' ').slice(0, 240) ?? ''`;
 
 /** What the video went through, counted from the tap before. */
@@ -282,7 +297,9 @@ for (const server of servers) {
         await w.tap(tab); await sleep(1500); if (!nth) await w.picture(tab);
         await w.tap('', { css: `${FRONT} .poster`, nth }); await sleep(2500); await w.picture(`${what} ${nth + 1}`);
         await w.tap(/^(Play|Resume|Watch)/, { wait: 20_000 }).catch(async e => { throw new Error(`${e.message}. The page: ${await w.ask(top)}`); });
+        const film = await w.until('the film', `return document.querySelector('video')?.currentSrc`, [], 15_000).then(({ got }) => String(got), () => '');
         const first = await look(3, 50_000); await w.picture(`${what} ${nth + 1} plays`);
+        if (!first.ok || / 0 of 0 pictures/.test(first.words)) await dead(film);
         if (!first.ok) { await close().catch(() => undefined); throw new Error(first.words); }
         ways.add(await kind());
         await buttons(); const line = await w.find('Place in the film'); await w.point(line.x, line.y); await sleep(500);
