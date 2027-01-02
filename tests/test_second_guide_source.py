@@ -355,6 +355,23 @@ class JobTests(unittest.TestCase):
         for titles, lost in ((["Who?", "What now?", "Why?"], False), (["?\ufffd", "a\ufffd", "\ufffdb"], True), (["Is it? No", "News"], False)):
             self.assertEqual(lost, second.lost_its_letters([(0, 1, title) for title in titles]), titles)
 
+    def test_a_file_that_prints_one_day_again_and_again(self):
+        """Nobody had tomorrow's programmes of beIN's channels, so Qatar's file has today's for every day."""
+        def one_day(turn):
+            return [(start + day * second.DAY, stop + day * second.DAY, title)
+                    for day in range(3) for start, stop, title in other(turn, count=24)]
+        known = {name: self.own(name) for name in self.KNOWN}
+        rows = [("RUS - DOM KINO", "|EU| RUSSIA"), ("RUS - KINO 1", "|EU| RUSSIA")]
+        for copies, chosen in ((len(known) + 1, {0: "Dom.Kino.ru"}),
+                               (2, {0: "Dom.Kino.ru", 1: "Kino.1.ru"})):  # news and music channels have days that are alike
+            about, _ = self.build(rows, {"russia": ("ru", {
+                **known, "Dom Kino": other(), **{f"Kino {turn}": one_day(turn) for turn in range(1, copies + 1)}})})
+            self.assertEqual(chosen, about["chosen"], copies)
+            self.assertIs(1 in chosen, about["listings"]["Kino.1.ru"])
+        self.assertIs(True, second.one_day_again(one_day(1)))
+        self.assertIs(False, second.one_day_again(other(1)))
+        self.assertIsNone(second.one_day_again(other(1, count=24)))
+
     def test_a_look_at_its_programmes_settles_a_doubt(self):
         swapped = {"Disney.XD.Canada.ca": ["Cottage.Life.ca2"], "Makeful.ca": ["BNN.Bloomberg.ca2"], "TFO.ca": ["Super.Ecran.4.ca2"],
                    "ARTV.ca": ["3ABN.Canada.Network.ca2"], "WildBrainTV.ca": ["Aboriginal.Peoples.Television.Network.ca2"]}

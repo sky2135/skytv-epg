@@ -113,8 +113,14 @@ title that doesn't explain itself.
 
 The names in Qatar's file are off by one. beIN's own website names its pictures after
 another channel than the one they stand beside, and the site took those names:
-`Star.Movies.2024-200x200-1.Arabic.qa` has Star World's programmes. 45 of its listings
+`Star.Movies.2024-200x200-1.Arabic.qa` has Star World's programmes. 49 of its listings
 stand in the same table since 2 January 2027.
+
+`copied_days` leaves out listings that print one day again and again. In Qatar's file
+84 of 143 did: the page that they come from had no programmes for tomorrow, so beIN's film
+and series channels got the same day for every day, three hours late. News, music and prayer
+channels do have days that are alike, 22 % of India's listings and fewer elsewhere. So it
+counts only where at least half of a file's listings do it, and then for those alone.
 
 A station's call sign ("WYDN-DT", "CHLT.Sherbrooke.ca2") says nothing about its
 programmes, and `RENAMED` holds channels with two names, such as Boomerang and

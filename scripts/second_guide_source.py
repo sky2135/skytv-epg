@@ -100,6 +100,9 @@ TWINS = 12
 # When so many listings of a file, and this share of them, show another channel's
 # programmes, the others are used only if EPGShare has the same under their name.
 WRONG_LISTINGS, WRONG_SHARE = 5, 0.05
+# A website that doesn't have tomorrow's programmes yet gives today's again, for any day. News, music and prayer
+# channels have days that are alike, a quarter of India's listings and fewer elsewhere. So half of a file has to.
+SAME_PROGRAMMES, SAME_DAYS_SHARE = 5, 0.5
 MAX_LIST_BYTES, MAX_FILE_BYTES = 8 << 20, 256 << 20
 # So many listings of a file that is not proven are printed.
 SHOWN_LISTINGS = 4
@@ -522,6 +525,23 @@ def is_old(programmes: Iterable[Sequence[Any]]) -> bool:
     return len(ages) > 1 and min(ages) > 30 * DAY
 
 
+def one_day_again(programmes: Sequence[Sequence[Any]]) -> bool | None:
+    """Whether a listing has the same programmes at the same time every day, None when it is too short to tell."""
+    printed = {(start, title) for start, _, title, *_ in programmes}
+    last = max((start for start, _ in printed), default=0)
+    again = [(start + DAY, title) in printed for start, title in printed if start + DAY <= last]
+    return sum(again) >= 0.95 * len(again) if len(again) >= SAME_PROGRAMMES else None
+
+
+def copied_days(listings: Mapping[str, Sequence[Sequence[Any]]]) -> frozenset[str]:
+    """The listings of a file that print one day again and again, when that is no habit of these channels but a fault
+    of the file: 84 of Qatar's 143 had the programmes of the day before, beIN's films among them."""
+    days = {epg_id: one_day_again(programmes) for epg_id, programmes in listings.items() if can_compare(programmes)}
+    again = frozenset(epg_id for epg_id, same in days.items() if same)
+    told = sum(same is not None for same in days.values())
+    return again if len(again) >= max(WRONG_LISTINGS, SAME_DAYS_SHARE * told) else frozenset()
+
+
 def tells_something(programmes: Iterable[Sequence[Any]], now: int) -> bool:
     """Whether a listing shows more than one thing: not "No EVENT Today", or "RTV 21 21:00 25-12-2026", all day."""
     return len({"".join(filter(str.isalpha, title)).casefold() for _, stop, title, *_ in programmes if stop > now} - {""}) > 1
@@ -755,6 +775,9 @@ def right_listings(
     with opened(content) as stream:
         raw = read_listings(stream, {listing.own_id for listing in listings.values()})
     found = {epg_id: rows for epg_id, listing in sorted(listings.items()) if (rows := raw.get(listing.own_id))}
+    if copied := copied_days(found):  # they prove no hours either
+        print(f"  one day again and again: {len(copied)} of {len(found)} listings, like {min(copied)}")
+        found = {epg_id: rows for epg_id, rows in found.items() if epg_id not in copied}
     clocks = Clocks(found, known, shared)
     if clocks.of_file is None and clocks.counts["compared"] < PROVING_LISTINGS and at_their_hours(country, found):
         clocks.of_file = 0

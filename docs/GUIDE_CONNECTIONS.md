@@ -105,7 +105,7 @@ Canada's `ABC EAST` is Boston's station, plain `ABC` can be Buffalo's.
 
 ## Everyday names
 
-`scripts/everyday_names.py` holds the names that lists use for 503 listings of 31
+`scripts/everyday_names.py` holds the names that lists use for 498 listings of 31
 countries, where the listing's own name says something else: Russia's `5 KANAL` is
 `Пятый.канал.ru`, and Norway's `MAX` is called REX since March 2024. They were found by
 writing down the main channels of these countries as lists write them, and looking up

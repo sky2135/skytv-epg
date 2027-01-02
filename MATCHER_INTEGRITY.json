@@ -135,7 +135,7 @@
   "providerGuideOwnerSha256": "a3fcee392cd2f0cd0f2b3f9e58b2c109a0a092a20507882688d2a6061b84956b",
   "broadcasterListingSha256": "669a79f0891e26fdba5bf2539900ea53b609e204227813960365e582b90fbefe",
   "listedStationsSha256": "9b553515e18a55378282f0da64e7f77b77fbc142534d2f891e7ac842f111e710",
-  "everydayNamesSha256": "95c4b5dd5716aed2e2381a104d9a02d631c23d16988fb9da38b9162a3b5e2303",
+  "everydayNamesSha256": "67242c4cbffc62e2b0f08e7deb90a5ea325d77d5b818a00b3af2a8f1aaf3ae5d",
   "editionNamesSha256": "f4fed6564c6e261e6f95257d7ac199a4e2ada05d6d9380e72e887b05c8d2fcaf",
   "eastAsianNamesSha256": "f9b48dec829050dea30d81c3bc0254755e2a1edc01914a23524d687651e81e30",
   "networkNamesSha256": "c9b08744ab9f2a8f1122825958248baa495d36f42e955242489e7934c697befc",
@@ -163,7 +163,7 @@
   "sameProgrammesSha256": "feb444394f2689a08b3274de5d007bf56f6e53e811f66f6ad265e303ec635e4c",
   "xmltvProgrammesSha256": "9a0cc85e5c153631aea86a1f824f257ee5e63540bdec7eb4bfc61f58ce3dca8d",
   "cyrillicNamesSha256": "0553b4b5ea5a3b9c523668992ccd861346d9b3b66e5d4b257bad889144cb6287",
-  "secondGuideSourceSha256": "4fd1f569f103606206dc6f38954829c33f7971ca67ffd7e9d01b023c6ddf40fe",
+  "secondGuideSourceSha256": "daa1d1bb6732d040b0fef0f4afc7d55ee2a2c2ac3d3026f4a3e80aba1c90f674",
   "secondGuideWorkflowSha256": "fa15181ff76a34d6ffc99a02118f21358a758cc710cb342b4eb6d5e3a548d59e",
   "ownGuideIdsSha256": "711ec029fe468a68d840cc35f9483b9647daddec1b940e1e815c021e15cc2464",
   "registerNamesSha256": "9b2aef0231979ced7f170c5af534ad2264d71cad28d3460d2622d140c3de1ec3",
@@ -177,5 +177,5 @@
   "otherWordsSha256": "6ad26c15e9b7cde99ec9cf1033590f4ab259cdeb661cfe1283dbbca5b784a92d",
   "channelNamesSha256": "875f9b7daacc8c7e51cae0fa4a0b2abe11b6b34207f9b625bec5ec4fd9c91a3d",
   "americanStationsSha256": "cb5a3b718c2125af58da5113c347ac78b1268f6d9b2750dfc688b1a56ee08f73",
-  "secondGuideReviewedSha256": "98447f0bd70a15d024d2d7471e99f748bfabc2d35aee01e28f28ff02ad7eca79"
+  "secondGuideReviewedSha256": "12e179ee6350af7f9d74dd50283c46c0ca5331e5f2247773f5aa1db8abc5a053"
 }
