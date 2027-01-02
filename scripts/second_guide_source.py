@@ -121,8 +121,9 @@ AREAS: Mapping[str, tuple[str, ...]] = {
     **dict.fromkeys(("caribbean", "carribean", "carribbean", "carib"), ("tt",)),
     **dict.fromkeys(("exyu", "ex yu", "balkan"), ("si", "mk", "me")),
     # French-speaking Africa gets one offer, Canal+'s; the site has its guide for the Ivory Coast and for Senegal.
-    **dict.fromkeys(("afrique", "benin", "burkina", "burkina faso", "cameroon", "cameroun", "congo", "gabon", "guinee", "mali",
-                     "niger", "tchad", "togo"), ("ci", "sn")), "dstv afrique": ("za", "ng", "ke"), "azam": ("tz", "ug"),
+    **dict.fromkeys(("afrique", "benin", "burkina", "burkina faso", "cameroon", "cameroun", "central african republic", "chad",
+                     "congo", "dr congo", "gabon", "guinee", "mali", "niger", "tchad", "togo"), ("ci", "sn")),
+    "dstv afrique": ("za", "ng", "ke"), "azam": ("tz", "ug"),
 }
 # No other guide lists Pakistan's channels. These programmes are on at one hour, two of them by their name:
 # seconds from UTC to the country's clock, and each programme's hour there.
@@ -145,7 +146,7 @@ _CALL_SIGN = re.compile(
     r"|^C(?:B[A-Z]{2,3}|[FHIJK][A-Z]{2})(?:-DT)?(?=\..*\.ca2?$)")  # Canada's may name the city: "CHLT.Sherbrooke.ca2"
 _ALSO_NAMED = re.compile(r"\(([^()]{3,})\)")  # "Canal.37.de.República.Dominicana.(CDN).sv"
 _WRITTEN_DATE = re.compile(r"\b(\d\d?)[-./](\d\d?)[-./](20\d\d)\b")
-_ALWAYS_THE_SAME = re.compile(r"24/7|24-7|\b24 ?7\b|event|ppv|#####|═|━|▬|☰|◉", re.I)
+_ALWAYS_THE_SAME = re.compile(r"24/7|24-7|\b24 ?7\b|event|ppv|#####|═|━|▬|☰|◉.*◉", re.I)  # "2M MAROC ◉" can be recorded
 _LISTED = re.compile(rb"\bmerged/([a-z]+)\.xml\.txt")
 
 Programme = tuple[int, int, str]

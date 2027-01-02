@@ -64,6 +64,16 @@ ONE_LIST = (
     ("SO - SOLO DRAMA", "|AR| SOLO NETWORK", ("SO",), ()),
     # ... but a folder that writes its country keeps it
     ("MT - CHINGUITT", "|AR| MAURITANIA", ("MT",), ("MR",)),
+    # ... and so does one named after the kind of its channels, unless the code is how that begins
+    ("ALPHA TV", "GR | General", (), ("GR",)),
+    ("LRT PLIUS", "LT | Live TV", (), ("LT",)),
+    ("PLANET DOC", "DO | DOCUMENTARY", (), ()),
+    # small countries, and those whose name holds another one's
+    ("TELE TCHAD", "AFRICA | CHAD", (), ("TD",)),
+    ("EM TV", "PAPUA NEW GUINEA", ("GN",), ("PG",)),
+    ("SSBC", "SOUTH SUDAN", ("SD",), ("SS",)),
+    ("TVGE 1", "EQUATORIAL GUINEA", (), ("GQ",)),
+    ("RTG 1", "GUINEA", (), ("GN",)),
     # who sells a channel is no country, the one in front of it is
     ("IN (TO) Star Plus", "Asian", ("TO",), ("IN",)),
     ("PT (TO) SIC", "Portugal", ("TO",), ("PT",)),

@@ -42,7 +42,7 @@ class NamesTests(unittest.TestCase):
 
     def test_names_that_only_sound_like_it(self):
         for name in (
-            "US AdultSwim East", "CA - ADULT SWIM HD", "US Cartoon Network & Adult Swim", "US Stingray Pop Adult", "(MX) (IZ) Pop Adulto",
+            "US AdultSwim East", "CA - ADULT SWIM HD", "US Cartoon Network & Adult Swim", "US Adult Animation", "US Stingray Pop Adult", "(MX) (IZ) Pop Adulto",
             "US MC Radio | Adult Alternative", "Young Adult", "Sky Sport+ 18", "BTN+ 18 HD (D)", "FR| DISNEY+ 18", "Victory+ 18 :",
             "US (ESPN+ 186) | Football: Good Morning Football", "24/7 The Penthouse", "24/7 Sex and the City", "PK : VENUS-HD",
             "PE - LATINA", "IS - HOT ENTERTAINMENT UHD", "IN: &PRIVE (4K).", "C ANAL PLUS", "Pornic", "RTL Passion", "ZA: SPICE TV",

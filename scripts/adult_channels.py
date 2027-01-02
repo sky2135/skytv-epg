@@ -31,7 +31,7 @@ _FOR_ADULTS = (
 )
 # The word in a kind of music, in the name of a cartoon network or in an amateurs' cup, and "young adults".
 _NO_PROOF = re.compile(
-    r"\badult[\s._-]+(?:swim|contemporary|alternative|education)\b"
+    r"\badult[\s._-]+(?:swim|contemporary|alternative|education|animation)\b"
     r"|\b(?:pop|music|rock|young|musica|contemporaneo)[\s._-]+adult(?:s|o)?\b|\badulto[\s._-]+(?:contemporaneo|joven|jovem)\b"
     r"|\b(?:jovenes[\s._-]+adultos|jovens[\s._-]+adultos|jeunes[\s._-]+adultes|giovani[\s._-]+adulti|junge[\s._-]+erwachsene)\b"
     r"|\badult[\s._-]+(?:[\w'-]+[\s._-]+)?(?:kickball|softball|baseball|basketball|volleyball|dodgeball|pickleball|soccer"

@@ -124,24 +124,27 @@ def _edition(mark: str, home: str) -> str:
     return home if not foreign and _PARTS_OF_THE_WORLD.isdisjoint((*whole, *words)) else ""
 
 
-def country_in_id(guide_id: str, name: str) -> str:
+def country_in_id(guide_id: str, name: str, *catalogs: provider_list_profile.GuideCatalog) -> str:
     """The country that a channel's guide ID tells: "DasErste.de@HD".
 
     "" if the ID doesn't name the channel, or the channel is an edition for elsewhere: "DW.de@Arabic". So is one whose
     name ends with another country that the ID leaves out: "Eurosport 1 Portugal" has "Eurosport1.fr", because the
-    company is French. "2M Maroc" with "2MMaroc.fr" is the one in France.
+    company is French. "2M Maroc" with "2MMaroc.fr" is the one in France. An ID of our own guides counts as it does
+    there: "CBC.Sofra.ae" is any Arab country's, and "ТНТ4.[RU].ua" Russia's.
     """
     told, _, mark = guide_id.partition("@")
     code = channel_countries.CODES.get(re.sub(r"\d+\Z", "", told.rpartition(".")[2].casefold()), "")
-    if not code or "." not in told or not provider_guide_owner.related(
+    if market := next((catalog.ids[guide_id][0] for catalog in catalogs if guide_id in catalog.ids), ""):
+        code = market if market in _WORDS else "GB" if market == "uk" else market.upper()
+    if not _written(code) or "." not in told or not provider_guide_owner.related(
             provider_guide_owner.identity(name), provider_guide_owner.identity(provider_guide_owner.id_name(told))):
         return ""
     edition = _edition(mark, code)
     if edition != code:
         return edition
     last = name.casefold().split()[-1:]
-    other = (last and len(last[0]) > 3 and last[0] not in told.casefold()
-             and channel_countries.is_country(last[0]) and channel_countries.code_of(last[0]) != code)
+    other = (last and len(last[0]) > 3 and last[0] not in told.casefold() and channel_countries.is_country(last[0])
+             and channel_countries.code_of(last[0]) not in (channel_countries.ARAB if code == "ae" else (code,)))
     return "" if other else code
 
 
@@ -259,7 +262,7 @@ def folders(
     if sum(told) >= (1 - SILENT_SHARE) * len(told):
         return as_listed
 
-    found = ["" if known else country_in_id(channel.guide_id, " ".join(reading.words))
+    found = ["" if known else country_in_id(channel.guide_id, " ".join(reading.words), catalog)
              for channel, reading, known in zip(channels, readings, told)]
     asking = [number for number, (_, other) in enumerate(signs) if not (told[number] or other or found[number])]
     if theirs := countries_of(*(_names((readings[number] for number in asking), source) for source in (catalog, *others))):

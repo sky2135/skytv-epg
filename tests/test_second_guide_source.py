@@ -575,6 +575,12 @@ class GuideTests(unittest.TestCase):
         self.keep({"Dom.Kino.ru": other()})
         self.assertEqual((rows, {}), self.take(rows))
 
+    def test_a_circle_behind_a_name_is_no_heading(self):
+        """A server marks the channels that can be recorded so."""
+        rows = self.rows(("1", "RUS - DOM KINO ◉", ""), ("2", "◉ DOM KINO ◉", ""))
+        self.keep({"Dom.Kino.ru": other()})
+        self.assertEqual(["OPEN_EPG::Dom.Kino.ru.openepg", rows[1].schedule_key], [row.schedule_key for row in self.take(rows)[0]])
+
     def test_a_channel_one_hour_later_has_a_listing_of_its_own(self):
         rows = self.rows(("1", "RUS - DOM KINO +1", ""), ("2", "RUS - DOM KINO", ""))
         self.assertEqual("timeshift", rows[0].metadata.channel_role)
