@@ -66,6 +66,29 @@ _CALLED_TODAY = (
 )
 
 
+# Behind the name of what Ukraine gets from elsewhere: "FX.Украина,.Литва,.СНГ.[EU].ua", "HGTV.Pan.Regional.[EU].ua".
+_MADE_FOR = frozenset(
+    "европа europe восточная cee украина ukraine литва снг балтия и pan regional global north".split())
+_LATER = re.compile(r"\([+-]\d+\)")  # "TLC.Pan.Regional.(-2).[EU].ua"
+_IN_UKRAINIAN = re.compile(r"\((?:на\.укр\.|для\.Украины)\)")
+
+
+def without_region(words: Sequence[str]) -> tuple[str, ...]:
+    """"Discovery Восточная Европа" without whom it is made for."""
+    kept = len(words)
+    while kept > 1 and words[kept - 1] in _MADE_FOR:
+        kept -= 1
+    return tuple(words[:kept])
+
+
+def comes_later(epg_id: str) -> bool:
+    return bool(_LATER.search(epg_id))
+
+
+def says_ukrainian(epg_id: str) -> bool:
+    return bool(_IN_UKRAINIAN.search(epg_id))
+
+
 def in_cyrillic(text: str) -> bool:
     return bool(_CYRILLIC.search(text))
 

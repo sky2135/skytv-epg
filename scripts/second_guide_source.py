@@ -112,7 +112,8 @@ COUNTRY_WORDS: Mapping[str, str] = {
     "pr": "puerto-rico", "si": "si slo svn slovenia slovenija", "tw": "tw twn taiwan", "tt": "tt tto trinidad",
     "uz": "uz uzbekistan", "ve": "ve ven venezuela", "py": "py pry paraguay", "hn": "hn honduras",
     "gt": "gt guatemala", "bo": "bo bol bolivia", "cn": "cn chn china chinese", "me": "mne montenegro crna-gora",
-    "md": "moldova", "re": "reunion",
+    "md": "moldova", "re": "reunion", "by": "by blr belarus belarusian беларусь",
+    "kz": "kz kaz kazakhstan kazakh казахстан", "kg": "kg kgz kyrgyzstan",
 }
 MARKET_ALIASES: Mapping[str, str] = dict.fromkeys(("eg", "qa", "ma", "ps"), "ae")
 AREAS: Mapping[str, tuple[str, ...]] = {
@@ -140,6 +141,7 @@ _CALL_SIGN = re.compile(
     r"(?:[KW][A-Z]{2,3}|[KW]\d\d[A-Z]{2})-(?:DT|LD|CD|TV|LP|CA|D)\d?|C[A-Z]{3,4}(?:-DT)?(?=\.ca2?$)"
     r"|^C(?:B[A-Z]{2,3}|[FHIJK][A-Z]{2})(?:-DT)?(?=\..*\.ca2?$)")  # Canada's may name the city: "CHLT.Sherbrooke.ca2"
 _ALSO_NAMED = re.compile(r"\(([^()]{3,})\)")  # "Canal.37.de.República.Dominicana.(CDN).sv"
+_LOST_LETTERS = re.compile(r"\?[^\W\d_]|[^\W\d_]\?\?|\ufffd")
 _WRITTEN_DATE = re.compile(r"\b(\d\d?)[-./](\d\d?)[-./](20\d\d)\b")
 _ALWAYS_THE_SAME = re.compile(r"24/7|24-7|\b24 ?7\b|event|ppv|#####|═|━|▬|☰|◉", re.I)
 _LISTED = re.compile(rb"\bmerged/([a-z]+)\.xml\.txt")
@@ -520,6 +522,13 @@ def tells_something(programmes: Iterable[Sequence[Any]], now: int) -> bool:
     return len({"".join(filter(str.isalpha, title)).casefold() for _, stop, title, *_ in programmes if stop > now} - {""}) > 1
 
 
+def lost_its_letters(programmes: Iterable[Sequence[Any]]) -> bool:
+    """Whether nobody can read a listing: "吏?援ъ??" was Korean before the site read it as something else."""
+    titles = {title for _, _, title, *_ in programmes}
+    lost = sum(bool(_LOST_LETTERS.search(title)) for title in titles)
+    return lost > 2 and 3 * lost >= len(titles)
+
+
 def can_compare(programmes: Sequence[Sequence[Any]]) -> bool:
     """Whether a guide says enough to judge another by it: India's channels often only repeat their own name."""
     return len(programmes) >= 4 and tells_something(programmes, 0)
@@ -557,6 +566,29 @@ def named_listings(
 
     asking = list(asking)
     return {row: found for row, found in zip(asking, for_each(named, asking)) if found}
+
+
+def behind_empty_ones(
+    rows: Iterable[Row], asking: Iterable[Row], named: Mapping[Row, Sequence[str]], listings: Mapping[str, bool],
+    shared_ids: Iterable[str], catalog: provider_list_profile.GuideCatalog,
+    names: provider_list_profile.TodaysNames = provider_list_profile.NO_NAMES,
+) -> dict[Row, tuple[str, ...]]:
+    """What ``named_listings`` leaves out: the same name in another spelling, where the listings it found are all empty."""
+    profiles = provider_list_profile.profiles_by_server(rows, catalog)
+
+    def empty_ones(row: Row) -> tuple[str, ...]:
+        profile = profiles[row[0]]
+        reading = profile.read(*row[1:])
+        if reading.preferred or any(listings[epg_id] for epg_id in named.get(row, ())):
+            return ()
+        epg_ids = tuple(dict.fromkeys((*profile.candidates(reading), *profile.renamed(reading, names))))
+        return () if any(map(listings.get, epg_ids)) else epg_ids
+
+    asking = list(asking)
+    return provider_list_profile.behind_empty_ones(
+        {row: (profiles[row[0]], profiles[row[0]].read(*row[1:]), epg_ids)
+         for row, epg_ids in zip(asking, for_each(empty_ones, asking)) if epg_ids},
+        dict.fromkeys((*shared_ids, *listings)), names)
 
 
 def listed_in_the_area(
@@ -720,7 +752,8 @@ def right_listings(
         print("  not proven:", epg_id, " | ".join(
             f"{time.strftime('%a %H:%M', time.gmtime(start))} {title[:40]}" for start, _, title, _ in found[epg_id][:12]))
     right = {epg_id: programmes for epg_id, clock in seconds.items() if clock is not None
-             and tells_something(programmes := moved(found[epg_id], clock), now) and not is_old(programmes)}
+             and tells_something(programmes := moved(found[epg_id], clock), now) and not is_old(programmes)
+             and not lost_its_letters(programmes)}
     return right, {**clocks.counts, "movedSeconds": clocks.of_file, "clocks": dict(Counter(
         str(seconds[epg_id]) for epg_id in right).most_common())}
 
@@ -868,9 +901,11 @@ def choose(
         return {}, {}
     shared_ids = dict.fromkeys(shared_ids)
     with with_its_countries():
-        catalog = read_catalog(listings, shared_ids)
-        chosen = {row: listing_id(own) for row, epg_ids in named_listings(rows, asking, listings, catalog, names).items()
-                  if (own := next((epg_id for epg_id in epg_ids if listings[epg_id]), None))}
+        catalog, chosen = read_catalog(listings, shared_ids), {}
+        named = named_listings(rows, asking, listings, catalog, names)
+        for row, epg_ids in (*named.items(), *behind_empty_ones(rows, asking, named, listings, shared_ids, catalog, names).items()):
+            if own := next((epg_id for epg_id in epg_ids if listings[epg_id]), None):
+                chosen[row] = listing_id(own)
         return chosen, listed_in_the_area(
             rows, [row for row in asking if row not in chosen], listings, shared_ids, catalog, names)
 

@@ -4889,6 +4889,7 @@ def apply_learned_guide_connections(
         "consideredRows": 0, "connectedRows": 0, "correctedCountryRows": 0, "otherCountryPlaceholderRows": 0,
         "ownListingRows": 0, "otherChannelPlaceholderRows": 0, "noCurrentScheduleRows": 0,
     }
+    catalog_ids = tuple(catalog_ids)
     catalog = provider_list_profile.GuideCatalog.from_ids(catalog_ids)
     profiles = provider_list_profile.profiles_by_server(
         ((row.server_id, row.channel_name, row.category_name) for row in rows), catalog,
@@ -4930,6 +4931,14 @@ def apply_learned_guide_connections(
         now_epoch=now_epoch,
     )
 
+    spelled_otherwise = provider_list_profile.behind_empty_ones({
+        position: ((profile := profiles[rows[position].server_id]),
+                   profile.read(rows[position].channel_name, rows[position].category_name), found.better)
+        for position, kind, found in candidates
+        if kind == "connectedRows" and found.better and usable.isdisjoint(found.better)}, catalog_ids, names)
+    usable |= usable_epgshare_schedule_ids(
+        connection, {epg_id for epg_ids in spelled_otherwise.values() for epg_id in epg_ids}, now_epoch=now_epoch)
+
     @lru_cache(maxsize=None)
     def schedule(channel: str) -> tuple[tuple[int, int, str], ...]:
         return tuple(connection.execute(
@@ -4938,6 +4947,7 @@ def apply_learned_guide_connections(
 
     output = list(rows)
     for position, kind, (found, stays, siblings) in candidates:
+        found = (*found, *spelled_otherwise.get(position, ()))
         selected = _first_readable([epg_id for epg_id in found if epg_id in usable], schedule) or _shown_in_every_country(
             [[epg_id for epg_id in ids if epg_id in usable] for ids in in_every_country.get(position, ())], usable, schedule)
         if kind == "ownListingRows" and selected:
