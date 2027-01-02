@@ -100,6 +100,8 @@ KNOWN_VOTES = 50
 FEW_EPISODES, MANY_EPISODES = 4, 7
 # A name that several works have is taken for one if its language is at least this usual where the title stands.
 USUAL = {(True, True): 0.03, (True, False): 0.1, (False, True): 0.003, (False, False): 0.01}  # is short, is widely known
+# If no other work has the name at all, its year is nearly proof enough: 1 of 110 such titles was another work.
+USUAL_ALONE = {(True, True): 0, (True, False): 0.003, (False, True): 0, (False, False): 0}
 # So many times as usual is a show's station where the show is at home, and so many at most where it is not.
 AT_HOME, ELSEWHERE = 7.5, 1.7
 # A station so unusual for its folder is a sign that another show of the name is meant, if little else proves it.
@@ -192,7 +194,8 @@ def choose(title: Title, named: Mapping[str, Sequence[Named]], usual: Usual | No
         if not is_certain:
             if usual is None:
                 continue
-            if not usual.allows(groups(title), work, USUAL[len(spelled) < SHORT, work.votes >= KNOWN_VOTES]):
+            kind_of = len(spelled) < SHORT, work.votes >= KNOWN_VOTES
+            if not usual.allows(groups(title), work, (USUAL_ALONE if how == "year" and len(works) == 1 else USUAL)[kind_of]):
                 continue
         rank = (how in ("year", "episodes"), len(spelled))
         if best is None or rank > best[:2]:
@@ -265,13 +268,16 @@ def _has_second_name(work: Work, title: Title, named: Mapping[str, Sequence[Name
     return not second or work in {known.work for known in named.get(key(second), ())}
 
 
-def identify(titles: Sequence[Title], kind: str, store: Store) -> list[Found | None]:
-    """The work of each title of a list, as far as the store knows it and the title proves it."""
+def identify(titles: Sequence[Title], kind: str, store: Store, usual: Usual | None = None) -> list[Found | None]:
+    """The work of each title of a list, as far as the store knows it and the title proves it.
+
+    An empty ``usual`` is filled with what the list tells about its folders.
+    """
     named = store.named(kind, {key(name) for title in titles for name in _names(title)})
     pictured = store.pictured(kind, {title.picture for title in titles if title.picture})
     numbered = store.works(kind, {number for title in titles if (number := title.tmdb_id or title.reading.tmdb_id)})
     found: list[Found | None] = []
-    usual = Usual()
+    usual = Usual() if usual is None else usual
     for title in titles:
         certain = _by_proof(title, named, pictured, numbered)
         if certain is None and not title.reading.is_part:
@@ -372,10 +378,11 @@ class Store:
         """Whether any work has the name of a title."""
         return any(self._ask("SELECT 1 FROM names WHERE kind = ? AND key IN ({marks})", kind, (key(title_reading.read(title).name),)))
 
-    def works(self, kind: str, numbers: Iterable[str]) -> dict[str, Work]:
-        return {work[0]: _work(work) for work in self._ask(
-            f"SELECT {_COLUMNS} FROM works w WHERE kind = ? AND tmdb_id IN ({{marks}})",
-            kind, numbers)}
+    def works(self, kind: str, numbers: Iterable[str] | None = None) -> dict[str, Work]:
+        """The works with these TMDB IDs, or all."""
+        rows = self.connection.execute(f"SELECT {_COLUMNS} FROM works w WHERE kind = ?", (kind,)) if numbers is None else self._ask(
+            f"SELECT {_COLUMNS} FROM works w WHERE kind = ? AND tmdb_id IN ({{marks}})", kind, numbers)
+        return {work[0]: _work(work) for work in rows}
 
     def pictured(self, kind: str, paths: Iterable[str]) -> dict[str, Work]:
         """The work of each official poster. One that two works have proves neither."""
@@ -453,16 +460,20 @@ def add_works(connection: sqlite3.Connection, kind: str, entries: Iterable[Entry
             connection.execute("INSERT OR IGNORE INTO pictures VALUES (?, ?, ?)", (kind, entry.picture, entry.work.tmdb_id))
 
 
+def work_of(facts: Mapping[str, Any], is_adult: bool = False) -> Work:
+    """What tells a work apart, of all that ``vod_tmdb`` knows about it."""
+    return Work(facts["tmdbId"], (facts["releaseDate"] or "")[:4] or None, facts["voteCount"] or 0, facts["originalLanguage"],
+                is_adult, facts["episodeCount"] or 0, "documentary" in map(str.casefold, facts["genres"] or ()),
+                frozenset(station["name"] for station in facts["originalPlatforms"] or () if station.get("name")))
+
+
 def entry_of(item: Mapping[str, Any]) -> Entry | None:
     """What the store keeps of a published title, or nothing if nobody identified it."""
     facts = vod_last_publish.details(item)
     if facts is None or not facts["tmdbId"]:
         return None
     return Entry(
-        item["title"], facts["originalTitle"] or "",
-        Work(facts["tmdbId"], (facts["releaseDate"] or "")[:4] or None, facts["voteCount"] or 0, facts["originalLanguage"],
-             item.get("adult") is True, facts["episodeCount"] or 0, "documentary" in (facts["genres"] or ()),
-             frozenset(station["name"] for station in facts["originalPlatforms"] or () if station.get("name"))),
+        item["title"], facts["originalTitle"] or "", work_of(facts, item.get("adult") is True),
         poster_identity(item), zlib.compress(json.dumps(facts, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), 6))
 
 

@@ -7,7 +7,7 @@
 
 Nobody has to have seen the list before. An M3U playlist writes each episode on a line of its own; the lines of a show are
 put together again. ``title_reading`` finds the names, and ``title_store`` the works behind them without asking anybody.
-What it doesn't know is looked up at TMDB if the environment has a key for it (TMDB_READ_ACCESS_TOKEN or TMDB_API_KEY).
+``title_search`` asks TMDB about the rest if the environment has a key for it (TMDB_READ_ACCESS_TOKEN or TMDB_API_KEY).
 
 ``build_skytvplayer_catalog`` writes the result, with the steps that also make those of our own lists. So the files are
 the same, and there is one engine to improve. It gets each title in the one layout that it knows best:
@@ -47,6 +47,7 @@ import playlist
 from side_by_side import for_each, side_by_side
 import title_reading
 from title_reading import Habits, Reading
+import title_search
 import title_store
 from vod_poster_index import poster_identity
 from vod_series_language import language_word
@@ -68,6 +69,7 @@ class Item:
     facts: dict[str, Any] = field(default_factory=dict)  # what else the list says, in the words of an Xtream server
     episodes: list[dict[str, Any]] = field(default_factory=list)
     found: title_store.Found | None = None
+    told: dict[str, Any] | None = None  # by TMDB about its work, if the store doesn't have it
     spoken: str = ""  # the languages that the list says itself: "English;French"
 
 
@@ -362,7 +364,8 @@ def _episodes(detail: Any) -> Iterator[dict[str, Any]]:
 
 
 # --- The works behind the titles ---------------------------------------------------
-def identify(items: Sequence[Item], kind: str, store: title_store.Store) -> None:
+def identify(items: Sequence[Item], kind: str, store: title_store.Store, tmdb: title_search.Clients | None = None) -> None:
+    """Find the works, in the store or else at TMDB."""
     titles = []
     for item in items:
         artwork = vod.normalize_artwork([item.facts])
@@ -370,8 +373,18 @@ def identify(items: Sequence[Item], kind: str, store: title_store.Store) -> None
         episodes = {(str(row.get("seasonNumber", row.get("season"))), str(row.get("episodeNumber", row.get("episode_num"))))
                     for row in item.episodes}
         titles.append(title_store.Title(item.reading, item.folder, poster_identity({"artwork": artwork}), number, len(episodes)))
-    for item, found in zip(items, title_store.identify(titles, kind, store), strict=True):
+    usual = title_store.Usual()
+    for item, found in zip(items, title_store.identify(titles, kind, store, usual), strict=True):
         item.found = found
+    if tmdb is None:
+        return
+    said = Spoken(items)
+    unknown = [(item, title) for item, title in zip(items, titles, strict=True)
+               if item.found is None and not item.reading.is_part and not _is_for_adults(item)]  # TMDB's search leaves those out.
+    asked = [(title, next(iter(said.languages(item)), None)) for item, title in unknown]
+    for (item, _title), answer in zip(unknown, title_search.search(asked, kind, store, usual, tmdb), strict=True):
+        if answer:
+            item.found, item.told = answer
 
 
 # --- Languages -----------------------------------------------------------------------
@@ -618,12 +631,12 @@ _HOW = {"picture": "matched_poster", "number": "matched_id"}
 
 
 class Lookup:
-    """Tells the builder what the store knows of a title, and asks TMDB for the rest if somebody gave a key."""
+    """Tells the builder what is known of a title. Nothing is asked any more, except what is popular today."""
 
-    def __init__(self, listed: Listed, store: title_store.Store, tmdb: vod_tmdb.TmdbClient | None = None):
+    def __init__(self, listed: Listed, store: title_store.Store, tmdb: title_search.Clients | None = None):
         self.tmdb = tmdb
-        self.stats = tmdb.stats if tmdb else {"requests": 0}
-        self.max_requests = tmdb.max_requests if tmdb else 0
+        self.stats = {"requests": 0}
+        self.max_requests = 0
         self.works: dict[tuple[str, str], tuple[str, str]] = {}
         self.facts: dict[tuple[str, str], dict[str, Any]] = {}
         self.services: dict[tuple[str, str], Any] = {}
@@ -634,23 +647,23 @@ class Lookup:
             found = {item.item_id: item.found for item in items if item.found}
             self.works.update({(kind, item_id): (known.work.tmdb_id, _HOW.get(known.how, "matched_search"))
                                for item_id, known in found.items()})
-            for number, facts in store.facts(kind, {known.work.tmdb_id for known in found.values()}).items():
+            self.facts.update({(kind, item.found.work.tmdb_id): item.told for item in items if item.found and item.told})
+            for number, facts in store.facts(kind, {
+                    known.work.tmdb_id for known in found.values() if (kind, known.work.tmdb_id) not in self.facts}).items():
                 service = facts.pop("service", None)
                 self.facts[kind, number] = facts
                 if service:
                     self.services[kind, number] = service
 
     def trending(self, kind: str) -> Any:
-        return self.tmdb.trending(kind) if self.tmdb else []
+        return self.tmdb.mine().trending(kind) if self.tmdb else []
 
     def enrich(self, item: Mapping[str, Any], kind: str) -> dict[str, Any]:
         if known := self.works.get((kind, item["id"])):
             number, status = known
             return {**self.facts[kind, number], "matchStatus": status}
-        if self.tmdb:
-            self.tmdb.max_requests = self.max_requests
-        facts = self.tmdb.enrich(item, kind) if self.tmdb else vod_tmdb._empty(None)
-        return facts if facts.get("tmdbId") or (kind, item["id"]) not in self.for_adults else {**facts, "adult": True}
+        facts = vod_tmdb._empty(None)
+        return {**facts, "adult": True} if (kind, item["id"]) in self.for_adults else facts
 
 
 def report(listed: Listed, out: Path, seconds: float) -> dict[str, Any]:
@@ -663,24 +676,25 @@ def report(listed: Listed, out: Path, seconds: float) -> dict[str, Any]:
     for name, items, published in (("movies", listed.movies, ids["movies"]), ("shows", listed.shows, ids["series"])):
         told[name] = len(items)
         told[f"{name}Identified"] = sum(bool(number) for number, _language in published.values())
-        told[f"{name}FromStore"] = sum(item.found is not None for item in items)
+        told[f"{name}FromTmdb"] = sum(item.told is not None or item.found is not None and item.found.how == "search" for item in items)
         told[f"{name}WithLanguage"] = sum(language != "und" for _number, language in published.values())
         unknown.update(item.folder for item in items if not published.get(item.item_id, (None,))[0])
     return {**told, "episodes": sum(len(item.episodes) for item in listed.shows), "leftOut": dict(listed.left_out),
             "largestFoldersWithUnknownTitles": dict(unknown.most_common(FOLDERS_SHOWN)), "seconds": round(seconds, 1)}
 
 
-def make(listed: Listed, store: title_store.Store, out: Path, *, tmdb: vod_tmdb.TmdbClient | None = None,
+def make(listed: Listed, store: title_store.Store, out: Path, *, tmdb: title_search.Clients | None = None,
          now: str = "") -> dict[str, Any]:
     """Write the files of a list for the app to ``out`` and return the report."""
     started = time.monotonic()
     for kind, items in (("movie", listed.movies), ("series", listed.shows)):
-        identify(items, kind, store)
+        identify(items, kind, store, tmdb)
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".titles-", dir=out.parent) as work:
         app_catalog.build(out, Path(work), [(SERVER, source_of(listed), None)], Lookup(listed, store, tmdb),  # type: ignore[arg-type]
                           vod.generated_timestamp(now))
-    return report(listed, out, time.monotonic() - started)
+    told = report(listed, out, time.monotonic() - started)
+    return {**told, "questionsToTmdb": tmdb.questions(), "withoutAnswer": tmdb.without_answer} if tmdb else told
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -692,8 +706,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--show-folders", type=Path, help="its get_series_categories answer")
     parser.add_argument("--store", type=Path, required=True, help="what title_store.py wrote")
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--tmdb-cache", type=Path, help="where answers of TMDB are kept for the next time")
-    parser.add_argument("--tmdb-requests", type=int, default=1500)
+    parser.add_argument("--tmdb-cache", type=Path, help="where the answers of TMDB are kept for the next time")
+    parser.add_argument("--tmdb-rate", type=float, default=20, help="questions in a second; TMDB allows about 40 for one key")
+    parser.add_argument("--tmdb-minutes", type=float, default=90,
+                        help="after this time the rest stays unknown until the command runs again with the same cache")
     args = parser.parse_args(argv)
     if bool(args.list) == bool(args.movies or args.shows):
         parser.error("Give either --list, or the answers of a server with --movies and --shows.")
@@ -705,7 +721,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         else:
             listed = read_server(*(path.read_bytes() if path else None
                                    for path in (args.movies, args.movie_folders, args.shows, args.show_folders)), store=store)
-        tmdb = vod_tmdb.TmdbClient(args.tmdb_cache or Path(work), token, key, args.tmdb_requests) if token or key else None
+        tmdb = title_search.Clients(args.tmdb_cache or Path(work), token, key, per_second=args.tmdb_rate,
+                                    minutes=args.tmdb_minutes) if token or key else None
         try:
             told = make(listed, store, args.out, tmdb=tmdb)
         finally:

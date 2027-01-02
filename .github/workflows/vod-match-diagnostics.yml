@@ -19,7 +19,7 @@ jobs:
   inspect:
     name: Replay public movie identities without publishing
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 120
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,4 +37,7 @@ jobs:
           TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         run: |
-          timeout --signal=TERM --kill-after=30s 28m python -u scripts/trial_ask_tmdb.py data/diagnostics/open-titles-trial.json 20 8 1500
+          timeout --signal=TERM --kill-after=30s 50m python -u scripts/trial_whole_list.py "$RUNNER_TEMP/trial" server_2 unseen 25 40 || echo "stopped"
+          for server in server_1 server_2 server_3; do
+            timeout --signal=TERM --kill-after=30s 30m python -u scripts/trial_whole_list.py "$RUNNER_TEMP/trial" "$server" own 25 25 || echo "stopped"
+          done

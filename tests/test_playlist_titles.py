@@ -17,7 +17,8 @@ import playlist_titles
 from playlist_titles import Item, Spoken, read_playlist, read_server, shown
 import title_reading
 import title_store
-from tests.test_title_store import NOW, StoreTestCase, Tmdb, about
+from tests.test_title_search import Tmdb, work
+from tests.test_title_store import NOW, StoreTestCase, about
 
 SECRET = "http://someone.invalid:8080/{}/my-login/my-password/{}"
 
@@ -29,10 +30,6 @@ def m3u(*lines):
         attributes = "".join(f' {name}="{value}"' for name, value in dict(*more).items())
         text += f'#EXTINF:-1 group-title="{folder}"{attributes},{title}\n{SECRET.format(kind, number)}\n'
     return text.encode()
-
-
-def said(works):
-    return {(kind, number): facts for kind, number, facts in works}
 
 
 class ReadingTests(unittest.TestCase):
@@ -301,13 +298,25 @@ class CommandTests(StoreTestCase):
         self.assertNotIn("someone", printed)
 
     def test_the_rest_is_asked_at_tmdb_if_there_is_a_key(self):
+        """Nobody is asked about a title for adults: TMDB's search leaves them out."""
         store = self.store()
-        tmdb = Tmdb(said([("movie", "13", about(99, "Nobody knows this", 2001, "fr"))]))
+        tmdb = Tmdb(work(about(99, "Nobody knows this", 2001, "fr")))
+        content = self.LIST + m3u(("Somebody knows this (2001)", "XXX ADULTS", "movie", "14.mp4"))
         with contextlib.redirect_stdout(io.StringIO()):
-            told = playlist_titles.make(read_playlist(self.LIST, store), store, self.folder / "out", tmdb=tmdb, now=NOW)
-        self.assertEqual(tmdb.asked, ["Nobody knows this (2001)"])
-        self.assertEqual((told["moviesIdentified"], told["moviesFromStore"]), (3, 2))
-        self.assertEqual(self.published()["Nobody knows this (2001)"]["language"], "fr")
+            told = playlist_titles.make(read_playlist(content, store), store, self.folder / "out", tmdb=tmdb, now=NOW)
+        self.assertEqual(tmdb.asked, [("Nobody knows this", "2001", "en"), "99"])
+        self.assertEqual({name: told[name] for name in ("movies", "moviesIdentified", "moviesFromTmdb", "questionsToTmdb", "withoutAnswer")},
+                         {"movies": 4, "moviesIdentified": 3, "moviesFromTmdb": 1, "questionsToTmdb": 2, "withoutAnswer": 0})
+        found = self.published()["Nobody knows this (2001)"]
+        self.assertEqual((found["language"], found["overview"], found["metadataMatch"]), ("fr", "About Nobody knows this.", "matched_search"))
+
+    def test_the_command_asks_with_the_key_of_the_environment(self):
+        self.store()
+        with mock.patch.object(playlist_titles.title_search, "Clients", return_value=Tmdb(work(about(99, "Nobody knows this", 2001)))) as clients:
+            self.run_command(self.LIST, "--tmdb-cache", str(self.folder), "--tmdb-rate", "30", "--tmdb-minutes", "5",
+                             environment={"TMDB_READ_ACCESS_TOKEN": "a token", "TMDB_API_KEY": ""})
+        clients.assert_called_once_with(self.folder, "a token", "", per_second=30.0, minutes=5.0)
+        self.assertEqual(self.published()["Nobody knows this (2001)"]["tmdbId"], "99")
 
     def test_adult_titles_are_marked(self):
         """By their folder, and by what the store knows of the work, whatever the folder says."""
@@ -341,7 +350,7 @@ class CommandTests(StoreTestCase):
     def test_a_result_teaches_the_store(self):
         """What a list adds is known to the next one."""
         store = self.store()
-        tmdb = Tmdb(said([("movie", "13", about(99, "Nobody knows this", 2001))]))
+        tmdb = Tmdb(work(about(99, "Nobody knows this", 2001)))
         with contextlib.redirect_stdout(io.StringIO()):
             playlist_titles.make(read_playlist(self.LIST, store), store, self.folder / "out", tmdb=tmdb, now=NOW)
         more = self.store(self.folder / "catalog", self.folder / "out")

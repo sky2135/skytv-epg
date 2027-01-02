@@ -139,9 +139,13 @@ class ChooseTests(unittest.TestCase):
         for number in range(200):
             usual.add(("folder Tamil",), made_in("ta" if number else "en"))
             usual.add(("folder EN",), made_in("en"))
+        other = "Beast", 2, "1999"
         for folder, language, found in (("Tamil", "ta", ("1", "year")), ("Tamil", "zu", None), ("EN", "en", ("1", "year"))):
-            self.assertEqual(self.choose("Beast (2022)", ("Beast", 1, "2022", {"language": language}), usual=usual, folder=folder), found)
+            self.assertEqual(self.choose("Beast (2022)", ("Beast", 1, "2022", {"language": language}), other, usual=usual, folder=folder), found)
         self.assertIsNone(self.choose("Beast (2022)", ("Beast", 1, "2022")))  # as long as nothing tells what is usual
+        for votes, language, found in ((900, "zu", ("1", "year")), (3, "zu", None), (3, "ta", ("1", "year"))):  # If no other work has the name
+            beast = "Beast", 1, "2022", {"language": language, "votes": votes}
+            self.assertEqual(self.choose("Beast (2022)", beast, usual=usual, folder="Tamil"), found)
 
     def test_a_film_among_documentaries(self):
         usual = Usual()
