@@ -32,6 +32,10 @@ _IN_FRONT: Mapping[tuple[str, str], str] = {
 _BEHIND = "UA|KZ|KG|BY|MD|GE|AZ|TJ|EE|LV|LT|DE|RO|RS|UK"
 _CODE_BEHIND = re.compile(rf"(?:\.\[({_BEHIND})\]|\.\(({_BEHIND})\)|\.({_BEHIND}))\.ru\Z")
 
+# The Russian and the Ukrainian file also write the country's name: "8.канал.(Беларусь).HD.[CIS].ua".
+_NEIGHBOURS = {"Беларусь": "by", "Казахстан": "kz", "Кыргызстан": "kg", "Молдова": "md"}
+_NAME_BEHIND = re.compile(rf"\.\(({'|'.join(_NEIGHBOURS)})\)((?:\.HD)?)(?:\.\[[A-Z]{{2,3}}\])?\.(?:ru|ua)\Z")
+
 # What a country's file writes behind a name for the language of the titles.
 TITLE_LANGUAGES: Mapping[str, frozenset[str]] = {
     "lv": frozenset({"eng", "rus", "ru", "lv"}), "lt": frozenset({"eng", "rus", "en", "lt"}),
@@ -60,6 +64,8 @@ def at_home(epg_id: str) -> str:
         return name if market == front[2] else f"{name.rpartition('.')[0]}.{market}"
     if behind := _CODE_BEHIND.search(epg_id):
         return f"{epg_id[:behind.start()]}.{next(filter(None, behind.groups())).casefold()}"
+    if behind := _NAME_BEHIND.search(epg_id):
+        return f"{epg_id[:behind.start()]}{behind[2]}.{_NEIGHBOURS[behind[1]]}"
     return epg_id
 
 
