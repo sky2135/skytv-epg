@@ -364,13 +364,19 @@ class WorldwideChannelTests(NamesTestCase):
                          [(), ("El.Nu9ve.mx",), ("El.Nu9ve.mx",)])  # nobody lists the edition of Tijuana
 
     def test_a_channel_with_one_feed_for_south_east_asia(self):
-        """A country without a listing of its own takes a neighbour's, and its own one comes first."""
-        listed = ("AXN.sg", "AXN.ph", "AXN.ro", "Cartoon.Network.my", "Cartoon.Network.uk", "TLC.my", "HISTORY.ph")
+        """A country without a listing of its own takes a neighbour's, and its own one comes first.
+
+        Vietnam's stand at a wrong hour, and a listing in English goes before one with Chinese titles.
+        """
+        listed = ("AXN.sg", "AXN.ph", "AXN.ro", "Cartoon.Network.my", "Cartoon.Network.uk", "TLC.my", "HISTORY.ph",
+                  "DMAX.vn", "DMAX.CJK.hk", "DMAX.English.hk")
         with second_guide_source.with_its_countries():
             catalog = profile.GuideCatalog.from_ids(listed)
             for name, category, guides in (
                     ("TH: AXN HD", "THAILAND", ("AXN.sg", "AXN.ph")), ("PH: AXN", "PHILIPPINES", ("AXN.ph", "AXN.sg")),
                     ("VN: AXN ASIA", "VIETNAM", ("AXN.sg", "AXN.ph")), ("VN: HISTORY CHANNEL", "VIETNAM", ("HISTORY.ph",)),
+                    ("MY: DMAX", "MALAYSIA", ("DMAX.English.hk", "DMAX.CJK.hk")), ("VN: DMAX", "VIETNAM", (
+                        "DMAX.vn", "DMAX.English.hk", "DMAX.CJK.hk")),
                     ("TW: CARTOON NETWORK", "TAIWAN", ()),  # has programmes of its own there
                     ("ID: TLC", "INDONESIA", ()), ("JP: AXN", "JAPAN", ()), ("DE: AXN", "GERMANY", ())):
                 with self.subTest(name=name):

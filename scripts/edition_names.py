@@ -34,6 +34,7 @@ _CODE_BEHIND = re.compile(rf"(?:\.\[({_BEHIND})\]|\.\(({_BEHIND})\)|\.({_BEHIND}
 
 # The Russian and the Ukrainian file also write the country's name: "8.канал.(Беларусь).HD.[CIS].ua".
 _NEIGHBOURS = {"Беларусь": "by", "Казахстан": "kz", "Кыргызстан": "kg", "Молдова": "md"}
+IN_THE_CIS = frozenset(_NEIGHBOURS.values())
 _NAME_BEHIND = re.compile(rf"\.\(({'|'.join(_NEIGHBOURS)})\)((?:\.HD)?)(?:\.\[[A-Z]{{2,3}}\])?\.(?:ru|ua)\Z")
 
 # What a country's file writes behind a name for the language of the titles.

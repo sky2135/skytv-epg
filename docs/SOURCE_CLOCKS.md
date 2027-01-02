@@ -195,6 +195,11 @@ programmes a day earlier, and none contradicts. Three such channels speak for
 the others of their country that broke off in the same way. If more than one in
 ten contradicts, only the proven ones are corrected.
 
+On 1 January 2027 the same happened to 54 listings of Japan's source (`.jp`). It has
+many channels twice, `映画･チャンネルNECO-HD.jp` and `映画・チャンネルNECO.jp`, so reading
+them as one name is what proves it: ten confirm, one contradicts. Of the 45 that the
+second source has as well, 43 are right on the second day since then, 11 before.
+
 `close_repeated_days` takes the second evening out and moves the rest back a
 day. `repeatedDays` in the build's source provenance holds the counts.
 

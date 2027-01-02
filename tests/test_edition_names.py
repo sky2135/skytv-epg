@@ -27,6 +27,10 @@ class CountryCodeTests(unittest.TestCase):
                 ("Первый.TV.ru", "Первый.TV.ru"), ("Discovery.HD.ru", "Discovery.HD.ru")):
             with self.subTest(epg_id=epg_id):
                 self.assertEqual(edition_names.at_home(epg_id), at_home)
+        # EPGShare's list alone knows Belarus only as one of three countries: "BY" and "BELARUS" mean all of them there.
+        self.assertEqual(profile.guide_market("8.канал.(Беларусь).[CIS].ua"), "cis")
+        with second_guide_source.with_its_countries():
+            self.assertEqual(profile.guide_market("8.канал.(Беларусь).[CIS].ua"), "by")
         self.assertTrue(edition_names.from_a_neighbour("TV3.EE.ru"))
         self.assertFalse(edition_names.from_a_neighbour("ID.-.BabyTV.id"))
 

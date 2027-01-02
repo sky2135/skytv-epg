@@ -101,7 +101,7 @@ list made up, or a provider's private code, doesn't.
 
 ## Everyday names
 
-`scripts/everyday_names.py` holds the names that lists use for 505 listings of 31
+`scripts/everyday_names.py` holds the names that lists use for 507 listings of 31
 countries, where the listing's own name says something else: Russia's `5 KANAL` is
 `Пятый.канал.ru`, and Norway's `MAX` is called REX since March 2024. They were found by
 writing down the main channels of these countries as lists write them, and looking up
@@ -337,6 +337,7 @@ countries listed each of them, and all of them the same titles at the same minut
 `TH: AXN` takes Singapore's listing when Thailand's is empty. Each channel has the
 countries where that is true: Taiwan's Cartoon Network and Indonesia's TLC show
 something else. HBO, Cinemax and Warner TV aren't in the table, because they differ.
+Vietnam's listings stand at a wrong hour, so its neighbours don't get them.
 
 ## Free streaming channels
 
@@ -374,9 +375,17 @@ Plex's channel of that name. A note in brackets, `(TB)`, only tells the service.
 The source often has a channel twice, and only one of the listings has programmes:
 `CTV.LIFE.HD.ca` is empty, `CTV.LIFE.CHANNEL.ca2` isn't. When all listings of a
 channel's name are empty, the list is read once more without them
-(`behind_empty_ones`). Only the same name in another spelling counts then. It may leave
-out "TV", "channel" or "network", but not the country: `Sky Sport 3` isn't Sky Sport
-Austria 3, and `Stars.TV.cz` not Star Channel.
+(`behind_empty_ones`). Only the same name in another spelling counts then, because
+nothing else proves the find:
+
+* it may leave out "TV", "channel" or "network", but not have one of them for another:
+  the Weather Channel isn't the Weather Network;
+* it may have one other vowel: `MBC MASER` is `MBC.Masr.ae`;
+* it may not be written shorter: Zee Cinema isn't `ZEE.CINEMALU.in`, and Band SP not
+  `Band.Sports.br`;
+* it may not leave out the country: `Sky Sport 3` isn't Sky Sport Austria 3;
+* an "HQ" that the listing has belongs to the name, and a 4K channel that is listed for
+  itself has its own programmes: `CBS.Sports.HQ.us`, `Now.Sports.4K.2.hk`.
 
 Of several listings the whole country's goes first, then the one with titles that more
 people can read, then no 4K feed for an ordinary channel, then the same coast. Canada's

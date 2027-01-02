@@ -270,6 +270,7 @@ _SHARED_BROADCAST: Mapping[str, str] = {"uk": "ie", "ie": "uk"}
 
 # --- Words -----------------------------------------------------------------
 _HIGH_QUALITY = frozenset({"hd", "fhd", "uhd", "4k", "8k", "hdr", "1080p", "2160p", "720p", "1080i"})
+_ULTRA = frozenset({"4k", "uhd"})
 _COASTS = frozenset({"east", "west"})
 _HEIGHTS = frozenset({"480", "576", "720", "1080", "2160"})  # behind the channel's number: "BEIN SPORTS 4 480"
 _SPELLED_OUT = frozenset({("full", "hd"), ("full", "uhd"), ("ultra", "fhd")})  # but "V Sport Ultra HD" is a channel
@@ -324,6 +325,7 @@ _AMERICAN_STATES = frozenset(
     "al ak az ar ca co ct dc de fl ga hi ia id il in ks ky la ma md me mi mn mo ms mt nc nd ne nh nj nm nv ny oh ok "
     "or pa pr ri sc sd tn tx ut va vt wa wi wv wy".split())
 _TV_WORDS = frozenset("tv тв channel kanal канал telekanal телеканал".split())
+_ONE_SPELLING = {"sports": "sport", "тв": "tv", **dict.fromkeys("kanal канал telekanal телеканал".split(), "channel")}
 _GENERAL_CYRILLIC = frozenset("кино kino музыка muzyka muzika спорт новости novosti детский detskiy фильм сериал serial".split())
 # Free streaming services: "PLUTO TV | MTV" is a loop of old shows, not the channel.
 FREE_SERVICES = frozenset("rakuten tubi pluto plex roku xumo stirr distro freevee vizio".split())
@@ -607,6 +609,8 @@ def _name_and_market(epg_id: str) -> tuple[str, str]:
     if market == _RECEIVED_FROM_ELSEWHERE:
         made_for = _COUNTRY_INDEX.get(label_key(name.rpartition(".")[2]), ())
         market = made_for[0] if made_for in (("ru",), ("ua",)) else market
+    if market in edition_names.IN_THE_CIS and market not in _COUNTRY_WORDS:
+        market = "cis"  # "8.канал.(Беларусь).[CIS].ua", while Belarus isn't one of the countries: see ``more_countries``
     return name, _MARKET_ALIASES.get(market, market)
 
 
@@ -966,10 +970,10 @@ class GuideCatalog:
         first = worldwide_channels.ENGLISH_FEEDS
         listings = {
             (market, epg_id) for names in (self.exact, self.also) for name in channel.names
-            for market, ids in names.get(name, {}).items() if channel.means(name, (market,)) for epg_id in ids}
+            for market, ids in names.get(name, {}).items() if channel.has_listing(name, market, markets) for epg_id in ids}
         return tuple(epg_id for *_, epg_id in sorted(
-            (market not in markets, first.index(market) if market in first else len(first),
-             -self.sizes[market], len(epg_id), epg_id) for market, epg_id in listings))
+            (market not in markets, first.index(market) if market in first else len(first), -self.sizes[market],
+             edition_names.titles_fewer_can_read(epg_id), len(epg_id), epg_id) for market, epg_id in listings))
 
     def streaming(self, words: Sequence[str], markets: Sequence[str]) -> tuple[str, ...]:
         """The streaming channel of this name, for a row of the one country it is listed for.
@@ -2824,7 +2828,8 @@ def behind_empty_ones(
     """Other listings for the channels whose own ones (the last of each three) have no programmes now.
 
     "Al.Nahar.Arabic.sa" is empty and hid "Al.Nahar.TV.ae", which is full. Only the same name in another spelling
-    counts, with "TV", "channel" or "network" or without: "Discovery.sg" isn't Discovery Asia.
+    counts, with "TV", "channel" or "network" or without: "Discovery.sg" isn't Discovery Asia. And a 4K channel that is
+    listed for itself has its own programmes: "Now.Sports.2.hk" doesn't stand in for "Now.Sports.4K.2.hk".
     """
     empty = {epg_id for *_, epg_ids in asking.values() for epg_id in epg_ids}
     if not empty:
@@ -2833,30 +2838,42 @@ def behind_empty_ones(
     profiles = {profile: profile.choosing_from(others) for profile, *_ in asking.values()}
     result = {}
     for key, (profile, reading, epg_ids) in asking.items():
+        if any("hq" in _words(shortened_names.split_capitals(epg_id).replace(".", " ")) for epg_id in epg_ids):
+            continue  # "CBS.Sports.HQ.us" and "ShopHQ.us" are whole names, not CBS Sports and a shop
         listed = {parsed for epg_id in epg_ids if (parsed := parse_guide_id(epg_id, by_capitals=True))}
-        called = {name for _, name in listed} | (
-            {reading.words} if "hq" not in reading.quality else set())  # "Shop HQ" is the whole name
+        called = {reading.words, *(name for _, name in listed)}
+        in_4k = not reading.quality.isdisjoint(_ULTRA) and any(map(_says_4k, epg_ids))
         found = dict.fromkeys((*profiles[profile].candidates(reading), *profiles[profile].renamed(reading, names)))
         if own := tuple(epg_id for epg_id in found if (parsed := parse_guide_id(epg_id, by_capitals=True))
-                        and any(parsed[0] == market for market, _ in listed)
+                        and any(parsed[0] == market for market, _ in listed) and (not in_4k or _says_4k(epg_id))
                         and any(_same_in_another_spelling(parsed[1], name) for name in called)):
             result[key] = own
     return result
 
 
-def _same_in_another_spelling(words: Sequence[str], name: Sequence[str]) -> bool:
-    """"CTV Comedy" and "CTV.COMEDY.CHANNEL", "MBC Drama+" and "MBC+.Drama"; not "Weather Channel" and "Weather Network".
+def _says_4k(epg_id: str) -> bool:
+    return not _ULTRA.isdisjoint(_words(epg_id.replace(".", " ")))
 
-    A word may be left out or be spelled another way, not both: "Stars TV" isn't Star Channel. A country's name says
-    more than that: Sky Sport Austria 3 isn't Sky Sport 3.
+
+def _same_in_another_spelling(words: Sequence[str], name: Sequence[str]) -> bool:
+    """"CTV Comedy" and "CTV.COMEDY.CHANNEL", "MBC Drama+" and "MBC+.Drama", "MBC Maser" and "MBC.Masr".
+
+    Nothing proves the find here, so a word may be left out or have one other vowel, but not be written shorter: "Zee
+    Cinema" isn't Zee Cinemalu, "Band SP" isn't Band Sports and "Al Hawyah" isn't Al Hayah. Nor may one word stand for
+    another ("Weather Channel" and "Weather Network"), or only a topic be left: "Tennis TV" isn't Tennis. A country's
+    name says more than that: Sky Sport Austria 3 isn't Sky Sport 3.
     """
-    one, other = shortened_names.tokens(words), shortened_names.tokens(name)
-    if _alphabetical(one) == _alphabetical(other) or shortened_names.same_channel(one, other, generic=()):
+    one, other = ([_ONE_SPELLING.get(word, word) for word in shortened_names.tokens(part)] for part in (words, name))
+    if sorted(one) == sorted(other):
         return True
-    if any("channel" in first and "network" in second for first, second in ((one, other), (other, one))):
+    (first, silent), (second, unsaid) = (
+        ([word for word in tokens if word not in _LEFT_OUT[1]], {*_LEFT_OUT[1].intersection(tokens)}) for tokens in (one, other))
+    if silent and unsaid and silent != unsaid or all(
+            word in GENERIC_WORDS or word.isdigit() or len(word) == 1 for word in first):
         return False
-    bare = ["".join(word for word in tokens if word not in _LEFT_OUT[1]) for tokens in (one, other)]
-    return bool(bare[0]) and bare[0] == bare[1]
+    return "".join(first) == "".join(second) or sorted(first) == sorted(second) or (
+        silent == unsaid and len(first) == len(second) > 1 and [
+            shortened_names.another_vowel(*pair) for pair in zip(first, second) if pair[0] != pair[1]] == [True])
 
 
 # A build asks five times for the same lists, and a profile reads every name once.

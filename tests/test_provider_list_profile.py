@@ -981,6 +981,25 @@ class ReadingOfNamesTests(unittest.TestCase):
             ("CA: SPORTSNET WEST HD", "CANADA", "Sportsnet.West.ca2"), ("CA: SPORTSNET PACIFIC", "CANADA", "Sportsnet.Pacific.ca2"),
             ("HK: NOW SPORTS 1 HD", "HONG KONG", "Now.Sports.1.hk"), ("HK: NOW SPORTS 1 4K", "HONG KONG", "Now.Sports.4K.1.hk")))
 
+    def test_which_full_listing_stands_in_for_an_empty_one(self):
+        """The same whole name in another spelling. One that only begins alike is another channel."""
+        for name, category, empty, full, same in (
+                ("CA: CTV COMEDY", "CANADA", "CTV.COMEDY.ca", "CTV.COMEDY.CHANNEL.ca2", True),
+                ("AR: MBC MASER", "ARABIC", "MBC.Maser.ae", "MBC.Masr.ae", True),
+                ("RU: KUHNYA TV", "RUSSIA", "Кухня.ТВ.[RU].ua", "Кухня.ru", True),
+                ("RU: TV 3", "RUSSIA", "ТВ-3.Россия.[RU].ua", "ТВ3.ru", True),
+                ("AR: AL HAWYAH", "ARABIC", "Al.Hawyah.ae", "Al.Hayah.ae", False),
+                ("IN: ZEE CINEMA HD", "INDIA", "ZEE.CINEMA.in", "ZEE.CINEMALU.in", False),
+                ("BR: BAND SP", "BRASIL", "Band.SP.br", "Band.Sports.br", False),
+                ("US: TENNIS TV", "USA", "Tennis.TV.us", "Tennis.Channel.us", False),
+                ("US: CBS SPORTS HQ", "USA", "CBS.Sports.HQ.us", "CBS.Sports.Network.us", False),
+                ("HK: NOW SPORTS 2 4K", "HONG KONG", "Now.Sports.4K.2.hk", "Now.Sports.2.hk", False),
+                ("HK: NOW SPORTS 2 4K", "HONG KONG", "Now.Sports.2.hk", "NowSports.2.hk", True)):
+            with self.subTest(name=name, full=full):
+                learned = profile.ListProfile([(name, category)], profile.GuideCatalog.from_ids((empty, full)))
+                self.assertEqual(profile.behind_empty_ones(
+                    {name: (learned, learned.read(name, category), (empty,))}, (empty, full)), {name: (full,)} if same else {})
+
     def test_initials_in_brackets_are_no_country(self):
         """"Investigation.Discovery.(ID).ng" isn't Indonesia's."""
         with second_guide_source.with_its_countries():

@@ -114,6 +114,7 @@ _IN_ASIA: tuple[tuple[str, str], ...] = (
 # Brands whose channel in a country is that country's own edition, although the
 # plain name is how viewers there write it: "MTV" is MTV España in Spain.
 _WITH_EDITIONS = "arirang|bein sports|bloomberg|bloomberg tv|cnn|euronews|eurosport|eurosport 1|eurosport 2|france 24|i24 news|mtv|sky news"
+_AT_A_WRONG_HOUR = "vn"  # so no neighbour gets Vietnam's listings
 # Feeds with English titles first; the rest follow by size.
 ENGLISH_FEEDS = ("uk", "us", "ca", "ie", "sg", "za", "ae", "hk", "mt", "in", "au")
 
@@ -141,6 +142,10 @@ class Worldwide:
             return name in self.names and bool(markets) and self.area.issuperset(markets)
         return name in self.anywhere or (
             name in self.known_country and bool(markets) and not self.editions & set(markets))
+
+    def has_listing(self, name: str, market: str, markets: Collection[str]) -> bool:
+        """Whether the listing that ``market`` has under ``name`` may be used in ``markets``."""
+        return self.means(name, (market,)) and (market in markets or not (self.area and market == _AT_A_WRONG_HOUR))
 
 
 _CHANNELS = (

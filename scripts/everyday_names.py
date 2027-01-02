@@ -37,6 +37,7 @@ CHANNELS: Mapping[str, Mapping[str, str]] = {
         "heroes and icons network": "h and i", "heroes and icons": "h and i", "paramount plus with showtime": "sho",
         "one america news network": "oan|oann|one america news|oan tv",
         "live now from fox": "livenow|live now|livenow fox|live now fox|fox livenow",
+        "mls lafc": "mls los angeles football club|mls los angeles fc|lafc|los angeles football club",
     },
     "ca": {  # Canada
         "boomerang network canada": "boomerang|boomerang canada", "cbc toronto": "cbc|cbc tv|cbc television",
@@ -216,6 +217,7 @@ CHANNELS: Mapping[str, Mapping[str, str]] = {
         "m movies 1": "m net movies 1|mnet movies 1", "m movies 2": "m net movies 2|mnet movies 2",
         "m movies 3": "m net movies 3|mnet movies 3", "m movies 4": "m net movies 4|mnet movies 4",
         "wwe channel": "supersport wwe|ss wwe|wwe|wwe network", "tlc": "tlc entertainment", "ndtv 24x7": "ndtv",
+        "eextra": "e tv extra|etv extra",
     },
     "ng": {  # Nigeria
         "nta i": "nta|nta international|nta 1", "arise news": "arise tv|arise", "discovery tlc": "tlc",
