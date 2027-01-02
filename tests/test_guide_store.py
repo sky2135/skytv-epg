@@ -208,6 +208,21 @@ class PlaylistGuideTests(StoreTestCase):
         self.assertEqual([("General", ["GB"]), ("General", ["PL"]), ("Movies", ["RU"]), ("General", [])],
                          [(about[stream]["providerCategory"], about[stream]["countries"]) for stream in "1234"])
 
+    def test_a_list_written_another_way(self):
+        """Its names are read as "United Kingdom: Dave HD". A player finds each channel by the name in its list."""
+        self.store()
+        names = ("101. Dave FHD [UK] (Backup)", "102. Alfa | PL", "103. Dom Kino \U0001f1f7\U0001f1fa", "104. Nobody Knows [UK]", "105. Yesterday UK HD")
+        report = self.make("#EXTM3U\n" + "".join(
+            f'#EXTINF:-1 group-title="Live",{name}\nhttp://panel.invalid/a/b/{number}\n' for number, name in enumerate(names, 1)))
+        self.assertEqual((5, 4, 5), (report["channels"], report["withGuide"], report["withKnownCountry"]))
+        self.assertEqual(["ALL_SOURCES1::Dave.HD.uk", "ALL_SOURCES1::Alfa.pl", "OPEN_EPG::Dom.Kino.ru.openepg", "ALL_SOURCES1::Yesterday.uk"],
+                         [self.guides()[stream] for stream in "1235"])
+        published = b"".join(gzip.decompress(content) if path.suffix == ".gz" else content for path in sorted(
+            (self.folder / "out/guide").rglob("*")) if path.is_file() for content in (path.read_bytes(),)).decode()
+        for name in names:
+            self.assertIn(name, published)
+        self.assertNotIn("United Kingdom:", published)
+
     def test_nothing_of_the_address_gets_out(self):
         self.store()
         printed = io.StringIO()

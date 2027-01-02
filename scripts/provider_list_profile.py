@@ -313,6 +313,9 @@ _GENERAL_CYRILLIC = frozenset("кино kino музыка muzyka muzika спор
 FREE_SERVICES = frozenset("rakuten tubi pluto plex roku xumo stirr distro freevee vizio".split())
 _SUBTITLES = re.compile(r"(?:multi )?(?:subs?|subtitles?|subtitled)(?: [a-z]{2,3})*")  # "[SUB NO]", "[SUB FI - SE]"
 _SMALL_LETTERS = "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ"
+# "❷", "⓶" and the Ethiopian "፪" as "2". They are digits that no number can be made of.
+_DIGITS = {code: str(unicodedata.digit(chr(code))) for code in range(0x1369, 0x2794)
+           if chr(code).isdigit() and not chr(code).isdecimal() and not unicodedata.decomposition(chr(code))}
 _SMALL_CAPS = str.maketrans(
     dict(zip(_SMALL_LETTERS, "ABCDEFGHIJKLMNOPRSTUVWYZ"))
     | {"ı": "i", "ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "đ": "d", "Đ": "D", "ß": "ss", "æ": "ae",
@@ -401,7 +404,7 @@ def _plain_text(text: str) -> str:
     text = _BALL.sub("o", undisguised(_unscrambled(text).translate(_SMALL_CAPS)))
     text = _FLAG.sub(
         lambda m: "|" + "".join(chr(ord(c) - 0x1F1E6 + 65) for c in m.groups()) + "|", text)
-    text = unicodedata.normalize("NFKD", text)
+    text = unicodedata.normalize("NFKD", text).translate(_DIGITS)
     return "".join(c for c in text if not unicodedata.combining(c))
 
 
@@ -1767,7 +1770,7 @@ class ListProfile:
             company, count = next(iter(Counter(words[0] for words in found if words).most_common(1)), ("", 0))
             if count < 10 or 10 * count < 9 * len(found) or company in FREE_SERVICES | GENERIC_WORDS:
                 continue
-            carried = [words for words in found if words[0] == company]
+            carried = [words for words in found if words[:1] == (company,)]
             whole = sum(1 for words in carried if self.catalog.markets(words))
             if sum(1 for words in carried if self.catalog.markets(words[1:])) >= max(5, 10 * whole + 1):
                 companies[category] = company

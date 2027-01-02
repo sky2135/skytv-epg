@@ -548,6 +548,12 @@ class CompanyInFrontTests(unittest.TestCase):
         self.assertNotIn("", found.values())
         self.assertEqual(learned.read(*rows[0]).words, ("claro", "axn"))  # the name itself stays as it is
 
+    def test_a_row_without_a_name_changes_nothing(self):
+        """In a very large list one stood in such a folder."""
+        rows = [(f"(AR) Claro {name}", "Argentina") for name in self.NAMES] + [("HD", "Argentina")]
+        learned = profile.ListProfile(rows, self.CATALOG)
+        self.assertEqual(learned.candidates(learned.read(*rows[0])), ("Canal.AXN.(Argentina).ar",))
+
     def test_one_name_among_others_is_no_company(self):
         learned = profile.ListProfile([("(AR) Claro AXN", "Argentina"), ("(AR) HBO", "Argentina")], self.CATALOG)
         self.assertEqual(learned.candidates(learned.read("(AR) Claro AXN", "Argentina")), ())

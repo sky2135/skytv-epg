@@ -144,6 +144,17 @@ class GuideIdTests(unittest.TestCase):
             with self.subTest(guide_id=guide_id, name=name):
                 self.assertEqual(country, unnamed.country_in_id(guide_id, name))
 
+    def test_an_id_of_our_own_guides(self):
+        """It means the country that it has there. Another list's "Ten.ae" would be the Emirates'."""
+        ours = ("ТНТ4.[RU].ua", "CBC.Sofra.ae", "Беларусь.24.[CIS].ua", "TSN.1.ca2", "BBC.One.uk")
+        catalog = profile.GuideCatalog.from_ids(ours)
+        for guide_id, name, country in (
+                ("ТНТ4.[RU].ua", "TNT4", "RU"), ("CBC.Sofra.ae", "CBC Sofra", "ae"), ("CBC.Sofra.ae", "CBC Sofra Egypt", "ae"),
+                ("Беларусь.24.[CIS].ua", "Belarus 24", ""),  # one of three countries
+                ("TSN.1.ca2", "TSN 1", "CA"), ("BBC.One.uk", "BBC One", "GB"), ("BBC.One.uk", "ITV", ""), ("Ten.ae", "Ten", "AE")):
+            with self.subTest(guide_id=guide_id, name=name):
+                self.assertEqual(country, unnamed.country_in_id(guide_id, name, catalog))
+
     def test_each_channel_of_a_list_of_the_whole_world(self):
         channels = [Listed("Kanal 5", "General", "Kanal5.se@SD"), Listed("La 1", "News;Public", "La1.es@HD"),
                     Listed("Azteca 7", "", "Azteca7.mx"), Listed("Star TV", "General", "someone.tr"), Listed("Dave", "General")]

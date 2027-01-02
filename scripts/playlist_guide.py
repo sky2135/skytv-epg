@@ -33,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import build_epg_streaming as streaming
 import guide_store
+import list_habits
 import playlist
 import same_programmes
 import second_guide_source
@@ -43,35 +44,40 @@ PLACEHOLDER = {"action": "AUTO_DUMMY", "source": "dummy", "epg_feed": "DUMMY_CHA
 FOLDERS_SHOWN = 12
 
 
-def folders_to_read(channels: Sequence[playlist.Channel], store: Path) -> list[str]:
-    """Each channel's folder, with its country where the list never names one."""
-    listed = [unnamed_countries.Listed(channel.name, channel.category, channel.guide_id) for channel in channels]
-    if unnamed_countries.names_its_countries(listed):
-        return [channel.category for channel in channels]
-    try:
-        with second_guide_source.with_its_countries():
-            return unnamed_countries.folders(listed, *guide_store.catalogs(store))
-    except ValueError as exc:
-        raise streaming.BuildError("The guide store could not be read.") from exc
+def names_to_read(channels: Sequence[playlist.Channel], store: Path) -> list[tuple[str, str]]:
+    """The name and the folder to read each channel with, with its country where the list never names one."""
+    with second_guide_source.with_its_countries():
+        try:
+            catalogs = guide_store.catalogs(store)
+        except ValueError as exc:
+            raise streaming.BuildError("The guide store could not be read.") from exc
+        names = list_habits.to_read(
+            [list_habits.Written(channel.name, channel.category, channel.country) for channel in channels], *catalogs)
+        folders = unnamed_countries.folders(
+            [unnamed_countries.Listed(name, folder, channel.guide_id)
+             for channel, (name, folder) in zip(channels, names, strict=True)], *catalogs)
+    return [(name, folder) for (name, _), folder in zip(names, folders, strict=True)]
 
 
-def mapping(channels: Sequence[playlist.Channel], folders: Sequence[str], provided: Container[str] = ()) -> bytes:
-    """The list as the builder takes it, with the folder to read each channel with.
+def mapping(
+    channels: Sequence[playlist.Channel], read_as: Sequence[tuple[str, str]], provided: Container[str] = (),
+) -> bytes:
+    """The list as the builder takes it, with the name and the folder to read each channel with.
 
     ``provided`` are the IDs that the provider's guide has programmes for.
     """
     text = io.StringIO(newline="")
     table = csv.DictWriter(text, (
-        "server_id", "stream_id", "channel_name", "category_id", "category_name", "listed_category", "channel_number",
-        "enabled", *PLACEHOLDER))
+        "server_id", "stream_id", "channel_name", "canonical_name", "listed_name", "category_id", "category_name",
+        "listed_category", "channel_number", "enabled", *PLACEHOLDER))
     table.writeheader()
-    for channel, folder in zip(channels, folders, strict=True):
+    for channel, (name, folder) in zip(channels, read_as, strict=True):
         guide = {"action": "KEEP_PANEL", "source": "panel", "epg_feed": "PANEL", "epg_id": channel.guide_id
                  } if channel.guide_id in provided else PLACEHOLDER
         table.writerow({
-            "server_id": SERVER, "stream_id": channel.stream_id, "channel_name": channel.name,
-            "category_id": channel.category_id, "category_name": folder, "listed_category": channel.category,
-            "channel_number": channel.number, "enabled": "TRUE", **guide})
+            "server_id": SERVER, "stream_id": channel.stream_id, "channel_name": name, "canonical_name": channel.name,
+            "listed_name": channel.name, "category_id": channel.category_id, "category_name": folder,
+            "listed_category": channel.category, "channel_number": channel.number, "enabled": "TRUE", **guide})
     return text.getvalue().encode("utf-8")
 
 
@@ -107,7 +113,7 @@ def make(
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".guide-", dir=out.parent) as work:
         rows = Path(work) / "mapping.csv"
-        rows.write_bytes(mapping(listed.channels, folders_to_read(listed.channels, store), provided))
+        rows.write_bytes(mapping(listed.channels, names_to_read(listed.channels, store), provided))
         streaming.main([
             "--servers", SERVER, "--mapping-file", str(rows), "--guide-store", str(store), "--now-epoch", str(now),
             "--public-dir", str(out), "--work-dir", str(Path(work) / "work"),

@@ -32,10 +32,12 @@ begins and gives the pieces to several processes.
 ## The list
 
 `scripts/playlist.py` reads M3U playlists, the answers of an Xtream server
-(`get_live_streams`, with `--categories` for `get_live_categories`) and tables. It
+(`get_live_streams`, with `--categories` for `get_live_categories`) or of a Stalker
+portal, tables, and the channel files of satellite receivers and media players. It
 takes what real lists look like: names with commas and quotes, attributes without
-quotes, folders on a line of their own, other encodings, and broken lines, which
-cost only themselves. Movies and shows are left out.
+quotes, folders on a line of their own, packed files, and broken lines, which cost
+only themselves. `scripts/list_text.py` finds out the encoding. Movies and shows are
+left out while reading, so that a file with a million of them takes seconds.
 
 Only a stream's number is taken from its address. The address itself, which can
 hold a password, is never kept, and no output or message has it.
@@ -47,6 +49,39 @@ that its provider gives it, as long as that shows this channel
 Then `scripts/build_epg_streaming.py` does the same steps as for our own lists,
 with the learned labels, the repairs and the placeholders. There is one engine to
 improve.
+
+## A list that writes its names another way
+
+`scripts/provider_list_profile.py` learns a list's codes and reads a country in front
+of a name, or in its folder. Many providers write "BBC One UK", "UNITED KINGDOM BBC
+ONE", "BBC_One_UK", "101 BBC OneHD" or "═══ UK ═══" instead. `scripts/list_habits.py`
+finds out what a list does to its names and takes it back. That is for reading
+only: the guide has the list's own names and folders (`listed_name` and
+`listed_category` in the mapping).
+
+1. **Every name by itself** loses what is no part of it: signs that nobody sees,
+   "(Backup 2)", "- FHD - 50fps - H265", and the picture's quality that is glued to
+   it. Flags become countries, and a text that was read in a wrong encoding becomes
+   right ("РџРµСЂРІС‹Р№" is "Первый").
+2. **Habits** are learned from the whole list: a number for each channel, the
+   provider's address, the same words behind many names, names without spaces
+   ("SkySportsNews"). Words only go where the guides know the names without them.
+3. **The country** can stand behind a name or in front of it without a sign, in a
+   heading above its channels ("##### TURKEY #####"), in `tvg-country`, or in a folder
+   such as "TV/UK/Sports" and "Royaume-Uni | Infos". It can be a code of two or three
+   letters or the name in one of 50 languages (`config/country_names.csv`). A code is
+   a country where that has such a channel, or where most names have one at this
+   place: "FOX 31 Denver CO" isn't Colombia's.
+4. **What the next steps read by themselves stays as it is.** They learn a code from
+   all names that have it, and would learn less if only some of them were changed.
+   Where only the name as it was written leads to a guide, it is kept too.
+
+A new habit belongs into a rule there, with an example in `tests/test_list_habits.py`.
+Each of its layouts has to give every channel the same guide as the plainest one.
+
+The countries' names come from the Unicode Common Locale Data Repository, under the
+[Unicode License](../config/country_names.LICENSE.txt). Names that only lists use
+("KSA", "Turkiye") were added by hand.
 
 ## A list that never names a country
 
