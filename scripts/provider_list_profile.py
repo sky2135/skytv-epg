@@ -165,6 +165,9 @@ _LANDS = frozenset(
 # is none of them ("Colors Tamil"), nor is "plus" ("AMC+"). Nor is one a "channel" and the other a "network":
 # Canada's Weather Network isn't the Weather Channel.
 _LEFT_OUT = frozenset({"tv", "channel"}), frozenset({"tv", "channel", "network"})
+# Countries whose channels' names often open with "canal" or an article, which lists leave out or add.
+_ROMANCE = frozenset("ar bo br cl co cr do ec es fr gt hn it mx pa pe pt py sv uy ve".split())
+_OPENINGS = frozenset("canal el la las le les los il o".split())
 # Words that make a longer name another channel's.
 _SAYS_MORE = frozenset({
     "pacific", "alt", "overflow", "radio", "stream", *_ELSEWHERE, *_COUNTRY_WORDS["in"].split()[4:],
@@ -208,6 +211,8 @@ _MARKET_ALIASES = {"sa": "ae"}
 # made for ("TiJi.Россия"). "[UA-RU]" is Ukraine's own with Russian titles.
 _FEED_EDITION = re.compile(r"\.?\[(ru|cis|eu)\]\.ua\Z", re.I)
 _RECEIVED_FROM_ELSEWHERE, _WHERE_RECEIVED = "eu", frozenset({"ru", "cis", "ua"})
+# Their listings are partly in Cyrillic letters, too, and lists write all of their channels in Latin ones.
+_CYRILLIC_BALKANS = frozenset({"bg", "mk", "rs", "ba", "me"})
 # A smaller market's catalog mostly repeats its neighbour's channels. While
 # learning, a name both carry counts for the larger market only.
 _NEIGHBOUR_OF: Mapping[str, tuple[str, ...]] = {
@@ -288,6 +293,7 @@ _TOPICS = frozenset(
 # "ANTENA.3.OTT.pe", and "SPOTV.Prime2(유료).kr" for a pay channel. In South Africa SuperSport OTT is a channel.
 _FEED_MARKS: Mapping[str, frozenset[str]] = {
     "us": frozenset({"stva"}), "es": frozenset({"amcchannels"}), "pe": frozenset({"ott"}),
+    "bg": frozenset({"cyrillic"}), "mk": frozenset({"cyrillic"}),  # "Magic.TV.Cyrillic.bg", with its titles in them
     "kr": frozenset({unicodedata.normalize("NFKD", "유료")})}
 # India's second feed writes "Zee.Cinema.Tv.Channel.Today.in2" and "Dangal.Tv.Of.Friday.in2".
 _SECOND_FEED = ".in2"
@@ -740,6 +746,9 @@ class GuideCatalog:
             if maker_first := _maker_first(words):
                 forms.append(maker_first)
             forms.extend(initials.both_names(words))
+            forms.extend(_behind_its_number(market, words))
+            if market in _CYRILLIC_BALKANS:
+                forms.extend(cyrillic_names.in_latin(words))
             for form in forms:
                 names.setdefault(shortened_names.tokens(form), set()).add(epg_id)
         catalog._learn_other_names(parsed_ids)
@@ -834,7 +843,9 @@ class GuideCatalog:
             if self._without_its_number(epg_id, written):
                 yield (*words, "1")
             yield from initials.both_names(words)  # "SNY.SportsNet.New.York"
-            for name in greek_names.in_latin(words):
+            yield from filter(_usable_key, _behind_its_number(market, words))
+            for name in (*greek_names.in_latin(words), *(
+                    cyrillic_names.in_latin(words) if market in _CYRILLIC_BALKANS else ())):
                 yield from filter(None, (name, _without_tv(name)))
 
         for epg_id, market, words in parsed_ids:
@@ -1102,6 +1113,7 @@ class GuideCatalog:
                         name, other, generic=GENERIC_WORDS, brands=self._brands[market], spare=spare, slack=slack)
                              and not ("channel" in name and "network" in other or "network" in name and "channel" in other)]:
                     break
+            found = found or self._without_an_opening(market, name)
         # Two different names may both seem to fit; one channel may also be
         # written in two ways, and then those two fit each other.
         if any(not shortened_names.same_channel(first, second, generic=(), spare=spare | _LEFT_OUT[0])
@@ -1113,12 +1125,23 @@ class GuideCatalog:
         return frozenset(  # "Sky Sport Italia" isn't "Sky.Sport.4K.it"
             epg_id for epg_id in ids if {"4k", "uhd"}.isdisjoint(_words(epg_id.replace(".", " "))))
 
+    def _without_an_opening(self, market: str, name: tuple[str, ...]) -> list[tuple[str, ...]]:
+        """"Canal RCN" is "RCN.co" and "Trece" is "El.Trece.py": one side leaves the word in front out."""
+        bare = _without_opening(name) or name
+        if market not in _ROMANCE or GENERIC_WORDS.issuperset(bare) or not any(
+                word.isalpha() and len(word) >= (3 if name[0] == "canal" else 4) for word in bare):
+            return []
+        return next((found for form in dict.fromkeys((bare, _without_tv(bare))) if form for opening in ("", "-")
+                     if (found := self._by_piece[market].get((opening, (), "".join(form))))), [])
+
     def _with_a_piece_of(self, market: str, name: tuple[str, ...]) -> list[tuple[str, ...]]:
         """The country's names that could be this one written in another way."""
         if market not in self._by_piece:
             by_piece = self._by_piece[market] = defaultdict(list)
             for other in self.spelled.get(market, {}):
                 by_piece["", (), "".join(other)].append(other)  # "1-2-3.tv" is "123.tv"
+                if market in _ROMANCE and (bare := _without_opening(other)):
+                    by_piece["-", (), "".join(bare)].append(other)
                 for piece in shortened_names.pieces(other):
                     by_piece[other[0][0], shortened_names.numbers(other), piece].append(other)
         start = name[0][0], shortened_names.numbers(name)
@@ -1140,6 +1163,23 @@ class GuideCatalog:
         """Countries in which ``also_named`` would find this name."""
         return frozenset(market for market in self.also.get("".join(words), ())
                          if market in self.sizes and self.also_named(market, words))
+
+
+def _without_opening(name: tuple[str, ...]) -> tuple[str, ...]:
+    return name[1:] if len(name) > 1 and name[0] in _OPENINGS and name[1] != "plus" else ()
+
+
+def _behind_its_number(market: str, words: tuple[str, ...]) -> tuple[tuple[str, ...], ...]:
+    """Both names of a station that is listed by its number and its country.
+
+    "Canal.7.de.Costa.Rica.(Teletica).cr" is "Canal 7" there, and "Teletica".
+    """
+    for at in range(2, len(words) - 1):
+        if words[at] == "de" and words[at - 1].isdigit():
+            for end in range(at + 2, min(at + 4, len(words)) + 1):
+                if _COUNTRY_INDEX.get(" ".join(words[at + 1:end])) == (market,):
+                    return tuple(filter(None, (words[:at], words[end:])))
+    return ()
 
 
 def _maker_first(words: tuple[str, ...]) -> tuple[str, ...]:

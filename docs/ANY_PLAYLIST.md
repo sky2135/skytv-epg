@@ -97,6 +97,9 @@ processors. The store took two minutes.
   each. The first names no country: with the steps of the section above 2,832 of its
   channels had a guide, without them 1,719. Most of the others are local stations and
   internet channels that no source lists.
+* **The main channels of 44 countries** of Europe and Latin America, 3,177 names as
+  lists write them: 2,640 find a listing with programmes, 192 one without any at the
+  time. Nearly all of the other 345 are closed or stand in neither source.
 * **Ways of writing a list**: `scripts/read_provider_list.py --benchmark` writes the
   same channels the way fourteen providers might. Two of them name no country.
 

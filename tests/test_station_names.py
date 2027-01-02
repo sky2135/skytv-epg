@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import provider_list_profile as profile
+import second_guide_source
 import station_names
 import worldwide_channels
 
@@ -310,6 +311,38 @@ class WorldwideChannelTests(NamesTestCase):
         }.items():
             with self.subTest(guide=epg_id):
                 self.assertEqual(station_names.across_the_border(epg_id), station)
+
+    def test_main_channels_by_the_names_that_lists_have(self):
+        """Main channels of a country that no rule could find, seen when about 4,000 names of 44 countries were tried."""
+        found = {
+            "RTLZWEI.de": "DE: RTL 2 HD", "ONE.de": "DE: ONE HD", "SWR.Baden-Württemberg.de": "DE: SWR HD",
+            "BR.Fernsehen.Süd.de": "DE: BR FERNSEHEN", "ProSieben.MAXX.de": "DE: PRO7 MAXX", "5.uk": "UK: 5 HD",
+            "TCM.Cinéma.fr": "FR: TCM", "13ème.Rue.fr": "FR: 13 RUE", "La.1.es": "ES: TVE 1", "20.Mediaset.it": "IT: 20 HD",
+            "TVCine.TOP.HD.pt": "PT: TVCINE 1", "TVP.3.Łódź.pl": "PL: TVP LODZ", "Polsat.JimJam.pl": "PL: JIMJAM",
+            "360.tr": "TR: 360 HD", "ANT1.gr": "GR: ANTENNA TV", "SLO.1.si": "SI: TV SLOVENIJA 1", "N1.HD.(RS).rs": "RS: N1 SRBIJA",
+            "BN.HD.(BIH).ba": "BA: BN TV", "bTV.Story.bg": "BG: BTV LADY", "VTM.2.be": "BE: Q2", "Jednotka.HD.sk": "SK: STV 1",
+            "Canal.9.de.México.(XEQ-TDT).mx": "MX: NU9VE", "Canal.15.(Digital.Quince.Telemicro).(República.Dominicana).do": "DO: DIGITAL 15",
+            "CANAL.12.HD.uy": "UY: TELEDOCE", "L1.TV.nl": "NL: L1MBURG TV", "SAT.1.ch": "CH: SAT.1 SCHWEIZ",
+        }
+        rows = [(name, "REPUBLICA DOMINICANA" if name.startswith("DO:") else "EUROPE") for name in found.values()]
+        with second_guide_source.with_its_countries():
+            learned = profile.ListProfile(rows, profile.GuideCatalog.from_ids((*found, "TCM.Anglais.fr", "ProSieben.de", "SAT.1.de")))
+            for (epg_id, name), row in zip(found.items(), rows):
+                with self.subTest(channel=name):
+                    self.assertEqual(learned.candidates(learned.read(*row)), (epg_id,))
+
+    def test_multimedios_has_other_programmes_in_each_city(self):
+        """Altamira's Canal 6 makes its own news and shows in Tampico; a list that names no city may mean Monterrey's."""
+        rows = [(f"(MX) Canal 6{city}", "Latin") for city in (" (Ecatepec)", " (METRO)", " (Altamira)", " (Monterrey)", "")]
+        learned = profile.ListProfile(rows, profile.GuideCatalog.from_ids(("Canal.6.CDMX.mx", "Canal.5.de.México.(XHGC).mx")))
+        self.assertEqual([learned.candidates(learned.read(*row)) for row in rows], [("Canal.6.CDMX.mx",)] * 2 + [()] * 3)
+
+    def test_nu9ve_in_the_cities_with_mexico_citys_clock(self):
+        catalog = profile.GuideCatalog.from_ids(("Canal.9.de.México.(XEQ-TDT).mx", "Canal.5.de.México.(XHGC).mx"))
+        rows = [(f"MX - Nu9ve ({city})", "MEXICO") for city in ("Guadalajara", "Monterrey", "Mexicali", "Cancun")]
+        learned = profile.ListProfile(rows, catalog)
+        self.assertEqual([learned.candidates(learned.read(*row)) for row in rows], [
+            ("Canal.9.de.México.(XEQ-TDT).mx",), ("Canal.9.de.México.(XEQ-TDT).mx",), (), ()])
 
     def test_every_name_belongs_to_one_channel(self):
         listed = [name for channel in worldwide_channels._CHANNELS for name in channel.names]
