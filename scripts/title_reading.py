@@ -272,6 +272,13 @@ _ARTICLE_BEHIND = re.compile(
     r"|[Hh]et|[Oo]s?|[Aa]s|[Dd]en|[Dd]et|THE))")
 
 
+def show_part(title: str) -> str:
+    """What the line of an episode says in front of the episode's place. It is the same for a whole season."""
+    text = _clean(title)
+    found = _place(text, True)
+    return text[:found[1]].strip() or text[found[2]:].strip() if found else text
+
+
 # --- Pieces ------------------------------------------------------------------
 class _Piece(NamedTuple):
     text: str
@@ -439,7 +446,9 @@ class Reading(NamedTuple):
     labels: tuple[str, ...] = ()  # what is said about the copy, in the list's own words: "EN", "4K", "Hindi"
     front: str = ""  # the first of these, when it stands in front of the name
     others: tuple[tuple[str, str | None], ...] = ()  # other names that the title can have, each with its year
+    second: str = ""  # a name in brackets behind the first: "(Tuzak)"
     behind: str = ""  # what stands behind the place of an episode: its own name
+    stands_behind: bool = False  # the name itself does: "S01E02 - Pilot", "S01E02 - Breaking Bad"
     tmdb_id: str | None = None
     imdb_id: str | None = None
     is_part: bool = False  # of a work: "(Main Card)", "Part 2" behind the year
@@ -465,12 +474,12 @@ def read(title: str, habits: Habits = NO_HABITS, *, kind: str | None = None) -> 
         if (found := _YEAR_OF_FILE.fullmatch(text)) and _can_be_year(found["year"]):
             text = f"{found['name']} ({found['year']}) [{found['release']}]"
 
-    place, behind = Place(), ""
+    place, behind, stands_behind = Place(), "", False
     if kind != "movie" or _PLACE_SHORT.search(text):
         found_place = _place(text, kind == "episode")
         if found_place and (kind != "series" or found_place[0].episode is not None):
             place, start, end = found_place
-            text, behind = _around(text[:start], text[end:])
+            text, behind, stands_behind = _around(text[:start], text[end:])
     labels: list[str] = []
     pieces = _pieces(text)
     front, sort = _take_front(pieces, habits, labels)
@@ -478,25 +487,29 @@ def read(title: str, habits: Habits = NO_HABITS, *, kind: str | None = None) -> 
         season = _take_season(pieces, kind)
         if season:
             place = Place(season.season, place.episode, place.last or season.last)
-    return _named(pieces, labels, front, sort, place, behind, tmdb_id, imdb_id)
+    reading = _named(pieces, labels, front, sort, place, behind, tmdb_id, imdb_id)
+    return reading._replace(stands_behind=True) if stands_behind else reading
 
 
-def _around(before: str, after: str) -> tuple[str, str]:
-    """The show of an episode and the episode's own name, from what stands on both sides of its place."""
+def _around(before: str, after: str) -> tuple[str, str, bool]:
+    """The show of an episode and the episode's own name, from what stands on both sides of its place.
+
+    And whether what is taken for the show stood behind.
+    """
     opened = before.rstrip()
     if opened[-1:] in "([{" and opened:  # "Name (S01E02)"
         before, after = opened[:-1], re.sub(r"^\s*[)\]}]", "", after)
     has_name = any(not _is_label(piece.text, piece.bracket) or not piece.bracket and _likeness(piece.text) > 1
                    for piece in _pieces(before))
     if not has_name:  # "S01E02 - Name", "EN - S01E02 - Name"
-        return f"{before} {after}" if before.strip() else after, ""
+        return f"{before} {after}" if before.strip() else after, "", True
     behind = []
     for piece in _pieces(after):  # "S01 E02 (2019) [4K]": these belong to the show's copy
         if _YEARS.fullmatch(piece.text) or _is_label(piece.text, piece.bracket):
             before = f"{before} ({piece.text})"
         else:
             behind.append(piece)
-    return before, _trimmed(_joined(behind))
+    return before, _trimmed(_joined(behind)), False
 
 
 def _take_front(pieces: list[_Piece], habits: Habits, labels: list[str]) -> tuple[str, str]:
@@ -644,7 +657,9 @@ def _named(pieces: list[_Piece], labels: list[str], front: str, sort: str, place
     if front:
         others.append((f"{front} {name}", year))
     unique = tuple(dict.fromkeys(other for other in others if other[0] and other != (name, year)))
-    return Reading(name, year, place, tuple(dict.fromkeys(labels)), front, unique, behind, tmdb_id, imdb_id, is_part)
+    second = next((_trimmed(piece.text) for piece in names if piece.bracket and piece not in main), "")
+    return Reading(name, year, place, tuple(dict.fromkeys(labels)), front, unique, second, behind, tmdb_id=tmdb_id,
+                   imdb_id=imdb_id, is_part=is_part)
 
 
 _ARTICLES = frozenset("the a an der die das le la les el los las il lo de het".split())
