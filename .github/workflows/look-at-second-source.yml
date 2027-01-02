@@ -1,0 +1,72 @@
+name: Look at the second source's newest choice
+
+# Temporary, only on this branch: prints what the daily job kept, so that names
+# can be checked against it. It asks no guide site and changes nothing.
+
+on:
+  push:
+    branches:
+      - claude/project-thread-ct4lh3
+    paths:
+      - .github/workflows/look-at-second-source.yml
+
+permissions:
+  contents: read
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Restore the last choice
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .build/second-guide
+          key: second-guide-v2-only-looking
+          restore-keys: |
+            second-guide-v2-
+
+      - name: Print it
+        run: |
+          ls -la .build/second-guide
+          python3 - <<'PY'
+          import base64, gzip, html, lzma, re
+          from datetime import datetime, timezone
+
+          def show(name, data):
+              packed = lzma.compress(data, preset=9)
+              text = base64.b64encode(packed).decode()
+              print(f"BEGIN {name} {len(data)} {len(packed)}")
+              for at in range(0, len(text), 4000):
+                  print(text[at:at + 4000])
+              print(f"END {name}")
+
+          folder = ".build/second-guide/"
+          show("channels.json", open(folder + "channels.json", "rb").read())
+          own = {}
+          lines = []
+          item = re.compile(rb'<programme\b([^>]*)>(.*?)</programme>', re.S)
+          title = re.compile(rb'<title[^>]*>(.*?)</title>', re.S)
+          attribute = re.compile(rb'(\w+)="([^"]*)"')
+          with gzip.open(folder + "listings.xml.gz") as stream:
+              content = stream.read()
+          def minutes(value):
+              stamp, _, zone = value.decode().partition(" ")
+              at = datetime.strptime(stamp[:14], "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc).timestamp()
+              if zone:
+                  at -= (int(zone[1:3]) * 3600 + int(zone[3:5]) * 60) * (-1 if zone[0] == "-" else 1)
+              return int(at) // 60
+          last = None
+          for found in item.finditer(content):
+              has = dict(attribute.findall(found[1]))
+              channel = html.unescape(has[b"channel"].decode())
+              if channel != last:
+                  lines.append("#" + channel)
+                  last, before = channel, 0
+              start, stop = minutes(has[b"start"]), minutes(has[b"stop"])
+              named = title.search(found[2])
+              lines.append(f"{start - before}\t{stop - start}\t" + " ".join(html.unescape(named[1].decode() if named else "").split()))
+              before = start
+          print(len(content), "bytes,", len(lines), "lines")
+          show("listings.tsv", "\n".join(lines).encode())
+          PY
