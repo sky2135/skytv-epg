@@ -31,12 +31,12 @@ import title_store
 from title_store import Found, Named, Title, Usual, Work, article, groups, key
 import vod_tmdb
 
-# How much each sign speaks for a work: 2.3 makes it ten times as likely.
+# How much each sign speaks for a work: 2.3 makes it ten times as likely. "in brackets" is a guess, because few titles have that.
 WEIGHTS = {
     "movie": {"a name": -0.1, "votes": 0.5, "language": 0.7, "same year": 5.9, "near year": 3.3, "no year": 2.3, "other article": -3.4,
-              "a piece": -4.4, "short film": -2.9, "poster": 6},
+              "a piece": -4.4, "in brackets": -2.3, "short film": -2.9, "poster": 6},
     "series": {"a name": 1.8, "long name": 1.8, "language": 0.6, "same year": 1.7, "other year": -2.5, "other article": -3.1,
-               "a piece": -4.4, "same episodes": 2.4, "episodes fit": 1.4, "too many episodes": -0.9, "station": 0.6, "poster": 6},
+               "a piece": -4.4, "in brackets": -2.3, "same episodes": 2.4, "episodes fit": 1.4, "too many episodes": -0.9, "station": 0.6, "poster": 6},
 }
 SURE = 0.9
 SHORT_FILM = 45  # minutes; lists have few that are shorter
@@ -233,6 +233,7 @@ class _Search:
         apart = abs(int(work.year) - int(year)) if year and work.year else None
         signs: dict[str, float] = {
             "a name": 1, "same year": apart == 0, "a piece": spelled != (whole := key(title.reading.name)) and spelled in whole,
+            "in brackets": spelled not in whole and spelled == key(title.reading.second),  # It can be a station or an actor.
             "other article": len(spelled) < title_store.LONG and article(name) not in candidate.names[spelled],
             "language": _times(self.usual.share(self.where, work.language), -3, 1),
             "poster": bool(title.picture) and candidate.poster == title.picture}

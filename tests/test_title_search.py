@@ -144,6 +144,11 @@ class SearchTests(StoreTestCase):
         tmdb = Tmdb(work(about(5, "Yevade Subramanyam", 2015, "te")))
         self.assertEqual(self.find(tmdb, "Yeh Hai Zindagi (Yevade Subramanyam) (2015)"), ("5", "search"))
 
+    def test_a_second_name_can_be_a_station(self):
+        tmdb = Tmdb(work(about(5, "Green TV", 2024, episodeCount=30), kind="series"))
+        self.assertEqual(self.find(tmdb, "Green TV", "series", episodes=20), ("5", "search"))
+        self.assertEqual(self.find(tmdb, "Raaz (Green TV)", "series", episodes=20), None)
+
     def test_the_number_that_a_list_gives(self):
         tmdb = Tmdb(work(about(5, "Nobody", 2021)), work(about(6, "Somebody else", 1999)))
         self.assertEqual(self.find(tmdb, "Nobody", tmdb_id="5"), ("5", "number"))

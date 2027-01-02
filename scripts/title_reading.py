@@ -419,6 +419,8 @@ NAMES_LOOKED_AT = 200
 
 # What stands at the end of a title in brackets or behind a bar.
 _ENDING = re.compile(r"(?:[\[(]\s*([^\[\]()|]{1,24}?)\s*[\])]|\|\s*([^\[\]()|]{1,24}))\s*$")
+# What has letters and stands in brackets behind a name: no words follow, as in "You Can (Not) Redo".
+_BEHIND = re.compile(r"(?<=\S)\s*[\[(]\s*([^\[\]()]*[^\W\d_][^\[\]()]*?)\s*[\])](?=\s*(?:$|[\[(|]))")
 
 
 class Habits:
@@ -429,6 +431,7 @@ class Habits:
         behind: dict[tuple[str, bool], set[str]] = defaultdict(set)
         has_bar: Counter[str] = Counter()
         before: dict[str, set[str]] = defaultdict(set)
+        inside: dict[str, set[str]] = defaultdict(set)
         seen: Counter[tuple[str, bool]] = Counter()
         small: Counter[str] = Counter()
         codes: Counter[str] = Counter()
@@ -451,6 +454,10 @@ class Habits:
             if (ending := _ENDING.search(text)) and ending.start() and len(names := before[
                     (ending[1] or ending[2]).strip().casefold()]) < FEW_NAMES:
                 names.add(text[:ending.start()])
+            whole = front[2] if front else text
+            for found in _BEHIND.finditer(whole):
+                if len(names := inside[found[1].casefold()]) < 2:
+                    names.add(whole[:found.start()].casefold())
         self.ranked = frozenset(label for label, numbers in ranks.items() if len(numbers) >= RANKS)
         self.has_colons = sum(count for (label, has_colon), count in seen.items() if has_colon and codes[label]) >= COLONS
         self.codes = frozenset(code for code, count in codes.items() if count >= CODES_SEEN)
@@ -470,6 +477,8 @@ class Habits:
         self.labels = frozenset(labels)
         self.endings = frozenset(ending for ending, names in before.items()
                                  if len(names) >= FEW_NAMES and not _YEARS.fullmatch(ending))
+        # "(Hum TV)" behind two names is no other name of either.
+        self.shared = frozenset(text for text, names in inside.items() if len(names) > 1)
 
     def knows(self, label: str) -> bool:
         label = label.casefold()
@@ -564,7 +573,7 @@ def _taken_apart(text: str, habits: Habits, can_have_season: bool, is_of_no_kind
     pieces = _pieces(text)
     sort = _take_front(pieces, habits, labels)
     season = _take_season(pieces, is_of_no_kind) if can_have_season else None
-    return _named(pieces, list(dict.fromkeys(labels)), sort, season or Place(), habits.endings)
+    return _named(pieces, list(dict.fromkeys(labels)), sort, season or Place(), habits)
 
 
 @lru_cache(maxsize=4096)
@@ -672,7 +681,7 @@ def _take_season(pieces: list[_Piece], is_of_no_kind: bool) -> Place | None:
     return None
 
 
-def _named(pieces: list[_Piece], labels: list[str], sort: str, place: Place, endings: frozenset[str]) -> Reading:
+def _named(pieces: list[_Piece], labels: list[str], sort: str, place: Place, habits: Habits) -> Reading:
     fronts = len(labels)
     year, year_at = _find_year(pieces)
     others: list[tuple[str, str | None]] = []
@@ -692,8 +701,10 @@ def _named(pieces: list[_Piece], labels: list[str], sort: str, place: Place, end
             is_part = is_part or any(word in PART_WORDS or word.isdigit() for word in words) or bool(_NUMERALS.fullmatch(text))
             marks.append(piece)
         elif names and (piece.before == "|" or piece.bracket) and (
-                text.casefold() in endings or all(word.casefold() in _GENRES for word in _words(text))):
+                text.casefold() in habits.endings or all(word.casefold() in _GENRES for word in _words(text))):
             is_part = is_part or any(word.casefold() in PART_WORDS for word in _words(text))
+            marks.append(piece)
+        elif names and piece.bracket and text.casefold() in habits.shared:
             marks.append(piece)
         else:
             names.append(piece)

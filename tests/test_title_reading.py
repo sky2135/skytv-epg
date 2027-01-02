@@ -237,6 +237,14 @@ class HabitTests(unittest.TestCase):
         self.assertEqual(self.read("Dune (Studio Nord)", titles)[:2], ("Dune", None))
         self.assertEqual(read("Dune (Studio Nord)", kind="movie").second, "Studio Nord")
 
+    def test_words_in_brackets_behind_two_names(self):
+        """"(Hum TV)" is no other name of a show. What stands behind one only can be: "Trap (Tuzak)"."""
+        titles = ["Bandhan (Hum TV)", "Jaal (Hum TV) (2023)", "EN - Trap (Tuzak)", "DE - Trap (Tuzak) (2017)",
+                  "You Are (Not) Alone", "You Can (Not) Redo"]
+        readings = [read(title, Habits(titles), kind="series") for title in titles]
+        self.assertEqual([reading.second for reading in readings], ["", "", "Tuzak", "Tuzak", "Not", "Not"])
+        self.assertEqual((readings[1].name, readings[1].year, readings[1].labels, readings[1].others), ("Jaal", "2023", ("Hum TV",), ()))
+
     def test_ranks_belong_to_the_label_that_has_them(self):
         titles = [*many("TOP - {number:02}. {name} ({year})"), *many("TR - {name} ({year})")]
         self.assertEqual(self.read("TOP - 05. Dune (2021)", titles).name, "Dune")
