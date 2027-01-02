@@ -102,9 +102,9 @@ processors. The store took two minutes.
   lists write them: 2,640 find a listing with programmes, 192 one without any at the
   time. Nearly all of the other 345 are closed or stand in neither source.
 * **Those of 33 more countries** in Northern and Eastern Europe, Asia, Oceania, Africa
-  and North America, 4,420 names, on 2 January: @FOUND@ find a listing with programmes,
-  with the engine of the day before 2,959. Kenya's, Ghana's and Pakistan's own channels have
-  hardly any programmes in either source.
+  and North America, 4,420 names, on 2 January: 3,423 find a listing with programmes, and
+  2,959 did with the engine of the day before. Kenya's, Ghana's and Pakistan's own channels
+  have hardly any programmes in either source.
 * **Ways of writing a list**: `scripts/read_provider_list.py --benchmark` writes the
   same channels the way fourteen providers might. Two of them name no country.
 
