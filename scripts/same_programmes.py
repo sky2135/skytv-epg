@@ -16,7 +16,7 @@ import html
 import re
 import unicodedata
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from functools import lru_cache
 from itertools import groupby
 from operator import itemgetter
@@ -84,6 +84,36 @@ class Source:
                 if (picture := _PICTURE.search(found[0]))}
 
 
+def _by_programme(guides: Mapping[Guide, Iterable[Sequence[Any]]]) -> dict[tuple[int, str], set[Guide]]:
+    wanted: dict[tuple[int, str], set[Guide]] = defaultdict(set)
+    for guide, programmes in guides.items():
+        for start, _, title, *_ in programmes:
+            if plain := _plain(title):
+                wanted[start, plain].add(guide)
+    return wanted
+
+
+def find_stored(
+    guides: Mapping[Guide, Iterable[Sequence[Any]]], listings: Iterable[tuple[str, int, str]],
+    repeated: Container[str] = (), *, most: int | None = None,
+) -> dict[Guide, tuple[str, ...]]:
+    """Like ``find``, in (channel, start, title) of all the source's programmes, channel by channel.
+
+    ``repeated`` are the IDs that two websites use.
+    """
+    wanted = _by_programme(guides)
+    minutes = {start for start, _ in wanted}
+    best: dict[Guide, list[tuple[int, str]]] = defaultdict(list)
+    for channel, listing in groupby(listings, key=itemgetter(0)):
+        shared = Counter(guide for _, start, title in listing if start in minutes
+                         for guide in wanted.get((start, _plain(title)), ()))
+        for guide, count in shared.items():
+            if count >= SAME_PROGRAMMES and channel not in repeated:
+                best[guide].append((count, channel))
+    return {guide: tuple(channel for _, channel in sorted(found, reverse=True)[:most or LISTINGS_PER_GUIDE])
+            for guide, found in best.items()}
+
+
 def find(
     guides: Mapping[Guide, Iterable[Sequence[Any]]], stream: BinaryIO, moment: Callable[[str], int | None],
     *, most: int | None = None,
@@ -94,11 +124,7 @@ def find(
     ``moment`` reads the source's times. At most ``most`` listings are kept for a guide.
     """
     most = most or LISTINGS_PER_GUIDE
-    wanted: dict[tuple[int, str], set[Guide]] = defaultdict(set)
-    for guide, programmes in guides.items():
-        for start, _, title, *_ in programmes:
-            if plain := _plain(title):
-                wanted[start, plain].add(guide)
+    wanted = _by_programme(guides)
     minutes = {start for start, _ in wanted}
     read = lru_cache(maxsize=None)(lambda value: moment(value.decode("ascii", "replace")))
 

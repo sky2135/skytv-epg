@@ -5,12 +5,15 @@ broadcast status is inferred from a title or channel classification.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
+from functools import lru_cache
 import json
 import re
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
 
+_SPACES = re.compile(r"\s+")
 MAX_DETAILS_BYTES = 32 * 1024
 MAX_DETAIL_ITEMS = 32
 TEXT_FIELDS = frozenset({"date", "language", "originalLanguage", "icon"})
@@ -33,17 +36,23 @@ RECORD_FIELDS = {
 
 
 def _text(value: object, maximum: int = 300) -> str:
-    return re.sub(r"\s+", " ", str(value or "").replace("\x00", " ")).strip()[:maximum]
+    return _SPACES.sub(" ", str(value or "").replace("\x00", " ")).strip()[:maximum]
+
+
+@lru_cache(maxsize=None)
+def _plain_name(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
 
 
 def _name(element: Any) -> str:
-    return str(element.tag).rsplit("}", 1)[-1]
+    return _plain_name(str(element.tag))
 
 
 def _value(element: Any, maximum: int = 300) -> str:
-    return _text("".join(element.itertext()), maximum)
+    return _text("".join(element.itertext()) if len(element) else element.text, maximum)
 
 
+@lru_cache(maxsize=10_000)
 def _public_icon(value: object, base_url: str) -> str:
     if len(str(value or "")) > 2_000:
         return ""
@@ -127,15 +136,29 @@ def parse_details_json(value: str) -> dict[str, Any]:
 
 def xmltv_programme_details(element: Any, *, allow_icons: bool = True,
                             source_base_url: str = "", stop_inferred: bool = False) -> dict[str, Any]:
-    details: dict[str, Any] = {}
+    details = programme_details(
+        element, allow_icons=allow_icons, source_base_url=source_base_url, stop_inferred=stop_inferred)
+    details_json(details)
+    return details
 
-    def set_fact(key: str, value: Any) -> None:
+
+def programme_details(children: Iterable[Any], *, allow_icons: bool = True,
+                      source_base_url: str = "", stop_inferred: bool = False) -> dict[str, Any]:
+    """The facts in the child elements of a <programme>, each within its bounds."""
+    details: dict[str, Any] = {}
+    most_bytes = 0
+
+    def set_fact(key: str, value: Any, added: Any = None) -> None:
+        nonlocal most_bytes
         previous = details.get(key)
         details[key] = value
         # Reserve enough room to record inferred timing even after filling the
         # optional-field budget. Bound every assignment in UTF-8 bytes, not
-        # merely list additions or character counts.
-        if len(json.dumps(details, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > MAX_DETAILS_BYTES - 64:
+        # merely list additions or character counts. A character takes at most
+        # six bytes ("\u0001"), so short details need not be written out.
+        most_bytes += 6 * len(repr(added or value)) + len(key) + 8
+        if most_bytes > MAX_DETAILS_BYTES - 64 and len(
+                json.dumps(details, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > MAX_DETAILS_BYTES - 64:
             if previous is None:
                 del details[key]
             else:
@@ -144,21 +167,20 @@ def xmltv_programme_details(element: Any, *, allow_icons: bool = True,
     def append(key: str, value: Any) -> None:
         values = details.get(key, [])
         if value and value not in values and len(values) < MAX_DETAIL_ITEMS:
-            set_fact(key, values + [value])
+            set_fact(key, values + [value], value)
 
-    for child in element:
+    for child in children:
         name = _name(child)
-        value = _value(child)
-        if name in {"date", "language", "orig-language"} and value:
+        if name in {"date", "language", "orig-language"}:
             key = {"orig-language": "originalLanguage"}.get(name, name)
-            if key not in details:
+            if key not in details and (value := _value(child)):
                 set_fact(key, value)
-        elif name == "icon" and allow_icons and "icon" not in details:
-            icon = _public_icon(child.get("src"), source_base_url)
-            if icon:
+        elif name == "icon":
+            if allow_icons and "icon" not in details and (icon := _public_icon(child.get("src"), source_base_url)):
                 set_fact("icon", icon)
-        elif name == "episode-num" and value:
-            append("episode", {"system": _text(child.get("system"), 100), "value": value})
+        elif name == "episode-num":
+            if value := _value(child):
+                append("episode", {"system": _text(child.get("system"), 100), "value": value})
         elif name in {"rating", "star-rating"}:
             rating_value = next((_value(item) for item in child if _name(item) == "value"), "")
             if rating_value:
@@ -174,8 +196,8 @@ def xmltv_programme_details(element: Any, *, allow_icons: bool = True,
                     if person.get("guest"):
                         credit["guest"] = _text(person.get("guest"))
                     append("credits", credit)
-        elif name == "country" and value:
-            append("countries", value)
+        elif name == "country":
+            append("countries", _value(child))
         elif name in {"live", "new", "premiere", "last-chance", "previously-shown"}:
             append("broadcastType", name)
             if name == "previously-shown":
@@ -195,9 +217,9 @@ def xmltv_programme_details(element: Any, *, allow_icons: bool = True,
                 subtitle["language"] = language
             if any(subtitle.values()):
                 append("subtitles", subtitle)
-        elif name == "length" and value:
-            set_fact("length", {"value": value, "units": _text(child.get("units"), 100)})
+        elif name == "length":
+            if value := _value(child):
+                set_fact("length", {"value": value, "units": _text(child.get("units"), 100)})
     if stop_inferred:
         details["stopInferred"] = True
-    details_json(details)
     return details

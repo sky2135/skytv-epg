@@ -1,0 +1,110 @@
+# The guide of any playlist
+
+The engine makes the guides of our own servers. It can also make the guide of a
+list that it has never seen, such as one that a viewer brings along.
+
+```
+python3 scripts/guide_store.py --source epg_ripper_ALL_SOURCES1.xml.gz \
+    --catalog epg_ripper_ALL_SOURCES1.txt --second-guide-dir second-guide --out guides.sqlite3
+python3 scripts/playlist_guide.py --list playlist.m3u --store guides.sqlite3 --out guide
+```
+
+The first command runs once for each new file of the guide source, and the second
+for each list. The result has the same files as our own servers' guides: XMLTV for
+TiviMate and JSON for the app. At the end the second command prints how many
+channels it found a guide and a country for, and the largest folders without.
+
+## The store
+
+`scripts/guide_store.py` reads all 28,000 listings of EPGShare and does once what
+doesn't depend on a list: a listing at a wrong hour is moved, an evening that is
+printed twice is taken out, and a listing with another channel's programmes is
+emptied. The listings of the [second source](SECOND_GUIDE_SOURCE.md) come along.
+The store is the build's own database with one table more, `guide_store`, which
+says what it was made from.
+
+A list works on a copy, because a build adds to the listings that it uses. So one
+store serves any number of lists at the same time.
+
+`scripts/xmltv_programmes.py` does the reading. It cuts the file where a programme
+begins and gives the pieces to several processes.
+
+## The list
+
+`scripts/playlist.py` reads M3U playlists, the answers of an Xtream server
+(`get_live_streams`, with `--categories` for `get_live_categories`) and tables. It
+takes what real lists look like: names with commas and quotes, attributes without
+quotes, folders on a line of their own, other encodings, and broken lines, which
+cost only themselves. Movies and shows are left out.
+
+Only a stream's number is taken from its address. The address itself, which can
+hold a password, is never kept, and no output or message has it.
+
+`--provider-guide` takes the provider's own XMLTV file. A channel keeps the guide
+that its provider gives it, as long as that shows this channel
+([whose guide it is](PROVIDER_GUIDE_OWNERS.md)).
+
+Then `scripts/build_epg_streaming.py` does the same steps as for our own lists,
+with the learned labels, the repairs and the placeholders. There is one engine to
+improve.
+
+## A list that never names a country
+
+Most lists write a country in front of a channel or in its folder. Others have
+"Sky Sports Main Event HD" in "Sports". A name alone is no proof, because several
+countries can have a channel of that name. If fewer than half of the channels name
+a country, `scripts/unnamed_countries.py` asks what the list as a whole tells:
+
+1. **The guide ID that the list gives the channel**, where that ends with a
+   country and names this channel: `DasErste.de@HD`. Of 3,258 such IDs in a
+   provider's list 96 % had the country that the list names, and most others a
+   neighbour's. If the folder only names a language, the ID decides too, because
+   Mexico's channels are in "Spanish". The channel's own name counts more:
+   "Eurosport 1 Portugal" has the ID `Eurosport1.fr`, after the company. What is
+   behind an `@` counts more too: `MTV.us@DK` is MTV's Danish edition, and
+   `DW.de@Arabic` and `MTV.us@LatAm` are no single country's.
+2. **The list's company.** The engine looks up in which countries each name is a
+   channel. A list is one country's if that has at least six of ten of the
+   names, and two and a half times as many that a rival lacks as the other way
+   round. Four names at least must be no other country's. A list with fewer than
+   25 known names needs a clearer lead. What the first country lacks can be a
+   second one's, up to four. A name that two of them have stays open, unless its
+   folder is clearly one's. Both sources' names are asked, and then EPGShare's
+   alone, because the second source repeats channels in their neighbours' files.
+
+The country is added to the folder that the engine reads, "Sports | United
+Kingdom". The guide for people keeps the list's own folder
+(`listed_category` in the mapping).
+
+124 lists were made of one country's channels of our servers, without their labels
+and folders. 79 got the right country, and 41 stayed open, mostly with fewer than
+25 known names. Ireland's two counted as Britain's, one of Haiti as France's, and
+one of Bulgaria got a second country. All channels of a server mixed like that stay
+open.
+
+## What was measured
+
+On 1 January 2027, with the guide files of that day, on a computer with four
+processors. The store took two minutes.
+
+* **Our three servers' lists** as plain playlists, with nothing but names and
+  folders, made at the same time in three to four minutes. The published guides,
+  which also have what reviewers chose and the provider's own guides, had a guide
+  for 98.2 %, 95.7 % and 95.7 % of their channels here too. 102, 228 and 179 other
+  channels had one that the published guide lacked. All three as one list of 53,799
+  channels took six minutes and got as many guides.
+* **Two public playlists** of 11,209 and 12,500 channels, two and a half minutes
+  each. The first names no country: with the steps of the section above 2,832 of its
+  channels had a guide, without them 1,719. Most of the others are local stations and
+  internet channels that no source lists.
+* **Ways of writing a list**: `scripts/read_provider_list.py --benchmark` writes the
+  same channels the way fourteen providers might. Two of them name no country.
+
+## What it doesn't do
+
+* A list of many countries without any sign of them gets few guides. A wrong guide
+  is worse than none.
+* It doesn't ask the provider for anything. Names of games that are in a
+  provider's own guide need `--provider-guide`.
+* It doesn't remember a list. Our own servers' builds also have the Sheet's
+  choices, the history of event names and the last guide's hours.

@@ -34,7 +34,7 @@ from bisect import bisect_left
 from collections import Counter, defaultdict
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from functools import lru_cache, partial
 from itertools import chain
@@ -60,7 +60,7 @@ if __package__:
     from . import provider_guide_links, verified_guide_connections, tivimate_entries, tivimate_guide_health
     from . import market_name_guide_connections
     from . import channel_countries, channel_groups, channel_names
-    from . import programme_text, provider_list_profile
+    from . import provider_list_profile
     from . import tvmaze_programme_fill
     from . import provider_logo_policy
     from . import live_genre_evidence
@@ -73,13 +73,17 @@ if __package__:
     from . import listing_clocks
     from . import provider_guide_owner
     from . import register_names
-    from . import same_programmes
+    from . import same_programmes, second_guide_source
     from . import borrowed_listings
     from . import brand_logos
     from . import commons_logos
     from . import event_days, event_replays
     from . import faith_channels
     from . import west_feeds
+    from .xmltv_programmes import (
+        INVALID_XML_RE, MAX_CATEGORY_VALUES, MAX_RECORD_CHILD_ELEMENTS, child_texts, clean_identifier, clean_text, local_name,
+        parse_xmltv_time, preferred_child_text, programme_quality, read_programme,
+    )
 else:
     import adult_channels
     from adult_channels import fold as _security_normalize_text
@@ -102,7 +106,6 @@ else:
     import channel_countries
     import channel_groups
     import channel_names
-    import programme_text
     import provider_list_profile
     import tivimate_entries
     import tivimate_guide_health
@@ -118,6 +121,7 @@ else:
     import provider_guide_owner
     import register_names
     import same_programmes
+    import second_guide_source
     import borrowed_listings
     import brand_logos
     import commons_logos
@@ -125,6 +129,10 @@ else:
     import event_replays
     import faith_channels
     import west_feeds
+    from xmltv_programmes import (
+        INVALID_XML_RE, MAX_CATEGORY_VALUES, MAX_RECORD_CHILD_ELEMENTS, child_texts, clean_identifier, clean_text, local_name,
+        parse_xmltv_time, preferred_child_text, programme_quality, read_programme,
+    )
 
 
 PIPELINE_VERSION = "1.0"
@@ -201,8 +209,6 @@ MAX_PROVIDER_INVENTORY_BYTES = 80 * 1024 * 1024
 MAX_SOURCE_COMPRESSED_BYTES = 1024 * 1024 * 1024
 MAX_SOURCE_EXPANDED_BYTES = 4 * 1024 * 1024 * 1024
 MAX_SOURCE_ELEMENTS = 20_000_000
-MAX_RECORD_CHILD_ELEMENTS = 10_000
-MAX_CATEGORY_VALUES = 64
 MAX_XML_PROLOG_BYTES = 2 * 1024 * 1024
 SQLITE_BATCH_SIZE = 2_000
 PROGRESS_EVERY_ELEMENTS = 250_000
@@ -347,10 +353,6 @@ METADATA_SOURCES = frozenset(
 TOKEN_RE = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
 LANGUAGE_RE = re.compile(r"^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
 SERVER_RE = re.compile(r"^server_(\d+)$")
-INVALID_XML_RE = re.compile(
-    "[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]"
-)
-
 
 class BuildError(RuntimeError):
     """A safe production error that never includes credentials."""
@@ -436,6 +438,8 @@ class MappingRow:
     proven_start_epoch: int | None = None
     # Its name is only a number, in a series whose games the provider names (provider_event_slots).
     is_place_without_a_game: bool = False
+    # Its folder as the list writes it, where category_name says more: "Sports | United Kingdom" (unnamed_countries).
+    listed_category: str = ""
 
     @property
     def schedule_channel_key(self) -> str:
@@ -576,23 +580,6 @@ def utc_iso(epoch: int | None) -> str | None:
         .isoformat()
         .replace("+00:00", "Z")
     )
-
-
-def clean_text(value: object, maximum: int = 500) -> str:
-    text = " ".join(str(value or "").split())
-    return INVALID_XML_RE.sub("", text)[:maximum]
-
-
-def clean_identifier(value: object, maximum: int = 300) -> str:
-    """Clean an opaque XMLTV identifier without changing internal spacing.
-
-    Some real provider IDs contain consecutive spaces. Those spaces are part
-    of the identifier, so the display-text normalizer must not be used here.
-    XML attribute whitespace is normalized one character at a time, matching
-    XML parsing rules, while consecutive normal spaces remain consecutive.
-    """
-    text = str(value or "").replace("\t", " ").replace("\r", " ").replace("\n", " ")
-    return INVALID_XML_RE.sub("", text).strip()[:maximum]
 
 
 def unescape_spreadsheet_text(value: object) -> str:
@@ -1357,6 +1344,7 @@ def parse_mapping_csv(
             notes=clean_text(raw.get("notes", ""), 500),
             metadata=metadata,
             metadata_evidence=metadata_evidence,
+            listed_category=clean_text(raw.get("listed_category", ""), 200),
         )
         if row.enabled and action not in REJECTED_ACTIONS and not row.epg_id:
             raise BuildError(
@@ -3112,6 +3100,23 @@ def insert_synthetic_guides(
     )
 
 
+PROGRAMMES_TABLE = """
+    CREATE TABLE programmes (
+        source_key TEXT NOT NULL,
+        channel_key TEXT NOT NULL,
+        start_epoch INTEGER NOT NULL,
+        stop_epoch INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        subtitle TEXT NOT NULL,
+        description TEXT NOT NULL,
+        categories_json TEXT NOT NULL,
+        quality INTEGER NOT NULL,
+        details_json TEXT NOT NULL DEFAULT '{}',
+        PRIMARY KEY (source_key, channel_key, start_epoch, stop_epoch, title)
+    ) WITHOUT ROWID;
+    """
+
+
 def create_database(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.unlink(missing_ok=True)
@@ -3136,81 +3141,22 @@ def create_database(path: Path) -> sqlite3.Connection:
             source_channel_id TEXT NOT NULL,
             PRIMARY KEY (source_key, source_channel_id)
         ) WITHOUT ROWID;
-        CREATE TABLE programmes (
-            source_key TEXT NOT NULL,
-            channel_key TEXT NOT NULL,
-            start_epoch INTEGER NOT NULL,
-            stop_epoch INTEGER NOT NULL,
-            title TEXT NOT NULL,
-            subtitle TEXT NOT NULL,
-            description TEXT NOT NULL,
-            categories_json TEXT NOT NULL,
-            quality INTEGER NOT NULL,
-            details_json TEXT NOT NULL DEFAULT '{}',
-            PRIMARY KEY (source_key, channel_key, start_epoch, stop_epoch, title)
-        ) WITHOUT ROWID;
         """
+        + PROGRAMMES_TABLE
     )
     return connection
 
 
-def local_name(tag: object) -> str:
-    return str(tag).rsplit("}", 1)[-1]
+def keep_used_listings(connection: sqlite3.Connection, rows: Iterable[MappingRow]) -> None:
+    """Leave only the programmes of the guides that the rows have, so that the steps to come are quick.
 
-
-def preferred_child_text(element: etree._Element, name: str) -> str:
-    fallback = ""
-    for child in element:
-        if local_name(child.tag) != name:
-            continue
-        value = clean_text(programme_text.plain("".join(child.itertext())), 2_000)
-        if not value:
-            continue
-        language = (child.get("lang") or "").casefold()
-        if language in {"en", "eng", "en-us", "en-gb"}:
-            return value
-        if not fallback:
-            fallback = value
-    return fallback
-
-
-def child_texts(element: etree._Element, name: str) -> list[str]:
-    result: list[str] = []
-    for child in element:
-        if local_name(child.tag) != name:
-            continue
-        value = clean_text("".join(child.itertext()), 300)
-        if value and value not in result:
-            result.append(value)
-            if len(result) >= MAX_CATEGORY_VALUES:
-                break
-    return result
-
-
-def parse_xmltv_time(value: str | None) -> int | None:
-    text = str(value or "").strip()
-    match = re.fullmatch(
-        r"(\d{12}|\d{14})(?:\s+(Z|UTC|GMT|[+-]\d{4}))?", text, re.I
-    )
-    if match is None:
-        return None
-    stamp, zone = match.groups()
-    fmt = "%Y%m%d%H%M%S" if len(stamp) == 14 else "%Y%m%d%H%M"
-    try:
-        parsed = datetime.strptime(stamp, fmt)
-    except ValueError:
-        return None
-    if not zone or zone.upper() in {"Z", "UTC", "GMT"}:
-        tz = timezone.utc
-    else:
-        sign = 1 if zone[0] == "+" else -1
-        zone_hours = int(zone[1:3])
-        zone_minutes = int(zone[3:5])
-        if zone_hours > 23 or zone_minutes > 59:
-            return None
-        offset = timedelta(hours=zone_hours, minutes=zone_minutes)
-        tz = timezone(sign * offset)
-    return int(parsed.replace(tzinfo=tz).timestamp())
+    They stand in a new table, because taking millions of others out of the old one takes longer.
+    """
+    connection.executescript("ALTER TABLE programmes RENAME TO all_programmes;" + PROGRAMMES_TABLE)
+    connection.executemany(
+        "INSERT INTO programmes SELECT * FROM all_programmes WHERE source_key=? AND channel_key=?",
+        sorted({(row.source_key, row.schedule_channel_key) for row in rows if row.runtime_eligible}))
+    connection.commit()
 
 
 def open_limited_xml(path: Path, maximum_expanded: int) -> LimitedReader:
@@ -3466,15 +3412,36 @@ def first_channel_icon(element: etree._Element, base_url: str) -> str:
     return ""
 
 
-def programme_quality(
-    title: str, subtitle: str, description: str, categories: Sequence[str]
-) -> int:
-    score = 0
-    score += min(len(title), 160)
-    score += 40 if subtitle else 0
-    score += min(len(description), 400) // 10
-    score += min(len(categories), 8) * 10
-    return score
+# Two entries of a listing for one hour with one title: the one that says more stays.
+ADD_PROGRAMME = """
+    INSERT INTO programmes (
+        source_key, channel_key, start_epoch, stop_epoch, title,
+        subtitle, description, categories_json, quality, details_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (
+        source_key, channel_key, start_epoch, stop_epoch, title
+    ) DO UPDATE SET
+        subtitle = excluded.subtitle,
+        description = excluded.description,
+        categories_json = excluded.categories_json,
+        quality = excluded.quality,
+        details_json = excluded.details_json
+    WHERE (
+        excluded.quality,
+        excluded.subtitle,
+        excluded.description,
+        excluded.categories_json,
+        length(excluded.details_json),
+        excluded.details_json
+    ) > (
+        programmes.quality,
+        programmes.subtitle,
+        programmes.description,
+        programmes.categories_json,
+        length(programmes.details_json),
+        programmes.details_json
+    )
+"""
 
 
 def ingest_xmltv_source(
@@ -3490,14 +3457,8 @@ def ingest_xmltv_source(
     maximum_expanded_bytes: int = MAX_SOURCE_EXPANDED_BYTES,
 ) -> SourceStats:
     """Strictly parse one XMLTV source and spool only mapped schedules."""
-    if allow_inert_xmltv_doctype and source_key not in {
-        "panel:server_2",
-        "panel:server_3",
-    }:
-        raise BuildError(
-            "The inert XMLTV DOCTYPE allowance is restricted to Server 2/3 "
-            "native panel inputs."
-        )
+    if allow_inert_xmltv_doctype and (not source_key.startswith("panel:") or source_key == "panel:server_1"):
+        raise BuildError("The inert XMLTV DOCTYPE allowance is restricted to native panel inputs, but never Server 1's.")
     reject_unsafe_xml_prefix(
         path,
         allow_inert_xmltv_doctype=allow_inert_xmltv_doctype,
@@ -3510,6 +3471,7 @@ def ingest_xmltv_source(
     source_ids_by_fold: dict[str, set[str]] = defaultdict(set)
     actual_to_target: dict[str, str] = {}
     programme_batch: list[tuple[Any, ...]] = []
+    counts: Counter[str] = Counter()
     initial_programme_rows = int(
         connection.execute(
             "SELECT COUNT(*) FROM programmes WHERE source_key = ?", (source_key,)
@@ -3523,40 +3485,7 @@ def ingest_xmltv_source(
     started = time.monotonic()
 
     def flush_programmes() -> None:
-        if not programme_batch:
-            return
-        connection.executemany(
-            """
-            INSERT INTO programmes (
-                source_key, channel_key, start_epoch, stop_epoch, title,
-                subtitle, description, categories_json, quality, details_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT (
-                source_key, channel_key, start_epoch, stop_epoch, title
-            ) DO UPDATE SET
-                subtitle = excluded.subtitle,
-                description = excluded.description,
-                categories_json = excluded.categories_json,
-                quality = excluded.quality,
-                details_json = excluded.details_json
-            WHERE (
-                excluded.quality,
-                excluded.subtitle,
-                excluded.description,
-                excluded.categories_json,
-                length(excluded.details_json),
-                excluded.details_json
-            ) > (
-                programmes.quality,
-                programmes.subtitle,
-                programmes.description,
-                programmes.categories_json,
-                length(programmes.details_json),
-                programmes.details_json
-            )
-            """,
-            programme_batch,
-        )
+        connection.executemany(ADD_PROGRAMME, programme_batch)
         programme_batch.clear()
 
     try:
@@ -3688,57 +3617,14 @@ def ingest_xmltv_source(
                     target = actual_to_target.get(source_channel_id, "")
                     if not target and source_channel_id in wanted_ids:
                         target = source_channel_id
-                    if target:
-                        start_epoch = parse_xmltv_time(element.get("start"))
-                        stop_epoch = parse_xmltv_time(element.get("stop"))
-                        title = preferred_child_text(element, "title")
-                        if start_epoch is None:
-                            stats.invalid_start += 1
-                        elif not title:
-                            stats.blank_title += 1
-                        else:
-                            stop_inferred = stop_epoch is None or stop_epoch <= start_epoch
-                            if stop_inferred:
-                                stop_epoch = start_epoch + 3600
-                                stats.synthesized_stop += 1
-                            if stop_epoch <= window_start:
-                                stats.outside_window += 1
-                            else:
-                                title, subtitle, description, episode = programme_text.words(
-                                    title,
-                                    preferred_child_text(element, "sub-title"),
-                                    preferred_child_text(element, "desc"),
-                                )
-                                categories = child_texts(element, "category")
-                                programme_details = xmltv_programme_details(
-                                    element,
-                                    allow_icons=allow_source_icons,
-                                    source_base_url=source_base_url,
-                                    stop_inferred=stop_inferred,
-                                )
-                                if episode:
-                                    programme_details.setdefault(
-                                        "episode", [{"system": "onscreen", "value": episode}])
-                                programme_batch.append(
-                                    (
-                                        source_key,
-                                        target,
-                                        int(start_epoch),
-                                        int(stop_epoch),
-                                        title,
-                                        subtitle,
-                                        description,
-                                        json_compact(categories),
-                                        programme_quality(
-                                            title, subtitle, description, categories
-                                        ),
-                                        details_json(programme_details),
-                                    )
-                                )
-                                stats.selected_programmes += 1
-                                if len(programme_batch) >= SQLITE_BATCH_SIZE:
-                                    flush_programmes()
-                                    connection.commit()
+                    if target and (programme := read_programme(
+                            element, window_start=window_start, counts=counts,
+                            allow_icons=allow_source_icons, source_base_url=source_base_url)):
+                        programme_batch.append((source_key, target, *programme))
+                        stats.selected_programmes += 1
+                        if len(programme_batch) >= SQLITE_BATCH_SIZE:
+                            flush_programmes()
+                            connection.commit()
                     release_top_level(element)
 
                 active_top_level = None
@@ -3753,6 +3639,8 @@ def ingest_xmltv_source(
                     )
             del context
             stats.expanded_bytes = source.count
+        for outcome in ("invalid_start", "blank_title", "synthesized_stop", "outside_window"):
+            setattr(stats, outcome, counts[outcome])
         flush_programmes()
         connection.commit()
         final_programme_rows = int(
@@ -5576,16 +5464,17 @@ def channels_with_another_guide(
 
 def connect_by_programmes(
     rows: Sequence[MappingRow], connection: sqlite3.Connection, *,
-    finders: Mapping[str, guide_repair.GuideFinder], source_path: Path, listings_path: Path,
+    finders: Mapping[str, guide_repair.GuideFinder], source_path: Path | None, listings_path: Path,
     catalog_ids: Iterable[str], window_start: int, now_epoch: int,
-    maximum_expanded_bytes: int = MAX_SOURCE_EXPANDED_BYTES,
+    maximum_expanded_bytes: int = MAX_SOURCE_EXPANDED_BYTES, repeated_ids: Collection[str] = (),
 ) -> tuple[list[MappingRow], dict[str, Any]]:
     """Find out by the programmes whose guide it is.
 
     ``same_programmes`` reads the whole source once more and finds the listings
     that show the same programmes, whatever they are called; the ones this build
     didn't have yet are written to ``listings_path`` and loaded like the source
-    itself. ``guide_lengthening.twin`` decides. Two uses:
+    itself. Without ``source_path`` the database holds all of them already.
+    ``guide_lengthening.twin`` decides. Two uses:
 
     * a guide that still ends soon goes on with that listing. ``lengthen_short_guides``
       looked only where the channel's name points;
@@ -5606,8 +5495,14 @@ def connect_by_programmes(
     output = list(rows)
     if not asked:
         return output, {}
-    with open_limited_xml(source_path, maximum_expanded_bytes) as stream:
-        found, xmltv = same_programmes.find(asked, stream, parse_xmltv_time)
+    xmltv = b""
+    if source_path is None:
+        found = same_programmes.find_stored(asked, connection.execute(
+            "SELECT channel_key, start_epoch, title FROM programmes WHERE source_key='epgshare01' ORDER BY channel_key"),
+            repeated_ids)
+    else:
+        with open_limited_xml(source_path, maximum_expanded_bytes) as stream:
+            found, xmltv = same_programmes.find(asked, stream, parse_xmltv_time)
     wanted = {clean_identifier(epg_id) for epg_ids in found.values() for epg_id in epg_ids}
     known = {channel for (channel,) in connection.execute(
         "SELECT channel_key FROM channels WHERE source_key='epgshare01'")}
@@ -5664,54 +5559,60 @@ def connect_by_programmes(
 
 
 def take_second_source(
-    rows: Sequence[MappingRow], connection: sqlite3.Connection, *, directory: Path,
-    window_start: int, now_epoch: int, maximum_expanded_bytes: int = MAX_SOURCE_EXPANDED_BYTES,
+    rows: Sequence[MappingRow], connection: sqlite3.Connection, *, second: second_guide_source.Kept,
+    catalog_ids: Iterable[str], window_start: int, now_epoch: int, maximum_expanded_bytes: int = MAX_SOURCE_EXPANDED_BYTES,
 ) -> tuple[list[MappingRow], dict[str, dict[str, int]]]:
     """Use the second guide source where everything else left a channel without a guide.
 
-    ``second_guide_source`` has chosen a listing by each channel's name and
-    category, and proved the clock of the file it comes from. A channel that has
-    a guide keeps it. When that ends soon, it goes on with the listing's later
-    programmes, if both show the same ones before.
+    ``second_guide_source`` chooses a listing by each channel's name and category. Its daily
+    job has proven the clock of all that can be chosen. A channel that has a guide keeps it.
+    When that ends soon, it goes on with the listing's later programmes, if both show the same
+    ones before.
     """
-    from second_guide_source import FEED, LISTINGS, read_choices
-    choices = read_choices(directory)
+    filled = now_epoch + FILLED_GUIDE_SECONDS
     upcoming = {source_key: upcoming_programme_counts(connection, source_key, now_epoch=now_epoch)
-                for source_key in {row.source_key for row in rows if not row.uses_local_synthetic}} if choices else {}
-    empty: dict[int, str] = {}
-    guides: dict[tuple[str, str], tuple[str, str]] = {}
+                for source_key in {row.source_key for row in rows if not row.uses_local_synthetic}}
+
+    @lru_cache(maxsize=None)
+    def ends_soon(*guide: str) -> bool:
+        return connection.execute(
+            "SELECT MAX(stop_epoch) FROM programmes WHERE source_key=? AND channel_key=?", guide).fetchone()[0] < filled
+
+    def named(row: MappingRow) -> tuple[str, str, str]:
+        return row.server_id, row.channel_name, row.category_name
+
+    empty, short = {}, []
     for position, row in enumerate(rows):
-        name, category, epg_id = choices.get((row.server_id, row.stream_id), ("", "", ""))
-        if not epg_id or (name, category) != (row.channel_name, row.category_name):
+        if row.metadata.channel_role not in {"linear", "timeshift"}:
             continue
         if not row.uses_local_synthetic and upcoming[row.source_key].get(row.schedule_channel_key, 0) >= 2:
-            guides.setdefault((row.source_key, row.schedule_channel_key), (row.server_id, epg_id))
+            if ends_soon(row.source_key, row.schedule_channel_key):
+                short.append(row)
         elif _channel_placeholder(row) or _replaceable_guide(row):
-            empty[position] = epg_id
+            empty[position] = row
+    chosen = second_guide_source.choose(
+        [named(row) for row in rows], [named(row) for row in (*empty.values(), *short)], second.listings, catalog_ids)
+    guides: dict[tuple[str, str], tuple[str, str]] = {}
+    for row in short:
+        if epg_id := chosen.get(named(row)):
+            guides.setdefault((row.source_key, row.schedule_channel_key), (row.server_id, epg_id))
     output = list(rows)
-    if not empty and not guides:
+    if not chosen:
         return output, {}
     try:
-        ingest_xmltv_source(
-            connection=connection, path=directory / LISTINGS, source_key="epgshare01",
-            wanted_ids={*empty.values(), *(epg_id for _, epg_id in guides.values())},
-            window_start=window_start, maximum_expanded_bytes=maximum_expanded_bytes)
+        _bring_second_listings(connection, second, {*chosen.values()}, window_start, maximum_expanded_bytes)
     except (BuildError, OSError) as exc:  # the guides simply stay as they are
         print(f"WARNING: The second guide source could not be read: {exc}", flush=True)
         return output, {}
     result: dict[str, Counter[str]] = defaultdict(Counter)
     # The site has a new file once a day. Until then the last hours of the old one are better than nothing.
-    usable = usable_epgshare_schedule_ids(connection, empty.values(), now_epoch=now_epoch, lasting=3600)
-    for position, epg_id in empty.items():
-        if epg_id in usable:
-            output[position] = _on_listing(rows[position], epg_id, FEED, "second-source")
-            result[rows[position].server_id]["connectedChannels"] += 1
-    filled = now_epoch + FILLED_GUIDE_SECONDS
+    usable = usable_epgshare_schedule_ids(connection, chosen.values(), now_epoch=now_epoch, lasting=3600)
+    for position, row in empty.items():
+        if (epg_id := chosen.get(named(row))) in usable:
+            output[position] = _on_listing(row, epg_id, second_guide_source.FEED, "second-source")
+            result[row.server_id]["connectedChannels"] += 1
     for guide, (server_id, epg_id) in guides.items():
-        own = _schedule(connection, *guide)
-        if max(stop for _, stop, *_ in own) >= filled:
-            continue
-        other = _schedule(connection, "epgshare01", epg_id)
+        own, other = _schedule(connection, *guide), _schedule(connection, "epgshare01", epg_id)
         if not guide_lengthening.compare(own, other).same_clock and not guide_lengthening.same_broadcast(own, other):
             result[server_id]["differentProgrammes"] += 1
             continue
@@ -5720,6 +5621,23 @@ def take_second_source(
             result[server_id].update(lengthenedGuides=1, addedProgrammes=len(later))
     connection.commit()
     return output, {server_id: dict(counts) for server_id, counts in sorted(result.items())}
+
+
+def _bring_second_listings(
+    connection: sqlite3.Connection, second: second_guide_source.Kept, wanted: Collection[str],
+    window_start: int, maximum_expanded_bytes: int,
+) -> None:
+    """Put these listings of the second source next to EPGShare's."""
+    if second.programmes is not None:
+        ingest_xmltv_source(
+            connection=connection, path=second.programmes, source_key="epgshare01", wanted_ids=set(wanted),
+            window_start=window_start, maximum_expanded_bytes=maximum_expanded_bytes)
+        return
+    for table, columns in (("channels", "channel_key, source_channel_id, display_name, icon_url"), (
+            "programmes", "channel_key, start_epoch, stop_epoch, title, subtitle, description, categories_json, quality, details_json")):
+        connection.executemany(
+            f"INSERT INTO {table} (source_key, {columns}) SELECT 'epgshare01', {columns} FROM {table} "
+            f"WHERE source_key=? AND channel_key=?", ((second_guide_source.SOURCE, epg_id) for epg_id in wanted))
 
 
 def correct_listing_clocks(
@@ -7109,7 +7027,7 @@ def write_metadata_json(
                     if row.uses_local_synthetic
                     else ("panel" if row.effective_source == "panel" else "epgshare")
                 ),
-                "providerCategory": row.category_name,
+                "providerCategory": row.listed_category or row.category_name,
                 "categoryId": row.category_id,
                 "channelNumber": row.channel_number,
                 "sortPriority": row.sort_priority,
@@ -8693,6 +8611,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--all-source-url", default=DEFAULT_ALL_SOURCE_URL)
     source.add_argument("--all-source-file", type=Path)
+    source.add_argument(
+        "--guide-store",
+        type=Path,
+        help="All of EPGShare's listings, read and corrected beforehand by guide_store.py.",
+    )
     parser.add_argument(
         "--all-source-catalog-file",
         type=Path,
@@ -8804,6 +8727,269 @@ def inferred_github_pages_base_url() -> str:
     if name.casefold() == f"{owner}.github.io".casefold():
         return origin
     return f"{origin}/{name}"
+
+
+@dataclass
+class GuideSource:
+    """EPGShare's listings in the build's database, and what the later steps need of it."""
+
+    connection: sqlite3.Connection
+    rows: list[MappingRow]
+    catalog_ids: tuple[str, ...]  # all of EPGShare's IDs; empty when a build goes without them
+    path: Path | None             # its file, None when the database holds all of its listings
+    modified_at: int              # when EPGShare wrote it
+    kept: Mapping[str, Mapping[str, Sequence[kept_listings.Programme]]] = field(default_factory=dict)
+    kept_hours: dict[str, Mapping[str, int]] = field(default_factory=dict)
+    repeated_ids: frozenset[str] = frozenset()  # IDs that two websites use, when the database holds everything
+    second: second_guide_source.Kept | None = None
+
+
+def read_guide_source(
+    args: argparse.Namespace, rows: list[MappingRow], connection: sqlite3.Connection, *, database_path: Path, work_dir: Path,
+    generated_at: int, xml_window_start: int, source_provenance: dict[str, Any], source_stats: dict[str, SourceStats],
+) -> GuideSource:
+    """Put the listings that the rows need into the database, and correct those that are wrong."""
+    wanted_epgshare = {
+        row.epg_id
+        for row in rows
+        if row.runtime_eligible and row.source_key == "epgshare01"
+    }
+    # Server 1 reserves every reviewed connection; other servers reserve
+    # per-team league guides. The spool builder reserves the same set; it
+    # does not know the current names of channels that started again.
+    wanted_epgshare.update(verified_guide_connections.selection_connection_ids(
+        (row for row in rows if row.reason != RENAMED_CHANNEL_REASON), allow_review=True,
+    ))
+    if args.all_source_file:
+        all_source_path = Path(args.all_source_file).resolve()
+        if not all_source_path.is_file():
+            raise BuildError("--all-source-file does not exist.")
+        declared_origin_url = ""
+        declared_origin_host = ""
+        if args.all_source_file_origin_url:
+            declared_origin_url, declared_origin_host = (
+                declared_epgshare_file_origin(
+                    args.all_source_file_origin_url
+                )
+            )
+        source_url = declared_origin_url
+        # A declared origin is provenance only.  Do not let an unobserved
+        # URL change how relative data inside the provided file is used.
+        source_icon_base_url = ""
+        source_details = {
+            "sha256": sha256_file(all_source_path),
+            "bytes": all_source_path.stat().st_size,
+            "etag": "",
+            "lastModified": "",
+            # This builder did not perform the HTTP exchange, so it cannot
+            # truthfully name a final redirect host.  The source bytes are
+            # still bound to the spool by the SHA-256 above.
+            "finalHost": "",
+            "finalHostObservedByBuilder": False,
+            "inputMode": (
+                "pre-downloaded-file"
+                if declared_origin_url
+                else "local-fixture"
+            ),
+            "originEvidence": (
+                "caller-declared"
+                if declared_origin_url
+                else "none"
+            ),
+            "declaredOriginHost": declared_origin_host,
+        }
+    else:
+        source_url = str(args.all_source_url or DEFAULT_ALL_SOURCE_URL).strip()
+        source_icon_base_url = urljoin(source_url, ".")
+        all_source_path, source_details = safe_download(
+            source_url,
+            work_dir / "downloads" / "epg_ripper_ALL_SOURCES1.xml.gz",
+            maximum_bytes=MAX_SOURCE_COMPRESSED_BYTES,
+            expected_gzip=True,
+            allowed_host_suffixes=("epgshare01.online",),
+        )
+        source_details.update(
+            {
+                "finalHostObservedByBuilder": True,
+                "inputMode": "builder-download",
+                "originEvidence": "builder-observed",
+                "declaredOriginHost": "",
+            }
+        )
+    spool_manifest: Mapping[str, str] = {}
+    repeated_listings: Mapping[str, Sequence[Sequence[str]]] = {}
+    if args.epgshare_spool_file:
+        print(
+            "Validating and reusing the one-pass ALL_SOURCES1 selection spool "
+            f"for {len(wanted_epgshare):,} unique IDs.",
+            flush=True,
+        )
+        connection.close()
+        try:
+            verified_spool = copy_and_open_verified_spool(
+                source=Path(args.epgshare_spool_file).resolve(),
+                destination=database_path,
+                expected_source_sha256=str(source_details["sha256"]),
+                expected_source_bytes=int(source_details["bytes"]),
+                required_ids=wanted_epgshare,
+                required_window_start=xml_window_start,
+                maximum_expanded_bytes=args.max_expanded_bytes,
+                consumer_epoch=generated_at,
+            )
+        except SpoolError as exc:
+            raise BuildError(str(exc)) from exc
+        connection = verified_spool.connection
+        spool_manifest = verified_spool.manifest
+        spool_stats = verified_spool.stats
+        repeated_listings = verified_spool.repeated_listings
+        rows = apply_verified_epgshare_aliases(rows, verified_spool.requested_id_aliases)
+        source_details["selectionSpoolRequestedIdAliasCount"] = len(verified_spool.requested_id_aliases)
+        source_details["runtimeCanonicalizedMappingRows"] = sum(bool(row.runtime_epg_id) for row in rows)
+        selected_programmes = int(spool_stats.get("selected_programmes", 0))
+        stored_programmes = int(spool_stats.get("stored_programmes", 0))
+        all_stats = SourceStats(
+            source_key="epgshare01",
+            compressed_bytes=int(source_details["bytes"]),
+            expanded_bytes=int(spool_stats.get("expanded_bytes", 0)),
+            total_elements=int(spool_stats.get("total_elements", 0)),
+            channel_elements=int(spool_stats.get("channel_elements", 0)),
+            unique_channel_ids=int(spool_stats.get("unique_channel_ids", 0)),
+            duplicate_channel_ids=int(spool_stats.get("duplicate_channel_ids", 0)),
+            programme_elements=int(spool_stats.get("programme_elements", 0)),
+            selected_channels=int(spool_stats.get("stored_channels", 0)),
+            selected_programmes=selected_programmes,
+            duplicate_programmes=max(0, selected_programmes - stored_programmes),
+            invalid_start=int(spool_stats.get("invalid_start", 0)),
+            synthesized_stop=int(spool_stats.get("synthesized_stop", 0)),
+            blank_title=int(spool_stats.get("blank_title", 0)),
+            outside_window=int(spool_stats.get("outside_window", 0)),
+        )
+    else:
+        print(
+            f"Parsing ALL_SOURCES1 once for {len(wanted_epgshare):,} unique IDs.",
+            flush=True,
+        )
+        all_stats = ingest_xmltv_source(
+            connection=connection,
+            path=all_source_path,
+            source_key="epgshare01",
+            wanted_ids=wanted_epgshare,
+            window_start=xml_window_start,
+            source_base_url=source_icon_base_url,
+            maximum_expanded_bytes=args.max_expanded_bytes,
+        )
+    source_stats["epgshare01"] = all_stats
+    source_provenance["epgshare01"] = {
+        **source_details,
+        **all_stats.public_dict(),
+        "url": public_url_without_query(source_url) or "local-fixture",
+        "selectionSpoolReused": bool(args.epgshare_spool_file),
+        **(
+            {
+                "selectionSpoolSchemaVersion": spool_manifest[
+                    "schema_version"
+                ],
+                "selectionSpoolCatalogSha256": spool_manifest[
+                    "catalog_sha256"
+                ],
+                "selectionSpoolLogicalSha256": spool_manifest[
+                    "logical_sha256"
+                ],
+            }
+            if spool_manifest
+            else {}
+        ),
+    }
+
+    as_sent = listing_marks(connection)
+    catalog_ids = read_guide_catalog_ids(args.all_source_catalog_file) if args.all_source_catalog_file else ()
+    if catalog_ids:
+        listing_errors = correct_listing_clocks(
+            connection, catalog_ids,
+            second_guide_source.read_wrong_hours(args.second_guide_dir, generated_at) if args.second_guide_dir else {})
+        source_provenance["listingClocks"] = listing_errors
+        print("Checked guide listings with a wrong hour: " + json_compact(listing_errors), flush=True)
+        repeated_days = close_repeated_days(connection, catalog_ids)
+        source_provenance["repeatedDays"] = repeated_days
+        print("Checked guide listings that print an evening twice: " + json_compact(repeated_days), flush=True)
+        late_parts = correct_late_parts(connection)
+        source_provenance["lateListings"] = late_parts
+        print("Checked guide listings for channels that are a day late: " + json_compact(late_parts), flush=True)
+    kept = kept_listings.read(args.kept_listings)
+    kept_epgshare = kept.get(kept_listings.EPGSHARE, {})
+    source_clocks = apply_source_clock_corrections(rows, connection, kept=kept_epgshare, now_epoch=generated_at)
+    source_provenance["sourceClocks"] = source_clocks
+    print("Checked guide source clocks: " + json_compact(source_clocks), flush=True)
+    borrowed = drop_borrowed_listings(
+        rows, connection, repeated=repeated_listings, now_epoch=generated_at)
+    source_provenance["borrowedListings"] = borrowed
+    print("Dropped listings with another channel's programmes: " + json_compact(borrowed), flush=True)
+    # What the last guide says of a listing that this build corrects may be the fault itself.
+    corrected = as_sent.items() - listing_marks(connection).items()
+    kept_hours = {kept_listings.EPGSHARE: kept_listings.bridge(
+        connection, kept_epgshare, kept_epgshare.keys() - dict(corrected).keys(), now=generated_at)}
+    return GuideSource(
+        connection, rows, catalog_ids, all_source_path, int(all_source_path.stat().st_mtime), kept, kept_hours,
+        second=second_guide_source.read_kept(args.second_guide_dir) if args.second_guide_dir else None)
+
+
+def take_guide_store(
+    args: argparse.Namespace, rows: list[MappingRow], connection: sqlite3.Connection, *, database_path: Path, work_dir: Path,
+    generated_at: int, xml_window_start: int, source_provenance: dict[str, Any], source_stats: dict[str, SourceStats],
+) -> GuideSource:
+    """Start from all of EPGShare's listings, which ``guide_store.py`` has read and corrected."""
+    from guide_store import open_copy
+    connection.close()
+    try:
+        store = open_copy(args.guide_store, database_path)
+    except (OSError, ValueError) as exc:
+        raise BuildError("The guide store could not be read.") from exc
+    connection, about = store.connection, store.about
+    if about["windowStart"] > xml_window_start:
+        raise BuildError("The guide store doesn't reach back as far as this guide.")
+    rows = apply_verified_epgshare_aliases(rows, other_spellings(rows, connection))
+    read = about["read"]
+    source_stats["epgshare01"] = SourceStats(
+        source_key="epgshare01", compressed_bytes=about["sourceBytes"],
+        total_elements=read["channel_elements"] + read["programme_elements"],
+        selected_channels=read["unique_channel_ids"],
+        **{key: read.get(key, 0) for key in (
+            "expanded_bytes", "channel_elements", "unique_channel_ids", "programme_elements", "selected_programmes",
+            "invalid_start", "synthesized_stop", "blank_title", "outside_window")})
+    source_provenance["epgshare01"] = {
+        "sha256": about["sourceSha256"], "bytes": about["sourceBytes"], "inputMode": "guide-store",
+        "storeCreatedAt": about["createdAt"], **source_stats["epgshare01"].public_dict(),
+        "url": public_url_without_query(DEFAULT_ALL_SOURCE_URL)}
+    for name in ("listingClocks", "repeatedDays", "lateListings", "sourceClocks", "borrowedListings"):
+        source_provenance[name] = about[name]
+    kept = kept_listings.read(args.kept_listings)
+    kept_epgshare = kept.get(kept_listings.EPGSHARE, {})
+    bridged = kept_listings.bridge(connection, kept_epgshare, kept_epgshare.keys() - about["changedListings"], now=generated_at)
+    # The listings of a source whose clock nothing proves today still have what was proven before.
+    bridged |= kept_listings.bridge(connection, kept_epgshare, {
+        channel for channel in kept_epgshare if source_clock.source_of(channel) in source_clock.WATCHED_SOURCES}, now=generated_at)
+    emptied = set(about["emptiedListings"]) - bridged.keys()
+    for row in rows:
+        if row.runtime_eligible and row.source_key == "epgshare01" and row.schedule_channel_key in emptied:
+            row.runtime_synthetic_reason = (
+                SOURCE_CLOCK_RUNTIME_REASON if source_clock.source_of(row.schedule_channel_key) in source_clock.WATCHED_SOURCES
+                else BORROWED_LISTING_RUNTIME_REASON)
+    return GuideSource(
+        connection, rows, tuple(about["catalogIds"]), None, about["sourceModifiedAt"], kept,
+        {kept_listings.EPGSHARE: bridged}, frozenset(about["repeatedIds"]),
+        second_guide_source.Kept(about["secondListings"]))
+
+
+def other_spellings(rows: Iterable[MappingRow], connection: sqlite3.Connection) -> dict[str, str]:
+    """{ID of a row that EPGShare writes with other capitals: how EPGShare writes it}, where only one is meant."""
+    listed = {channel for (channel,) in connection.execute("SELECT channel_key FROM channels WHERE source_key='epgshare01'")}
+    written: dict[str, list[str]] = defaultdict(list)
+    for channel in listed:
+        written[channel.casefold()].append(channel)
+    return {
+        row.epg_id: spellings[0] for row in rows
+        if row.runtime_eligible and row.source_key == "epgshare01" and row.epg_id not in listed
+        and len(spellings := written.get(row.epg_id.casefold(), [])) == 1}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -9044,193 +9230,19 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "inputMode": "same-run-private-inventory",
                 **provider_event_title_overlays,
             }
-        wanted_epgshare = {
-            row.epg_id
-            for row in rows
-            if row.runtime_eligible and row.source_key == "epgshare01"
-        }
-        # Server 1 reserves every reviewed connection; other servers reserve
-        # per-team league guides. The spool builder reserves the same set; it
-        # does not know the current names of channels that started again.
-        wanted_epgshare.update(verified_guide_connections.selection_connection_ids(
-            (row for row in rows if row.reason != RENAMED_CHANNEL_REASON), allow_review=True,
-        ))
-        if args.all_source_file:
-            all_source_path = Path(args.all_source_file).resolve()
-            if not all_source_path.is_file():
-                raise BuildError("--all-source-file does not exist.")
-            declared_origin_url = ""
-            declared_origin_host = ""
-            if args.all_source_file_origin_url:
-                declared_origin_url, declared_origin_host = (
-                    declared_epgshare_file_origin(
-                        args.all_source_file_origin_url
-                    )
-                )
-            source_url = declared_origin_url
-            # A declared origin is provenance only.  Do not let an unobserved
-            # URL change how relative data inside the provided file is used.
-            source_icon_base_url = ""
-            source_details = {
-                "sha256": sha256_file(all_source_path),
-                "bytes": all_source_path.stat().st_size,
-                "etag": "",
-                "lastModified": "",
-                # This builder did not perform the HTTP exchange, so it cannot
-                # truthfully name a final redirect host.  The source bytes are
-                # still bound to the spool by the SHA-256 above.
-                "finalHost": "",
-                "finalHostObservedByBuilder": False,
-                "inputMode": (
-                    "pre-downloaded-file"
-                    if declared_origin_url
-                    else "local-fixture"
-                ),
-                "originEvidence": (
-                    "caller-declared"
-                    if declared_origin_url
-                    else "none"
-                ),
-                "declaredOriginHost": declared_origin_host,
-            }
-        else:
-            source_url = str(args.all_source_url or DEFAULT_ALL_SOURCE_URL).strip()
-            source_icon_base_url = urljoin(source_url, ".")
-            all_source_path, source_details = safe_download(
-                source_url,
-                work_dir / "downloads" / "epg_ripper_ALL_SOURCES1.xml.gz",
-                maximum_bytes=MAX_SOURCE_COMPRESSED_BYTES,
-                expected_gzip=True,
-                allowed_host_suffixes=("epgshare01.online",),
-            )
-            source_details.update(
-                {
-                    "finalHostObservedByBuilder": True,
-                    "inputMode": "builder-download",
-                    "originEvidence": "builder-observed",
-                    "declaredOriginHost": "",
-                }
-            )
-        spool_manifest: Mapping[str, str] = {}
-        repeated_listings: Mapping[str, Sequence[Sequence[str]]] = {}
-        if args.epgshare_spool_file:
-            print(
-                "Validating and reusing the one-pass ALL_SOURCES1 selection spool "
-                f"for {len(wanted_epgshare):,} unique IDs.",
-                flush=True,
-            )
-            connection.close()
-            try:
-                verified_spool = copy_and_open_verified_spool(
-                    source=Path(args.epgshare_spool_file).resolve(),
-                    destination=database_path,
-                    expected_source_sha256=str(source_details["sha256"]),
-                    expected_source_bytes=int(source_details["bytes"]),
-                    required_ids=wanted_epgshare,
-                    required_window_start=xml_window_start,
-                    maximum_expanded_bytes=args.max_expanded_bytes,
-                    consumer_epoch=generated_at,
-                )
-            except SpoolError as exc:
-                raise BuildError(str(exc)) from exc
-            connection = verified_spool.connection
-            spool_manifest = verified_spool.manifest
-            spool_stats = verified_spool.stats
-            repeated_listings = verified_spool.repeated_listings
-            rows = apply_verified_epgshare_aliases(rows, verified_spool.requested_id_aliases)
-            source_details["selectionSpoolRequestedIdAliasCount"] = len(verified_spool.requested_id_aliases)
-            source_details["runtimeCanonicalizedMappingRows"] = sum(bool(row.runtime_epg_id) for row in rows)
-            selected_programmes = int(spool_stats.get("selected_programmes", 0))
-            stored_programmes = int(spool_stats.get("stored_programmes", 0))
-            all_stats = SourceStats(
-                source_key="epgshare01",
-                compressed_bytes=int(source_details["bytes"]),
-                expanded_bytes=int(spool_stats.get("expanded_bytes", 0)),
-                total_elements=int(spool_stats.get("total_elements", 0)),
-                channel_elements=int(spool_stats.get("channel_elements", 0)),
-                unique_channel_ids=int(spool_stats.get("unique_channel_ids", 0)),
-                duplicate_channel_ids=int(spool_stats.get("duplicate_channel_ids", 0)),
-                programme_elements=int(spool_stats.get("programme_elements", 0)),
-                selected_channels=int(spool_stats.get("stored_channels", 0)),
-                selected_programmes=selected_programmes,
-                duplicate_programmes=max(0, selected_programmes - stored_programmes),
-                invalid_start=int(spool_stats.get("invalid_start", 0)),
-                synthesized_stop=int(spool_stats.get("synthesized_stop", 0)),
-                blank_title=int(spool_stats.get("blank_title", 0)),
-                outside_window=int(spool_stats.get("outside_window", 0)),
-            )
-        else:
-            print(
-                f"Parsing ALL_SOURCES1 once for {len(wanted_epgshare):,} unique IDs.",
-                flush=True,
-            )
-            all_stats = ingest_xmltv_source(
-                connection=connection,
-                path=all_source_path,
-                source_key="epgshare01",
-                wanted_ids=wanted_epgshare,
-                window_start=xml_window_start,
-                source_base_url=source_icon_base_url,
-                maximum_expanded_bytes=args.max_expanded_bytes,
-            )
-        source_stats["epgshare01"] = all_stats
-        source_provenance["epgshare01"] = {
-            **source_details,
-            **all_stats.public_dict(),
-            "url": public_url_without_query(source_url) or "local-fixture",
-            "selectionSpoolReused": bool(args.epgshare_spool_file),
-            **(
-                {
-                    "selectionSpoolSchemaVersion": spool_manifest[
-                        "schema_version"
-                    ],
-                    "selectionSpoolCatalogSha256": spool_manifest[
-                        "catalog_sha256"
-                    ],
-                    "selectionSpoolLogicalSha256": spool_manifest[
-                        "logical_sha256"
-                    ],
-                }
-                if spool_manifest
-                else {}
-            ),
-        }
-
-        as_sent = listing_marks(connection)
-        if args.all_source_catalog_file:
-            from second_guide_source import read_wrong_hours
-            listing_errors = correct_listing_clocks(
-                connection, read_guide_catalog_ids(args.all_source_catalog_file),
-                read_wrong_hours(args.second_guide_dir, generated_at) if args.second_guide_dir else {})
-            source_provenance["listingClocks"] = listing_errors
-            print("Checked guide listings with a wrong hour: " + json_compact(listing_errors), flush=True)
-            repeated_days = close_repeated_days(connection, read_guide_catalog_ids(args.all_source_catalog_file))
-            source_provenance["repeatedDays"] = repeated_days
-            print("Checked guide listings that print an evening twice: " + json_compact(repeated_days), flush=True)
-            late_parts = correct_late_parts(connection)
-            source_provenance["lateListings"] = late_parts
-            print("Checked guide listings for channels that are a day late: " + json_compact(late_parts), flush=True)
-        kept = kept_listings.read(args.kept_listings)
-        kept_epgshare = kept.get(kept_listings.EPGSHARE, {})
-        source_clocks = apply_source_clock_corrections(rows, connection, kept=kept_epgshare, now_epoch=generated_at)
-        source_provenance["sourceClocks"] = source_clocks
-        print("Checked guide source clocks: " + json_compact(source_clocks), flush=True)
-        borrowed = drop_borrowed_listings(
-            rows, connection, repeated=repeated_listings, now_epoch=generated_at)
-        source_provenance["borrowedListings"] = borrowed
-        print("Dropped listings with another channel's programmes: " + json_compact(borrowed), flush=True)
-        # What the last guide says of a listing that this build corrects may be the fault itself.
-        corrected = as_sent.items() - listing_marks(connection).items()
-        kept_hours = {kept_listings.EPGSHARE: kept_listings.bridge(
-            connection, kept_epgshare, kept_epgshare.keys() - dict(corrected).keys(), now=generated_at)}
+        source = (take_guide_store if args.guide_store else read_guide_source)(
+            args, rows, connection, database_path=database_path, work_dir=work_dir, generated_at=generated_at,
+            xml_window_start=xml_window_start, source_provenance=source_provenance, source_stats=source_stats)
+        rows, connection, catalog_ids = source.rows, source.connection, source.catalog_ids
+        kept, kept_hours = source.kept, source.kept_hours
         rows, reviewed_connections = apply_reviewed_guide_connections(
             rows, connection, now_epoch=generated_at, provider_links=provider_links,
         )
         rows, shared_link_rows = provider_guide_links.apply_shared_playlist_aliases(rows, provider_links)
-        if args.all_source_catalog_file:
+        if catalog_ids:
             todays_names = register_names.read(args.channel_registry_dir)
             rows, learned = apply_learned_guide_connections(
-                rows, connection, catalog_ids=read_guide_catalog_ids(args.all_source_catalog_file),
+                rows, connection, catalog_ids=catalog_ids,
                 now_epoch=generated_at, names=todays_names,
             )
             source_provenance["learnedGuideConnections"] = learned
@@ -9261,14 +9273,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         rows, genre_evidence = apply_live_genre_evidence(rows, connection, now_epoch=generated_at)
         source_provenance["genreEvidence"] = genre_evidence
         print("Filled unknown channel genres from agreeing evidence: " + json_compact(genre_evidence), flush=True)
-        if args.all_source_catalog_file:
+        if catalog_ids:
             rows, foreign_guides = withhold_foreign_provider_guides(
-                rows, catalog_ids=read_guide_catalog_ids(args.all_source_catalog_file))
+                rows, catalog_ids=catalog_ids)
             source_provenance["foreignProviderGuides"] = foreign_guides
             print("Withheld provider guides that belong to another channel: "
                   + json_compact(foreign_guides), flush=True)
             rows, channel_group_stats = apply_channel_groups(
-                rows, connection, catalog_ids=read_guide_catalog_ids(args.all_source_catalog_file),
+                rows, connection, catalog_ids=catalog_ids,
                 now_epoch=generated_at,
             )
             source_provenance["channelGroups"] = channel_group_stats
@@ -9319,11 +9331,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             for source_key, added in kept_hours.items()}
         print("Kept what the last guide said of hours without a programme: "
               + json_compact(source_provenance["keptListings"]), flush=True)
-        watched = {(kept_listings.EPGSHARE, channel) for channel in watched_source_channels(connection)}
-        told = kept_listings.remember(connection, now=generated_at, whole=watched, needs_summary=summary_tells_a_game)
+        told: dict[tuple[str, str], str] = {}
+        watched: set[tuple[str, str]] = set()
+        if not args.guide_store:
+            watched = {(kept_listings.EPGSHARE, channel) for channel in watched_source_channels(connection)}
+            told = kept_listings.remember(connection, now=generated_at, whole=watched, needs_summary=summary_tells_a_game)
 
-        if args.all_source_catalog_file:
-            finders = guide_finders(rows, read_guide_catalog_ids(args.all_source_catalog_file), todays_names)
+        if catalog_ids:
+            finders = guide_finders(rows, catalog_ids, todays_names)
             rows, repaired = apply_guide_repairs(rows, connection, finders=finders, now_epoch=generated_at)
             source_provenance["guideRepairs"] = repaired
             print("Replaced empty or misplaced guides: " + json_compact(repaired), flush=True)
@@ -9331,20 +9346,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             source_provenance["lengthenedGuides"] = lengthened
             print("Made short guides longer: " + json_compact(lengthened), flush=True)
             rows, by_programmes = connect_by_programmes(
-                rows, connection, finders=finders, source_path=all_source_path,
+                rows, connection, finders=finders, source_path=source.path,
                 listings_path=work_dir / "downloads" / "same_programmes.xml",
-                catalog_ids=read_guide_catalog_ids(args.all_source_catalog_file),
+                catalog_ids=catalog_ids,
                 window_start=xml_window_start, now_epoch=generated_at,
-                maximum_expanded_bytes=args.max_expanded_bytes,
+                maximum_expanded_bytes=args.max_expanded_bytes, repeated_ids=source.repeated_ids,
             )
             source_provenance["guidesByProgrammes"] = by_programmes
             print("Found by its programmes whose guide it is: " + json_compact(by_programmes), flush=True)
             rows, west = connect_west_feeds(rows, connection, finders=finders, now_epoch=generated_at)
             source_provenance["westFeeds"] = west
             print("Gave American West feeds the guide of their hours: " + json_compact(west), flush=True)
-            if args.second_guide_dir:
+            if source.second:
                 rows, second = take_second_source(
-                    rows, connection, directory=args.second_guide_dir, window_start=xml_window_start,
+                    rows, connection, second=source.second, catalog_ids=catalog_ids, window_start=xml_window_start,
                     now_epoch=generated_at, maximum_expanded_bytes=args.max_expanded_bytes)
                 source_provenance["secondGuideSource"] = second
                 print("Took from the second guide source: " + json_compact(second), flush=True)
@@ -9410,6 +9425,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 ),
             }
 
+        if args.guide_store:
+            keep_used_listings(connection, rows)
         connection.execute(
             "CREATE INDEX IF NOT EXISTS programme_emit_idx ON programmes "
             "(source_key, channel_key, start_epoch, stop_epoch)"
@@ -9629,7 +9646,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "freshnessValidUntilUtc": utc_iso(generated_at + 36 * 3600),
                 "recommendedRefreshAt": utc_iso(generated_at + 24 * 3600),
                 # Tells recover_native_epg.py whether the source has a newer file.
-                "guideSourceModifiedAt": int(all_source_path.stat().st_mtime),
+                "guideSourceModifiedAt": source.modified_at,
                 "statusBasis": "PROVIDER_AVAILABILITY_AT_GENERATION_RECHECK_AGE_AND_FUTURE_HORIZON",
                 "inventoryAvailability": inventory_availability,
                 "unavailableNativePanelServers": unavailable_panel_servers,

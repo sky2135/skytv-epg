@@ -25,7 +25,7 @@ from typing import Any, NamedTuple
 
 try:
     from .category_language import _script_language
-    from .channel_countries import _BY_NAME, _CODES
+    from .channel_countries import _BY_NAME, CODES
     from .folder_networks import LABEL, NETWORK_SHARE, Folder, _networks
     from .vod_copies import identified
     from .vod_file_lengths import _letters, _NoAnswer, _year
@@ -36,7 +36,7 @@ try:
     from .vod_tmdb import TEXT_BEGINNING
 except ImportError:
     from category_language import _script_language
-    from channel_countries import _BY_NAME, _CODES
+    from channel_countries import _BY_NAME, CODES
     from folder_networks import LABEL, NETWORK_SHARE, Folder, _networks
     from vod_copies import identified
     from vod_file_lengths import _letters, _NoAnswer, _year
@@ -194,8 +194,8 @@ class Wanted:
         """The countries that the title names in brackets or at its end."""
         ending = COUNTRY.search(self.show.plain_name)
         labels = [label.replace(".", "").strip().casefold() for label in LABEL.findall(self.show.title)]
-        return {_CODES.get(label) or _BY_NAME[label] for label in (*labels, ending[0].strip().casefold() if ending else "")
-                if label in _CODES or label in _BY_NAME}
+        return {CODES.get(label) or _BY_NAME[label] for label in (*labels, ending[0].strip().casefold() if ending else "")
+                if label in CODES or label in _BY_NAME}
 
     def agrees_with(self, show: Listed) -> tuple[int, bool]:
         """How the name agrees with that of a show, if it does, and whether it lacks a season then."""
