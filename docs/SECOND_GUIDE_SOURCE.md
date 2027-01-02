@@ -37,29 +37,53 @@ Then the site is not asked.
 ### Its clock
 
 The files differ. On 25 December 2026 Spain's stood an hour early, Kenya's three
-hours late, and Serbia's had several clocks. A name can't tell that, so every
-file is proven anew each day:
+hours late, and Serbia's had several clocks. A name can't tell that, so the
+hours are proven anew each day, for each listing by the first of these that says
+something (`Clocks`):
 
-* Listings of channels whose guide we know, from EPGShare or from the published
-  guides, are compared with it. At least three must show the same programmes at
-  the same time. They must be nine of ten of those with the same programmes, and
-  three of five of all. The rest can be another edition with the same name, or
-  have translated titles.
-* If more listings share one other difference, the file is moved by it. Then
-  the same has to hold. EPGShare's own errors are repaired before, such as
-  Vietnam's 13 hours ([sources at the wrong time](SOURCE_CLOCKS.md)).
-* When fewer than ten channels of the country can be compared, those with the
-  same name in other countries count too, but only when they show the same
-  programmes. Some of these have hours of their own, so four of five are enough.
-  Cartoon Network's feed for Africa helps to prove Zambia's file.
-* Nobody else lists Pakistan's channels. There `FIXED_HOURS` names programmes
-  that are on at a known hour: "Good Morning Pakistan" at 9 AM, PTV's
-  "Khabarnama" at 9 PM. At least two channels must have one of them at its hour,
-  and nine of ten of those that have one.
+1. **Another guide of the channel itself**, from EPGShare or from the published
+   guides, if it shows the same programmes. The listing follows it, however
+   mixed its file is.
+2. **Its name in other countries.** The same programmes at the same minute there
+   are no coincidence. Another hour counts only if at least three listings, and
+   three of four of those with the same programmes, agree on it. One alone can
+   be a feed with hours of its own.
+3. **The listings that begin at the same hour.** The site joins a file from
+   several websites, and what comes from one of them mostly begins together. So
+   Serbia's listings from 10 PM on 29 December were right, and most of those from
+   11 PM on the 30th an hour late. Of the ones with a guide to compare, at least
+   three and nine of ten must agree. If those are fewer than three, names in
+   other countries count too.
+4. **The file**, while that group is too small to tell and nothing in it speaks
+   against the file's clock. At least three of its listings must show the same
+   programmes as we know of their channels, at the same difference. They must be
+   nine of ten of those with the same programmes, and half of all. The rest can
+   be another edition with the same name, or have translated titles. With fewer
+   than ten to compare, names in other countries count too, and four of five are
+   enough. Cartoon Network's feed for Africa helps to prove Zambia's file.
 
-A listing that another guide of the channel proves by itself follows that guide,
-however mixed its file is. Of the rest of a file that is not proven nothing is
-used. The log prints a few of those.
+In two scripts there are no titles to compare. Then the starts must be the same,
+and they must tell something: Egypt's drama channels begin a programme on every
+hour, so their listings seemed right and were two hours early. Starts that fit an
+hour or two off as well prove nothing. A guide that only repeats the channel's own
+name is no guide to compare with.
+
+Nobody else lists Pakistan's channels. There `FIXED_HOURS` names programmes that
+are on at a known hour: "Good Morning Pakistan" at 9 AM, PTV's "Khabarnama" at
+9 PM. At least two channels must have one of them at its hour, and nine of ten of
+those that have one.
+
+Nothing else of a file is used. The log prints a few of those listings, and
+`clocks` in `channels.json` counts by how many seconds the others were moved.
+
+Tried on 1 January 2027 on the 11,513 listings of the site that another guide can
+judge, each time without that guide: one clock for each file was wrong for
+2.1 % of those it answered and silent for 10.7 %, these rules for 1.4 % and 5.1 %.
+
+EPGShare's own errors are put right before anything is compared. The job has all
+of EPGShare at hand, so it also looks for listings there that stand at a wrong
+hour, and writes them down for the builds
+([sources at the wrong time](SOURCE_CLOCKS.md#a-list-that-nobody-knew-to-be-wrong)).
 
 ### Its programmes
 
@@ -76,10 +100,21 @@ EPGShare's:
   "Paramount.Network.(pl).cz" for the Czech channel: left out as well.
 * EPGShare has them nowhere: the listing is used, except in a file in which five
   listings or more, and at least 5 % of them, were found wrong. That is so in
-  Canada's, the Emirates' and Indonesia's.
+  Canada's, the Emirates' and Indonesia's, and in Australia's, Guatemala's and
+  Thailand's.
 
-A station's call sign ("WYDN-DT") says nothing about its programmes, and
-`RENAMED` holds channels with two names, such as Boomerang and Cartoonito.
+Of such a listing only a look at its programmes tells. That was done for 780 of
+them on 1 January 2027, and `config/second_guide_reviewed.csv` has what was seen:
+`its own` (used from then on), the channel they belong to (left out), or `unsure`
+(left out, as before). A look only settles a doubt: if EPGShare shows later that
+the programmes are an unrelated channel's, the listing is left out all the same.
+To add one, read its programmes in the site's file, and search the web for a
+title that doesn't explain itself.
+
+A station's call sign ("WYDN-DT", "CHLT.Sherbrooke.ca2") says nothing about its
+programmes, and `RENAMED` holds channels with two names, such as Boomerang and
+Cartoonito. A name in brackets counts too: "Canal.37.de.República.Dominicana.(CDN)"
+is CDN.
 
 `is_old` leaves out a listing that was written for other days: PTV Sports has
 titles such as "Game On Hai (21-11-2025)".

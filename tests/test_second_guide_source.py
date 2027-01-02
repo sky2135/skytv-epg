@@ -1,6 +1,7 @@
 """The second guide source: which of its files are right, and which channels take a listing."""
 from __future__ import annotations
 
+import csv
 import gzip
 import io
 import json
@@ -52,15 +53,15 @@ class FileTests(unittest.TestCase):
         self.assertEqual((NOW - 2 * HOUR, NOW - HOUR, guide()[0][2], b"<title>"), (*found["A&E.us"][0][:3], found["A&E.us"][0][3][:7]))
 
     def test_a_file_must_be_proven(self):
-        right = [(guide(), [guide()])] * 3
-        late = [(guide(late=1), [guide()])] * 3
-        wrong = [(other(), [guide()])]
+        right = [second.clock_error(guide(), [guide()])] * 3
+        late = [second.clock_error(guide(late=1), [guide()])] * 3
+        wrong = [second.clock_error(other(), [guide()])]
         self.assertEqual((0, {"compared": 4, "same": 3, "otherClock": 0, "other": 1}), second.file_clock([*right, *wrong]))
         self.assertEqual(-HOUR, second.file_clock([*late, *wrong])[0])
         self.assertIsNone(second.file_clock(right[:2])[0])
         # Translated titles and another edition's programmes are no fault, most of the file is.
-        self.assertEqual(0, second.file_clock([*right, *wrong * 2])[0])
-        self.assertIsNone(second.file_clock([*right, *wrong * 3])[0])
+        self.assertEqual(0, second.file_clock([*right, *wrong * 3])[0])
+        self.assertIsNone(second.file_clock([*right, *wrong * 4])[0])
         # Serbia's file has several clocks.
         self.assertIsNone(second.file_clock([*right, late[0]])[0])
         self.assertIsNone(second.file_clock([])[0])
@@ -146,6 +147,62 @@ class JobTests(unittest.TestCase):
         self.assertEqual({"0", "1"}, set(choices["channels"]["server_3"]))  # Kon Tum has Quảng Ngãi's programmes
         self.assertIn(next((stamp(start), title) for start, _, title in other() if start >= NOW), {
             (row.get("start"), row.findtext("title")) for row in listings.iter("programme")})
+
+    def test_a_listing_of_epgshare_that_stands_at_a_wrong_hour(self):
+        """Lithuania's stood two hours early on 1 January 2027. The same channels elsewhere tell, and the site's is right."""
+        shared = {f"{name}.{code}": guide(count=60, late=-2 if code == "lt" else 0)
+                  for code in ("lt", "lv", "pl", "se") for name in self.KNOWN}
+        shared["Kita.lt"] = second.moved(other(2), -2 * HOUR)
+        choices, listings = self.build(
+            [("LT - TV MAGIJA", "|EU| LITHUANIA"), ("LT - TV DZUKIJA", "|EU| LITHUANIA"), ("LT - TV ZARA", "|EU| LITHUANIA")],
+            {"lithuania": ("lt", {**{name: guide(count=60) for name in self.KNOWN},
+                                  "TV Magija": other(), "TV Dzukija": other(1), "TV Zara": other(2)})}, shared=shared)
+        self.assertEqual({".lt": {"seconds": 2 * HOUR, "confirming": 4, "compared": 4, "right": []}}, choices["wrongHours"])
+        self.assertEqual(0, choices["files"]["lithuania"]["movedSeconds"])
+        self.assertEqual({"0", "1"}, set(choices["channels"]["server_3"]))  # TV Zara has Kita's programmes
+
+    def test_each_websites_listings_in_a_file_have_their_own_clock(self):
+        """What begins at the same hour was taken from the same website."""
+        first = {name: guide(count=60) for name in self.KNOWN}
+        second_site = {name: guide(first=-5, count=60, late=1) for name in ("Echo", "Foxtrot", "Golf")}
+        shared = {f"{name}.pl": guide(first=-8, count=70) for name in (*first, *second_site)}
+        channels = [("PL - TELE LAS", "|EU| POLAND"), ("PL - TELE GORY", "|EU| POLAND")]
+        gory = [(start + HOUR, stop + HOUR, title) for start, stop, title in guide(first=-5, count=60, titles=PLAYS)]
+
+        def build(**late):
+            return self.build(channels, {"poland": ("pl", {**first, "Tele Las": other(1), "Tele Gory": gory, **second_site, **late})},
+                              shared=shared)
+
+        choices, listings = build()
+        self.assertEqual({"0": 1, "-3600": 1}, choices["files"]["poland"]["clocks"])
+        self.assertEqual({stamp(start) for start, stop, _ in guide(first=-5, count=60) if stop > NOW}, {
+            row.get("start") for row in listings.iter("programme") if row.get("channel") == "Tele.Gory.pl.openepg"})
+        # Two of three are not enough, and one that stands at another hour is no reason to take the file's.
+        right = guide(first=-5, count=60)
+        for late in ({"Golf": right}, {"Foxtrot": other(3), "Golf": other(4)}):
+            self.assertEqual({"0"}, set(build(**late)[0]["channels"]["server_3"]))
+
+    def test_the_name_in_other_countries_tells_when_enough_agree(self):
+        known = {name: guide(count=60) for name in self.KNOWN}
+        kids = guide(first=1, count=60, titles=[*SHOWS[20:], *SHOWS[:20]])
+        for countries, moved in ((("fr", "de", "it"), 3 * HOUR), (("fr", "de"), None), (("fr",), 0)):
+            shared = {f"{name}.tr": rows for name, rows in known.items()} | {f"Planeta.Kids.{code}": kids for code in countries}
+            choices, _ = self.build([("TR - PLANETA KIDS", "|AS| TURKEY"), ("TR - TELE ADA", "|AS| TURKEY")], {
+                "turkey": ("tr", {**known, "Planeta Kids": second.moved(kids, -3 * HOUR), "Tele Ada": other(1)})}, shared=shared)
+            clocks = {"0": 2} if moved == 0 else {"0": 1} if moved is None else {"0": 1, str(moved): 1}
+            self.assertEqual(clocks, choices["files"]["turkey"]["clocks"])
+
+    def test_programmes_on_every_hour_prove_no_clock_without_titles(self):
+        """Egypt's drama channels were two hours early, and in Arabic letters that fitted as well as the right hour."""
+        names = ("Nahar Drama", "Cairo Drama", "Nile Drama")
+        arabic = [(start, stop, "زلزال" if number % 2 else "بكار") for number, (start, stop, _) in enumerate(guide(count=60))]
+        quarters = [(start + 900 * (number % 3), stop, title) for number, (start, stop, title) in enumerate(arabic)]
+        for programmes, clocks in ((arabic, {}), (quarters, {"0": 2})):
+            choices, _ = self.build([("EG - TELE NIL", "|AR| EGYPT"), ("EG - TELE ASWAN", "|AR| EGYPT")], {
+                "egypt": ("eg", {**dict.fromkeys(names, programmes), "Tele Nil": other(1), "Tele Aswan": other(2)})},
+                shared={f"{name}.ae": [(*times[:2], title) for times, (*_, title) in zip(programmes, guide(count=60))]
+                        for name in names})
+            self.assertEqual(clocks, choices["files"]["egypt"]["clocks"])
 
     def test_another_country_with_the_name_is_not_enough(self):
         known = {name: guide(count=60) for name in self.KNOWN}
@@ -247,6 +304,37 @@ class JobTests(unittest.TestCase):
         del swapped["TFO.ca"]
         self.assertEqual(swapped.keys(), self.wrong({**swapped, **others}).keys())
 
+    def test_a_look_at_its_programmes_settles_a_doubt(self):
+        swapped = {"Disney.XD.Canada.ca": ["Cottage.Life.ca2"], "Makeful.ca": ["BNN.Bloomberg.ca2"], "TFO.ca": ["Super.Ecran.4.ca2"],
+                   "ARTV.ca": ["3ABN.Canada.Network.ca2"], "WildBrainTV.ca": ["Aboriginal.Peoples.Television.Network.ca2"]}
+        others = {"TLN.West.ca": [], "GMA.News.ca": [], "CNBC.ca": [], "Makeful.West.ca": ["BNN.Bloomberg.ca2"], "Rogers.TV.ca": []}
+        seen = {"TLN.West.ca": second.ITS_OWN, "GMA.News.ca": "a Russian channel", "CNBC.ca": second.UNSURE,
+                "Makeful.West.ca": second.ITS_OWN}  # before the site changed it
+
+        def left_out(twins):
+            return second.wrong_listings(dict.fromkeys(twins, "canada"), twins, seen)
+        self.assertEqual(
+            {epg_id: twins[0] for epg_id, twins in swapped.items()} | {
+                "GMA.News.ca": "a Russian channel", "CNBC.ca": "?", "Makeful.West.ca": "BNN.Bloomberg.ca2", "Rogers.TV.ca": "?"},
+            left_out({**swapped, **others}))
+        self.assertEqual({"GMA.News.ca": "a Russian channel"}, left_out({"GMA.News.ca": [], "CNBC.ca": [], "Rogers.TV.ca": []}))
+
+    def test_the_table_of_what_was_looked_at(self):
+        with second.REVIEWED.open(encoding="utf-8", newline="") as table:
+            rows = list(csv.DictReader(table))
+        listings = [row["listing"] for row in rows]
+        self.assertEqual(sorted(set(listings)), sorted(listings))
+        for row in rows:
+            self.assertRegex(row["listing"], r"^\S+\.[a-z]{2}$")
+            self.assertTrue(row["shows"])
+            self.assertRegex(row["looked_at"], r"^20\d\d-\d\d-\d\d$")
+
+    def test_a_station_with_its_city_and_a_name_in_brackets(self):
+        self.assertEqual({"TFO.ca": "CHRGD.HD.ca2", "Sky.News.ca": "BBC.News.(North.America).ca2"}, self.wrong({
+            "TVA.MONTREAL.ca": ["CHLT.Sherbrooke.ca2"], "V.TÉLÉ.ca": ["CFTF.Channel.29.ca2"], "TFO.ca": ["CHRGD.HD.ca2"],
+            "CDN.do": ["Canal.37.de.República.Dominicana.(CDN).sv"], "Sky.News.ca": ["BBC.News.(North.America).ca2"],
+            "Star.Gold.us": ["ATN.Movies.us2"], "Ciné+.Premier.fr": ["OCS.fr"]}))
+
     def test_what_we_know_of_one_listing_counts_more_than_its_file(self):
         known = {name: guide(count=60, titles=[show + name for show in SHOWS]) for name in self.KNOWN}
         channels = [("PL - ALFA", "|EU| POLAND", tuple(known["Alfa"][:30])), ("PL - ALFA SD", "|EU| POLAND"),
@@ -279,6 +367,17 @@ class JobTests(unittest.TestCase):
         choices, _ = self.build([("RUS - DOM KINO", "|EU| RUSSIA"), ("RUS - KINOSERIJA", "|EU| RUSSIA")], {
             "russia": ("ru", {**known, "Дом кино": other(), "Dom Kino": other(), "Киносерия": other(1), "KinoSeriya": other(1)})})
         self.assertEqual({"0", "1"}, set(choices["channels"]["server_3"]))
+
+    def test_the_builds_learn_which_listings_stand_at_a_wrong_hour(self):
+        errors = {"zee5.com": {"seconds": 19800, "confirming": 4, "compared": 4}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            self.assertEqual({}, second.read_wrong_hours(path, NOW))
+            (path / second.CHANNELS).write_text(json.dumps({"schemaVersion": 1, "fetchedAt": NOW, "wrongHours": errors}), encoding="utf-8")
+            self.assertEqual(errors, second.read_wrong_hours(path, NOW + 30 * HOUR))
+            self.assertEqual({}, second.read_wrong_hours(path, NOW + 40 * HOUR))  # the websites may have changed
+            (path / second.CHANNELS).write_text(json.dumps({"schemaVersion": 1, "fetchedAt": NOW}), encoding="utf-8")
+            self.assertEqual({}, second.read_wrong_hours(path, NOW))
 
     def test_the_site_is_asked_once_a_day(self):
         noon = int(datetime(2026, 12, 26, 12, 37, tzinfo=second.DAYS_IN).timestamp())

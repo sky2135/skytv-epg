@@ -31,6 +31,7 @@ BLOCK_BYTES = 1 << 24
 _OPENING, _CLOSING = b"<programme ", b"</programme>"
 _CHANNEL = re.compile(rb'<channel\b[^>]*\bid="([^"]*)".*?</channel>', re.DOTALL)
 _TITLE = re.compile(rb"<title\b[^>]*>([^<]*)</title>")
+_PICTURE = re.compile(rb'<icon\b[^>]*\bsrc="([^"]*)"')
 
 Guide = TypeVar("Guide")
 
@@ -76,6 +77,11 @@ class Source:
         """The <channel> elements of these channels."""
         wanted = set(wanted)
         return b"\n".join(found[0] for found in _CHANNEL.finditer(self._head) if found[1] in wanted)
+
+    def pictures(self) -> dict[str, str]:
+        """{channel: address of its picture}, for those that have one."""
+        return {_text(found[1]): _text(picture[1]) for found in _CHANNEL.finditer(self._head)
+                if (picture := _PICTURE.search(found[0]))}
 
 
 def find(

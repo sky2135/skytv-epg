@@ -113,7 +113,36 @@ No other listing at EPGShare has Vietnam's channels, so there the titles prove
 it (`named_hours_late`): "Bản tin 9h" is the news of 9 AM and stood at 10 PM.
 EPGShare writes Vietnam's local times under its own American zone. Its file ends
 with that day in Vietnam, at noon Eastern Time, and the
-[second guide source](SECOND_GUIDE_SOURCE.md) goes on from there.
+[second guide source](SECOND_GUIDE_SOURCE.md) goes on from there. India's channels
+that name the morning help in the same way ("Namaz-E-Fajr", the prayer at dawn).
+
+### A list that nobody knew to be wrong
+
+A build reads only the 5,400 channels of EPGShare that our lists use. On 1 January
+2027 that was too little: of zee5.com's channels it could compare one, two are
+needed, and so eleven Zee channels stood five and a half hours early again. Nobody
+had looked at the other listings since December either.
+
+The daily job of the [second guide source](SECOND_GUIDE_SOURCE.md) has all 28,000
+channels at hand. `wrong_hours` compares every channel there with the same name
+in other listings, in whatever country, by the titles that both have. A listing is
+wrong when at least three of its channels, and 80 % of those that can be compared,
+stand off by the same time against at least three other listings. The most obvious
+one is taken first, and the rest is judged with its times put right. Channels of
+it that agree with the others as they are stay where they are. That day it found:
+
+| Listing | Error | Confirmed by |
+| --- | --- | --- |
+| tvmetafiles.alteox.lu (Luxembourg) | 1 hour late | 151 of 160 channels |
+| `.lt` (Lithuania) | 2 hours early | 18 of 19 |
+
+It writes these and the four known ones into `wrongHours` of its `channels.json`.
+For 36 hours the builds go by it where their own channels are too few to tell. One
+channel that contradicts is enough to leave a listing alone, because the website
+may have been repaired since then.
+
+The second source's own listings are no witnesses here. It copies some of the same
+websites, with the same errors.
 
 ## Listings that are a day late from some evening on
 

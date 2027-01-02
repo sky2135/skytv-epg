@@ -74,6 +74,13 @@ class ComparisonTests(unittest.TestCase):
         self.assertFalse(guide_lengthening.same_broadcast(guide(count=4), telugu))
         self.assertFalse(guide_lengthening.same_broadcast([], telugu))
 
+    def test_times_that_fit_at_any_hour_prove_no_clock(self):
+        """Egypt's drama channels begin a programme on every hour."""
+        self.assertTrue(guide_lengthening.fits_at_other_hours(guide(), guide(late=2)))
+        lengths = (25, 50, 80, 30, 95, 45)
+        telling = [(NOW + 60 * (sum(lengths) * (index // 6) + sum(lengths[:index % 6])), 0, "") for index in range(40)]
+        self.assertFalse(guide_lengthening.fits_at_other_hours(telling, telling))
+
     def test_lengthening_goes_on_where_the_own_guide_stops(self):
         own = guide(count=8)
         longer = guide_lengthening.lengthen(own, guide())
@@ -152,13 +159,13 @@ class DoubledTests(unittest.TestCase):
 class ListingClockTests(unittest.TestCase):
     LISTING = listing_clocks.Listing("late.rs", ".rs", ("pictures.example",), -HOUR, others=r"\(RS\)")
 
-    def errors(self, late=1, twins=3):
+    def errors(self, late=1, twins=3, proven=()):
         schedules = {f"Channel.{n}.rs": guide(late=late) for n in range(5)}
         schedules |= {f"Channel.{n}.(RS).rs": guide() for n in range(twins)}
         return listing_clocks.clock_errors(
             dict.fromkeys(schedules, "https://pictures.example/logo.png"),
             lambda epg_id: [epg_id.replace(".rs", ".(RS).rs")],
-            lambda epg_id: schedules.get(epg_id, ()), (self.LISTING,))["late.rs"]
+            lambda epg_id: schedules.get(epg_id, ()), (self.LISTING,), proven)["late.rs"]
 
     def test_the_whole_listing_moves_while_its_error_shows(self):
         seconds, channels, counts = self.errors()
@@ -169,6 +176,24 @@ class ListingClockTests(unittest.TestCase):
     def test_a_repaired_or_unproven_listing_stays(self):
         self.assertEqual(self.errors(late=0)[0], 0)
         self.assertEqual(self.errors(twins=1)[0], 0)
+
+    def test_what_the_daily_job_proved_holds_until_something_contradicts(self):
+        """A build reads too few channels to compare some listings, as with zee5.com on 1 January 2027."""
+        for twins in (0, 1):
+            self.assertEqual(self.errors(twins=twins, proven={"late.rs"})[0], -HOUR)
+        self.assertEqual(self.errors(twins=1, late=0, proven={"late.rs"})[0], 0)  # repaired since then
+        self.assertEqual(self.errors(twins=1, proven={"other.rs"})[0], 0)
+
+    def test_what_the_daily_job_found_is_checked_too(self):
+        *known, found = listing_clocks.to_check({
+            "zee5.com": {"seconds": -HOUR}, ".lu pictures.example": {"seconds": HOUR, "right": ["Man-X.lu"]}})
+        self.assertEqual([(listing.name, listing.error) for listing in known], [
+            (listing.name, -HOUR if listing.name == "zee5.com" else listing.error) for listing in listing_clocks.WRONG_LISTINGS])
+        self.assertTrue(known[1].holds("Zee.News.in", "https://akamaividz.zee5.com/logo.png"))
+        self.assertEqual(HOUR, found.error)
+        self.assertTrue(found.holds("Man-X.Plus.lu", "https://pictures.example/logo.png"))
+        for epg_id, host in (("Man-X.lu", "pictures.example"), ("RTL.lu", "elsewhere.example"), ("RTL.de", "pictures.example")):
+            self.assertFalse(found.holds(epg_id, f"https://{host}/logo.png"))
 
     def test_vietnams_own_titles_prove_its_hour(self):
         """No other listing has its channels, but "Bản tin 9h" is the news of 9 AM there."""
@@ -183,6 +208,20 @@ class ListingClockTests(unittest.TestCase):
 
         self.assertEqual((-13 * HOUR, titles.keys(), {"channels": 5, "comparedChannels": 3, "confirmingChannels": 3}), moved(13))
         self.assertEqual((0, titles.keys(), {"channels": 5, "comparedChannels": 3, "confirmingChannels": 0}), moved(0))
+
+    def test_indias_morning_programmes_prove_its_hour(self):
+        titles = {"Zee.Salaam.in": [(5.5, "Namaz-E-Fajr"), (20, "Taaza Khabar")],  # the prayer at dawn stood at midnight
+                  "Zee.MPCG.in": [(7, "Good Morning MPCG"), (21, "Breakfast News")], "Zee.Cinema.in": [(7, "Sooryavansham")]}
+
+        def found(late):
+            schedules = {epg_id: [(int((24 + hour - 5.5 + late) * HOUR), 0, title) for hour, title in programmes]
+                         for epg_id, programmes in titles.items()}
+            seconds, _, counts = listing_clocks.clock_errors(
+                dict.fromkeys(schedules, "https://akamaividz.zee5.com/logo.png"), lambda _: (), schedules.get)["zee5.com"]
+            return seconds, counts["comparedChannels"], counts["confirmingChannels"]
+
+        self.assertEqual((11 * HOUR // 2, 2, 2), found(-5.5))
+        self.assertEqual((0, 2, 0), found(0))
 
     def test_the_known_listings_are_told_from_their_neighbours(self):
         serbian, zee, *_ = listing_clocks.WRONG_LISTINGS
@@ -258,6 +297,44 @@ class LateChannelTests(unittest.TestCase):
 
     def test_programmes_that_come_every_day_prove_nothing(self):
         self.assertEqual(self.found(titles=SHOWS[:24]), (frozenset(), []))
+
+
+class WrongHoursTests(unittest.TestCase):
+    """Whole listings that stand at another hour than the same channels everywhere else."""
+
+    def wrong(self, late, daily=()):
+        """``late`` has the hours by which each channel of a listing is late: {"lu": {channel number: hours}}."""
+        ids = {f"{number}.{listing}": (number, listing, hours)
+               for listing, channels in late.items() for number, hours in channels.items()}
+        found = listing_clocks.wrong_hours({
+            epg_id: listing_clocks.telling_titles((start, title) for start, _, title in guide(
+                count=72, late=hours, titles=[f"{show} {number}" for show in SHOWS[:24 if number in daily else None]]))
+            for epg_id, (number, _, hours) in ids.items()},
+            {epg_id: str(number) for epg_id, (number, _, _) in ids.items()},
+            {epg_id: listing for epg_id, (_, listing, _) in ids.items()})
+        return {listing: (error.seconds // HOUR, error.confirming, error.compared, error.right) for listing, error in found.items()}
+
+    RIGHT = dict.fromkeys(range(6), 0)
+
+    def test_a_listing_that_all_others_contradict_is_wrong(self):
+        others = dict.fromkeys(("de", "fr", "be"), self.RIGHT)
+        self.assertEqual({"lu": (-1, 5, 6, ("5.lu",))}, self.wrong({"lu": {**dict.fromkeys(range(5), 1), 5: 0}, **others}))
+        self.assertEqual({}, self.wrong({"lu": {0: 1, 1: 1, 2: 1, 3: 0, 4: 0}, **others}))  # several clocks
+        self.assertEqual({}, self.wrong({"lu": dict.fromkeys(range(5), 1), "de": self.RIGHT, "fr": self.RIGHT}))  # who is right?
+        self.assertEqual({}, self.wrong({"lu": dict.fromkeys(range(2), 1), **others}))
+
+    def test_the_others_are_judged_with_its_times_put_right(self):
+        """The Indonesian channels are in three other listings, two of which are wrong themselves."""
+        channels = range(10, 13)
+        self.assertEqual({"lu": -1, "lt": 2, "id": -13}, {listing: hours for listing, (hours, *_) in self.wrong({
+            "de": {**self.RIGHT, **dict.fromkeys(channels, 0)}, "fr": self.RIGHT, "be": self.RIGHT,
+            "lu": dict.fromkeys((*range(6), *channels), 1), "lt": dict.fromkeys((*range(6), *channels), -2),
+            "id": dict.fromkeys(channels, 13)}).items()})
+
+    def test_the_same_every_day_fits_two_hours(self):
+        """13 hours late is 11 hours early there. The channels with other days tell."""
+        self.assertEqual({"id": (-13, 6, 6, ())}, self.wrong(
+            {"id": dict.fromkeys(range(6), 13), **dict.fromkeys(("de", "fr", "be"), self.RIGHT)}, daily=(0, 1, 2)))
 
 
 class BuilderTests(unittest.TestCase):
@@ -449,6 +526,18 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(counts["mts.rs"]["movedSeconds"], 0)
         self.assertEqual(self.published("Zee.News.in"), guide(count=40))
         self.assertEqual(self.published("ZEE.NEWS.in"), guide(first=-12, count=60))
+
+    def test_a_listing_that_the_daily_job_found_at_a_wrong_hour_is_moved(self):
+        picture = "https://tvmetafiles.example/logo.png"
+        self.schedule("Club.RTL.lu", guide(late=1), picture=picture)
+        self.schedule("Man-X.lu", guide(), picture=picture)
+        self.schedule("RTL.lu", guide(late=1), picture="https://elsewhere.example/logo.png")
+        counts = builder.correct_listing_clocks(self.db, self.CATALOG, {
+            ".lu tvmetafiles.example": {"seconds": -HOUR, "confirming": 125, "compared": 128, "right": ["Man-X.lu"]},
+            "zee5.com": {"seconds": 11 * HOUR // 2, "confirming": 4, "compared": 4}})
+        self.assertEqual({"channels": 1, "comparedChannels": 0, "confirmingChannels": 0, "movedSeconds": -HOUR},
+                         counts[".lu tvmetafiles.example"])
+        self.assertEqual([guide(), guide(), guide(late=1)], [self.published(name) for name in ("Club.RTL.lu", "Man-X.lu", "RTL.lu")])
 
     def test_an_evening_printed_twice_goes_and_the_rest_moves_back_a_day(self):
         real = guide(first=-20, count=65)

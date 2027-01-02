@@ -5724,12 +5724,16 @@ def take_second_source(
 
 def correct_listing_clocks(
     connection: sqlite3.Connection, catalog_ids: Iterable[str],
+    errors: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> dict[str, dict[str, int]]:
     """Move the EPGShare listings that stand a fixed number of hours off.
 
     ``listing_clocks`` knows where to look and proves the error again in every
-    build. Runs before anything looks at programme times.
+    build. Here are only the channels that our lists use, so ``errors`` has what
+    the daily job of the second guide source found with all of EPGShare at hand.
+    Runs before anything looks at programme times.
     """
+    errors = errors or {}
     catalog = provider_list_profile.GuideCatalog.from_ids(catalog_ids)
 
     @lru_cache(maxsize=None)
@@ -5743,6 +5747,7 @@ def correct_listing_clocks(
     found = listing_clocks.clock_errors(
         dict(connection.execute("SELECT channel_key, icon_url FROM channels WHERE source_key='epgshare01'")),
         catalog.same_name, schedule,
+        listing_clocks.to_check(errors), errors,
     )
     for seconds, channels, counts in found.values():
         if seconds:
@@ -9193,8 +9198,10 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         as_sent = listing_marks(connection)
         if args.all_source_catalog_file:
+            from second_guide_source import read_wrong_hours
             listing_errors = correct_listing_clocks(
-                connection, read_guide_catalog_ids(args.all_source_catalog_file))
+                connection, read_guide_catalog_ids(args.all_source_catalog_file),
+                read_wrong_hours(args.second_guide_dir, generated_at) if args.second_guide_dir else {})
             source_provenance["listingClocks"] = listing_errors
             print("Checked guide listings with a wrong hour: " + json_compact(listing_errors), flush=True)
             repeated_days = close_repeated_days(connection, read_guide_catalog_ids(args.all_source_catalog_file))
