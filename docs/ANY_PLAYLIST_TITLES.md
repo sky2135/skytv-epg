@@ -77,13 +77,15 @@ often under its name in another language. So everything that the list tells is w
   "Trap (2024)" has 3,000 votes, and the others of that year two or three.
 
 `WEIGHTS` says how much each of these counts. That the title means none of the works has a weight
-too, and a work is taken if all others together are less likely than one to nine. The weights
-were not set by hand but learned (`learn.py` in the project's files) from 3,200 titles of our
-lists which a store without them didn't know.
+too, and a work is taken if all others together are less likely than one to nine. Most weights were
+not set by hand but learned (`learn.py` in the project's files) from 3,200 titles of our lists which
+a store without them didn't know. Those for short films and for the far better known one come from a
+whole list, because 3,200 titles have too few of either.
 
 The questions are a name with its year, the name alone, and the other ways to read the title. A
-work that is at least 97 % certain ends them early. Up to three works of the name are looked at closely, because only a work's own page has all its
-names, its length and the number of its episodes. That makes about two questions for a title.
+work that is at least 97 % certain ends them early. Up to three works of the name are looked at
+closely, because only a work's own page has all its names, its length and the number of its
+episodes. That makes about two questions for a title.
 
 Eight titles are asked for at a time, and 20 questions a second for all of them (`--tmdb-rate`;
 TMDB wants no more than about 40). After 90 minutes (`--tmdb-minutes`) the rest stays unknown

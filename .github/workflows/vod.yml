@@ -265,8 +265,9 @@ jobs:
           # 16 to 21 minutes on an ordinary machine and 28 on a slow one, and up to 35 more for Indian
           # films and shows, the lengths of files, the episodes and first days of shows, the servers' own
           # IDs and the names in titles while most of them are new. Ten more while a server has many shows
-          # whose episodes nobody has read yet.
-          timeout --signal=TERM --kill-after=30s 90m "${app_command[@]}"
+          # whose episodes nobody has read yet, and eighteen for the titles that no other step finds, until
+          # the answers of TMDB about them are in the cache.
+          timeout --signal=TERM --kill-after=30s 110m "${app_command[@]}"
 
       # Default off. Set this repository variable only after the controlled rollout gates.
       - name: Retain catalogue closures and optionally attach series resume lookup

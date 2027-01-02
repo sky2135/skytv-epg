@@ -758,20 +758,43 @@ searched.
 ### Titles that no other step finds
 
 What is still open then is looked for like the titles of anybody's playlist
-([how](ANY_PLAYLIST_TITLES.md#asking-tmdb-for-the-rest)). `scripts/vod_open_titles.py` reads the
-titles as the servers write them, learns from the identified ones which languages are usual in each
-category, and takes a work that is nearly certain by its name, its year, its votes, its language and the
-number of its episodes. A work whose language is strange in the category is left out, unless its name is
-long. The steps before have found nearly all that TMDB has, so it is a namesake more often than not:
-"Por (2024)" between Albanian films is not the Tamil one.
+([how](ANY_PLAYLIST_TITLES.md#asking-tmdb-for-the-rest)). `scripts/vod_open_titles.py` reads the titles
+as the servers write them, learns from the identified ones which languages are usual in each category,
+and takes a work that is nearly certain by its name, its year, its votes, its language and the number of
+its episodes.
 
-What speaks against a name in the step above does so here too: the length of the file, a release
-after the server got the title, a category of another time. A season takes the description and no ID,
-and titles for adults are not asked for.
+The steps before have found nearly all that TMDB has, so here a work of which only the name agrees is a
+namesake more often than in anybody's list:
 
-The step has a pace and a time of its own: 30 questions a second for at most six minutes for the movies
-and as long for the shows. What it doesn't get to waits for the next build, and the answers are kept for
-about six weeks. Without a TMDB key nothing is searched.
+- A language that is strange in the category speaks against a work, unless its name is long. "Por
+  (2024)" between Albanian films is not the Tamil one.
+- A language that is rare there, less than half as frequent as the usual one, needs more than the name.
+  A movie has to be of the same year or the one beside it, and TMDB has to know at least 60 % of the
+  category: of the African films it knows 40 %, and "Hustlers (2021)" there is not the American film of
+  2019. A show has to have about as many episodes as the server, unless TMDB has barely begun to count
+  them.
+- A show has to be 95 % certain and not 90. Nearly half of those between were wrong.
+
+What speaks against a name in the step above does so here too: the length of the file, a release after
+the server got the title, a category of another time. A season takes the description and no ID, and
+titles for adults are not asked for.
+
+### Shows that have the episodes of a namesake
+
+Server 1 sends neither a number of TMDB nor a year, so a lookup by name takes one of several shows that
+have it. The step that compares the seasons ([above](#shows-told-by-their-episodes)) looks at shows with
+more episodes than theirs has. But the wrong one can also have more: "Chernobyl" was a Russian series of
+twelve episodes, and the server has the five of the famous one.
+
+So the same step looks again at shows that were found by their name alone, if fewer than 200 people
+voted for them, no year stands in the title, and the server has at least four episodes and a tenth more
+or fewer than the show. Another one of the name takes the place if it has just as many episodes as the
+server (to a twentieth), if it is at least 70 % certain against all others, and not far less known. On 2
+January 2027 this changed 36 shows.
+
+Both steps have a pace and a time of their own: 30 questions a second for at most nine minutes for the
+movies and as long for the shows. What they don't get to waits for the next build, and the answers are
+kept for about six weeks. Without a TMDB key nothing is searched.
 
 ### Descriptions in the language of the title
 
